@@ -7,8 +7,34 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "package": "bun run package:win",
+    "package:win": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "bun test",
+    "test:ui": "bun run build && electron tests/ui-smoke.cjs"
+  },
+  "build": {
+    "appId": "local.laplace-chat.desktop",
+    "productName": "laplace-chat-local",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false,
+    "win": {
+      "executableName": "LaplaceChat",
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "LaplaceChat-${version}-win-${arch}.exe",
+      "requestExecutionLevel": "user"
+    }
   },
   "dependencies": {
     "@laplace.live/ws": "^8.1.1",
@@ -21,6 +47,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "electron": "^45.0.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

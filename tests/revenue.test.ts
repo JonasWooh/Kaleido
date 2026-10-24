@@ -1,0 +1,359 @@
+import { describe, expect, test } from 'bun:test'
+import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src/shared/types'
+import { RevenueService } from '../src/main/bili/revenue'
+import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
+import { amountMatches, yuan } from '../src/shared/money'
+
+function fixture() {
+  let now = 1_000_000
+  let uid = 123
+  let balance = 100_000
+  let response = { code: 0, message: 'OK', data: { status: 5, order_id: 'order-1' } }
+  let postError = false
+  let hold: Promise<void> | undefined
+  const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '测试直播', liveStatus: 0 }
+  let gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
+  const bags: GiftOption[] = [{ id: 20, name: '背包礼物', unitGold: 0, maxQuantity: 3, bagId: 30, coinType: 'silver' }]
+  let tiers: SuperChatTier[] = [{ id: 40, price: 30, level: 1, maxLength: 20, seconds: 60 }]
+  const posts: { path: string; form: Record<string, string | number> }[] = []
+  const api: RevenueGateway = {
+    room: async () => ({ ...room }), wallet: async () => ({ gold: balance }),
+    gifts: async () => ({ gifts, tabs: [{ id: 'gift', name: '礼物', giftIds: gifts.map((g) => g.id) }] }),
+    bag: async () => bags, tiers: async () => tiers,
+    post: async (_room, path, form, beforeSend) => {
+      await hold
+      beforeSend()
+      posts.push({ path, form })
+      if (postError) throw new Error('timeout')
+      return response
+    },
+  }
+  const service = new RevenueService(api, async () => {
+    if (!uid) throw new Error('请先登录')
+    return { uid, csrf: 'test-csrf' }
+  }, () => now)
+  const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
+  const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
+  return { service, posts, room, gift, sc, api,
+    time: (value: number) => { now = value }, account: (value: number) => { uid = value },
+    balance: (value: number) => { balance = value }, gifts: (value: GiftOption[]) => { gifts = value },
+    tiers: (value: SuperChatTier[]) => { tiers = value },
+    response: (value: typeof response) => { response = value }, failPost: () => { postError = true },
+    hold: (value: Promise<void>) => { hold = value },
+  }
+}
+
+describe('manual gift and SC payments', () => {
+  test('loading and preparing never place an order; price/recipient come from the main process', async () => {
+    const f = fixture()
+    await f.service.catalog(456, 'gold')
+    const q = await f.service.prepare({ ...f.gift, totalGold: 1, ruid: 999 } as RevenueRequest)
+    expect(q.totalGold).toBe(200)
+    expect(q.room.anchorUid).toBe(789)
+    expect(f.posts).toHaveLength(0)
+    expect((await f.service.confirm(q.id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].path).toEndWith('sendGoldMultiUser')
+    expect(f.posts[0].form).toMatchObject({ csrf: 'test-csrf', csrf_token: 'test-csrf', gift_id: 10,
+      gift_num: 2, price: 100, uid: 123, ruid: 789, biz_id: 456, coin_type: 'gold' })
+  })
+
+  test('SC uses the server tier ID, integer gold amount, exact text and no extra image charge', async () => {
+    const f = fixture()
+    const q = await f.service.prepare(f.sc)
+    expect(q.totalGold).toBe(30_000)
+    // The server decides whether an offline room accepts SC; there is no client-side live gate.
+    expect(q.room.liveStatus).toBe(0)
+    await f.service.confirm(q.id)
+    expect(f.posts[0].form).toMatchObject({ context_id: 456, context_type: 1, ruid: 789, goods_id: 12, goods_num: 1, pay_gold: 30_000 })
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toEqual({ msg: '测试留言', level: 1, biz_id: 40, trans_key: '', sc_image_id: 0 })
+  })
+
+  test('bag gifts consume inventory and cost zero even when the wallet is empty', async () => {
+    const f = fixture(); f.balance(0)
+    const q = await f.service.prepare({ source: 'bag', roomId: 456, giftId: 20, bagId: 30, quantity: 3 })
+    expect(q.totalGold).toBe(0)
+    await f.service.confirm(q.id)
+    expect(f.posts[0].path).toEndWith('sendBagMultiUser')
+    expect(f.posts[0].form).toMatchObject({ bag_id: 30, gift_num: 3, coin_type: 'silver', price: 0 })
+  })
+
+  test('rejects insufficient balance at review and again before payment', async () => {
+    const f = fixture(); f.balance(100)
+    await expect(f.service.prepare(f.gift)).rejects.toThrow('余额不足')
+    f.balance(1000)
+    const q = await f.service.prepare(f.gift)
+    f.balance(0)
+    await expect(f.service.confirm(q.id)).rejects.toThrow('余额不足')
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('validates inventory, quantities, unknown IDs, content and safe integer amounts', async () => {
+    const f = fixture()
+    for (const quantity of [0, -1, 1.5, 100, Number.MAX_SAFE_INTEGER]) {
+      await expect(f.service.prepare({ ...f.gift, quantity } as RevenueRequest)).rejects.toThrow()
+    }
+    await expect(f.service.prepare({ source: 'bag', roomId: 456, giftId: 20, bagId: 30, quantity: 4 })).rejects.toThrow()
+    await expect(f.service.prepare({ ...f.sc, text: ' ' } as RevenueRequest)).rejects.toThrow()
+    await expect(f.service.prepare({ ...f.sc, text: '字'.repeat(21) } as RevenueRequest)).rejects.toThrow('过长')
+    await expect(f.service.prepare({ ...f.sc, tierId: 999 } as RevenueRequest)).rejects.toThrow('档位')
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('a quote is single use, including on failure; cancel discards it', async () => {
+    const f = fixture()
+    const q = await f.service.prepare(f.gift)
+    await f.service.confirm(q.id)
+    await expect(f.service.confirm(q.id)).rejects.toThrow()
+    const q2 = await f.service.prepare(f.gift)
+    f.service.cancel(q2.id)
+    await expect(f.service.confirm(q2.id)).rejects.toThrow()
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('expired, logged-out and account-switched confirmations never send', async () => {
+    for (const change of ['expiry', 'logout', 'account'] as const) {
+      const f = fixture(); const q = await f.service.prepare(f.gift)
+      if (change === 'expiry') f.time(q.expiresAt)
+      else f.account(change === 'logout' ? 0 : 321)
+      await expect(f.service.confirm(q.id)).rejects.toThrow()
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+
+  test('changed price or recipient requires a new confirmation', async () => {
+    for (const change of ['price', 'recipient'] as const) {
+      const f = fixture(); const q = await f.service.prepare(f.gift)
+      if (change === 'price') f.gifts([{ id: 10, name: '测试礼物', unitGold: 200, maxQuantity: 99, coinType: 'gold' }])
+      else f.room.anchorUid = 999
+      await expect(f.service.confirm(q.id)).rejects.toThrow('变化')
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+
+  test('concurrent confirmations across rooms are serialized and never duplicate a POST', async () => {
+    const f = fixture(); let release!: () => void
+    f.hold(new Promise<void>((resolve) => { release = resolve }))
+    const q = await f.service.prepare(f.gift)
+    const first = f.service.confirm(q.id)
+    await expect(f.service.confirm(q.id)).rejects.toThrow('正在处理')
+    await expect(f.service.prepare(f.sc)).rejects.toThrow('正在处理')
+    release(); await first
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('timeout gives an unknown result and is never retried', async () => {
+    const f = fixture(); f.failPost()
+    const q = await f.service.prepare(f.sc)
+    expect((await f.service.confirm(q.id)).state).toBe('unknown')
+    await expect(f.service.confirm(q.id)).rejects.toThrow()
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('reset, room closure and expiry while signing invalidate the send', async () => {
+    for (const action of ['reset', 'close', 'expiry'] as const) {
+      const f = fixture(); let release!: () => void, reached!: () => void
+      const reachedPost = new Promise<void>((resolve) => { reached = resolve })
+      const hold = new Promise<void>((resolve) => { release = resolve })
+      const post = f.api.post
+      f.api.post = async (...args) => { reached(); await hold; return post(...args) }
+      const q = await f.service.prepare(f.gift)
+      const sending = f.service.confirm(q.id)
+      await reachedPost
+      if (action === 'reset') f.service.reset()
+      else if (action === 'close') f.service.leave(456)
+      else f.time(q.expiresAt)
+      release(); await expect(sending).rejects.toThrow('失效')
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+})
+
+describe('Bilibili revenue response contracts', () => {
+  test('wallet requires an explicit integer balance; missing never means zero', () => {
+    expect(parseWallet({ gold: '30000' })).toEqual({ gold: 30000 })
+    expect(parseWallet({ gold: 0 })).toEqual({ gold: 0 })
+    for (const gold of [undefined, null, -1, 1.5, ' ', 'oops']) expect(() => parseWallet({ gold })).toThrow()
+    expect(() => integer(Number.MAX_SAFE_INTEGER + 1, '金额')).toThrow()
+  })
+
+  test('regular gift catalog joins room availability with base prices and locks special flows', () => {
+    const base = { id: 10, name: '礼物', price: 100, coin_type: 'gold', goods_id: 15, draw: 0, has_imaged_gift: 0, max_send_limit: 99 }
+    const value = { gift_config: { base_config: { list: [base, { ...base, id: 11, draw: 1 }, { ...base, id: 12, goods_id: 7 }] }, room_config: [] },
+      gift_data: { room_gift_list: { gold_list: [10, 11, 12].map((id) => ({ gift_id: id, special: { is_use: 1, special_type: 0 } })) } } }
+    const { gifts, tabs } = parseGiftCatalog(value)
+    expect(tabs).toEqual([{ id: 'gift', name: '礼物', giftIds: [10, 11, 12] }])
+    expect(gifts[0]).toMatchObject({ id: 10, unitGold: 100, maxQuantity: 99 })
+    expect(gifts[0].disabledReason).toBeUndefined()
+    expect(gifts[1].disabledReason).toContain('抽奖')
+    expect(gifts[2].disabledReason).toContain('大航海')
+  })
+
+  test('gift panel mirrors the web tabs and keeps image-effect gifts sendable', () => {
+    const gift = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ id, name: `礼物${id}`, price: 100 * id, coin_type: 'gold', goods_id: 15, draw: 0, has_imaged_gift: 0, max_send_limit: 5000, ...extra })
+    const entry = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ gift_id: id, gift_scene: { pay_type: 'send_gift', scene: 'default_gift' }, special: { is_use: 1, special_type: 0, tips: '' }, ...extra })
+    const value = {
+      gift_config: { base_config: { list: [
+        gift(1, { has_imaged_gift: 1, web_light: { corner_mark: '秋日' } }), gift(2, { goods_id: 167 }), gift(3), gift(4),
+        gift(5, { goods_id: 7, desc: '开通1个月舰长' }), gift(6), gift(7), gift(8, { price: 0 }), gift(9),
+      ] }, room_config: [] },
+      gift_data: {
+        room_gift_list: { gold_list: [
+          entry(1), entry(2), entry(3, { special: { is_use: 1, special_type: 3 } }),
+          entry(4, { gift_scene: { pay_type: 'interactive_pay', scene: 'traffic_gift' } }), entry(8, { special: { is_use: 1, special_type: 4 } }),
+          entry(9, { special: { is_use: 0, special_type: 0, tips: '金风雅会活动限定礼物' } }),
+        ] },
+        tab_list: [
+          { tab_id: 9, tab_name: '粉丝团', list: [entry(6), entry(3),
+            entry(7, { gift_tag: [2004], special: { is_use: 0, special_type: 0, tips: '收集亲密度，解锁赠送权益' } })] },
+          { tab_id: 2, tab_name: '航海', list: [entry(5, { gift_scene: { pay_type: 'interactive_pay', scene: 'guard_gift' } }), entry(99)] },
+        ],
+      },
+    }
+    const { gifts, tabs } = parseGiftCatalog(value)
+    const byId = new Map(gifts.map((g) => [g.id, g]))
+    expect(tabs).toEqual([
+      { id: 'gift', name: '礼物', giftIds: [1, 2, 3, 4, 8, 9] },
+      { id: 'tab-9', name: '粉丝团', giftIds: [6, 3, 7] },
+      { id: 'tab-2', name: '航海', giftIds: [5] },
+    ])
+    expect(gifts).toHaveLength(9)
+    // has_imaged_gift only drives display effects on the web; blind boxes (goods 167) still use sendGoldMultiUser.
+    expect(byId.get(1)).toMatchObject({ unitGold: 100, corner: '秋日', maxQuantity: 5000 })
+    expect(byId.get(1)!.disabledReason).toBeUndefined()
+    expect(byId.get(2)!.disabledReason).toBeUndefined()
+    expect(byId.get(6)!.disabledReason).toBeUndefined()
+    // special_type 3 (粉丝团灯牌) is a normal send on the web; the notice survives the merge with the 粉丝团 page.
+    expect(byId.get(3)!.disabledReason).toBeUndefined()
+    expect(byId.get(3)!.notice).toContain('粉丝团')
+    expect(byId.get(4)!.disabledReason).toContain('独立购买')
+    expect(byId.get(5)).toMatchObject({ guardDescription: '开通1个月舰长', maxQuantity: 1 })
+    expect(byId.get(5)!.disabledReason).toContain('大航海')
+    // The web click handler itself only enforces the lock for 亲密之旅 (gift_tag 2004)…
+    expect(byId.get(7)!.disabledReason).toBe('收集亲密度，解锁赠送权益')
+    // …other locks are sendable with Bilibili's tip as a warning; the server decides.
+    expect(byId.get(9)!.disabledReason).toBeUndefined()
+    expect(byId.get(9)!.warning).toBe('金风雅会活动限定礼物')
+    expect(byId.get(8)!.disabledReason).toContain('红包')
+  })
+
+  test('gift warnings and notices reach the confirmation quote', async () => {
+    const f = fixture()
+    f.gifts([{ id: 10, name: '九秋飞仙', unitGold: 100, maxQuantity: 99, coinType: 'gold', warning: '活动限定礼物', notice: '送出后会加入该主播的粉丝团' }])
+    const quote = await f.service.prepare(f.gift)
+    expect(quote.notices).toEqual([expect.stringContaining('活动限定礼物'), '送出后会加入该主播的粉丝团'])
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('bag filters expired, locked, other-room and non-gift entries and retains coin type', () => {
+    const base = { type: 1, gift_id: 10, gift_name: '背包礼物', gift_num: 9, max_send_limit: 2, bag_id: 1, expire_at: 0 }
+    const value = { gift_config: [{ id: 10, coin_type: 'gold', price: 200 }], list: [base,
+      { ...base, bag_id: 2, expire_at: 1 }, { ...base, bag_id: 3, is_locked: 1 },
+      { ...base, bag_id: 4, bind_roomid: 999 }, { ...base, type: 2 }] }
+    expect(parseBag(value, 456, 2000)).toEqual([expect.objectContaining({ id: 10, bagId: 1, unitGold: 0, sendPrice: 200, maxQuantity: 2, coinType: 'gold' })])
+  })
+
+  test('SC uses dynamic config limits and blocks unavailable currencies or banned users', () => {
+    const config = { rate: 1000, price_configs: [{ id: 40, price: 30, level: 1, limit: 20, second: 60 }] }
+    expect(parseSuperChatConfig(config)[0]).toMatchObject({ id: 40, maxLength: 20, price: 30 })
+    expect(() => parseSuperChatConfig({ ...config, rate: 100 })).toThrow()
+    expect(() => parseSuperChatConfig({ ...config, user_ban_info: { limited: true } })).toThrow()
+  })
+
+  test('SC level of 0 or missing is accepted and passed through like the official page', () => {
+    const tiers = parseSuperChatConfig({ rate: 1000, price_configs: [
+      { id: 41, price: 50, level: 0, limit: 40, second: 120 },
+      { id: 40, price: 30, limit: 20, second: 60 },
+    ] })
+    expect(tiers.map((t) => [t.id, t.level])).toEqual([[40, undefined], [41, 0]])
+    expect(() => parseSuperChatConfig({ rate: 1000, price_configs: [{ id: 40, price: 30, level: 'x', limit: 20, second: 60 }] }))
+      .toThrow('¥30 档位的 SC 等级字段异常："x"')
+  })
+
+  test('SC biz_extra omits a missing level instead of inventing one', async () => {
+    const f = fixture()
+    f.tiers([{ id: 40, price: 30, maxLength: 20, seconds: 60 }])
+    const quote = await f.service.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '测试留言' })
+    await f.service.confirm(quote.id)
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toEqual({ msg: '测试留言', biz_id: 40, trans_key: '', sc_image_id: 0 })
+  })
+
+  test('numeric and string order statuses distinguish accepted, pending, failed and unknown', () => {
+    for (const status of [5, 'DISPATCH_SUCCESS']) expect(parseReceipt('superchat', { code: 0, message: '', data: { status } }).state).toBe('accepted')
+    for (const status of [2, 4, 'WAITING_DISPATCH', 'DISPATCH_PENDING']) expect(parseReceipt('superchat', { code: 0, message: '', data: { status } }).state).toBe('pending')
+    expect(parseReceipt('superchat', { code: 0, message: '', data: { status: 12 } }).state).toBe('failed')
+    expect(parseReceipt('superchat', { code: 0, message: '', data: { status: 999 } }).state).toBe('unknown')
+    expect(parseReceipt('superchat', { code: 1300012, message: '', data: null }).message).toContain('余额不足')
+  })
+
+  test('currency formatting preserves thousandths and typed amounts compare as integers', () => {
+    expect(yuan(1)).toBe('0.001')
+    expect(yuan(198000)).toBe('198')
+    expect(amountMatches('198.00', 198000)).toBe(true)
+    for (const text of ['', '198x', '1e2', '100.0001', '99.99']) expect(amountMatches(text, 100000)).toBe(false)
+  })
+})
+
+test('high value payment requires a typed amount in the main process', async () => {
+  for (const amount of ['', '1', '100']) {
+    const f = fixture()
+    f.tiers([{ id: 40, price: 100, level: 2, maxLength: 50, seconds: 120 }])
+    const q = await f.service.prepare(f.sc)
+    expect(q.requiresAmountInput).toBe(true)
+    if (amount === '100') { await f.service.confirm(q.id, amount); expect(f.posts).toHaveLength(1) }
+    else { await expect(f.service.confirm(q.id, amount)).rejects.toThrow('金额'); expect(f.posts).toHaveLength(0) }
+  }
+})
+
+test('session spending separates confirmed charges from unknown outcomes and refreshes balances', async () => {
+  const f = fixture()
+  const first = await f.service.prepare(f.gift)
+  const receipt = await f.service.confirm(first.id)
+  expect(receipt.sessionSpentGold).toBe(200)
+  expect(receipt.wallet?.gold).toBe(100000)
+  f.failPost()
+  const second = await f.service.prepare(f.gift)
+  const unknown = await f.service.confirm(second.id)
+  expect(unknown.sessionSpentGold).toBe(200)
+  expect(unknown.unsettledGold).toBe(200)
+  const third = await f.service.prepare(f.gift)
+  expect(third.sessionSpentGold).toBe(200)
+  expect(third.unsettledGold).toBe(200)
+})
+
+test('refresh failure does not change an accepted payment into a payment failure', async () => {
+  const f = fixture()
+  const original = f.api.post
+  f.api.post = async (...args) => {
+    const result = await original(...args)
+    f.api.wallet = async () => { throw new Error('offline') }
+    return result
+  }
+  const q = await f.service.prepare(f.gift)
+  const receipt = await f.service.confirm(q.id)
+  expect(receipt.state).toBe('accepted')
+  expect(receipt.refreshWarning).toContain('刷新失败')
+  expect(f.posts).toHaveLength(1)
+})
+
+test('inventory changes and disabled guard purchases are rejected by the main process', async () => {
+  const f = fixture()
+  const q = await f.service.prepare({ source: 'bag', roomId: 456, giftId: 20, bagId: 30, quantity: 3 })
+  f.api.bag = async () => []
+  await expect(f.service.confirm(q.id)).rejects.toThrow('不可用')
+  f.gifts([{ id: 10, name: '舰长一号', unitGold: 198000, maxQuantity: 1, coinType: 'gold', disabledReason: '大航海独立购买' }])
+  await expect(f.service.prepare({ source: 'gold', roomId: 456, giftId: 10, quantity: 1 })).rejects.toThrow('大航海')
+  expect(f.posts).toHaveLength(0)
+})
+
+test('bag gifts refresh their remaining inventory after submission', async () => {
+  const f = fixture()
+  const post = f.api.post
+  f.api.post = async (...args) => { const result = await post(...args); f.api.bag = async () => []; return result }
+  const q = await f.service.prepare({ source: 'bag', roomId: 456, giftId: 20, bagId: 30, quantity: 3 })
+  const receipt = await f.service.confirm(q.id)
+  expect(receipt.bagRemaining).toBe(0)
+  expect(receipt.sessionSpentGold).toBe(0)
+})

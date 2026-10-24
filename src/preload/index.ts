@@ -29,6 +29,12 @@ const api: BiliApi = {
     onEvents: (listener) => subscribe<RoomEventBatch[]>(IPC.roomEvents, listener),
     onStatus: (listener) => subscribe<RoomStatus>(IPC.roomStatus, listener),
   },
+  revenue: {
+    catalog: (roomId, source) => invoke(IPC.revenueCatalog, roomId, source),
+    prepare: (request) => invoke(IPC.revenuePrepare, request),
+    confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
+    cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

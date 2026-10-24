@@ -5,7 +5,7 @@ import { signWbi } from './wbi'
 const LIVE_API = 'https://api.live.bilibili.com'
 
 interface InfoByRoom {
-  room_info: { room_id: number; short_id: number; uid: number; title: string; live_status: LiveStatus }
+  room_info: { room_id: number; short_id: number; uid: number; title: string; live_status: LiveStatus; area_id?: number; parent_area_id?: number }
   anchor_info?: { base_info?: { uname?: string } }
 }
 
@@ -48,6 +48,8 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
       anchorName: data.anchor_info?.base_info?.uname ?? '',
       title: room.title,
       liveStatus: room.live_status,
+      areaId: room.area_id,
+      parentAreaId: room.parent_area_id,
     }
   } catch (err) {
     // room_init is older and carries less, but is rarely risk-controlled.

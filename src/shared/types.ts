@@ -29,6 +29,8 @@ export interface RoomInfo {
   anchorName: string
   title: string
   liveStatus: LiveStatus
+  areaId?: number
+  parentAreaId?: number
 }
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'closed'
@@ -127,6 +129,103 @@ export interface SendDanmakuResult {
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
+export type RevenueSource = 'gold' | 'bag' | 'superchat'
+
+/** All money stays in integer gold seeds: 100 = 1 battery, 1000 = 1 CNY. */
+export interface WalletInfo {
+  gold: number
+}
+
+export interface GiftOption {
+  id: number
+  name: string
+  image?: string
+  unitGold: number
+  /** Server gift price for bag requests; consuming a bag still costs zero gold. */
+  sendPrice?: number
+  maxQuantity: number
+  coinType: 'gold' | 'silver'
+  bagId?: number
+  expiresAt?: number
+  availableQuantity?: number
+  presets?: number[]
+  disabledReason?: string
+  guardDescription?: string
+  /** Corner badge from the web panel, e.g. 秋日 / 舰长 / Lv.10. */
+  corner?: string
+  /** Sendable, but Bilibili shows it locked (special.is_use=0); the server decides, like on the web. */
+  warning?: string
+  /** Side effect worth knowing before paying, e.g. 粉丝团灯牌 joins the fan club. */
+  notice?: string
+}
+
+/** One page of the web gift panel (礼物 / 粉丝团 / 航海 …), in server order. */
+export interface GiftTab {
+  id: string
+  name: string
+  giftIds: number[]
+}
+
+export interface GiftPanel {
+  /** Deduplicated by gift ID; a gift restricted on any page is restricted everywhere. */
+  gifts: GiftOption[]
+  tabs: GiftTab[]
+}
+
+export interface SuperChatTier {
+  id: number
+  price: number
+  /** Passed through to biz_extra like the official page; may be 0 or missing. */
+  level?: number
+  maxLength: number
+  seconds: number
+}
+
+export interface RevenueCatalog {
+  room: RoomInfo
+  source: RevenueSource
+  wallet: WalletInfo
+  gifts: GiftOption[]
+  /** Only for source 'gold'; empty otherwise. */
+  tabs: GiftTab[]
+  tiers: SuperChatTier[]
+}
+
+export type RevenueRequest =
+  | { source: 'gold' | 'bag'; roomId: number; giftId: number; quantity: number; bagId?: number }
+  | { source: 'superchat'; roomId: number; tierId: number; text: string }
+
+export interface RevenueQuote {
+  id: string
+  expiresAt: number
+  uid: number
+  room: RoomInfo
+  source: RevenueSource
+  description: string
+  quantity: number
+  totalGold: number
+  unitGold: number
+  bagRemaining?: number
+  requiresAmountInput: boolean
+  sessionSpentGold: number
+  unsettledGold: number
+  wallet: WalletInfo
+  text?: string
+  /** Gift warnings/notices to show on the confirmation page. */
+  notices?: string[]
+}
+
+export interface RevenueReceipt {
+  state: 'accepted' | 'pending' | 'failed' | 'unknown'
+  message: string
+  orderId?: string
+  wallet?: WalletInfo
+  bagRemaining?: number
+  refreshWarning?: string
+  sessionSpentGold?: number
+  unsettledGold?: number
+}
+
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
   auth: {
@@ -142,5 +241,11 @@ export interface BiliApi {
     sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void
     onStatus(listener: (status: RoomStatus) => void): () => void
+  }
+  revenue: {
+    catalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog>
+    prepare(request: RevenueRequest): Promise<RevenueQuote>
+    confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
+    cancel(quoteId: string): Promise<void>
   }
 }

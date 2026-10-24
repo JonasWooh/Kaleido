@@ -1,6 +1,7 @@
-import type { ChatEvent, ConnState } from '@shared/types'
+import type { ChatEvent, ConnState, RevenueSource } from '@shared/types'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DanmakuInput } from './DanmakuInput'
+import { RevenueDialog } from './RevenueDialog'
 import type { RoomView } from './useRooms'
 
 const GUARD_NAMES: Record<number, string> = { 1: '总督', 2: '提督', 3: '舰长' }
@@ -103,6 +104,8 @@ export function RoomColumn({ room, selfUid, onClose }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const [stuck, setStuck] = useState(true)
   const [hideFreeGifts, setHideFreeGifts] = useState(true)
+  const [revenueSource, setRevenueSource] = useState<RevenueSource>()
+  useEffect(() => setRevenueSource(undefined), [selfUid])
 
   const visible = hideFreeGifts ? events.filter((e) => e.kind !== 'gift' || e.coinType === 'gold') : events
 
@@ -177,6 +180,11 @@ export function RoomColumn({ room, selfUid, onClose }: Props) {
       )}
 
       <DanmakuInput roomId={info.roomId} loggedIn={selfUid !== 0} />
+      <div className="revenue-actions">
+        <button type="button" disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onClick={() => setRevenueSource('gold')}>赠送礼物</button>
+        <button type="button" disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onClick={() => setRevenueSource('superchat')}>发送 SC</button>
+      </div>
+      {revenueSource && selfUid !== 0 && <RevenueDialog key={selfUid} room={info} uid={selfUid} initialSource={revenueSource} onClose={() => setRevenueSource(undefined)} />}
     </section>
   )
 }

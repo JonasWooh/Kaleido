@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto'
+import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
+import { integer, parseReceipt, type RevenueGateway } from './revenue-api'
+import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
+
+interface Session { uid: number; csrf: string }
+interface Prepared {
+  quote: RevenueQuote
+  request: RevenueRequest
+  path: string
+  form: Record<string, string | number>
+}
+
+export class RevenueService {
+  private readonly quotes = new Map<string, Prepared>()
+  private busy = false
+  private generation = 0
+  private spentGold = 0
+  private unsettledGold = 0
+
+  constructor(
+    private readonly api: RevenueGateway,
+    private readonly session: () => Promise<Session>,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  reset(): void { this.generation++; this.quotes.clear() }
+
+  leave(roomId: number): void {
+    for (const [id, value] of this.quotes) if (value.quote.room.roomId === roomId) this.quotes.delete(id)
+    this.generation++
+  }
+
+  async catalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog> {
+    integer(roomId, '房间号', 1)
+    if (!['gold', 'bag', 'superchat'].includes(source)) throw new Error('无效的赠送类型')
+    await this.session()
+    const room = await this.api.room(roomId)
+    integer(room.anchorUid, '主播 UID', 1)
+    const [wallet, panel, tiers] = await Promise.all([
+      this.api.wallet(room),
+      source === 'gold' ? this.api.gifts(room)
+        : source === 'bag' ? this.api.bag(room).then((gifts) => ({ gifts, tabs: [] }))
+        : Promise.resolve({ gifts: [], tabs: [] }),
+      source === 'superchat' ? this.api.tiers(room) : Promise.resolve([]),
+    ])
+    integer(wallet.gold, '余额')
+    return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers }
+  }
+
+  async prepare(input: RevenueRequest): Promise<RevenueQuote> {
+    if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
+    const generation = this.generation
+    const session = await this.session()
+    // Copy only the supported request fields; never accept a price or recipient UID from the renderer.
+    const request = this.validate(input)
+    const prepared = await this.build(request, session)
+    const current = await this.session()
+    if (generation !== this.generation || current.uid !== session.uid) throw new Error('账号或房间状态已变化，请重新确认')
+    for (const [id, value] of this.quotes) {
+      if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
+    }
+    this.quotes.set(prepared.quote.id, prepared)
+    return prepared.quote
+  }
+
+  cancel(id: string): void { this.quotes.delete(id) }
+
+  async confirm(id: string, amountText = ''): Promise<RevenueReceipt> {
+    if (this.busy) throw new Error('有一笔赠送正在处理，请勿重复点击')
+    const prepared = this.quotes.get(id)
+    if (!prepared) throw new Error('确认已失效或已使用，请重新核对赠送信息')
+    this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
+    if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
+    if (prepared.quote.requiresAmountInput && (typeof amountText !== 'string' || !amountMatches(amountText, prepared.quote.totalGold))) {
+      throw new Error('请输入本次人民币合计金额以确认大额支付')
+    }
+    this.busy = true
+    const generation = this.generation
+    try {
+      const session = await this.session()
+      if (session.uid !== prepared.quote.uid) throw new Error('登录账号已变化，请重新确认')
+      const fresh = await this.build(prepared.request, session)
+      if (fresh.quote.totalGold !== prepared.quote.totalGold || fresh.quote.description !== prepared.quote.description ||
+        fresh.quote.room.anchorUid !== prepared.quote.room.anchorUid || JSON.stringify(fresh.form) !== JSON.stringify(prepared.form)) {
+        throw new Error('礼物、价格或收件主播发生变化，请重新确认')
+      }
+      const current = await this.session()
+      if (generation !== this.generation || current.uid !== session.uid || current.csrf !== session.csrf) {
+        throw new Error('登录或房间状态已变化，请重新确认')
+      }
+      if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
+      let submitted = false
+      let receipt: RevenueReceipt
+      try {
+        // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
+        receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
+          if (generation !== this.generation || prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          submitted = true
+        }))
+      } catch (err) {
+        if (!submitted) throw err
+        receipt = { state: 'unknown', message: '赠送请求已发出，但结果无法确认。请先到 B 站查看余额和订单记录，勿重复赠送或付款' }
+      }
+      if (receipt.state === 'accepted' || receipt.state === 'pending') this.spentGold += fresh.quote.totalGold
+      else if (receipt.state === 'unknown') this.unsettledGold += fresh.quote.totalGold
+      receipt.sessionSpentGold = this.spentGold
+      receipt.unsettledGold = this.unsettledGold
+      // Refresh only reads. Failure here must never turn a successful payment into a retryable failure.
+      try {
+        if (generation === this.generation) {
+          receipt.wallet = await this.api.wallet(fresh.quote.room)
+          if (prepared.request.source === 'bag') {
+            const bagId = prepared.request.bagId
+            const bags = await this.api.bag(fresh.quote.room)
+            const remaining = bags.find((g) => g.bagId === bagId)
+            receipt.bagRemaining = remaining?.availableQuantity ?? remaining?.maxQuantity ?? 0
+          }
+        }
+      } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
+      return receipt
+    } finally { this.busy = false }
+  }
+
+  private validate(input: RevenueRequest): RevenueRequest {
+    if (!input || typeof input !== 'object') throw new Error('无效的赠送请求')
+    const roomId = integer(input.roomId, '房间号', 1)
+    if (input.source === 'superchat') {
+      if (typeof input.text !== 'string' || !input.text.trim()) throw new Error('SC 内容不能为空')
+      return { source: input.source, roomId, tierId: integer(input.tierId, 'SC 档位', 1), text: input.text.trim() }
+    }
+    if (input.source !== 'gold' && input.source !== 'bag') throw new Error('无效的赠送类型')
+    return { source: input.source, roomId, giftId: integer(input.giftId, '礼物 ID', 1),
+      quantity: integer(input.quantity, '礼物数量', 1),
+      bagId: input.source === 'bag' ? integer(input.bagId, '背包 ID', 1) : undefined }
+  }
+
+  private async build(request: RevenueRequest, session: Session): Promise<Prepared> {
+    const catalog = await this.catalog(request.roomId, request.source)
+    const { room, wallet } = catalog
+    let totalGold: number, unitGold: number, description: string, quantity: number, path: string
+    let bagRemaining: number | undefined
+    const notices: string[] = []
+    const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
+    let form: Record<string, string | number>
+    if (request.source === 'superchat') {
+      const tier = catalog.tiers.find((t) => t.id === request.tierId)
+      if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
+      if (request.text.length > tier.maxLength) throw new Error(`SC 内容过长（${request.text.length}/${tier.maxLength}）`)
+      totalGold = integer(tier.price * 1000, 'SC 总价', 1)
+      unitGold = totalGold
+      description = `醒目留言 SC · ¥${tier.price}`
+      quantity = 1
+      path = '/xlive/revenue/v1/order/createOrder'
+      form = { ...common, context_id: room.roomId, context_type: 1, ruid: room.anchorUid, goods_id: 12,
+        goods_num: 1, pay_gold: totalGold, parent_area_id: room.parentAreaId ?? 0, area_id: room.areaId ?? 0,
+        biz_extra: JSON.stringify({ msg: request.text, level: tier.level, biz_id: tier.id, trans_key: '', sc_image_id: 0 }) }
+    } else {
+      const gift = catalog.gifts.find((g) => g.id === request.giftId && g.bagId === request.bagId)
+      if (!gift) throw new Error('礼物已不可用，请刷新礼物列表')
+      if (gift.disabledReason) throw new Error(gift.disabledReason)
+      if (request.quantity > gift.maxQuantity) throw new Error(`礼物数量超过上限（${gift.maxQuantity}）`)
+      if (gift.warning) notices.push(`B 站提示：${gift.warning}。能否赠送由 B 站服务器决定，被拒绝时不会扣费。`)
+      if (gift.notice) notices.push(gift.notice)
+      totalGold = request.source === 'bag' ? 0 : integer(gift.unitGold * request.quantity, '礼物总价', 1)
+      unitGold = gift.unitGold
+      bagRemaining = gift.availableQuantity ?? gift.maxQuantity
+      description = gift.name
+      quantity = request.quantity
+      path = request.source === 'bag' ? '/xlive/revenue/v2/gift/sendBagMultiUser' : '/xlive/revenue/v2/gift/sendGoldMultiUser'
+      form = { ...common, uid: session.uid, gift_id: gift.id, ruid: room.anchorUid, send_ruid: 0,
+        gift_num: quantity, coin_type: gift.coinType, bag_id: gift.bagId ?? 0, biz_code: 'Live', biz_id: room.roomId,
+        price: gift.sendPrice ?? gift.unitGold, receive_users: JSON.stringify([{ uid: room.anchorUid }]),
+        storm_beat_id: 0, metadata: '', statistics: JSON.stringify({ platform: 'pc', pc_client: 'pcWeb', appId: 100 }),
+        live_statistics: JSON.stringify({ pc_client: 'pcWeb', jumpfrom: '-99998', room_category: '-99998' }) }
+    }
+    if (wallet.gold < totalGold) throw new Error('电池余额不足，请先在 B 站充值后刷新')
+    return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
+      uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
+      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
+      text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }
+  }
+}

@@ -9,4 +9,8 @@ export const IPC = {
   roomSendDanmaku: 'room:send-danmaku',
   roomEvents: 'room:events',
   roomStatus: 'room:status',
+  revenueCatalog: 'revenue:catalog',
+  revenuePrepare: 'revenue:prepare',
+  revenueConfirm: 'revenue:confirm',
+  revenueCancel: 'revenue:cancel',
 } as const

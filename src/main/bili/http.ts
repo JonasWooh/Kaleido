@@ -7,6 +7,7 @@ export interface BiliResponse<T> {
   code: number
   message: string
   data: T
+  msg?: string
 }
 
 export class BiliApiError extends Error {
@@ -23,6 +24,7 @@ export interface RequestOptions {
   /** Sent as application/x-www-form-urlencoded. */
   form?: Record<string, string | number>
   referer?: string
+  timeoutMs?: number
 }
 
 let jar: CookieJar | undefined
@@ -49,7 +51,10 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
     body = new URLSearchParams(Object.entries(options.form).map(([k, v]) => [k, String(v)])).toString()
   }
 
-  const res = await fetch(url, { method: options.method ?? (body ? 'POST' : 'GET'), headers, body })
+  const res = await fetch(url, {
+    method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
+    signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+  })
   if (jar.applySetCookie(res.headers.getSetCookie())) void jar.save()
   if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
   return (await res.json()) as BiliResponse<T>

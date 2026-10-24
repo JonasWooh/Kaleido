@@ -1,0 +1,228 @@
+import type { GiftOption, GiftPanel, GiftTab, RevenueReceipt, RoomInfo, SuperChatTier, WalletInfo } from '@shared/types'
+import { biliData, biliRequest, type BiliResponse } from './http'
+import { resolveRoom } from './room'
+import { signWbi } from './wbi'
+
+const API = 'https://api.live.bilibili.com'
+type ObjectData = Record<string, unknown>
+
+function object(value: unknown): ObjectData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('B 站接口数据格式变化，请稍后重试')
+  return value as ObjectData
+}
+
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error('B 站列表格式变化，请稍后重试')
+  return value
+}
+
+export function integer(value: unknown, label: string, minimum = 0): number {
+  if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) throw new Error(`${label}无效`)
+  const number = Number(value)
+  if (!Number.isSafeInteger(number) || number < minimum) throw new Error(`${label}无效`)
+  return number
+}
+
+export function parseWallet(value: unknown): WalletInfo {
+  return { gold: integer(object(value).gold, '余额') }
+}
+
+function image(value: unknown): string | undefined {
+  return typeof value === 'string' && /^(https?:)?\/\//.test(value)
+    ? value.replace(/^http:/, 'https:').replace(/^\/\//, 'https://') : undefined
+}
+
+/**
+ * Mirrors the web gift panel: `gold_list` is the 礼物 page and `tab_list` holds the other pages (粉丝团, 航海 …).
+ * Gifts that can't be sent through sendGoldMultiUser stay visible but carry a `disabledReason`.
+ * `has_imaged_gift` only affects display effects on the web, so it is not a reason to hide a gift.
+ *
+ * Lock rules follow the web click handler: a lock icon (`special.is_use=0`) alone does not stop sending — the
+ * server decides — except for 亲密之旅 (gift_tag 2004). The web send path diverts only special_type 4 (红包) and
+ * 10 (dedicated page); special_type 3 (粉丝团灯牌) is sent as a normal gift, which joins the fan club.
+ */
+export function parseGiftCatalog(value: unknown): GiftPanel {
+  const data = object(value)
+  const config = object(data.gift_config)
+  const giftData = object(data.gift_data)
+  const configs = [...list(object(config.base_config).list), ...list(config.room_config)]
+  const byId = new Map(configs.map((item) => { const gift = object(item); return [Number(gift.id), gift] }))
+  const sections = [
+    { id: 'gift', name: '礼物', entries: list(object(giftData.room_gift_list).gold_list) },
+    ...(Array.isArray(giftData.tab_list) ? giftData.tab_list : []).map((item) => {
+      const tab = object(item)
+      return { id: `tab-${tab.tab_id}`, name: String(tab.tab_name || '其他'), entries: Array.isArray(tab.list) ? tab.list : [] }
+    }),
+  ]
+  const gifts = new Map<number, GiftOption>()
+  const tabs = sections.map<GiftTab>((section) => {
+    const giftIds: number[] = []
+    for (const item of section.entries) {
+      const entry = object(item)
+      const gift = byId.get(Number(entry.gift_id))
+      if (!gift) continue
+      const option = panelGift(entry, gift)
+      const existing = gifts.get(option.id)
+      // The same gift can sit on several pages with different restrictions; the strictest one wins everywhere.
+      gifts.set(option.id, existing ? stricter(existing, option) : option)
+      if (!giftIds.includes(option.id)) giftIds.push(option.id)
+    }
+    return { id: section.id, name: section.name, giftIds }
+  }).filter((tab) => tab.giftIds.length > 0)
+  return { gifts: [...gifts.values()], tabs }
+}
+
+function panelGift(entry: ObjectData, gift: ObjectData): GiftOption {
+  const special = entry.special ? object(entry.special) : undefined
+  const scene = entry.gift_scene ? object(entry.gift_scene) : undefined
+  const corner = cornerMark(gift)
+  const common = { id: integer(gift.id, '礼物 ID', 1), name: String(gift.name), image: image(gift.img_basic),
+    coinType: 'gold' as const, ...(corner ? { corner } : {}) }
+  const unitGold = integer(gift.price, '礼物价格')
+  const locked = (disabledReason: string): GiftOption =>
+    ({ ...common, unitGold, maxQuantity: 1, disabledReason })
+
+  const showsLock = !!special && Number(special.is_use) !== 1
+  const tips = special && typeof special.tips === 'string' && special.tips.trim() ? special.tips.trim() : undefined
+  const specialType = special ? Number(special.special_type) : 0
+
+  if (scene?.scene === 'guard_gift' || [5, 6, 7].includes(Number(gift.goods_id))) {
+    return { ...locked('大航海需要独立购买流程，请在 B 站操作'), guardDescription: String(gift.desc || '此礼物会开通大航海') }
+  }
+  // interactive_pay goes through /xlive/revenue/v2/interactive_pay/send, which is not implemented.
+  if (scene && scene.pay_type !== 'send_gift') return locked(showsLock && tips ? `${tips}（需在 B 站购买）` : '此礼物需要独立购买流程，请在 B 站操作')
+  if (showsLock && tagList(entry.gift_tag).includes(GIFT_TAG_INTIMACY_JOURNEY)) return locked(tips ?? '收集亲密度后才能赠送')
+  if (specialType === 4) return locked('红包请在 B 站直播间发送')
+  if (specialType === 10) return locked('此礼物需在 B 站的专属页面操作')
+  if (gift.coin_type !== 'gold') return locked('暂不支持此类礼物')
+  if (Number(gift.draw) !== 0) return locked('抽奖类礼物暂不支持')
+  if (unitGold <= 0) return locked('此礼物无法直接赠送')
+  return { ...common, unitGold, maxQuantity: integer(gift.max_send_limit, '礼物数量上限', 1), presets: presets(gift.count_map),
+    ...(showsLock ? { warning: tips ?? 'B 站将此礼物标记为当前不可用' } : {}),
+    ...(specialType === 3 ? { notice: '送出后会加入该主播的粉丝团' } : {}) }
+}
+
+/** `GiftTagIntimacyJourney` in the web bundle; the only lock the web click handler enforces itself. */
+const GIFT_TAG_INTIMACY_JOURNEY = 2004
+
+function tagList(value: unknown): number[] {
+  return Array.isArray(value) ? value.map(Number).filter(Number.isFinite) : []
+}
+
+function stricter(a: GiftOption, b: GiftOption): GiftOption {
+  if (a.disabledReason) return a
+  if (b.disabledReason) return b
+  return { ...a, warning: a.warning ?? b.warning, notice: a.notice ?? b.notice }
+}
+
+function cornerMark(gift: ObjectData): string | undefined {
+  const light = gift.web_light && typeof gift.web_light === 'object' ? (gift.web_light as ObjectData).corner_mark : undefined
+  const text = typeof light === 'string' && light.trim() ? light : gift.corner_mark
+  return typeof text === 'string' && text.trim() ? text.trim() : undefined
+}
+
+export function parseBag(value: unknown, roomId: number, now = Date.now()): GiftOption[] {
+  const data = object(value)
+  const configs = new Map(list(data.gift_config).map((item) => { const gift = object(item); return [Number(gift.id), gift] }))
+  return list(data.list).flatMap((item) => {
+    const gift = object(item)
+    if (Number(gift.type) !== 1) return []
+    const config = configs.get(Number(gift.gift_id))
+    if (!config || (config.coin_type !== 'gold' && config.coin_type !== 'silver')) return []
+    const quantity = integer(gift.gift_num, '背包数量')
+    const expires = integer(gift.expire_at ?? 0, '礼物过期时间') * 1000
+    if (!quantity || (expires > 0 && expires <= now) || Number(gift.is_locked) === 1 ||
+      (Number(gift.bind_roomid) > 0 && Number(gift.bind_roomid) !== roomId)) return []
+    const limit = integer(gift.max_send_limit ?? 0, '背包赠送上限') || quantity
+    return [{ id: integer(gift.gift_id, '礼物 ID', 1), name: String(gift.gift_name),
+      image: image(config.img_basic), unitGold: 0, sendPrice: integer(config.price, '背包礼物原价'), maxQuantity: Math.min(quantity, limit),
+      coinType: config.coin_type,
+      bagId: integer(gift.bag_id, '背包 ID', 1), expiresAt: expires || undefined, availableQuantity: quantity, presets: presets(gift.count_map) }]
+  })
+}
+
+export function parseSuperChatConfig(value: unknown): SuperChatTier[] {
+  const data = object(value)
+  if (data.user_ban_info && object(data.user_ban_info).limited) {
+    throw new Error(String(object(data.user_ban_info).limited_tip || '账号暂时无法发送醒目留言'))
+  }
+  if (integer(data.rate, 'SC 兑换比例', 1) !== 1000) throw new Error('SC 兑换比例变化，暂不支持发送')
+  return list(data.price_configs).map((item) => {
+    const tier = object(item)
+    const price = integer(tier.price, 'SC 价格', 1)
+    // The official SC page forwards `level` into biz_extra verbatim; it can be 0 or absent, so only reject
+    // malformed values. It never affects the charged amount (pay_gold comes from `price`).
+    let level: number | undefined
+    if (tier.level != null) {
+      try { level = integer(tier.level, 'SC 等级') }
+      catch { throw new Error(`¥${price} 档位的 SC 等级字段异常：${JSON.stringify(tier.level)}`) }
+    }
+    return { id: integer(tier.id, 'SC 档位 ID', 1), price, level,
+      maxLength: integer(tier.limit, 'SC 字数限制', 1), seconds: integer(tier.second, 'SC 展示时长', 1) }
+  }).sort((a, b) => a.price - b.price)
+}
+
+export function parseReceipt(source: 'gold' | 'bag' | 'superchat', response: BiliResponse<unknown>): RevenueReceipt {
+  if (response.code !== 0) return { state: 'failed', message: response.code === 1300012
+    ? `电池余额不足：${response.message || response.msg || '未完成支付'} [${response.code}]`
+    : `${response.message || response.msg || '发送被拒绝'} [${response.code}]` }
+  if (source !== 'superchat') return { state: 'accepted', message: '礼物赠送请求已受理，请以直播间记录为准' }
+  const data = object(response.data)
+  const orderId = data.order_id == null ? undefined : String(data.order_id)
+  switch (String(data.status)) {
+    case '5': case 'DISPATCH_SUCCESS':
+      return { state: 'accepted', orderId, message: 'SC 订单已支付并派发，请以直播间记录为准' }
+    case '2': case '4': case 'WAITING_DISPATCH': case 'DISPATCH_PENDING':
+      return { state: 'pending', orderId, message: 'SC 订单已受理，正在等待派发或审核，请勿重复付款' }
+    case '12':
+      return { state: 'failed', orderId, message: 'SC 支付失败' }
+    default:
+      return { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查看订单记录，勿重复付款' }
+  }
+}
+
+export interface RevenueGateway {
+  room(roomId: number): Promise<RoomInfo>
+  wallet(room: RoomInfo): Promise<WalletInfo>
+  gifts(room: RoomInfo): Promise<GiftPanel>
+  bag(room: RoomInfo): Promise<GiftOption[]>
+  tiers(room: RoomInfo): Promise<SuperChatTier[]>
+  post(room: RoomInfo, path: string, form: Record<string, string | number>, beforeSend: () => void): Promise<BiliResponse<unknown>>
+}
+
+export const revenueGateway: RevenueGateway = {
+  room: (roomId) => resolveRoom(String(roomId)),
+  wallet: async (room) => parseWallet(await get('/xlive/revenue/v1/wallet/myWallet', room, {
+    need_bp: 1, need_metal: 1, bp_with_decimal: 0, ios_bp_afford_party: 0, platform: 'pc',
+  })),
+  gifts: async (room) => parseGiftCatalog(await get('/xlive/web-room/v1/giftPanel/roomGiftList', room, {
+    room_id: room.roomId, ruid: room.anchorUid, area_id: room.areaId ?? 0,
+    area_parent_id: room.parentAreaId ?? 0, platform: 'pc', source: 'live', build: 0,
+  })),
+  bag: async (room) => parseBag(await get('/xlive/web-room/v1/gift/bag_list', room, {
+    room_id: room.roomId, mobi_app: 'web', t: Date.now(),
+  }), room.roomId),
+  tiers: async (room) => parseSuperChatConfig(await get('/av/v1/SuperChat/config', room, {
+    room_id: room.roomId, ruid: room.anchorUid, parent_area_id: room.parentAreaId ?? 0, area_id: room.areaId ?? 0,
+  })),
+  post: async (room, path, form, beforeSend) => {
+    const { csrf, csrf_token, ...params } = form
+    const isGift = path.endsWith('/sendGoldMultiUser') || path.endsWith('/sendBagMultiUser')
+    const query = await signWbi({ ...(isGift ? params : {}), web_location: '444.8' })
+    beforeSend()
+    return biliRequest<unknown>(`${API}${path}?${query}`, {
+      form: isGift ? { csrf, csrf_token, visit_id: '' } : { ...form, visit_id: '' },
+      referer: `https://live.bilibili.com/${room.roomId}`, timeoutMs: 15_000,
+    })
+  },
+}
+
+function presets(value: unknown): number[] {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => Number(object(item).num)).filter((num) => Number.isSafeInteger(num) && num > 0)
+}
+
+async function get(path: string, room: RoomInfo, params: Record<string, string | number>): Promise<unknown> {
+  const query = await signWbi({ ...params, web_location: '444.8' })
+  return biliData<unknown>(`${API}${path}?${query}`, { referer: `https://live.bilibili.com/${room.roomId}`, timeoutMs: 15_000 })
+}
