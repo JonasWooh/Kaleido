@@ -1,4 +1,4 @@
-import type { ChatEvent, LiveStatus, Medal, RoomStatus } from '@shared/types'
+import type { ChatEvent, DanmakuBubble, InlineEmot, LiveStatus, Medal, MedalColors, RoomStatus, SuperChatEvent } from '@shared/types'
 
 export interface ParsedCommand {
   event?: ChatEvent
@@ -19,14 +19,90 @@ const system = (roomId: number, text: string): ChatEvent => ({
   text,
 })
 
+/** Only well-formed hex colors reach CSS. */
+export function cssColor(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const text = value.trim()
+    return /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(text) ? text : undefined
+  }
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffffff) {
+    return `#${value.toString(16).padStart(6, '0')}`
+  }
+  return undefined
+}
+
+const https = (url: unknown): string | undefined =>
+  typeof url === 'string' && /^(https?:)?\/\//.test(url) ? url.replace(/^(https?:)?\/\//, 'https://') : undefined
+
+const guardLevel = (value: unknown): number => {
+  const level = Number(value)
+  return level >= 1 && level <= 3 ? level : 0
+}
+
+/** UINFO medal (DANMU_MSG `info[0][15].user.medal`) with the v2 color set the web uses. */
+function uinfoMedal(raw: Raw): Medal | undefined {
+  if (!raw || typeof raw !== 'object' || !raw.name || !Number(raw.level)) return undefined
+  const start = cssColor(raw.v2_medal_color_start) ?? cssColor(raw.color_start)
+  const colors: MedalColors | undefined = start ? {
+    start,
+    end: cssColor(raw.v2_medal_color_end) ?? cssColor(raw.color_end) ?? start,
+    border: cssColor(raw.v2_medal_color_border) ?? cssColor(raw.color_border) ?? start,
+    level: cssColor(raw.v2_medal_color_level) ?? start,
+    text: cssColor(raw.v2_medal_color_text) ?? '#FFFFFF',
+  } : undefined
+  return { name: String(raw.name), level: Number(raw.level), lighted: Number(raw.is_light) === 1,
+    guardLevel: guardLevel(raw.guard_level), guardIcon: https(raw.guard_icon), colors }
+}
+
+/** Legacy medal arrays (DANMU_MSG `info[3]`) and FansMedalItem objects only carry integer colors. */
+function legacyMedal(name: unknown, level: unknown, start: unknown, border: unknown, end: unknown,
+  guard: unknown, lighted: unknown): Medal | undefined {
+  if (!name || !Number(level)) return undefined
+  const from = cssColor(start)
+  return { name: String(name), level: Number(level), lighted: Number(lighted) === 1, guardLevel: guardLevel(guard),
+    colors: from ? { start: from, end: cssColor(end) ?? from, border: cssColor(border) ?? from, level: from, text: '#FFFFFF' } : undefined }
+}
+
+const fansMedalItem = (raw: Raw): Medal | undefined => raw && typeof raw === 'object'
+  ? legacyMedal(raw.medal_name, raw.medal_level, raw.medal_color_start, raw.medal_color_border, raw.medal_color_end,
+    raw.guard_level, raw.is_lighted)
+  : undefined
+
+/** `info[0][15].extra` is a JSON string whose `emots` maps tokens like `[大哭]` to images. */
+function inlineEmots(extra: unknown, text: string): Record<string, InlineEmot> | undefined {
+  if (typeof extra !== 'string' || !extra.includes('emots')) return undefined
+  let parsed: Raw
+  try {
+    parsed = JSON.parse(extra)
+  } catch {
+    return undefined
+  }
+  const result: Record<string, InlineEmot> = {}
+  for (const [token, raw] of Object.entries((parsed?.emots ?? {}) as Record<string, Raw>)) {
+    const url = https(raw?.url)
+    // Only tokens that actually occur in the text; caps keep a hostile payload from bloating the UI.
+    if (!url || token.length > 32 || !text.includes(token) || Object.keys(result).length >= 20) continue
+    result[token] = { url, width: Number(raw?.width) || 20, height: Number(raw?.height) || 20 }
+  }
+  return Object.keys(result).length ? result : undefined
+}
+
 function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
   if (!Array.isArray(info)) return undefined
   const meta = Array.isArray(info[0]) ? info[0] : []
   const user = Array.isArray(info[2]) ? info[2] : []
   const medalRaw = Array.isArray(info[3]) ? info[3] : []
   const emote = typeof meta[13] === 'object' && meta[13] ? meta[13] : undefined
-  const medal: Medal | undefined =
-    medalRaw.length >= 2 && medalRaw[1] ? { level: Number(medalRaw[0]) || 0, name: String(medalRaw[1]) } : undefined
+  const medal = uinfoMedal(meta[15]?.user?.medal) ??
+    legacyMedal(medalRaw[1], medalRaw[0], medalRaw[7], medalRaw[8], medalRaw[9], medalRaw[10], medalRaw[11])
+  // info[4][3] is the online rank: 1–3 for 榜1–3, otherwise a string such as ">50000".
+  const rank = Array.isArray(info[4]) ? info[4][3] : undefined
+  const bubbleId = Number(meta[17]) || 0
+  const bubbleColor = typeof meta[11] === 'string' ? cssColor(meta[11].split(',')[0]) : undefined
+  const bubble: DanmakuBubble | undefined = bubbleId || bubbleColor
+    ? { ...(bubbleId ? { id: bubbleId } : {}), ...(bubbleColor ? { color: bubbleColor } : {}) } : undefined
+  const text = String(info[1] ?? '')
+  const emots = emote ? undefined : inlineEmots(meta[15]?.extra, text)
 
   return {
     kind: 'danmaku',
@@ -35,11 +111,49 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     ts: typeof meta[4] === 'number' ? meta[4] : Date.now(),
     uid: Number(user[0]) || 0,
     uname: String(meta[15]?.user?.base?.name ?? user[1] ?? ''),
-    text: String(info[1] ?? ''),
+    text,
+    ...(emots ? { emots } : {}),
     medal,
-    guardLevel: Number(info[7]) || 0,
+    guardLevel: guardLevel(info[7]),
     isAdmin: user[2] === 1,
-    emoteUrl: typeof emote?.url === 'string' ? emote.url.replace(/^http:/, 'https:') : undefined,
+    emoteUrl: https(emote?.url),
+    wealthLevel: Array.isArray(info[16]) ? Number(info[16][0]) || 0 : 0,
+    ...(rank === 1 || rank === 2 || rank === 3 ? { onlineRank: rank } : {}),
+    ...(cssColor(user[7]) ? { nameColor: cssColor(user[7]) } : {}),
+    ...(bubble ? { bubble } : {}),
+  }
+}
+
+/**
+ * One SC, from the live `SUPER_CHAT_MESSAGE` data or from `super_chat_info.message_list` in the room info (same
+ * shape). `start_time` / `end_time` are in seconds; `time` is the pinned duration.
+ */
+export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): SuperChatEvent {
+  const startedAt = Number(data?.start_time) > 0 ? Number(data.start_time) * 1000 : undefined
+  const ts = sendTime ?? startedAt ?? Date.now()
+  const seconds = Number(data?.time) > 0 ? Number(data.time) : undefined
+  const endsAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : seconds ? (startedAt ?? ts) + seconds * 1000 : undefined
+  return {
+    kind: 'superchat',
+    // The SC id lets the room connection drop the duplicate copy logged-in users receive.
+    id: `sc-${data?.id ?? nextId(roomId)}`,
+    roomId,
+    ts,
+    uid: Number(data?.uid) || 0,
+    uname: String(data?.user_info?.uname ?? ''),
+    text: String(data?.message ?? ''),
+    price: Number(data?.price) || 0,
+    face: https(data?.user_info?.face),
+    medal: fansMedalItem(data?.medal_info),
+    guardLevel: guardLevel(data?.user_info?.guard_level),
+    seconds,
+    ...(endsAt ? { endsAt } : {}),
+    colors: cssColor(data?.background_color) && cssColor(data?.background_bottom_color) ? {
+      header: cssColor(data.background_color)!,
+      body: cssColor(data.background_bottom_color)!,
+      price: cssColor(data?.background_price_color) ?? cssColor(data.background_bottom_color)!,
+      text: cssColor(data?.message_font_color) ?? '#FFFFFF',
+    } : undefined,
   }
 }
 
@@ -67,23 +181,20 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           num: Number(data?.num) || 1,
           coinType: data?.coin_type === 'gold' ? 'gold' : 'silver',
           totalCoin: Number(data?.total_coin) || 0,
+          giftImage: https(data?.gift_info?.webp) ?? https(data?.gift_info?.img_basic),
+          face: https(data?.face),
+          medal: fansMedalItem(data?.medal_info),
+          guardLevel: guardLevel(data?.guard_level),
         },
       }
 
     case 'SUPER_CHAT_MESSAGE':
-      return {
-        event: {
-          kind: 'superchat',
-          // The SC id lets the room connection drop the duplicate copy logged-in users receive.
-          id: `sc-${data?.id ?? nextId(roomId)}`,
-          roomId,
-          ts: Number(raw.send_time) || Date.now(),
-          uid: Number(data?.uid) || 0,
-          uname: String(data?.user_info?.uname ?? ''),
-          text: String(data?.message ?? ''),
-          price: Number(data?.price) || 0,
-        },
-      }
+      return { event: parseSuperChat(roomId, data, Number(raw.send_time) || undefined) }
+
+    case 'SUPER_CHAT_MESSAGE_DELETE': {
+      const ids = Array.isArray(data?.ids) ? data.ids.filter((id: unknown) => Number(id) > 0).map((id: unknown) => `sc-${id}`) : []
+      return ids.length ? { event: { kind: 'superchat-delete', id: nextId(roomId), roomId, ts: Date.now(), ids } } : {}
+    }
 
     case 'USER_TOAST_MSG_V2':
       return {

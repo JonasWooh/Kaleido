@@ -16,6 +16,8 @@ let confirms = 0
 let prepares = 0
 let wallet = 128000
 let catalogError = false
+let assetRequests = 0
+let qrStarts = 0
 let win
 const quotes = new Map()
 const gifts = [
@@ -33,6 +35,46 @@ const tabs = [
 const bag = { id: 20, name: '背包礼物', unitGold: 0, maxQuantity: 3, availableQuantity: 3, bagId: 30, coinType: 'silver', presets: [1] }
 const tiers = [{ id: 40, price: 30, level: 1, maxLength: 20, seconds: 60 }]
 
+// The test blocks all network traffic, so decoration assets are inline SVGs standing in for the hdslb images.
+const svg = (w, h, body) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`)}`
+const bubbleArt = (fill) => svg(114, 84, `<rect width="114" height="84" rx="26" fill="${fill}"/>`)
+const styleAssets = {
+  wealthMedals: Object.fromEntries([12, 29, 41].map((lv) => [lv, svg(36, 16,
+    `<rect width="36" height="16" rx="8" fill="${lv > 40 ? '#f2a516' : '#6c7cf5'}"/><text x="22" y="12" font-size="11" font-family="Arial" font-weight="700" fill="#fff">${lv}</text>`)])),
+  bubbles: {
+    42: { title: '提督专属气泡框', light: { url: bubbleArt('#e4d6ff'), width: 114, height: 84 }, dark: { url: bubbleArt('#3b2d5c'), width: 114, height: 84 } },
+    43: { title: '舰长专属气泡框', light: { url: bubbleArt('#d6e6ff'), width: 114, height: 84 }, dark: { url: bubbleArt('#22395e'), width: 114, height: 84 } },
+  },
+  guardIcons: Object.fromEntries([[1, '#ff9d2e'], [2, '#b07bff'], [3, '#47a6ff']].map(([lv, c]) => [lv,
+    svg(40, 40, `<circle cx="20" cy="20" r="18" fill="${c}" stroke="#fff" stroke-width="3"/>`)])),
+  rankIcons: {},
+}
+const medal = (name, level, start, extra = {}) => ({ name, level, lighted: true, guardLevel: 0,
+  colors: { start: `${start}99`, end: `${start}99`, border: `${start}99`, level: `${start}E6`, text: '#FFFFFF' }, ...extra })
+const chatEvents = (() => {
+  let n = 0
+  const base = (kind, extra) => ({ kind, id: `style-${n++}`, roomId: 456, ts: Date.UTC(2026, 9, 24, 12, 30, n), ...extra })
+  return [
+    base('system', { text: '直播开始了' }),
+    base('danmaku', { uid: 1, uname: '路过的观众', text: '来了来了', guardLevel: 0, isAdmin: false, wealthLevel: 12, medal: medal('小粉螺', 13, '#3FB4F6') }),
+    base('danmaku', { uid: 2, uname: '尾白狐', text: '舰长专属气泡！', guardLevel: 3, isAdmin: false, wealthLevel: 29, onlineRank: 1,
+      bubble: { id: 43, color: '#1453BAFF' }, medal: medal('小粉螺', 27, '#4C7DFF', { guardLevel: 3, colors: { start: '#4C7DFF99', end: '#4C7DFF99', border: '#58A1F8', level: '#4C7DFFE6', text: '#FFFFFF' } }) }),
+    base('danmaku', { uid: 3, uname: '_smrm_', text: '我决定表现出自己的歉意与反省。', guardLevel: 2, isAdmin: false, wealthLevel: 41,
+      bubble: { id: 42, color: '#6A1FB8FF' }, medal: medal('小粉螺', 41, '#9660E5', { guardLevel: 2 }) }),
+    base('danmaku', { uid: 4, uname: '房管小助手', text: '注意弹幕礼仪哦', guardLevel: 0, isAdmin: true, medal: { ...medal('大母鹅', 28, '#919298'), lighted: false } }),
+    base('danmaku', { uid: 10, uname: '总督大人', text: '这条没有气泡数据', guardLevel: 1, isAdmin: false }),
+    base('danmaku', { uid: 123, uname: '测试账号', text: '这是我自己发的弹幕', guardLevel: 0, isAdmin: false, wealthLevel: 12 }),
+    base('gift', { uid: 5, uname: '投喂者', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100, medal: medal('小粉螺', 9, '#5FC7F4'),
+      giftImage: svg(48, 48, '<circle cx="24" cy="24" r="16" fill="#ff8fb3"/>') }),
+    base('gift', { uid: 6, uname: '甜滋滋爱好者', action: '投喂', giftName: '甜滋滋', num: 10, coinType: 'gold', totalCoin: 50000,
+      giftImage: svg(48, 48, '<rect x="10" y="10" width="28" height="28" rx="8" fill="#ffc94d"/>') }),
+    base('gift', { uid: 7, uname: '大佬', action: '投喂', giftName: '梦幻游乐园', num: 1, coinType: 'gold', totalCoin: 3000000, medal: medal('小粉螺', 51, '#E85A4F', { guardLevel: 1 }),
+      giftImage: svg(48, 48, '<path d="M24 6l6 12 13 2-9 9 2 13-12-6-12 6 2-13-9-9 13-2z" fill="#ffb027"/>') }),
+    base('superchat', { uid: 8, uname: '天使之吻', text: '主播今天的歌太好听了！', price: 100, colors: { header: '#FFF1C5', body: '#E2B52B', price: '#ECCF75', text: '#FFFFFF' }, medal: medal('小粉螺', 44, '#E85A4F') }),
+    base('guard', { uid: 9, uname: '新舰长', guardLevel: 3, num: 1, unit: '月', price: 198000 }),
+  ]
+})()
+
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_event, ...args) => {
     try { return { ok: true, data: await fn(...args) } }
@@ -40,9 +82,29 @@ function handle(channel, fn) {
   })
 }
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }))
-handle('room:join', () => room)
+handle('auth:logout', () => {})
+handle('auth:start-qr', () => { qrStarts++; return { url: 'https://example.invalid/startup-test', key: 'offline-test' } })
+handle('auth:poll-qr', () => ({ state: 'waiting' }))
+// SCs already pinned when the room opens: expected order is ¥100, ¥50, then the two ¥30 newest first.
+const activeSuperChats = () => {
+  const now = Date.now()
+  const sc = (id, uname, price, agoSeconds) => ({ kind: 'superchat', id: `sc-${id}`, roomId: 456, ts: now - agoSeconds * 1000,
+    uid: id, uname, text: `${uname} 的醒目留言`, price, seconds: 3600, endsAt: now - agoSeconds * 1000 + 3_600_000 })
+  return [sc(901, '早来的三十', 30, 40), sc(902, '一百块', 100, 30), sc(903, '后来的三十', 30, 10), sc(904, '五十块', 50, 20)]
+}
+handle('room:join', (input) => Number(input) === 457
+  ? { ...room, roomId: 457, anchorName: '第二个直播间', title: '多直播间布局测试' }
+  : { ...room, superChats: activeSuperChats() })
 handle('room:leave', () => {})
+let refreshes = 0
+handle('room:refresh', (roomId) => {
+  refreshes++
+  const now = Date.now()
+  return { ...room, roomId, title: '刷新后的标题', superChats: [{ kind: 'superchat', id: 'sc-905', roomId, ts: now, uid: 905,
+    uname: '刷新后出现的五百', text: '刷新时房间信息里带回的 SC', price: 500, seconds: 1800, endsAt: now + 1_800_000 }] }
+})
 handle('room:send-config', () => ({ canSend: true, maxLength: 20 }))
+handle('assets:get', () => { assetRequests++; return styleAssets })
 handle('revenue:catalog', (_id, source) => {
   if (catalogError) throw new Error('无法获取余额')
   return { room, source, wallet: { gold: wallet }, gifts: source === 'gold' ? gifts : source === 'bag' ? [bag] : [],
@@ -89,7 +151,12 @@ async function setValue(selector, value) {
   await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })) })()`)
 }
 async function screenshot(name) {
-  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  // Hidden windows paint lazily; force a fresh frame so captures match the DOM.
+  // A throwaway capture makes the compositor produce a frame; the second one reflects the current DOM.
+  win.webContents.invalidate()
+  await win.webContents.capturePage()
+  await evaluate('new Promise(resolve => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 250))')
+  win.webContents.invalidate()
   writeFileSync(join(results, `${name}.png`), (await win.webContents.capturePage()).toPNG())
 }
 async function openGift() { await click('赠送礼物'); await waitFor('document.querySelectorAll(".gift-card").length === 3') }
@@ -105,10 +172,143 @@ app.whenReady().then(async () => {
       if (event.level === 'error') console.error('Renderer:', event.message)
     })
     await win.loadFile(join(root, 'out/renderer/index.html'))
+    // Screenshots should show settled layouts, not frames from entry animations or the theme crossfade.
+    await win.webContents.insertCSS('*, *::before, *::after { transition: none !important; animation: none !important; }')
     await waitFor('document.querySelector(".account-name") !== null')
+    assert.equal(assetRequests, 0, 'an empty room list must not fetch chat decorations')
+    assert.equal(qrStarts, 0, 'startup must not request a QR code')
+    await screenshot('empty-state')
     await setValue('.join-form input', '456')
     await click('添加直播间')
     await waitFor('document.querySelector(".room-column") !== null')
+    await waitFor('document.querySelector(".room-column") !== null && !!document.querySelector(".event-list")')
+    assert.ok(assetRequests > 0)
+
+    // Pinned SC strip like the web: amount chips only (larger first, newer first within an amount), two-tone
+    // background as the countdown; clicking a chip opens that SC with its send time and remaining time.
+    await waitFor('document.querySelectorAll(".sc-chips .sc-chip").length === 4')
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".sc-chip")].map(e => e.textContent)'), ['¥100', '¥50', '¥30', '¥30'])
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".sc-chip")].map(e => e.title.split("：")[0])'),
+      ['一百块', '五十块', '后来的三十', '早来的三十'])
+    assert.equal(await evaluate('document.querySelector(".sc-detail")'), null, 'no SC is expanded by default')
+    assert.ok(await evaluate('getComputedStyle(document.querySelector(".sc-chip")).backgroundImage.startsWith("linear-gradient")'))
+    await evaluate('document.querySelector(".sc-chip").click()')
+    await waitFor('document.querySelector(".sc-detail .ev-sc .uname")?.textContent === "一百块"')
+    assert.match(await evaluate('document.querySelector(".sc-detail .sc-remaining").textContent'), /^59:\d\d$/)
+    assert.ok(await evaluate('document.querySelector(".sc-detail .sc-sent-time") !== null'))
+    await screenshot('sc-chip-open')
+    await evaluate('document.querySelector(".sc-chip").click()')
+    await waitFor('document.querySelector(".sc-detail") === null')
+
+    // Styled chat: official-style badges, guard bubbles (border-image art), gifts by value, SC and guard cards.
+    win.webContents.send('room:events', [{ roomId: 456, events: chatEvents }])
+    await waitFor(`document.querySelectorAll(".event-list .ev").length === ${chatEvents.length}`)
+    // A deleted SC leaves the board; it and the already-expired inline SC are kept in this run's history.
+    win.webContents.send('room:events', [{ roomId: 456, events: [{ kind: 'superchat-delete', id: 'del-1', roomId: 456, ts: Date.now(), ids: ['sc-904'] }] }])
+    await waitFor('document.querySelectorAll(".sc-chips .sc-chip").length === 3')
+    assert.equal(await evaluate('document.querySelector(".sc-history-toggle .sc-count").textContent'), '2')
+    assert.equal(await evaluate('document.querySelector(".sc-history-list")'), null, 'history starts collapsed')
+    await evaluate('document.querySelector(".sc-history-toggle").click()')
+    await waitFor('document.querySelectorAll(".sc-history-list .ev-sc").length === 2')
+    // Opening the history shrinks the chat list; it must stay on the latest message instead of losing follow.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    assert.ok(await evaluate('(() => { const l = document.querySelector(".event-list"); return l.scrollHeight - l.scrollTop - l.clientHeight < 4 })()'), 'chat stays at the bottom')
+    assert.equal(await evaluate('document.querySelector(".jump-latest")'), null)
+    assert.equal(await evaluate('document.querySelector(".sc-history-list .is-deleted .sc-status").textContent'), '已删除')
+    assert.equal(await evaluate('document.querySelectorAll(".sc-history-list .sc-status").length'), 2)
+    // Even with history open the board leaves room for the chat and keeps the composer buttons visible.
+    assert.ok(await evaluate('document.querySelector(".event-list").clientHeight >= 120'))
+    assert.ok(await evaluate('(() => { const c = document.querySelector(".room-column").getBoundingClientRect(), b = document.querySelector(".revenue-actions").getBoundingClientRect(); return b.bottom <= c.bottom + 1 })()'))
+    await evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    await screenshot('sc-board')
+    await evaluate('document.querySelector(".sc-history-toggle").click()')
+    await waitFor('document.querySelector(".sc-history-list") === null')
+    // Official bubble art is applied once the image has loaded; guard members without bubble data still get a tint.
+    await waitFor('document.querySelectorAll(".ev-danmaku.has-bubble").length === 2')
+    assert.ok(await evaluate('getComputedStyle(document.querySelector(".ev-danmaku.guard-3")).borderImageSource.startsWith("url(")'))
+    assert.ok(await evaluate('document.querySelector(".ev-danmaku.guard-1.has-color-bubble") !== null'), 'guard danmaku without bubble data gets a background')
+    assert.notEqual(await evaluate('getComputedStyle(document.querySelector(".ev-danmaku.guard-1")).backgroundColor'), 'rgba(0, 0, 0, 0)')
+
+    // Force refresh: reconnect via IPC and merge the re-read room info (title, newly pinned SCs).
+    assert.equal(await evaluate('document.querySelector(".drag-grip")'), null, 'no reorder grip with a single room')
+    await evaluate('document.querySelector("[aria-label=\'刷新直播间连接\']").click()')
+    await waitFor('document.querySelector(".room-sub").textContent === "刷新后的标题"')
+    assert.equal(refreshes, 1)
+    await waitFor('document.querySelectorAll(".sc-chips .sc-chip").length === 4')
+    assert.equal(await evaluate('document.querySelector(".sc-chip").textContent'), '¥500')
+    await waitFor('!document.querySelector("[aria-label=\'刷新直播间连接\']").disabled')
+
+    // Several rooms share the row; below the minimum width the row scrolls horizontally instead of squeezing.
+    await setValue('.join-form input', '457')
+    await click('添加直播间')
+    await waitFor('document.querySelectorAll(".room-column").length === 2')
+    win.setSize(1000, 900)
+    await waitFor('window.innerWidth < 1100')
+    // Wide enough: the two columns split the row and nothing scrolls.
+    assert.ok(await evaluate('(() => { const r = document.querySelector(".rooms"); return r.scrollWidth <= r.clientWidth + 1 })()'))
+    assert.ok(await evaluate('(() => { const [a, b] = document.querySelectorAll(".room-column"); return Math.abs(a.getBoundingClientRect().width - b.getBoundingClientRect().width) < 2 })()'))
+    win.setSize(600, 900)
+    await waitFor('window.innerWidth < 700')
+    assert.ok(await evaluate('[...document.querySelectorAll(".room-column")].every(c => c.getBoundingClientRect().width >= 339)'))
+    assert.ok(await evaluate('(() => { const r = document.querySelector(".rooms"); return r.scrollWidth > r.clientWidth })()'))
+    await screenshot('two-rooms-narrow')
+    win.setSize(1280, 900)
+    await waitFor('window.innerWidth > 1000')
+    // The handle lives in the gap right of the column (clear of its scrollbars) and is invisible until hovered.
+    assert.ok(await evaluate('(() => { const c = document.querySelector(".room-column").getBoundingClientRect(), h = document.querySelector(".col-resizer").getBoundingClientRect(); return h.left >= c.right - 0.5 })()'))
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".col-resizer"), "::after").opacity'), '0')
+    // The handle resizes the column (keyboard here; dragging uses the same handle); Home returns to automatic width.
+    const firstWidth = await evaluate('document.querySelector(".room-slot").getBoundingClientRect().width')
+    await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))')
+    await waitFor(`document.querySelector(".room-slot").style.width === "${Math.min(1400, Math.round(firstWidth) + 40)}px" || Math.abs(parseFloat(document.querySelector(".room-slot").style.width) - ${firstWidth + 40}) < 1`)
+    await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))')
+    await waitFor('document.querySelector(".room-slot").style.width === ""')
+
+    // Reorder by keyboard: ←/→ on a column's grip; the saved room list follows the new order.
+    const order = () => evaluate('[...document.querySelectorAll(".room-slot")].map(s => Number(s.dataset.roomId))')
+    assert.deepEqual(await order(), [456, 457])
+    await evaluate('document.querySelector(".drag-grip").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))')
+    await waitFor('document.querySelector(".room-slot").dataset.roomId === "457"')
+    await waitFor('localStorage.getItem("openRooms") === "[457,456]"')
+    // Reorder by dragging the grip with real mouse input past the neighbour's midpoint (once the slide has settled).
+    await evaluate('Promise.all(document.getAnimations().map(a => a.finished))')
+    const grip = await evaluate('(() => { const r = document.querySelector(".drag-grip").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()')
+    const target = await evaluate('(() => { const r = document.querySelectorAll(".room-slot")[1].getBoundingClientRect(); return Math.round(r.left + r.width * 0.75) })()')
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: grip.x, y: grip.y, button: 'left', clickCount: 1 })
+    for (let i = 1; i <= 8; i++) {
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(grip.x + ((target - grip.x) * i) / 8), y: grip.y, modifiers: ['leftButtonDown'] })
+      // Pointer moves are frame-aligned and the hidden window rarely paints; force a frame per step.
+      win.webContents.invalidate()
+      await win.webContents.capturePage()
+    }
+    await waitFor('document.querySelector(".room-slot.is-dragging") !== null')
+    await screenshot('reorder-dragging')
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: target, y: grip.y, button: 'left', clickCount: 1 })
+    await waitFor('document.querySelector(".room-slot").dataset.roomId === "456" && !document.querySelector(".room-slot.is-dragging")')
+    await waitFor('localStorage.getItem("openRooms") === "[456,457]"')
+    await evaluate('[...document.querySelectorAll("[aria-label=\'关闭直播间\']")][1].click()')
+    await waitFor('document.querySelectorAll(".room-column").length === 1')
+    assert.equal(await evaluate('document.querySelectorAll(".fans-medal").length'), 7)
+    assert.equal(await evaluate('document.querySelectorAll(".fans-medal.has-guard").length'), 3)
+    assert.equal(await evaluate('document.querySelectorAll(".badge-wealth").length'), 4)
+    assert.equal(await evaluate('document.querySelector(".badge-rank").textContent'), '榜1')
+    assert.ok(await evaluate('document.querySelector(".ev-danmaku.self") !== null'))
+    assert.ok(await evaluate('document.querySelector(".ev-gift.tier-high") !== null && document.querySelector(".ev-gift.tier-mid") !== null'))
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".event-list .ev-sc .sc-head")).backgroundColor'), 'rgb(255, 241, 197)')
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".event-list .ev-sc .sc-body")).backgroundColor'), 'rgb(226, 181, 43)')
+    assert.ok(await evaluate('document.querySelector(".event-list .ev-sc .sc-sent-time").offsetParent !== null'), 'inline SC shows its send time')
+    const cycleTheme = () => evaluate('document.querySelector(".theme-toggle").click()')
+    await cycleTheme() // system → dark
+    await waitFor('document.documentElement.dataset.theme === "dark"')
+    await evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    await screenshot('chat-dark')
+    await cycleTheme() // dark → light
+    await waitFor('document.documentElement.dataset.theme === "light"')
+    // The light theme swaps in the light bubble artwork.
+    await waitFor(`getComputedStyle(document.querySelector(".ev-danmaku.guard-3")).borderImageSource.includes(${JSON.stringify(encodeURIComponent('#d6e6ff'))})`)
+    await evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    await screenshot('chat-light')
+    await cycleTheme() // back to system
 
     await openGift()
     await screenshot('gift-panel')
@@ -193,7 +393,14 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('[...document.querySelectorAll(".revenue-modal button")].find(b => b.textContent.includes("下一步")).disabled'), true)
     assert.equal(confirms, 1)
     await click('取消')
-    console.log(`PASS: gift tabs, locked gifts, gift, bag, SC, typed amount, cancel focus, Enter guard, offline warning, unavailable balance, small-window layout; ${confirms} simulated payment, external network blocked. Screenshots: ${results}`)
+    await evaluate('document.querySelector("[aria-label=退出登录]").click()')
+    await waitFor('document.querySelector(".account-hint") !== null')
+    await click('扫码登录')
+    await waitFor('document.querySelector(".qr-box img")?.src.startsWith("data:image/png") === true')
+    assert.equal(qrStarts, 1)
+    await screenshot('lazy-qr-login')
+    await click('取消')
+    console.log(`PASS: SC board (order, countdown, deletion, history, collapse), gift tabs, chat styles, themes, payment confirmation, deferred decoration assets and lazy QR login; ${confirms} simulated payment, external network blocked. Screenshots: ${results}`)
     win.destroy(); app.exit(0)
   } catch (error) {
     console.error(error)

@@ -1,5 +1,6 @@
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { mergeSuperChats, type PinnedSuperChat } from './superChats'
 
 /** Per-room cap on events kept in memory; older ones are dropped. */
 const MAX_EVENTS = 1000
@@ -9,6 +10,8 @@ export interface RoomView {
   info: RoomInfo
   status: RoomStatus
   events: ChatEvent[]
+  /** Every SC seen this session (pinned and expired); not trimmed with `events`. */
+  superChats: PinnedSuperChat[]
 }
 
 type Action =
@@ -16,6 +19,8 @@ type Action =
   | { type: 'remove'; roomId: number }
   | { type: 'events'; batches: RoomEventBatch[] }
   | { type: 'status'; status: RoomStatus }
+  | { type: 'refresh'; info: RoomInfo }
+  | { type: 'move'; roomId: number; to: number }
 
 function reducer(rooms: RoomView[], action: Action): RoomView[] {
   switch (action.type) {
@@ -27,6 +32,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           info: action.info,
           status: { roomId: action.info.roomId, state: 'connecting', liveStatus: action.info.liveStatus },
           events: [],
+          superChats: mergeSuperChats([], action.info.superChats ?? []),
         },
       ]
     case 'remove':
@@ -36,9 +42,29 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
       return rooms.map((r) => {
         const incoming = byRoom.get(r.info.roomId)
         if (!incoming?.length) return r
-        const events = r.events.concat(incoming)
-        return { ...r, events: events.length > MAX_EVENTS ? events.slice(-MAX_EVENTS) : events }
+        const superChats = mergeSuperChats(r.superChats, incoming)
+        // Deletions only update the SC board; they are not chat lines.
+        const lines = incoming.filter((e) => e.kind !== 'superchat-delete')
+        const events = lines.length ? r.events.concat(lines) : r.events
+        return { ...r, superChats, events: events.length > MAX_EVENTS ? events.slice(-MAX_EVENTS) : events }
       })
+    }
+    case 'refresh': {
+      const { superChats = [], ...info } = action.info
+      return rooms.map((r) =>
+        r.info.roomId === info.roomId
+          ? { ...r, info: { ...r.info, ...info }, status: { ...r.status, liveStatus: info.liveStatus, title: info.title },
+              superChats: mergeSuperChats(r.superChats, superChats) }
+          : r,
+      )
+    }
+    case 'move': {
+      const from = rooms.findIndex((r) => r.info.roomId === action.roomId)
+      const to = Math.max(0, Math.min(rooms.length - 1, action.to))
+      if (from < 0 || from === to) return rooms
+      const next = rooms.slice()
+      next.splice(to, 0, ...next.splice(from, 1))
+      return next
     }
     case 'status':
       return rooms.map((r) =>
@@ -92,6 +118,14 @@ export function useRooms() {
     await window.api.rooms.leave(roomId)
   }, [])
 
+  const refresh = useCallback(async (roomId: number) => {
+    const info = await window.api.rooms.refresh(roomId)
+    if (info) dispatch({ type: 'refresh', info })
+  }, [])
+
+  /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
+  const move = useCallback((roomId: number, to: number) => dispatch({ type: 'move', roomId, to }), [])
+
   // Reopen the rooms from the last session once; only start persisting after that settles, so a failed
   // restore (e.g. offline at startup) doesn't wipe the saved list.
   useEffect(() => {
@@ -112,5 +146,5 @@ export function useRooms() {
     }
   }, [rooms, ready])
 
-  return { rooms, join, leave }
+  return { rooms, join, leave, refresh, move }
 }

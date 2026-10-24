@@ -27,8 +27,11 @@ export interface RoomInfo {
   shortId: number
   anchorUid: number
   anchorName: string
+  anchorFace?: string
   title: string
   liveStatus: LiveStatus
+  /** SCs already pinned in the room when it was opened. */
+  superChats?: SuperChatEvent[]
   areaId?: number
   parentAreaId?: number
 }
@@ -53,9 +56,39 @@ interface EventBase {
   ts: number
 }
 
+/** CSS colors (`#RRGGBB` / `#RRGGBBAA`) straight from Bilibili's medal data. */
+export interface MedalColors {
+  start: string
+  end: string
+  border: string
+  /** Background of the level number. */
+  level: string
+  text: string
+}
+
 export interface Medal {
   name: string
   level: number
+  /** Unlit medals are rendered greyed out, like the web. */
+  lighted?: boolean
+  /** 0: none, 1: 总督, 2: 提督, 3: 舰长 — of the medal's streamer, not necessarily this room. */
+  guardLevel?: number
+  guardIcon?: string
+  colors?: MedalColors
+}
+
+export interface InlineEmot {
+  url: string
+  width: number
+  height: number
+}
+
+/** Background bubble Bilibili draws behind some danmaku (大航海 / 荣耀等级 rewards). */
+export interface DanmakuBubble {
+  /** Asset id in the wealth config's `danmu_bubble_bg`. */
+  id?: number
+  /** Solid fallback color, first value of `info[0][11]`. */
+  color?: string
 }
 
 export interface DanmakuEvent extends EventBase {
@@ -69,6 +102,14 @@ export interface DanmakuEvent extends EventBase {
   isAdmin: boolean
   /** Set when the danmaku is a single sticker/emote. */
   emoteUrl?: string
+  /** Inline emoticons by token, e.g. `[大哭]` → image; the text keeps the tokens. */
+  emots?: Record<string, InlineEmot>
+  /** 荣耀等级 (wealth level), 0 when absent. */
+  wealthLevel?: number
+  /** 榜1 / 榜2 / 榜3 in the room's online rank. */
+  onlineRank?: 1 | 2 | 3
+  nameColor?: string
+  bubble?: DanmakuBubble
 }
 
 export interface GiftEvent extends EventBase {
@@ -81,6 +122,10 @@ export interface GiftEvent extends EventBase {
   /** Paid gifts are 'gold' (金瓜子, 1000 = 1 CNY); free gifts are 'silver'. */
   coinType: 'gold' | 'silver'
   totalCoin: number
+  giftImage?: string
+  face?: string
+  medal?: Medal
+  guardLevel?: number
 }
 
 export interface SuperChatEvent extends EventBase {
@@ -90,6 +135,21 @@ export interface SuperChatEvent extends EventBase {
   text: string
   /** CNY */
   price: number
+  face?: string
+  medal?: Medal
+  guardLevel?: number
+  /** Official card colors from the SC payload. */
+  colors?: { header: string; body: string; price: string; text: string }
+  /** Display duration in seconds. */
+  seconds?: number
+  /** When Bilibili stops pinning it (ms). */
+  endsAt?: number
+}
+
+/** The streamer or an admin removed these SCs (ids as in `SuperChatEvent.id`). */
+export interface SuperChatDeleteEvent extends EventBase {
+  kind: 'superchat-delete'
+  ids: string[]
 }
 
 export interface GuardEvent extends EventBase {
@@ -108,7 +168,7 @@ export interface SystemEvent extends EventBase {
   text: string
 }
 
-export type ChatEvent = DanmakuEvent | GiftEvent | SuperChatEvent | GuardEvent | SystemEvent
+export type ChatEvent = DanmakuEvent | GiftEvent | SuperChatEvent | GuardEvent | SystemEvent | SuperChatDeleteEvent
 
 export interface RoomEventBatch {
   roomId: number
@@ -226,6 +286,24 @@ export interface RevenueReceipt {
   unsettledGold?: number
 }
 
+export interface BubbleImage {
+  url: string
+  width: number
+  height: number
+}
+
+/** Official decoration assets shared by every room; any part may be empty if Bilibili's config is unavailable. */
+export interface StyleAssets {
+  /** 荣耀等级 level → 36×16 badge image. */
+  wealthMedals: Record<number, string>
+  /** Bubble id → images for light and dark backgrounds. `business_type` 8 bubbles are omitted. */
+  bubbles: Record<number, { light: BubbleImage; dark: BubbleImage; title: string }>
+  /** Guard level (1 总督, 2 提督, 3 舰长) → icon. */
+  guardIcons: Record<number, string>
+  /** Online rank (1–3) → icon. */
+  rankIcons: Record<number, string>
+}
+
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
   auth: {
@@ -237,10 +315,15 @@ export interface BiliApi {
   rooms: {
     join(input: string): Promise<RoomInfo>
     leave(roomId: number): Promise<void>
+    /** Reconnects with a fresh token; resolves with re-read room info, or null if that lookup failed. */
+    refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>
     sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void
     onStatus(listener: (status: RoomStatus) => void): () => void
+  }
+  assets: {
+    get(): Promise<StyleAssets>
   }
   revenue: {
     catalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog>

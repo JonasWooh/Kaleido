@@ -1,0 +1,226 @@
+import type { ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
+import { Gift, Info, Timer } from 'lucide-react'
+import { type CSSProperties, memo, useEffect, useState } from 'react'
+import { useAssets } from './styleAssets'
+import { superChatEndsAt, superChatRemaining } from './superChats'
+import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
+
+const formatTime = (ts: number): string =>
+  new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+export const formatCny = (value: number): string =>
+  `¥${Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toFixed(1)}`
+
+/** Bilibili's SC price tiers, used only when a payload lacks its own colors. */
+const scTier = (cny: number): number => [2000, 1000, 500, 100, 50].find((tier) => cny >= tier) ?? 30
+
+/** Paid gift value bands drive emphasis; free gifts stay quiet. */
+const giftTier = (cny: number): string => (cny >= 100 ? 'tier-high' : cny >= 10 ? 'tier-mid' : 'tier-low')
+
+/**
+ * Same technique as the web chat: the bubble artwork is a 9-slice image stretched over the whole item, using the
+ * dark-theme variant on dark backgrounds. Without artwork the message falls back to the plain bubble color.
+ */
+// border-image fails silently (the message would just lose its background), so artwork is only used once loaded.
+const imageStatus = new Map<string, 'ok' | 'error' | Promise<void>>()
+
+function useImageReady(url: string | undefined): boolean {
+  const [, rerender] = useState(0)
+  const status = url ? imageStatus.get(url) : undefined
+  useEffect(() => {
+    if (!url) return
+    let current = imageStatus.get(url)
+    if (current === 'ok' || current === 'error') return
+    if (!current) {
+      current = new Promise<void>((resolve) => {
+        const img = new Image()
+        img.onload = () => { imageStatus.set(url, 'ok'); resolve() }
+        img.onerror = () => { imageStatus.set(url, 'error'); resolve() }
+        img.src = url
+      })
+      imageStatus.set(url, current)
+    }
+    let alive = true
+    void current.then(() => { if (alive) rerender((n) => n + 1) })
+    return () => { alive = false }
+  }, [url])
+  return status === 'ok'
+}
+
+function useBubble(bubble: DanmakuBubble | undefined, guardLevel: number): { className: string; style?: CSSProperties } {
+  const { assets, theme } = useAssets()
+  const art = bubble?.id ? assets.bubbles[bubble.id] : undefined
+  const image = art ? (theme === 'dark' ? art.dark : art.light) : undefined
+  const ready = useImageReady(image?.url)
+  if (image && ready) {
+    return {
+      className: 'has-bubble',
+      style: {
+        borderImageSource: `url("${image.url}")`,
+        borderImageSlice: `${image.height / 2} ${image.width / 2} ${image.height / 2 - 1} ${image.width / 2 - 1} fill`,
+        borderImageWidth: `${image.height / 5}px ${image.width / 5}px`,
+      },
+    }
+  }
+  if (bubble?.color) return { className: 'has-color-bubble', style: { '--bubble': bubble.color } as CSSProperties }
+  // Guard members always get a tinted background in their level's color, like the web.
+  if (guardLevel) return { className: 'has-color-bubble', style: { '--bubble': `var(--guard-${guardLevel})` } as CSSProperties }
+  return { className: '' }
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Text with `[token]` emoticons replaced by their images, as on the web. */
+function RichText({ text, emots }: { text: string; emots?: Record<string, InlineEmot> }) {
+  if (!emots) return <span className="text">{text}</span>
+  const tokens = Object.keys(emots).sort((a, b) => b.length - a.length)
+  const parts = text.split(new RegExp(`(${tokens.map(escapeRegExp).join('|')})`))
+  return (
+    <span className="text">
+      {parts.map((part, i) => {
+        const emot = emots[part]
+        return emot
+          ? <img key={i} className="inline-emot" src={emot.url} alt={part} title={part} draggable={false}
+              style={{ aspectRatio: `${emot.width} / ${emot.height}` }} />
+          : part
+      })}
+    </span>
+  )
+}
+
+const Time = ({ ts }: { ts: number }) => <time className="ev-time" dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
+
+const Avatar = ({ src, size = 22 }: { src?: string; size?: number }) =>
+  src ? <img className="ev-avatar" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null
+
+function DanmakuItem({ event, selfUid }: { event: Extract<ChatEvent, { kind: 'danmaku' }>; selfUid: number }) {
+  const bubble = useBubble(event.bubble, event.guardLevel)
+  const self = selfUid !== 0 && event.uid === selfUid
+  return (
+    <li
+      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className}`}
+      style={bubble.style}
+    >
+      <span className="ev-line">
+        <RankBadge rank={event.onlineRank} />
+        <WealthBadge level={event.wealthLevel} />
+        <FansMedal medal={event.medal} />
+        {event.isAdmin && <span className="tag tag-admin">房管</span>}
+        <span className="uname" style={event.nameColor ? { color: event.nameColor } : undefined}>{event.uname || '匿名用户'}</span>
+        <span className="sep">：</span>
+        {event.emoteUrl
+          ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
+          : <RichText text={event.text} emots={event.emots} />}
+      </span>
+      <Time ts={event.ts} />
+    </li>
+  )
+}
+
+function GiftItem({ event }: { event: Extract<ChatEvent, { kind: 'gift' }> }) {
+  const paid = event.coinType === 'gold'
+  const cny = event.totalCoin / 1000
+  return (
+    <li className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'}`}>
+      <Avatar src={event.face} />
+      <span className="ev-line">
+        <FansMedal medal={event.medal} />
+        <span className="uname">{event.uname}</span>
+        <span className="gift-action">{event.action}</span>
+        <span className="gift-name">{event.giftName}</span>
+        <span className="gift-count">×{event.num}</span>
+      </span>
+      {event.giftImage
+        ? <img className="gift-thumb" src={event.giftImage} alt="" loading="lazy" draggable={false} />
+        : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
+      {paid && <span className="price-pill">{formatCny(cny)}</span>}
+      <Time ts={event.ts} />
+    </li>
+  )
+}
+
+const formatRemaining = (ms: number): string => {
+  const total = Math.ceil(ms / 1000)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+
+type SuperChatMode = 'inline' | 'pinned' | 'history'
+
+/**
+ * SC card in the official colors. The send time is always shown (like the web); pinned cards add the remaining
+ * time and a draining bar, history cards say whether the SC ended or was deleted.
+ */
+export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false }: {
+  event: SuperChatEvent
+  mode?: SuperChatMode
+  now?: number
+  deleted?: boolean
+}) {
+  const style = event.colors
+    ? ({ '--sc-header': event.colors.header, '--sc-body': event.colors.body, '--sc-price': event.colors.price,
+        '--sc-text': event.colors.text } as CSSProperties)
+    : undefined
+  const remaining = Math.max(0, superChatEndsAt(event) - now)
+  const ratio = superChatRemaining(event, now)
+  return (
+    <li className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''}`}
+      style={style}>
+      <div className="sc-head">
+        <Avatar src={event.face} size={32} />
+        <div className="sc-who">
+          <span className="ev-line">
+            <FansMedal medal={event.medal} />
+            <span className="uname">{event.uname}</span>
+          </span>
+          <span className="sc-price">{formatCny(event.price)}</span>
+        </div>
+        <div className="sc-when">
+          <time className="sc-sent-time" dateTime={new Date(event.ts).toISOString()} title="发送时间">{formatTime(event.ts)}</time>
+          {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={11} aria-hidden />{formatRemaining(remaining)}</span>}
+          {mode === 'history' && <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>}
+        </div>
+      </div>
+      {mode === 'pinned' && <div className="sc-progress" aria-hidden><span style={{ transform: `scaleX(${ratio})` }} /></div>}
+      <div className="sc-body">{event.text}</div>
+    </li>
+  )
+}
+
+function GuardItem({ event }: { event: Extract<ChatEvent, { kind: 'guard' }> }) {
+  return (
+    <li className={`ev ev-guard guard-${event.guardLevel}`}>
+      <GuardIcon level={event.guardLevel} size={34} />
+      <div className="guard-copy">
+        <span className="uname">{event.uname}</span>
+        <span className="guard-text">
+          开通了 <b>{GUARD_NAMES[event.guardLevel] ?? '大航海'}</b> ×{event.num}{event.unit}
+        </span>
+      </div>
+      <span className="price-pill">{formatCny(event.price / 1000)}</span>
+      <Time ts={event.ts} />
+    </li>
+  )
+}
+
+function SystemItem({ event }: { event: Extract<ChatEvent, { kind: 'system' }> }) {
+  return (
+    <li className="ev ev-system">
+      <span className="system-pill"><Info size={12} aria-hidden />{event.text}</span>
+    </li>
+  )
+}
+
+/** Memoized: events are immutable once received, and columns re-render on every batch. */
+export const ChatItem = memo(function ChatItem({ event, selfUid }: { event: ChatEvent; selfUid: number }) {
+  switch (event.kind) {
+    case 'danmaku': return <DanmakuItem event={event} selfUid={selfUid} />
+    case 'gift': return <GiftItem event={event} />
+    case 'superchat': return <SuperChatCard event={event} />
+    case 'guard': return <GuardItem event={event} />
+    case 'system': return <SystemItem event={event} />
+    case 'superchat-delete': return null
+  }
+})

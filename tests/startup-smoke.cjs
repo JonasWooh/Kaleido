@@ -1,0 +1,69 @@
+// Exercises the actual main process with delayed local-session I/O in a temporary profile.
+const { app, session } = require('electron')
+const fs = require('node:fs')
+const io = require('node:fs/promises')
+const path = require('node:path')
+const { tmpdir } = require('node:os')
+const assert = require('node:assert/strict')
+
+const root = process.env.LAPLACE_UI_APP_ROOT || path.join(__dirname, '..')
+const results = path.join(__dirname, '../test-results')
+const profile = fs.mkdtempSync(path.join(tmpdir(), 'laplace-startup-smoke-'))
+const sessionFile = path.join(profile, 'session.bin')
+const started = performance.now()
+const timing = { profile, root }
+fs.mkdirSync(results, { recursive: true })
+app.setPath('userData', profile)
+app.disableHardwareAcceleration()
+
+let releaseSession
+let readBlocked = false
+const sessionGate = new Promise((resolve) => { releaseSession = resolve })
+const readFile = io.readFile
+io.readFile = async (file, ...args) => {
+  if (String(file) === sessionFile) {
+    readBlocked = true
+    await sessionGate
+  }
+  return readFile(file, ...args)
+}
+
+let done = false
+function finish(error) {
+  if (done) return
+  done = true
+  clearTimeout(timeout)
+  io.readFile = readFile
+  if (error) timing.error = String(error.stack || error)
+  fs.writeFileSync(path.join(results, 'startup-smoke.json'), JSON.stringify(timing, null, 2))
+  if (error) console.error(error)
+  else console.log('PASS: window and React render while session loading is held; IPC waits until local session is ready.', JSON.stringify(timing))
+  app.exit(error ? 1 : 0)
+}
+const timeout = setTimeout(() => finish(new Error('Window was blocked by session loading')), 12000)
+process.on('uncaughtException', finish)
+process.on('unhandledRejection', finish)
+
+app.once('ready', () => {
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }))
+})
+app.once('browser-window-created', (_event, win) => {
+  timing.windowMs = Math.round(performance.now() - started)
+  win.hide()
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      assert.equal(readBlocked, true)
+      assert.equal(await win.webContents.executeJavaScript('!!document.querySelector(".join-form")'), true)
+      timing.domMs = Math.round(performance.now() - started)
+      let resolved = false
+      const status = win.webContents.executeJavaScript('window.api.auth.status()').then((value) => { resolved = true; return value })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      assert.equal(resolved, false, 'IPC must not see an empty cookie jar before persisted login has loaded')
+      releaseSession()
+      assert.deepEqual(await status, { loggedIn: false })
+      timing.ipcReadyMs = Math.round(performance.now() - started)
+      finish()
+    } catch (error) { finish(error) }
+  })
+})
+require(path.join(root, 'out/main/index.js'))

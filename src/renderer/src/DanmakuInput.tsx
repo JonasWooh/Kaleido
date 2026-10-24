@@ -1,4 +1,5 @@
 import type { RoomSendConfig } from '@shared/types'
+import { LoaderCircle, SendHorizontal } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useEffect, useState } from 'react'
 
 interface Props {
@@ -55,8 +56,8 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
   const disabled = !config?.canSend
   return (
     <form className="danmaku-input" onSubmit={submit}>
-      {feedback && <div className={`send-feedback ${feedback.tone}`}>{feedback.text}</div>}
-      <div className="send-row">
+      {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
+      <div className={`send-row ${tooLong ? 'over' : ''}`}>
         <input
           value={text}
           onChange={(e) => {
@@ -65,12 +66,13 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
           }}
           onKeyDown={onKeyDown}
           disabled={disabled}
-          placeholder={config ? (config.canSend ? '发送弹幕，回车发送' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
+          placeholder={config ? (config.canSend ? '发个弹幕吧，回车发送' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
           aria-label="弹幕内容"
         />
         {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
-        <button type="submit" className="primary" disabled={!canSend}>
-          {sending ? '发送中' : '发送'}
+        <button type="submit" className="primary send-btn" disabled={!canSend} aria-label="发送弹幕">
+          {sending ? <LoaderCircle size={16} className="spin" aria-hidden /> : <SendHorizontal size={16} aria-hidden />}
+          <span className="send-label">{sending ? '发送中' : '发送'}</span>
         </button>
       </div>
     </form>

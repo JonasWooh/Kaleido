@@ -5,15 +5,18 @@ import { defineConfig } from 'electron-vite'
 export default defineConfig({
   main: {
     build: {
+      minify: true,
       // @laplace.live/ws is ESM-only; bundle it into the CJS main output instead of requiring it at runtime.
       externalizeDeps: { exclude: ['@laplace.live/ws', '@laplace.live/internal'] },
     },
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   preload: {
+    build: { minify: true },
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   renderer: {
+    build: { minify: true },
     resolve: { alias: { '@shared': resolve('src/shared') } },
     plugins: [react()],
   },

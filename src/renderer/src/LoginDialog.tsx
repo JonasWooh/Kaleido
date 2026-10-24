@@ -1,5 +1,4 @@
 import type { QrPollState, UserInfo } from '@shared/types'
-import QRCode from 'qrcode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const POLL_INTERVAL_MS = 1500
@@ -30,7 +29,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
     setError(undefined)
     setQrImage(undefined)
     try {
-      const ticket = await window.api.auth.startQr()
+      const [ticket, { default: QRCode }] = await Promise.all([window.api.auth.startQr(), import('qrcode')])
       if (gen !== generation.current) return
       setQrImage(await QRCode.toDataURL(ticket.url, { width: 220, margin: 1 }))
       setState('waiting')

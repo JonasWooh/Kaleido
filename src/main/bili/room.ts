@@ -1,12 +1,15 @@
 import type { LiveStatus, RoomInfo } from '@shared/types'
 import { biliData } from './http'
+import { parseSuperChat } from './parse'
 import { signWbi } from './wbi'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 
 interface InfoByRoom {
   room_info: { room_id: number; short_id: number; uid: number; title: string; live_status: LiveStatus; area_id?: number; parent_area_id?: number }
-  anchor_info?: { base_info?: { uname?: string } }
+  anchor_info?: { base_info?: { uname?: string; face?: string } }
+  /** Same item shape as SUPER_CHAT_MESSAGE data. */
+  super_chat_info?: { message_list?: unknown[] | null }
 }
 
 interface RoomInit {
@@ -46,10 +49,13 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
       shortId: room.short_id,
       anchorUid: room.uid,
       anchorName: data.anchor_info?.base_info?.uname ?? '',
+      anchorFace: data.anchor_info?.base_info?.face?.replace(/^http:/, 'https:') || undefined,
       title: room.title,
       liveStatus: room.live_status,
       areaId: room.area_id,
       parentAreaId: room.parent_area_id,
+      superChats: (Array.isArray(data.super_chat_info?.message_list) ? data.super_chat_info.message_list : [])
+        .map((item) => parseSuperChat(room.room_id, item)),
     }
   } catch (err) {
     // room_init is older and carries less, but is rarely risk-controlled.

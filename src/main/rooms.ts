@@ -165,15 +165,26 @@ export class RoomManager {
     const conn = new RoomConnection(info, {
       auth: this.auth,
       jar: this.jar,
-      emit: (event) => {
-        const list = this.pending.get(event.roomId)
-        if (list) list.push(event)
-        else this.pending.set(event.roomId, [event])
-      },
+      emit: (event) => this.queue(event),
       status: this.sendStatus,
     })
     this.rooms.set(info.roomId, conn)
     conn.start()
+  }
+
+  /** User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. */
+  restart(roomId: number): boolean {
+    const conn = this.rooms.get(roomId)
+    if (!conn) return false
+    conn.restart()
+    this.queue({ kind: 'system', id: `${roomId}-refresh-${Date.now().toString(36)}`, roomId, ts: Date.now(), text: '已手动刷新连接' })
+    return true
+  }
+
+  private queue(event: ChatEvent): void {
+    const list = this.pending.get(event.roomId)
+    if (list) list.push(event)
+    else this.pending.set(event.roomId, [event])
   }
 
   leave(roomId: number): void {
