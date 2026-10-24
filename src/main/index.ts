@@ -4,6 +4,7 @@ import type { IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
 import { BrowserWindow, app, ipcMain, shell } from 'electron'
 import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
+import { DanmakuSender } from './bili/danmaku'
 import { initHttp } from './bili/http'
 import { resolveRoom } from './bili/room'
 import { RoomManager } from './rooms'
@@ -57,6 +58,7 @@ app.whenReady().then(async () => {
   await jar.load()
   initHttp(jar)
   const auth = new AuthService(jar)
+  const sender = new DanmakuSender(auth, jar)
 
   const send = (channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
@@ -73,11 +75,15 @@ app.whenReady().then(async () => {
   handle(IPC.authPollQr, async (key: string) => {
     const result = await auth.pollQr(key)
     // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
-    if (result.state === 'success') rooms.restartAll()
+    if (result.state === 'success') {
+      sender.reset()
+      rooms.restartAll()
+    }
     return result
   })
   handle(IPC.authLogout, async () => {
     await auth.logout()
+    sender.reset()
     rooms.restartAll()
   })
   handle(IPC.roomJoin, async (input: string) => {
@@ -87,6 +93,8 @@ app.whenReady().then(async () => {
     return info
   })
   handle(IPC.roomLeave, (roomId: number) => rooms.leave(roomId))
+  handle(IPC.roomSendConfig, (roomId: number) => sender.getConfig(roomId))
+  handle(IPC.roomSendDanmaku, (roomId: number, text: string) => sender.send(roomId, text))
 
   mainWindow = createWindow()
   mainWindow.on('closed', () => {

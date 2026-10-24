@@ -113,6 +113,18 @@ export interface RoomEventBatch {
   events: ChatEvent[]
 }
 
+export interface RoomSendConfig {
+  canSend: boolean
+  /** Per-user danmaku length limit for this room (characters). */
+  maxLength: number
+  reason?: string
+}
+
+export interface SendDanmakuResult {
+  /** Set when the server accepted the danmaku but it is likely hidden from others. */
+  warning?: string
+}
+
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
 /** The API the preload script exposes on `window.api`. */
@@ -126,6 +138,8 @@ export interface BiliApi {
   rooms: {
     join(input: string): Promise<RoomInfo>
     leave(roomId: number): Promise<void>
+    sendConfig(roomId: number): Promise<RoomSendConfig>
+    sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void
     onStatus(listener: (status: RoomStatus) => void): () => void
   }

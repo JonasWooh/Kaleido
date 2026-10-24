@@ -1,5 +1,6 @@
 import type { ChatEvent, ConnState } from '@shared/types'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DanmakuInput } from './DanmakuInput'
 import type { RoomView } from './useRooms'
 
 const GUARD_NAMES: Record<number, string> = { 1: '总督', 2: '提督', 3: '舰长' }
@@ -19,12 +20,16 @@ const formatTime = (ts: number): string =>
 
 const formatCny = (value: number): string => `¥${Number.isInteger(value) ? value : value.toFixed(1)}`
 
-function EventItem({ event }: { event: ChatEvent }) {
+function EventItem({ event, selfUid }: { event: ChatEvent; selfUid: number }) {
   const time = <span className="ev-time">{formatTime(event.ts)}</span>
   switch (event.kind) {
     case 'danmaku':
       return (
-        <li className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''}`}>
+        <li
+          className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${
+            selfUid && event.uid === selfUid ? 'self' : ''
+          }`}
+        >
           {time}
           {event.medal && (
             <span className="medal">
@@ -88,10 +93,12 @@ function EventItem({ event }: { event: ChatEvent }) {
 
 interface Props {
   room: RoomView
+  /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
+  selfUid: number
   onClose: () => void
 }
 
-export function RoomColumn({ room, onClose }: Props) {
+export function RoomColumn({ room, selfUid, onClose }: Props) {
   const { info, status, events } = room
   const listRef = useRef<HTMLUListElement>(null)
   const [stuck, setStuck] = useState(true)
@@ -151,7 +158,7 @@ export function RoomColumn({ room, onClose }: Props) {
       <ul className="event-list" ref={listRef}>
         {visible.length === 0 && <li className="ev ev-empty">等待弹幕中…</li>}
         {visible.map((event) => (
-          <EventItem key={event.id} event={event} />
+          <EventItem key={event.id} event={event} selfUid={selfUid} />
         ))}
       </ul>
 
@@ -168,6 +175,8 @@ export function RoomColumn({ room, onClose }: Props) {
           回到最新
         </button>
       )}
+
+      <DanmakuInput roomId={info.roomId} loggedIn={selfUid !== 0} />
     </section>
   )
 }

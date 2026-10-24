@@ -105,7 +105,12 @@ export default function App() {
           </div>
         ) : (
           rooms.map((room) => (
-            <RoomColumn key={room.info.roomId} room={room} onClose={() => void leave(room.info.roomId)} />
+            <RoomColumn
+              key={room.info.roomId}
+              room={room}
+              selfUid={auth?.loggedIn ? auth.user.uid : 0}
+              onClose={() => void leave(room.info.roomId)}
+            />
           ))
         )}
       </main>

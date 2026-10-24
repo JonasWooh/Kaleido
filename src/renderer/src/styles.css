@@ -439,6 +439,67 @@ button.primary {
   font-style: italic;
 }
 
+.ev-danmaku.self {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.ev-danmaku.self .uname {
+  color: var(--accent);
+}
+
+/* Send box */
+.danmaku-input {
+  border-top: 1px solid var(--border);
+  padding: 8px 10px;
+}
+
+.send-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.send-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+
+.send-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.send-row input:disabled {
+  opacity: 0.6;
+}
+
+.send-count {
+  font-size: 12px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.send-count.over {
+  color: var(--danger);
+}
+
+.send-feedback {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.send-feedback.error {
+  color: var(--danger);
+}
+
+.send-feedback.warn {
+  color: var(--warn);
+}
+
 .ev-empty {
   color: var(--fg-muted);
   text-align: center;
@@ -447,7 +508,7 @@ button.primary {
 
 .jump-latest {
   position: absolute;
-  bottom: 12px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--accent);

@@ -24,6 +24,8 @@ const api: BiliApi = {
   rooms: {
     join: (input) => invoke(IPC.roomJoin, input),
     leave: (roomId) => invoke(IPC.roomLeave, roomId),
+    sendConfig: (roomId) => invoke(IPC.roomSendConfig, roomId),
+    sendDanmaku: (roomId, text) => invoke(IPC.roomSendDanmaku, roomId, text),
     onEvents: (listener) => subscribe<RoomEventBatch[]>(IPC.roomEvents, listener),
     onStatus: (listener) => subscribe<RoomStatus>(IPC.roomStatus, listener),
   },
