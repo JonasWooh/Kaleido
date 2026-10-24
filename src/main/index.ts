@@ -1,0 +1,101 @@
+import { join } from 'node:path'
+import { IPC } from '@shared/ipc'
+import type { IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
+import { BrowserWindow, app, ipcMain, shell } from 'electron'
+import { AuthService } from './bili/auth'
+import { CookieJar } from './bili/cookies'
+import { initHttp } from './bili/http'
+import { resolveRoom } from './bili/room'
+import { RoomManager } from './rooms'
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 720,
+    minHeight: 480,
+    title: 'LAPLACE Chat Local',
+    backgroundColor: '#14151a',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  // Links (e.g. a streamer's space page) open in the system browser, never inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+  return win
+}
+
+function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R> | R): void {
+  ipcMain.handle(channel, async (_event, ...args): Promise<IpcResult<R>> => {
+    try {
+      return { ok: true, data: await fn(...(args as A)) }
+    } catch (err) {
+      console.error(`[ipc ${channel}]`, err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+}
+
+app.whenReady().then(async () => {
+  const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'))
+  await jar.load()
+  initHttp(jar)
+  const auth = new AuthService(jar)
+
+  const send = (channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+  }
+  const rooms = new RoomManager(
+    auth,
+    jar,
+    (batches) => send(IPC.roomEvents, batches),
+    (status) => send(IPC.roomStatus, status),
+  )
+
+  handle(IPC.authStatus, () => auth.status())
+  handle(IPC.authStartQr, () => auth.startQr())
+  handle(IPC.authPollQr, async (key: string) => {
+    const result = await auth.pollQr(key)
+    // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
+    if (result.state === 'success') rooms.restartAll()
+    return result
+  })
+  handle(IPC.authLogout, async () => {
+    await auth.logout()
+    rooms.restartAll()
+  })
+  handle(IPC.roomJoin, async (input: string) => {
+    const info = await resolveRoom(input)
+    await auth.ensureBuvid()
+    rooms.join(info)
+    return info
+  })
+  handle(IPC.roomLeave, (roomId: number) => rooms.leave(roomId))
+
+  mainWindow = createWindow()
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  app.on('before-quit', () => rooms.dispose())
+})
+
+app.on('window-all-closed', () => {
+  app.quit()
+})

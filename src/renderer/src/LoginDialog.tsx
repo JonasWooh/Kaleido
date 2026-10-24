@@ -1,0 +1,88 @@
+import type { QrPollState, UserInfo } from '@shared/types'
+import QRCode from 'qrcode'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+const POLL_INTERVAL_MS = 1500
+
+const STATE_TEXT: Record<QrPollState | 'loading', string> = {
+  loading: '正在获取二维码…',
+  waiting: '请使用哔哩哔哩手机客户端扫码',
+  scanned: '已扫码，请在手机上确认登录',
+  expired: '二维码已过期',
+  success: '登录成功',
+}
+
+interface Props {
+  onClose: () => void
+  onSuccess: (user: UserInfo) => void
+}
+
+export function LoginDialog({ onClose, onSuccess }: Props) {
+  const [qrImage, setQrImage] = useState<string>()
+  const [state, setState] = useState<QrPollState | 'loading'>('loading')
+  const [error, setError] = useState<string>()
+  // Bumped on refresh so a stale poll loop from the previous QR code stops.
+  const generation = useRef(0)
+
+  const start = useCallback(async () => {
+    const gen = ++generation.current
+    setState('loading')
+    setError(undefined)
+    setQrImage(undefined)
+    try {
+      const ticket = await window.api.auth.startQr()
+      if (gen !== generation.current) return
+      setQrImage(await QRCode.toDataURL(ticket.url, { width: 220, margin: 1 }))
+      setState('waiting')
+
+      while (gen === generation.current) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+        if (gen !== generation.current) return
+        const result = await window.api.auth.pollQr(ticket.key)
+        if (gen !== generation.current) return
+        setState(result.state)
+        if (result.state === 'expired') return
+        if (result.state === 'success' && result.user) {
+          onSuccess(result.user)
+          return
+        }
+      }
+    } catch (err) {
+      if (gen === generation.current) setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [onSuccess])
+
+  useEffect(() => {
+    void start()
+    return () => {
+      generation.current++
+    }
+  }, [start])
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-label="扫码登录" onClick={(e) => e.stopPropagation()}>
+        <h2>扫码登录哔哩哔哩</h2>
+        <div className="qr-box">
+          {qrImage ? (
+            <img src={qrImage} alt="登录二维码" className={state === 'expired' ? 'qr-expired' : ''} />
+          ) : (
+            <div className="qr-placeholder" />
+          )}
+        </div>
+        <p className={`qr-state ${error ? 'error' : ''}`}>{error ?? STATE_TEXT[state]}</p>
+        <p className="hint">登录信息只加密保存在本机，不会上传到任何第三方服务器。</p>
+        <div className="modal-actions">
+          {(state === 'expired' || error) && (
+            <button type="button" className="primary" onClick={() => void start()}>
+              刷新二维码
+            </button>
+          )}
+          <button type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
