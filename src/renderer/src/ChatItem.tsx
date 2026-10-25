@@ -1,5 +1,5 @@
-import type { ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
-import { Gift, Info, Timer } from 'lucide-react'
+import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
+import { Copy, Gift, Info, Timer } from 'lucide-react'
 import { type CSSProperties, memo, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
 import { superChatEndsAt, superChatRemaining } from './superChats'
@@ -48,18 +48,25 @@ function useImageReady(url: string | undefined): boolean {
 }
 
 function useBubble(bubble: DanmakuBubble | undefined, guardLevel: number): { className: string; style?: CSSProperties } {
-  const { assets, theme } = useAssets()
+  const { assets } = useAssets()
   const art = bubble?.id ? assets.bubbles[bubble.id] : undefined
-  const image = art ? (theme === 'dark' ? art.dark : art.light) : undefined
-  const ready = useImageReady(image?.url)
-  if (image && ready) {
+  // Warm both variants once. CSS selects the artwork, without rerendering every message on a theme change.
+  const darkReady = useImageReady(art?.dark.url)
+  const lightReady = useImageReady(art?.light.url)
+  const fallback = bubble?.color ?? (guardLevel ? `var(--guard-${guardLevel})` : 'transparent')
+  if (art && (darkReady || lightReady)) {
+    const variant = (image: BubbleImage, ready: boolean, mode: string): Record<string, string> => ({
+      [`--bubble-${mode}-image`]: ready ? `url("${image.url}")` : 'none',
+      [`--bubble-${mode}-slice`]: `${image.height / 2} ${image.width / 2} ${image.height / 2 - 1} ${image.width / 2 - 1} fill`,
+      [`--bubble-${mode}-width`]: `${image.height / 5}px ${image.width / 5}px`,
+      [`--bubble-${mode}-background`]: ready ? 'transparent' : `color-mix(in srgb, ${fallback} 22%, transparent)`,
+    })
     return {
       className: 'has-bubble',
       style: {
-        borderImageSource: `url("${image.url}")`,
-        borderImageSlice: `${image.height / 2} ${image.width / 2} ${image.height / 2 - 1} ${image.width / 2 - 1} fill`,
-        borderImageWidth: `${image.height / 5}px ${image.width / 5}px`,
-      },
+        ...variant(art.dark, darkReady, 'dark'),
+        ...variant(art.light, lightReady, 'light'),
+      } as CSSProperties,
     }
   }
   if (bubble?.color) return { className: 'has-color-bubble', style: { '--bubble': bubble.color } as CSSProperties }
@@ -88,31 +95,58 @@ function RichText({ text, emots }: { text: string; emots?: Record<string, Inline
   )
 }
 
-const Time = ({ ts }: { ts: number }) => <time className="ev-time" dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
+const Time = ({ ts }: { ts: number }) => <time className="ev-time" title={new Date(ts).toLocaleString('zh-CN')} dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
 
 const Avatar = ({ src, size = 22 }: { src?: string; size?: number }) =>
   src ? <img className="ev-avatar" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null
 
-function DanmakuItem({ event, selfUid }: { event: Extract<ChatEvent, { kind: 'danmaku' }>; selfUid: number }) {
+function UserName({ uid, name, color }: { uid: number; name: string; color?: string }) {
+  return uid > 0 ? <button type="button" className="uname user-link" data-user-uid={uid} style={color?{color}:undefined} title={`查看 ${name} 的资料`}>{name || '匿名用户'}</button>
+    : <span className="uname" style={color?{color}:undefined}>{name || '匿名用户'}</span>
+}
+
+/** What +1 resends: plain text, or a standalone sticker by its unique id. */
+export interface RepeatMessage { text: string; emoteId?: string }
+
+function DanmakuItem({ event, selfUid, onRepeat, repeating, mergedCount=1, mergedEndTs }: {
+  event: Extract<ChatEvent, { kind: 'danmaku' }>; selfUid: number
+  onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+}) {
   const bubble = useBubble(event.bubble, event.guardLevel)
+  const [copyState, setCopyState] = useState('')
   const self = selfUid !== 0 && event.uid === selfUid
+  // A sticker's text is only its description; repeating it must resend the sticker itself.
+  const sticker = Boolean(event.emoteUrl)
   return (
     <li
       className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className}`}
       style={bubble.style}
+      data-event-id={event.id}
     >
       <span className="ev-line">
         <RankBadge rank={event.onlineRank} />
         <WealthBadge level={event.wealthLevel} />
         <FansMedal medal={event.medal} />
         {event.isAdmin && <span className="tag tag-admin">房管</span>}
-        <span className="uname" style={event.nameColor ? { color: event.nameColor } : undefined}>{event.uname || '匿名用户'}</span>
+        <UserName uid={event.uid} name={event.uname} color={event.nameColor}/>
         <span className="sep">：</span>
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
           : <RichText text={event.text} emots={event.emots} />}
+        {mergedCount>1 && <span className="repeat-count" title={`${mergedCount} 条连续相同弹幕 · ${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)} · 昵称为首条发送者`}>×{mergedCount}</span>}
+        <span className="message-end">
+          <span className="message-actions">
+            <button type="button" aria-label="复制弹幕" title="复制弹幕内容" onClick={() => {
+              void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败'))
+            }}><Copy size={13} /><span className="copy-result" role="status">{copyState}</span></button>
+            <button type="button" aria-label="加一发送相同弹幕"
+              title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
+              disabled={!selfUid || repeating || (sticker ? !event.emoteId : !event.text.trim())}
+              onClick={() => onRepeat?.(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>
+          </span>
+          <Time ts={event.ts} />
+        </span>
       </span>
-      <Time ts={event.ts} />
     </li>
   )
 }
@@ -121,11 +155,11 @@ function GiftItem({ event }: { event: Extract<ChatEvent, { kind: 'gift' }> }) {
   const paid = event.coinType === 'gold'
   const cny = event.totalCoin / 1000
   return (
-    <li className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'}`}>
+    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
-        <span className="uname">{event.uname}</span>
+        <UserName uid={event.uid} name={event.uname}/>
         <span className="gift-action">{event.action}</span>
         <span className="gift-name">{event.giftName}</span>
         <span className="gift-count">×{event.num}</span>
@@ -166,14 +200,14 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
   const remaining = Math.max(0, superChatEndsAt(event) - now)
   const ratio = superChatRemaining(event, now)
   return (
-    <li className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''}`}
+    <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''}`}
       style={style}>
       <div className="sc-head">
         <Avatar src={event.face} size={32} />
         <div className="sc-who">
           <span className="ev-line">
             <FansMedal medal={event.medal} />
-            <span className="uname">{event.uname}</span>
+            <UserName uid={event.uid} name={event.uname}/>
           </span>
           <span className="sc-price">{formatCny(event.price)}</span>
         </div>
@@ -191,10 +225,10 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
 
 function GuardItem({ event }: { event: Extract<ChatEvent, { kind: 'guard' }> }) {
   return (
-    <li className={`ev ev-guard guard-${event.guardLevel}`}>
+    <li data-event-id={event.id} className={`ev ev-guard guard-${event.guardLevel}`}>
       <GuardIcon level={event.guardLevel} size={34} />
       <div className="guard-copy">
-        <span className="uname">{event.uname}</span>
+        <UserName uid={event.uid} name={event.uname}/>
         <span className="guard-text">
           开通了 <b>{GUARD_NAMES[event.guardLevel] ?? '大航海'}</b> ×{event.num}{event.unit}
         </span>
@@ -207,16 +241,18 @@ function GuardItem({ event }: { event: Extract<ChatEvent, { kind: 'guard' }> }) 
 
 function SystemItem({ event }: { event: Extract<ChatEvent, { kind: 'system' }> }) {
   return (
-    <li className="ev ev-system">
+    <li data-event-id={event.id} className="ev ev-system">
       <span className="system-pill"><Info size={12} aria-hidden />{event.text}</span>
     </li>
   )
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, selfUid }: { event: ChatEvent; selfUid: number }) {
+export const ChatItem = memo(function ChatItem({ event, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
+  event: ChatEvent; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+}) {
   switch (event.kind) {
-    case 'danmaku': return <DanmakuItem event={event} selfUid={selfUid} />
+    case 'danmaku': return <DanmakuItem event={event} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} />
     case 'gift': return <GiftItem event={event} />
     case 'superchat': return <SuperChatCard event={event} />
     case 'guard': return <GuardItem event={event} />

@@ -1,3 +1,5 @@
+import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from './community'
+
 export interface UserInfo {
   uid: number
   uname: string
@@ -34,7 +36,22 @@ export interface RoomInfo {
   superChats?: SuperChatEvent[]
   areaId?: number
   parentAreaId?: number
+  /** Exclusive archive boundary captured before connecting this room. */
+  historyBefore?: number
 }
+
+export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number }
+export interface HistoryQuery {
+  before?: number
+  beforeId?: string
+  /**
+   * Ids of the contiguous in-memory window, oldest first. The page starts before the oldest stored one,
+   * or at the newest record when none of them were stored (for example while recording was paused).
+   */
+  windowIds?: string[]
+}
+export interface HistoryPage { events: ChatEvent[]; before: number; hasMore: boolean }
+export interface ArchivedRoom { roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'closed'
 
@@ -102,6 +119,8 @@ export interface DanmakuEvent extends EventBase {
   isAdmin: boolean
   /** Set when the danmaku is a single sticker/emote. */
   emoteUrl?: string
+  /** The sticker's `emoticon_unique`, used to repeat it as a sticker. */
+  emoteId?: string
   /** Inline emoticons by token, e.g. `[大哭]` → image; the text keeps the tokens. */
   emots?: Record<string, InlineEmot>
   /** 荣耀等级 (wealth level), 0 when absent. */
@@ -173,6 +192,7 @@ export type ChatEvent = DanmakuEvent | GiftEvent | SuperChatEvent | GuardEvent |
 export interface RoomEventBatch {
   roomId: number
   events: ChatEvent[]
+  interactions?: InteractionNotice[]
 }
 
 export interface RoomSendConfig {
@@ -188,6 +208,26 @@ export interface SendDanmakuResult {
 }
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
+
+export interface LiveEmoticon {
+  id: string
+  name: string
+  image: string
+  kind: 'inline' | 'standalone'
+  text?: string
+  allowed: boolean
+  unlockText?: string
+  width: number
+  height: number
+}
+export interface EmoticonPack {
+  id: string
+  name: string
+  cover?: string
+  emoticons: LiveEmoticon[]
+  recentIds: string[]
+}
+export interface EmoticonCatalog { roomId: number; uid: number; packs: EmoticonPack[] }
 
 export type RevenueSource = 'gold' | 'bag' | 'superchat'
 
@@ -306,6 +346,25 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  community: {
+    room(input: string, refresh?: boolean): Promise<RoomInfo>
+    following(refresh?: boolean): Promise<FollowingList>
+    user(roomId: number, uid: number): Promise<CommunityUser>
+    medals(roomId: number, page?: number, refresh?: boolean): Promise<MedalPage>
+    wear(roomId: number, medalId: number | null): Promise<MedalPage>
+  }
+  settings: {
+    get(): Promise<AppSettings>
+    update(patch: Partial<AppSettings>): Promise<AppSettings>
+  }
+  history: {
+    rooms(): Promise<ArchivedRoom[]>
+    onCleared(callback: (roomId: number) => void): () => void
+    page(roomId: number, query: HistoryQuery): Promise<HistoryPage>
+    clear(roomId: number): Promise<void>
+    onError(listener: (message: string) => void): () => void
+  }
+  clipboard: { copy(text: string): Promise<void> }
   auth: {
     status(): Promise<AuthStatus>
     startQr(): Promise<QrCodeTicket>
@@ -319,6 +378,8 @@ export interface BiliApi {
     refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>
     sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
+    emoticons(roomId: number): Promise<EmoticonCatalog>
+    sendEmoticon(roomId: number, unique: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void
     onStatus(listener: (status: RoomStatus) => void): () => void
   }

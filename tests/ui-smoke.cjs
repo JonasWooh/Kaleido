@@ -18,6 +18,11 @@ let wallet = 128000
 let catalogError = false
 let assetRequests = 0
 let qrStarts = 0
+let emoticonRequests = 0
+let textSends = 0
+let emoticonSends = 0
+let emoticonError = false
+let emoticonSendError = false
 let win
 const quotes = new Map()
 const gifts = [
@@ -82,6 +87,18 @@ function handle(channel, fn) {
   })
 }
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }))
+let saveDanmaku = true
+let saveIntervalSeconds = 30
+handle('settings:get', () => ({ saveDanmaku, saveIntervalSeconds }))
+handle('settings:update', (patch) => {
+  saveDanmaku = patch.saveDanmaku ?? saveDanmaku
+  saveIntervalSeconds = patch.saveIntervalSeconds ?? saveIntervalSeconds
+  return { saveDanmaku, saveIntervalSeconds }
+})
+handle('history:page', () => ({ events: [], before: 1, hasMore: false }))
+handle('history:clear', () => {})
+handle('history:rooms', () => [])
+handle('clipboard:copy', () => {})
 handle('auth:logout', () => {})
 handle('auth:start-qr', () => { qrStarts++; return { url: 'https://example.invalid/startup-test', key: 'offline-test' } })
 handle('auth:poll-qr', () => ({ state: 'waiting' }))
@@ -104,6 +121,26 @@ handle('room:refresh', (roomId) => {
     uname: '刷新后出现的五百', text: '刷新时房间信息里带回的 SC', price: 500, seconds: 1800, endsAt: now + 1_800_000 }] }
 })
 handle('room:send-config', () => ({ canSend: true, maxLength: 20 }))
+handle('room:send-danmaku', async () => { textSends++; await new Promise(resolve => setTimeout(resolve, 40)); return {} })
+const emoteImage = svg(64, 64, '<circle cx="32" cy="32" r="28" fill="#ffbf49"/><circle cx="23" cy="26" r="3"/><circle cx="41" cy="26" r="3"/><path d="M20 39q12 12 24 0" fill="none" stroke="#222" stroke-width="3"/>')
+const inlineEmote = { id: 'inline:smile', name: '通用笑脸', image: emoteImage, kind: 'inline', text: '[笑]', allowed: true, width: 60, height: 60 }
+const decorationEmote = { id: 'decoration_owned_123', name: '装扮招手', image: emoteImage, kind: 'standalone', allowed: true, width: 100, height: 100 }
+handle('room:emoticons', async () => {
+  emoticonRequests++
+  await new Promise(resolve => setTimeout(resolve, 50))
+  if (emoticonError) throw new Error('获取表情失败 [-101]')
+  return { roomId: 456, uid: 123, packs: [
+    { id: 'common', name: '通用表情', cover: emoteImage, emoticons: [inlineEmote], recentIds: ['inline:smile'] },
+    { id: 'decoration', name: '我的装扮', cover: emoteImage, emoticons: [decorationEmote, { ...decorationEmote, id: 'locked', name: '舰长专属', allowed: false, unlockText: '需要舰长资格' }], recentIds: [] },
+  ] }
+})
+handle('room:send-emoticon', async (roomId, unique) => {
+  assert.equal(roomId, 456); assert.equal(unique, decorationEmote.id)
+  emoticonSends++
+  await new Promise(resolve => setTimeout(resolve, 40))
+  if (emoticonSendError) throw new Error('表情权限已失效 [10031]')
+  return {}
+})
 handle('assets:get', () => { assetRequests++; return styleAssets })
 handle('revenue:catalog', (_id, source) => {
   if (catalogError) throw new Error('无法获取余额')
@@ -175,9 +212,28 @@ app.whenReady().then(async () => {
     // Screenshots should show settled layouts, not frames from entry animations or the theme crossfade.
     await win.webContents.insertCSS('*, *::before, *::after { transition: none !important; animation: none !important; }')
     await waitFor('document.querySelector(".account-name") !== null')
+    assert.equal(await evaluate('document.querySelector(".topbar").firstElementChild.className'), 'follow-trigger', 'live directory is left of room links')
+    assert.equal(await evaluate('document.querySelector(".brand")'), null)
     assert.equal(assetRequests, 0, 'an empty room list must not fetch chat decorations')
     assert.equal(qrStarts, 0, 'startup must not request a QR code')
     await screenshot('empty-state')
+    await evaluate('document.querySelector("[aria-label=打开设置]").click()')
+    await waitFor('document.querySelector(".settings-modal") !== null')
+    assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '30')
+    assert.equal(await evaluate('document.activeElement.textContent'), '取消')
+    await setValue('.settings-modal input[type=number]', '1')
+    assert.equal(await evaluate('document.querySelector(".settings-modal button.primary").disabled'), true)
+    await setValue('.settings-modal input[type=number]', '45')
+    await screenshot('settings-dialog')
+    await evaluate('document.querySelector(".settings-modal button.primary").click()')
+    await waitFor('!document.querySelector(".settings-modal")')
+    assert.equal(saveIntervalSeconds, 45)
+    await evaluate('document.querySelector("[aria-label=打开设置]").click()')
+    await waitFor('document.querySelector(".settings-modal") !== null')
+    assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '45')
+    await setValue('.settings-modal input[type=number]', '80')
+    await evaluate('document.querySelector(".settings-modal .modal-actions button").click()')
+    assert.equal(saveIntervalSeconds, 45, 'cancelling settings must not change the interval')
     await setValue('.join-form input', '456')
     await click('添加直播间')
     await waitFor('document.querySelector(".room-column") !== null')
@@ -264,6 +320,26 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))')
     await waitFor('document.querySelector(".room-slot").style.width === ""')
 
+    // Resizing a later column must keep its left edge AND the preceding column still.
+    const secondWidth = await evaluate('document.querySelectorAll(".room-slot")[1].getBoundingClientRect().width')
+    await evaluate('document.querySelectorAll(".col-resizer")[1].dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowLeft",bubbles:true}))')
+    await waitFor(`Math.abs(document.querySelectorAll('.room-slot')[1].getBoundingClientRect().width-${secondWidth-40})<1`)
+    const beforeResize = await evaluate('[...document.querySelectorAll(".room-slot")].map(s => ({x:s.getBoundingClientRect().x,width:s.getBoundingClientRect().width}))')
+    const resizeHandle = await evaluate('(() => {const r=document.querySelectorAll(".col-resizer")[1].getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+50)}})()')
+    win.webContents.sendInputEvent({type:'mouseDown',x:resizeHandle.x,y:resizeHandle.y,button:'left',clickCount:1})
+    for (let i=1;i<=8;i++) {
+      win.webContents.sendInputEvent({type:'mouseMove',x:resizeHandle.x+i*5,y:resizeHandle.y,modifiers:['leftButtonDown']})
+      win.webContents.invalidate();await win.webContents.capturePage()
+    }
+    win.webContents.sendInputEvent({type:'mouseUp',x:resizeHandle.x+40,y:resizeHandle.y,button:'left',clickCount:1})
+    await waitFor('!document.querySelector(".rooms.resizing")')
+    const afterResize = await evaluate('[...document.querySelectorAll(".room-slot")].map(s => ({x:s.getBoundingClientRect().x,width:s.getBoundingClientRect().width}))')
+    assert.ok(Math.abs(afterResize[0].width-beforeResize[0].width)<1, 'left neighbour must not shrink')
+    assert.ok(Math.abs(afterResize[1].x-beforeResize[1].x)<1, 'chosen column stays anchored at its left edge')
+    assert.ok(Math.abs(afterResize[1].width-beforeResize[1].width-40)<2, 'rightward drag extends the chosen right edge')
+    await evaluate('document.querySelectorAll(".col-resizer")[1].dispatchEvent(new KeyboardEvent("keydown", {key:"Home",bubbles:true}))')
+    await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", {key:"Home",bubbles:true}))')
+
     // Reorder by keyboard: ←/→ on a column's grip; the saved room list follows the new order.
     const order = () => evaluate('[...document.querySelectorAll(".room-slot")].map(s => Number(s.dataset.roomId))')
     assert.deepEqual(await order(), [456, 457])
@@ -310,7 +386,85 @@ app.whenReady().then(async () => {
     await screenshot('chat-light')
     await cycleTheme() // back to system
 
+    assert.equal(emoticonRequests, 0, 'emoticons must not load at startup or just because a room opens')
+    const shortComposer = await evaluate('document.querySelector(".send-row").getBoundingClientRect().toJSON()')
+    await setValue('.danmaku-input textarea', '这里是一段很长的弹幕草稿，需要自动折行并向上展开。'.repeat(50))
+    await waitFor('document.querySelector(".danmaku-input textarea").clientHeight > 40')
+    assert.ok(await evaluate('(() => {const t=document.querySelector(".danmaku-input textarea");return t.scrollWidth<=t.clientWidth+1 && t.scrollHeight>t.clientHeight && t.clientHeight<=136})()'), 'long drafts wrap, then scroll vertically at the height cap')
+    assert.equal(await evaluate('document.querySelector(".send-btn").disabled'), true, 'growing the draft does not bypass the server length limit')
+    assert.ok(await evaluate(`document.querySelector('.send-row').getBoundingClientRect().top < ${shortComposer.top} && Math.abs(document.querySelector('.send-row').getBoundingClientRect().bottom-${shortComposer.bottom})<2`), 'composer grows upward')
+    await screenshot('multiline-draft')
+    await setValue('.danmaku-input textarea', '你好')
+    await waitFor(`document.querySelector('.send-row').getBoundingClientRect().height <= ${shortComposer.height+1}`)
+    await evaluate('document.querySelector(".danmaku-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",shiftKey:true,bubbles:true,cancelable:true}))')
+    await evaluate('document.querySelector(".danmaku-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,bubbles:true,cancelable:true}))')
+    assert.equal(textSends, 0, 'Shift+Enter and IME confirmation must not send')
+    await evaluate('document.querySelector(".danmaku-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))')
+    await waitFor('document.querySelector(".danmaku-input textarea").value === ""')
+    assert.equal(textSends, 1, 'Enter sends once and clears the draft')
+    await setValue('.danmaku-input textarea', 'AB')
+    await evaluate('document.querySelector(".danmaku-input textarea").setSelectionRange(1, 1)')
+    // A hidden window updates activeElement without emitting focusin; supply that event explicitly.
+    await evaluate('(() => {const b=document.querySelector(".emoticon-toggle");b.focus();b.dispatchEvent(new FocusEvent("focusin",{bubbles:true}))})()')
+    await waitFor('document.querySelectorAll(".emoticon-tabs [role=tab]").length === 2')
+    assert.equal(await evaluate('document.querySelector(".emoticon-picker").hidden'), true, 'keyboard intent prefetches without opening the panel')
+    assert.equal(await evaluate('document.activeElement.classList.contains("emoticon-toggle")'), true, 'prefetch must not steal focus')
+    await evaluate('document.querySelector(".emoticon-toggle").click()')
+    await waitFor('document.querySelectorAll(".emoticon-tabs [role=tab]").length === 2')
+    await evaluate('document.querySelector(".emoticon-grid [aria-label=通用笑脸]").click()')
+    await waitFor('document.querySelector(".danmaku-input textarea").value === "A[笑]B" && document.querySelector(".emoticon-picker").hidden')
+    assert.equal(emoticonSends, 0, 'inline emoticons only edit the draft')
+    await evaluate('document.querySelector(".emoticon-toggle").click()')
+    await waitFor('document.querySelectorAll(".emoticon-tabs [role=tab]").length === 2')
+    assert.equal(emoticonRequests, 1, 'reopening reuses the loaded account catalog')
+    await evaluate('document.querySelector(".emoticon-tabs [aria-label=我的装扮]").click()')
+    await waitFor('document.querySelector(".emoticon-item.locked") !== null')
+    assert.equal(await evaluate('document.querySelector(".emoticon-item.locked").disabled'), true)
+    assert.ok(await evaluate('document.querySelector(".emoticon-item.locked").title.includes("需要舰长资格")'))
+    await screenshot('emoticon-decoration')
+    const oldSize = win.getSize()
+    win.setSize(720, 480)
+    await evaluate('new Promise(resolve => setTimeout(resolve, 80))')
+    assert.ok(await evaluate('(() => {const p=document.querySelector(".emoticon-picker").getBoundingClientRect(),c=document.querySelector(".room-column").getBoundingClientRect();return p.top>=c.top && p.bottom<=c.bottom && p.right<=c.right})()'), 'emoticon panel stays inside the smallest room window')
+    win.setSize(...oldSize)
+    await evaluate('new Promise(resolve => setTimeout(resolve, 80))')
+    await evaluate('(() => {const b=document.querySelector(".emoticon-grid [aria-label=装扮招手]");b.click();b.click()})()')
+    await waitFor('document.querySelector(".danmaku-input").textContent.includes("已发送表情：装扮招手")')
+    assert.equal(emoticonSends, 1)
+    assert.equal(await evaluate('document.querySelector(".danmaku-input textarea").value'), 'A[笑]B', 'standalone sending preserves the text draft')
+    emoticonSendError = true
+    await evaluate('document.querySelector(".emoticon-toggle").click()')
+    await waitFor('document.querySelectorAll(".emoticon-tabs [role=tab]").length === 2')
+    await evaluate('document.querySelector(".emoticon-tabs [aria-label=我的装扮]").click()')
+    await evaluate('document.querySelector(".emoticon-grid [aria-label=装扮招手]").click()')
+    await waitFor('document.querySelector(".danmaku-input").textContent.includes("表情权限已失效 [10031]")')
+    assert.equal(emoticonSends, 2, 'failed sends must not automatically retry')
+    emoticonError = true
+    await evaluate('document.querySelector(".emoticon-toggle").click()')
+    assert.equal(emoticonRequests, 1)
+    await evaluate('document.querySelector("[aria-label=刷新表情]").click()')
+    await waitFor('document.querySelector(".emoticon-picker [role=alert]") !== null')
+    assert.equal(await evaluate('document.querySelectorAll(".emoticon-tabs [role=tab]").length'), 2, 'a refresh failure preserves the cached panel')
+    emoticonError = false
+    await evaluate('document.querySelector(".emoticon-picker [role=alert] button").click()')
+    await waitFor('document.querySelectorAll(".emoticon-tabs [role=tab]").length === 2')
+    await evaluate('document.querySelector(".emoticon-picker").dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}))')
+    await waitFor('document.querySelector(".emoticon-picker").hidden')
+    assert.equal(await evaluate('document.activeElement.classList.contains("emoticon-toggle")'), true)
+    const requestsBeforeStale = emoticonRequests
+    await evaluate('window.originalNow=Date.now;Date.now=()=>window.originalNow()+6*60000;document.querySelector(".emoticon-toggle").click()')
+    for (let i=0;i<200 && emoticonRequests===requestsBeforeStale;i++) await new Promise(resolve => setTimeout(resolve, 25))
+    assert.equal(await evaluate('document.querySelectorAll(".emoticon-tabs [role=tab]").length'), 2, 'stale refresh keeps the cached grid visible')
+    await waitFor('!document.querySelector("[aria-label=刷新表情]").disabled')
+    assert.equal(emoticonRequests, requestsBeforeStale+1, 'a stale reopen refreshes once in the background')
+    await evaluate('Date.now=window.originalNow;document.querySelector("[aria-label=关闭表情面板]").click()')
+    const normalTimeColor = await evaluate('getComputedStyle(document.querySelector(".ev-danmaku.self .ev-time")).color')
+    await evaluate('document.querySelector(".ev-danmaku.self [aria-label=复制弹幕]").focus()')
+    assert.notEqual(await evaluate('getComputedStyle(document.querySelector(".ev-danmaku.self .ev-time")).color'), normalTimeColor)
+
     await openGift()
+    assert.equal(await evaluate('document.querySelector(".revenue-modal input[type=number]")'), null, 'unselected gifts must not show a quantity field')
+    assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null, 'unselected gifts must not imply a charge')
     await screenshot('gift-panel')
     assert.equal(await evaluate('document.querySelector(".gift-guard").disabled'), true)
     // Web-like pages: switching between 礼物 / 粉丝团 / 航海 reuses the loaded catalog and keeps locked gifts visible.
@@ -323,9 +477,12 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector(".gift-card.gift-flagged").disabled'), false)
     await evaluate('document.querySelector(".gift-card.gift-flagged").click()')
     await waitFor('document.querySelector(".revenue-modal").innerText.includes("B 站提示：金风雅会活动限定礼物")')
+    assert.ok(await evaluate('document.querySelector(".revenue-modal input[type=number]") !== null && document.querySelector(".revenue-amount") !== null'))
     await screenshot('gift-fans-tab')
     await click('航海')
     await waitFor('document.querySelectorAll(".gift-card").length === 1')
+    assert.equal(await evaluate('document.querySelector(".revenue-modal input[type=number]")'), null, 'changing tabs clears quantity and charge details')
+    assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null)
     await click('礼物')
     await waitFor('document.querySelectorAll(".gift-card").length === 3')
     await evaluate('[...document.querySelectorAll(".gift-card")].find(b => b.textContent.includes("柠檬冰淇淋茶")).click()')
@@ -369,7 +526,9 @@ app.whenReady().then(async () => {
 
     await openGift(); await click('包裹')
     await waitFor('document.querySelectorAll(".gift-card").length === 1')
+    assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null)
     await evaluate('document.querySelector(".gift-card").click()')
+    await waitFor('document.querySelector(".revenue-amount")?.textContent.includes("不扣电池")')
     await click('下一步：核对赠送信息')
     await waitFor('document.querySelector("[data-payment]") !== null')
     assert.equal(await evaluate('document.querySelector("[data-payment]").textContent'), '确认使用背包礼物')
@@ -379,6 +538,7 @@ app.whenReady().then(async () => {
 
     await click('发送 SC')
     await waitFor(`document.querySelector('.revenue-modal select option[value="40"]') !== null`)
+    assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null, 'an unselected SC tier must not show a zero charge')
     await setValue('.revenue-modal select', '40')
     await setValue('.revenue-modal textarea', '测试醒目留言，只用于离线界面验证。')
     await click('下一步：核对赠送信息')
@@ -395,12 +555,13 @@ app.whenReady().then(async () => {
     await click('取消')
     await evaluate('document.querySelector("[aria-label=退出登录]").click()')
     await waitFor('document.querySelector(".account-hint") !== null')
+    assert.equal(await evaluate('document.querySelector(".emoticon-picker")'), null, 'logging out discards the previous account catalog')
     await click('扫码登录')
     await waitFor('document.querySelector(".qr-box img")?.src.startsWith("data:image/png") === true')
     assert.equal(qrStarts, 1)
     await screenshot('lazy-qr-login')
     await click('取消')
-    console.log(`PASS: SC board (order, countdown, deletion, history, collapse), gift tabs, chat styles, themes, payment confirmation, deferred decoration assets and lazy QR login; ${confirms} simulated payment, external network blocked. Screenshots: ${results}`)
+    console.log(`PASS: SC board, gift tabs, chat styles, themes, anchored second-column pointer resize, multiline composer and IME, account-scoped cached emoticons and stale refresh, inline cursor insertion, standalone single sends, permission errors, payment confirmation and startup deferrals; ${confirms} simulated payment, ${emoticonSends} simulated emoticon submissions, external network blocked. Screenshots: ${results}`)
     win.destroy(); app.exit(0)
   } catch (error) {
     console.error(error)

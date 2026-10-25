@@ -1,0 +1,69 @@
+import { expect, mock, test } from 'bun:test'
+const pending: { resolve: (conf: { address: string; key: string }) => void; reject: (err: Error) => void }[] = []
+const keys: string[] = []
+const sockets: FakeWS[] = []
+class FakeWS {
+  private handlers = new Map<string, (event: {data: unknown}) => void>()
+  constructor(_roomId: number, options: { key: string }) { keys.push(options.key);sockets.push(this) }
+  addEventListener(name: string, handler: (event: {data: unknown}) => void) { this.handlers.set(name, handler) }
+  emit(data: unknown) { this.handlers.get('msg')?.({data}) }
+  close() {}
+}
+mock.module('@laplace.live/ws', () => ({ LiveWS: FakeWS }))
+mock.module('../src/main/bili/room', () => ({ getDanmuConf: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }))
+const { RoomManager } = await import('../src/main/rooms')
+test('refresh invalidates in-flight credentials, stale failures cannot trigger another reconnect, closure prevents new sockets', async () => {
+  const statuses: any[] = []
+  const flushed: any[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any,
+    { get: () => 'fake' } as any, (batches) => flushed.push(...batches), (status) => statuses.push(status))
+  try {
+    manager.join({ roomId: 456, shortId: 0, anchorUid: 789, anchorName: 'test', title: '', liveStatus: 1 })
+    await Bun.sleep(5)
+    manager.restart(456)
+    await Bun.sleep(5)
+    pending[0].resolve({ address: 'wss://example.invalid', key: 'old' })
+    pending[1].resolve({ address: 'wss://example.invalid', key: 'fresh' })
+    await Bun.sleep(5)
+    expect(keys).toEqual(['fresh'])
+    manager.restart(456)
+    await Bun.sleep(5)
+    manager.restart(456)
+    await Bun.sleep(5)
+    pending[2].reject(new Error('stale failure'))
+    await Bun.sleep(5)
+    expect(statuses.some((s) => s.message?.includes('stale failure'))).toBe(false)
+    manager.flushPending()
+    expect(flushed.flatMap((b) => b.events).filter((e) => e.kind === 'system')).toHaveLength(3)
+    manager.leave(456)
+    pending[3].resolve({ address: 'wss://example.invalid', key: 'closed' })
+    await Bun.sleep(5)
+    expect(keys).toEqual(['fresh'])
+  } finally { manager.dispose() }
+})
+
+test('interaction hints deduplicate across commands, batch with a fixed cap and never become archived chat events',async()=>{
+  const batches:any[]=[]
+  const manager=new RoomManager({ensureChecked:async()=>{},uid:123} as any,{get:()=>''} as any,value=>batches.push(...value),()=>{})
+  try{
+    const next=pending.length
+    manager.join({roomId:456,shortId:0,anchorUid:789,anchorName:'主播',title:'',liveStatus:1})
+    await Bun.sleep(0);pending[next].resolve({address:'wss://example.invalid',key:'hints'})
+    await Bun.sleep(0)
+    const ws=sockets.at(-1)!,now=Date.now()
+    for(let uid=1;uid<=50;uid++){
+      ws.emit({cmd:'INTERACT_WORD',data:{uid,uname:`观众 ${uid}`,msg_type:1,timestamp:now}})
+      ws.emit({cmd:'ENTRY_EFFECT',data:{uid,copy_writing:`<%观众 ${uid}%> 来了`,timestamp:now}})
+    }
+    manager.flushPending()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].events).toEqual([])
+    expect(batches[0].interactions).toHaveLength(8)
+    expect(batches[0].interactions.map((n:any)=>n.uid)).toEqual([43,44,45,46,47,48,49,50])
+    ws.emit({cmd:'INTERACT_WORD',data:{uid:50,uname:'观众 50',msg_type:1,timestamp:now}})
+    manager.flushPending();expect(batches).toHaveLength(1)
+    manager.leave(456)
+    ws.emit({cmd:'INTERACT_WORD',data:{uid:99,uname:'已离开的房间',msg_type:2,timestamp:now}})
+    manager.flushPending();expect(batches).toHaveLength(1)
+  }finally{manager.dispose()}
+})

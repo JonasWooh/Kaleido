@@ -1,0 +1,155 @@
+import { expect, test } from 'bun:test'
+import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseMedals, type CommunityGateway } from '../src/main/bili/community'
+import { parseInteraction } from '../src/main/bili/interactions'
+import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPreferences'
+import { initHttp } from '../src/main/bili/http'
+import { invalidateWbiKey } from '../src/main/bili/wbi'
+import type { CookieJar } from '../src/main/bili/cookies'
+
+const room = { roomId:456,shortId:0,anchorUid:789,anchorName:'主播',title:'',liveStatus:1 as const }
+const rawMedals = () => ({ list:[{medal:{medal_id:10,target_id:999,medal_name:'远方',level:20,wearing_status:0,medal_color_start:0x5199ee},anchor_info:{nick_name:'另一位主播'},room_info:{room_id:123}}],special_list:[],total_number:1 })
+function backend() {
+  let uid=123,csrf='csrf',now=0,closed=false,medals=rawMedals(),failRefresh=false
+  let onGet=async(_path:string)=>{},onPost=async()=>{}
+  const gets:{path:string;params:Record<string,string|number>}[]=[],posts:{path:string;form:Record<string,string|number>}[]=[]
+  const gateway:CommunityGateway={
+    async get(path,params){gets.push({path,params});await onGet(path);if(path.endsWith('/panel')){if(failRefresh)throw Error('refresh failed');return medals}
+      if(path.endsWith('/user'))return{uid:501,uname:'观众',desc:'简介'}
+      return{rooms:[{room_id:456,uid:789,uname:'主播',title:'直播',face:'https://i0.hdslb.com/a.jpg',live_status:1}],not_living_num:4}},
+    async post(path,form,check){await onPost();check();posts.push({path,form});return{}},
+  }
+  const service=new CommunityService({uid:()=>uid,csrf:()=>csrf,ensureChecked:async()=>{},room:()=>closed?undefined:room,gateway,now:()=>now})
+  return{service,gets,posts,setUid:(value:number)=>{uid=value},setCsrf:(value:string)=>{csrf=value},setNow:(value:number)=>{now=value},close:()=>{closed=true},
+    onGet:(fn:typeof onGet)=>{onGet=fn},onPost:(fn:typeof onPost)=>{onPost=fn},medals:(value:ReturnType<typeof rawMedals>)=>{medals=value},failRefresh:()=>{failRefresh=true}}
+}
+test('following and medals parse the actual web structures, deduplicate and reject malformed contracts',()=>{
+  const parsed=parseFollowing({rooms:[{room_id:1,uid:2,uname:'主播',live_status:1,face:'javascript:bad'}, {room_id:1,uid:2}, {room_id:'bad',uid:9}],not_living_num:4},123)
+  expect(parsed).toMatchObject({notLiveCount:4,fetchedAt:123,rooms:[{roomId:1,uid:2,liveStatus:1,face:undefined}]})
+  expect(parseMedals(rawMedals(),1)).toMatchObject({page:1,hasMore:false,items:[{id:10,anchorUid:999,roomId:123,wearing:false,level:20}]})
+  expect(()=>parseFollowing({list:[]})).toThrow()
+  expect(()=>parseMedals({},1)).toThrow()
+})
+test('cards mask mystery users and validate the returned identity',()=>{
+  expect(parseCommunityUser({uid:501,uname:'private',is_mystery:true,face:'https://i0.hdslb.com/a.jpg'},501)).toEqual({uid:0,name:'神秘观众',mystery:true,description:'这位观众隐藏了个人信息'})
+  expect(parseCommunityUser({uid:501,uname:'观众',follow_num:20,attention_num:4,uinfo_medal:{name:'牌子',level:3}},501)).toMatchObject({name:'观众',followers:20,following:4,medal:{name:'牌子',level:3}})
+  expect(()=>parseCommunityUser({uid:502},501)).toThrow()
+})
+test('on-demand requests coalesce, cache with TTL and are isolated after account resets',async()=>{
+  const b=backend()
+  await Promise.all([b.service.following(),b.service.following()])
+  expect(b.gets).toHaveLength(1)
+  await b.service.following();expect(b.gets).toHaveLength(1)
+  b.setNow(30001);await b.service.following();expect(b.gets).toHaveLength(2)
+  await Promise.all([b.service.user(456,501),b.service.user(456,501)])
+  expect(b.gets.filter(g=>g.path.endsWith('/user'))).toHaveLength(1)
+  b.setUid(456);b.service.reset();await b.service.following();expect(b.gets).toHaveLength(4)
+})
+test('login and open-room requirements fail before requests; stale reads cannot cross a session switch',async()=>{
+  const b=backend();b.setUid(0)
+  await expect(b.service.following()).rejects.toThrow('登录')
+  expect(b.gets).toHaveLength(0)
+  b.setUid(123);b.close();await expect(b.service.user(456,501)).rejects.toThrow('关闭')
+  const c=backend();c.onGet(async()=>{c.setUid(999);c.service.reset()})
+  await expect(c.service.following()).rejects.toThrow('账号已变化')
+})
+test('wearing uses an owned medal and the CURRENT room anchor, never the selected medals owner as target_id',async()=>{
+  const b=backend()
+  await expect(b.service.wear(456,10)).rejects.toThrow('先从')
+  await b.service.medals(456)
+  expect(b.posts).toHaveLength(0)
+  await b.service.wear(456,10)
+  expect(b.posts).toEqual([{path:'/xlive/app-ucenter/v1/fansMedal/wear',form:{medal_id:10,target_id:789,csrf:'csrf',csrf_token:'csrf'}}])
+  await b.service.wear(456,null)
+  expect(b.posts[1]).toMatchObject({path:'/xlive/app-ucenter/v1/fansMedal/take_off',form:{target_id:789}})
+})
+test('removed medals, changed sessions or room closure before the write never send a POST',async()=>{
+  for(const fail of ['removed','session','room'] as const){
+    const b=backend();await b.service.medals(456)
+    if(fail==='removed')b.medals({list:[],special_list:[],total_number:0})
+    else b.onPost(async()=>{if(fail==='session')b.setCsrf('changed');else b.close()})
+    await expect(b.service.wear(456,10)).rejects.toThrow()
+    expect(b.posts).toHaveLength(0)
+  }
+})
+test('medal writes serialize and successful writes survive view-refresh failures without retrying',async()=>{
+  const b=backend();await b.service.medals(456)
+  let release:()=>void=()=>{}
+  b.onPost(()=>new Promise<void>(resolve=>{release=resolve}))
+  const first=b.service.wear(456,10)
+  await Bun.sleep(0)
+  await expect(b.service.wear(456,null)).rejects.toThrow('正在切换')
+  b.failRefresh();release()
+  expect((await first).items[0].wearing).toBe(true)
+  expect(b.posts).toHaveLength(1)
+})
+
+test('a medal read started before a successful switch cannot restore the old wearing state',async()=>{
+  let release:(value:unknown)=>void=()=>{},switched=false,pageTwoReads=0
+  const gateway:CommunityGateway={
+    async get(_path,params){
+      if(params.page===2){
+        pageTwoReads++
+        if(pageTwoReads===1)return new Promise(resolve=>{release=resolve})
+      }
+      const raw=rawMedals();raw.list[0].medal.wearing_status=switched?1:0
+      return raw
+    },
+    async post(_path,_form,check){check();switched=true;return{}},
+  }
+  const service=new CommunityService({uid:()=>123,csrf:()=>'csrf',ensureChecked:async()=>{},room:()=>room,gateway})
+  await service.medals(456)
+  const stale=service.medals(456,2)
+  const outcome=stale.then(()=>undefined,error=>error as Error)
+  await Bun.sleep(0)
+  expect((await service.wear(456,10)).items[0].wearing).toBe(true)
+  release(rawMedals());expect((await outcome)?.message).toContain('粉丝牌已更新')
+  expect((await service.medals(456,2)).items[0].wearing).toBe(true)
+  expect(pageTwoReads).toBe(2)
+})
+
+test('gateway signs reads, uses existing cookie/referrer and sends CSRF forms once after the session check',async()=>{
+  const original=globalThis.fetch,requests:{url:URL;init:RequestInit|undefined}[]=[]
+  initHttp({header:()=>'test=fake',applySetCookie:()=>false} as unknown as CookieJar)
+  invalidateWbiKey()
+  try{
+    globalThis.fetch=(async(input,init)=>{
+      const url=new URL(String(input));requests.push({url,init})
+      const data=url.pathname.endsWith('/nav')?{wbi_img:{img_url:'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png',sub_url:'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png'}}:{}
+      return new Response(JSON.stringify({code:0,data}))
+    }) as typeof fetch
+    await communityGateway.get('/xlive/app-ucenter/v2/card/user',{uid:501,ruid:789})
+    const get=requests.at(-1)!
+    expect(get.url.searchParams.get('w_rid')).toMatch(/^[a-f0-9]{32}$/)
+    expect(get.init?.headers).toMatchObject({Cookie:'test=fake',Referer:'https://live.bilibili.com/'})
+    await expect(communityGateway.post('/xlive/app-ucenter/v1/fansMedal/wear',{medal_id:10},()=>{throw Error('changed')})).rejects.toThrow('changed')
+    expect(requests).toHaveLength(2)
+    await communityGateway.post('/xlive/app-ucenter/v1/fansMedal/wear',{medal_id:10,target_id:789,csrf:'fake'},()=>{})
+    expect(requests).toHaveLength(3)
+    expect(requests[2].init?.method).toBe('POST')
+    expect(Object.fromEntries(new URLSearchParams(String(requests[2].init?.body)))).toEqual({medal_id:'10',target_id:'789',csrf:'fake'})
+  }finally{globalThis.fetch=original;invalidateWbiKey()}
+})
+test('display filtering is literal and local, covers SCs and users, and leaves source history untouched',()=>{
+  const prefs=normalizeDisplay({blockedKeywords:[' AD ','AD','[x]'],blockedUsers:[{uid:1,name:'a'},{uid:1,name:'a'}],entryHints:false})
+  expect(prefs.blockedUsers).toHaveLength(1)
+  const source:any[]=[{kind:'danmaku',uid:1,text:'ok'},{kind:'danmaku',uid:2,text:'an ad'},{kind:'superchat',uid:2,text:'[x]'},{kind:'gift',uid:3},{kind:'system',text:'AD'}]
+  expect(source.filter(displayFilter(prefs).event)).toHaveLength(2)
+  expect(source).toHaveLength(5)
+})
+
+const variable=(input:number|bigint):number[]=>{let n=BigInt(input),out:number[]=[];do{let b=Number(n&127n);n>>=7n;if(n)b|=128;out.push(b)}while(n);return out}
+const integer=(tag:number,value:number)=>[...variable(tag*8),...variable(value)]
+const bytes=(tag:number,value:Uint8Array|number[])=>[...variable(tag*8+2),...variable(value.length),...value]
+const str=(tag:number,value:string)=>bytes(tag,Buffer.from(value))
+test('entry/follow interactions decode legacy, entry effects and current protobuf, without decrypting masked users',()=>{
+  const now=Date.now()
+  expect(parseInteraction(456,'INTERACT_WORD',{uid:1,uname:'观众',msg_type:2,timestamp:now},now)).toMatchObject({uid:1,name:'观众',action:'follow'})
+  expect(parseInteraction(456,'ENTRY_EFFECT',{uid:1,copy_writing:'<%观众%> 来了',privilege_type:3},now)).toMatchObject({name:'观众',guardLevel:3,action:'enter'})
+  const user=[...integer(1,22),...bytes(2,str(1,'新版观众'))]
+  const packet=[...integer(1,22),...str(2,'旧字段名'),...integer(5,1),...integer(7,Math.floor(now/1000)),...bytes(22,user)]
+  expect(parseInteraction(456,'INTERACT_WORD_V2',{pb:Buffer.from(packet).toString('base64')},now)).toMatchObject({uid:22,name:'新版观众',action:'enter'})
+  const masked=[...packet,...integer(21,1)]
+  expect(parseInteraction(456,'INTERACT_WORD_V2',{pb:Buffer.from(masked).toString('base64')},now)).toMatchObject({uid:0,name:'神秘观众'})
+  for(const pb of ['!bad','',Buffer.from([10,200]).toString('base64'),'A'.repeat(65537)])expect(parseInteraction(456,'INTERACT_WORD_V2',{pb},now)).toBeUndefined()
+  expect(parseInteraction(456,'INTERACT_WORD',{msg_type:3,uname:'分享'})).toBeUndefined()
+})

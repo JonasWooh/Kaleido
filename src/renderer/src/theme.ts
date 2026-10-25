@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type Theme = 'light' | 'dark'
@@ -31,8 +31,42 @@ export function useTheme() {
 
   const theme: Theme = preference === 'system' ? system : preference
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const previous = root.dataset.theme
+    let active = true
+    let transition: ViewTransition | undefined
+    let release = 0
+    const commit = (): void => {
+      if (!active) return
+      // Only the root snapshots fade. The underlying message tree changes palette once.
+      root.classList.add('theme-changing')
+      root.dataset.theme = theme
+      void getComputedStyle(document.body).color
+    }
+    const restore = (): void => {
+      if (active) release = requestAnimationFrame(() => root.classList.remove('theme-changing'))
+    }
+    if (previous && previous !== theme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
+      try {
+        transition = document.startViewTransition(commit)
+        // Chromium may skip a capture (for example while hidden). The DOM update still runs.
+        void transition.ready.catch(() => {})
+        void transition.finished.then(restore, restore)
+      } catch {
+        commit()
+        restore()
+      }
+    } else {
+      commit()
+      restore()
+    }
+    return () => {
+      active = false
+      transition?.skipTransition()
+      cancelAnimationFrame(release)
+      root.classList.remove('theme-changing')
+    }
   }, [theme])
 
   const cycle = useCallback(() => {

@@ -15,6 +15,7 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
   // FLIP: after the order changes, animate each column from its previous position.
   const lefts = useRef(new Map<number, number>())
   const lastOrder = useRef('')
+  const orderKey = order.join(',')
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -31,7 +32,11 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
       lefts.current.set(id, left)
     }
     lastOrder.current = key
-  })
+  }, [containerRef, orderKey])
+
+  const capturePositions = (): void => {
+    for (const slot of containerRef.current?.querySelectorAll<HTMLElement>('.room-slot') ?? []) lefts.current.set(Number(slot.dataset.roomId), slot.offsetLeft)
+  }
 
   const reorderAt = (roomId: number, x: number): void => {
     const container = containerRef.current
@@ -41,7 +46,7 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
     const to = [...container.querySelectorAll<HTMLElement>('.room-slot')]
       .filter((slot) => Number(slot.dataset.roomId) !== roomId)
       .filter((slot) => origin + slot.offsetLeft + slot.offsetWidth / 2 < x).length
-    if (to !== orderRef.current.indexOf(roomId)) move(roomId, to)
+    if (to !== orderRef.current.indexOf(roomId)) { capturePositions(); move(roomId, to) }
   }
 
   const startDrag = (roomId: number, event: ReactPointerEvent<HTMLElement>): void => {
@@ -92,6 +97,7 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     const index = orderRef.current.indexOf(roomId)
+    capturePositions()
     move(roomId, index + (event.key === 'ArrowLeft' ? -1 : 1))
   }
 

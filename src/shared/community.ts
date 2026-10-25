@@ -1,0 +1,29 @@
+import type { Medal } from './types'
+
+export interface FollowedRoom {
+  roomId: number; uid: number; name: string; face?: string; title: string
+  liveStatus: 0 | 1 | 2; area?: string
+}
+export interface FollowingList { rooms: FollowedRoom[]; notLiveCount: number; fetchedAt: number }
+export interface FanMedal {
+  id: number; name: string; level: number; anchorUid: number; anchorName: string
+  roomId?: number; wearing: boolean; color?: string
+}
+export interface MedalPage { items: FanMedal[]; page: number; hasMore: boolean; total: number }
+export interface CommunityUser {
+  uid: number; name: string; face?: string; description: string; mystery: boolean
+  followers?: number; following?: number; wealthLevel?: number; guardLevel?: number; medal?: Medal
+}
+export interface DisplayPreferences {
+  blockedKeywords: string[]
+  blockedUsers: { uid: number; name: string }[]
+  entryHints: boolean
+  mergeRepeated: boolean
+  mergeWindowSeconds: number
+  mergeMinCount: number
+}
+export interface FavoriteRoom { roomId: number; name: string }
+export interface InteractionNotice {
+  id: string; roomId: number; ts: number; uid: number; name: string
+  action: 'enter' | 'follow'; guardLevel: number
+}

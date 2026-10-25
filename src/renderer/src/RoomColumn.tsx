@@ -1,11 +1,17 @@
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ExternalLink, Eye, Gift, GripVertical, Hash, MessageSquareDashed, RefreshCw, X, Zap } from 'lucide-react'
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChatItem } from './ChatItem'
+import { ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
+import type { DisplayPreferences } from '@shared/community'
+import { displayFilter } from './displayPreferences'
+import { EntryHint } from './EntryHint'
+import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { MessageRows } from './MessageRows'
+import type { RepeatMessage } from './ChatItem'
+import { prependHistory, type ReadingWindow } from './chatWindow'
 import { DanmakuInput } from './DanmakuInput'
 import { RevenueDialog } from './RevenueDialog'
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
+import { clampColumnWidth as clampWidth, MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -17,33 +23,6 @@ const CONN_TEXT: Record<ConnState, string> = {
 /** Pixels from the bottom within which the list keeps following new messages. */
 const STICK_THRESHOLD = 48
 
-const MIN_WIDTH = 340
-const MAX_WIDTH = 1400
-const WIDTHS_KEY = 'columnWidths'
-
-/** Per-room fixed widths chosen by dragging; absent means the column shares the row automatically. */
-function loadWidth(roomId: number): number | undefined {
-  try {
-    const width = Number(JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? '{}')[roomId])
-    return width >= MIN_WIDTH && width <= MAX_WIDTH ? width : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function saveWidth(roomId: number, width: number | undefined): void {
-  try {
-    const all = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? '{}') as Record<string, number>
-    if (width === undefined) delete all[roomId]
-    else all[roomId] = Math.round(width)
-    localStorage.setItem(WIDTHS_KEY, JSON.stringify(all))
-  } catch {
-    // Remembering widths is a convenience only.
-  }
-}
-
-const clampWidth = (width: number): number => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))
-
 const compactCount = (value: number): string =>
   value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
 
@@ -51,6 +30,12 @@ interface Props {
   room: RoomView
   /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
   selfUid: number
+  preferences: DisplayPreferences
+  onUserCard: (roomId: number, uid: number) => void
+  onFilters: () => void
+  width: number | undefined
+  onResizeStart: () => void
+  onWidthChange: (roomId: number, width: number | undefined) => void
   onClose: () => void
   /** Force a fresh connection (and re-read room info). */
   onRefresh: () => Promise<void>
@@ -60,7 +45,7 @@ interface Props {
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
 }
 
-export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
+export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, width, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -84,50 +69,101 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
   const [hideFreeGifts, setHideFreeGifts] = useState(true)
   const [revenueSource, setRevenueSource] = useState<RevenueSource>()
   const [faceFailed, setFaceFailed] = useState(false)
-  const seenLength = useRef(0)
+  const [reading, setReading] = useState<ReadingWindow | null>(null)
+  const readingRef = useRef(reading)
+  const eventsRef = useRef(events)
+  eventsRef.current = events
+  const [historyMore, setHistoryMore] = useState(info.historyBefore !== 1)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState<string>()
+  const [clearAsked, setClearAsked] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const clearLock = useRef(false)
+  const initialFirst = useRef(events[0]?.id)
+  if (!initialFirst.current && events.length) initialFirst.current=events[0].id
+  const clearedBase = useRef(false)
+  const emptyAt = useRef<string|undefined>(undefined)
+  const earliest = () => eventsRef.current[0]?.id ?? '@empty'
+  const canReadEarlier = () => emptyAt.current!==earliest() && ((!clearedBase.current && info.historyBefore!==1) || Boolean(initialFirst.current && eventsRef.current[0]?.id!==initialFirst.current))
+  const historyBefore = useRef<number | undefined>(undefined)
+  const historyLock = useRef(false)
+  const historyGeneration = useRef(0)
+  const anchor = useRef<{ id?: string; top: number; height: number; scroll: number }>(undefined)
+  const [repeating, setRepeating] = useState(false)
+  const repeatLock = useRef(false)
+  const [repeatFeedback, setRepeatFeedback] = useState<string>()
+  const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
+    if (repeatLock.current || !selfUid) return
+    repeatLock.current = true
+    setRepeating(true)
+    setRepeatFeedback(undefined)
+    try {
+      // Stickers go through the emoticon sender, which re-checks that this account may use them.
+      const result = emoteId ? await window.api.rooms.sendEmoticon(info.roomId, emoteId) : await window.api.rooms.sendDanmaku(info.roomId, text)
+      setRepeatFeedback(result.warning ?? (emoteId ? '已发送 +1 表情' : '已发送 +1 弹幕'))
+    } catch (err) { setRepeatFeedback(err instanceof Error ? err.message : String(err)) }
+    finally { repeatLock.current = false; setRepeating(false) }
+  }, [info.roomId, selfUid])
   const slotRef = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(() => loadWidth(info.roomId))
   const [dragging, setDragging] = useState(false)
+  const stopResize = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => stopResize.current?.(), [])
   useEffect(() => setRevenueSource(undefined), [selfUid])
 
   const applyWidth = (next: number | undefined): void => {
-    setWidth(next)
-    saveWidth(info.roomId, next)
+    onWidthChange(info.roomId, next)
   }
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const slot = slotRef.current
     if (!slot || event.button !== 0) return
     event.preventDefault()
+    userScrollUntil.current = 0
     const handle = event.currentTarget
     const startX = event.clientX
     const startWidth = slot.getBoundingClientRect().width
     const rooms = slot.parentElement
+    onResizeStart()
     handle.setPointerCapture(event.pointerId)
     setDragging(true)
     rooms?.classList.add('resizing')
     let latest = startWidth
+    let frame = 0
+    const paint = (): void => {
+      frame = 0
+      slot.style.flex = `0 0 ${latest}px`
+      slot.style.width = `${latest}px`
+    }
     const move = (e: PointerEvent): void => {
       latest = clampWidth(startWidth + e.clientX - startX)
-      setWidth(latest)
+      if (!frame) frame = requestAnimationFrame(paint)
     }
     const end = (): void => {
+      cancelAnimationFrame(frame)
+      paint()
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', end)
       handle.removeEventListener('pointercancel', end)
+      handle.removeEventListener('lostpointercapture', end)
+      window.removeEventListener('blur', end)
       rooms?.classList.remove('resizing')
       setDragging(false)
-      saveWidth(info.roomId, latest)
+      onWidthChange(info.roomId, latest)
+      stopResize.current = undefined
     }
+    stopResize.current = end
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', end)
     handle.addEventListener('pointercancel', end)
+    handle.addEventListener('lostpointercapture', end)
+    window.addEventListener('blur', end)
   }
 
   const resizeByKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     const current = width ?? slotRef.current?.getBoundingClientRect().width ?? MIN_WIDTH
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
+      onResizeStart()
       applyWidth(clampWidth(current + (event.key === 'ArrowRight' ? 40 : -40)))
     } else if (event.key === 'Home') {
       event.preventDefault()
@@ -135,27 +171,123 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
     }
   }
 
-  const visible = hideFreeGifts ? events.filter((e) => e.kind !== 'gift' || e.coinType === 'gold') : events
+  const displayed = reading?.events ?? events
+  const filter = useMemo(() => displayFilter(preferences), [preferences])
+  const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
+  const historicalCount = reading?.historicalCount ?? 0
+  const { visible, visibleHistory } = useMemo(() => {
+    const allowed = (e: typeof events[number]) => filter.event(e) && (!hideFreeGifts || e.kind !== 'gift' || e.coinType === 'gold')
+    return { visibleHistory: displayed.slice(0, historicalCount).filter(allowed), visible: displayed.slice(historicalCount).filter(allowed) }
+  }, [displayed, historicalCount, hideFreeGifts, filter])
+  const received = hideFreeGifts ? room.receivedPaid : room.received
+  const seenCount = useRef(received)
+  const stuckRef = useRef(true)
+  const userScrollUntil = useRef(0)
+  const holdReading = (): void => {
+    if (readingRef.current) return
+    const snapshot = { events: eventsRef.current.slice(), historicalCount: 0 }
+    readingRef.current = snapshot
+    setReading(snapshot)
+  }
+  const followLatest = (): void => {
+    stuckRef.current = true
+    setStuck(true)
+    historyGeneration.current++
+    readingRef.current = null
+    setReading(null)
+    historyBefore.current = undefined
+    setHistoryMore(canReadEarlier())
+  }
+
+  const loadHistory = async (): Promise<void> => {
+    const el = listRef.current
+    if (!el || historyLock.current || !historyMore) return
+    historyLock.current = true
+    const generation = historyGeneration.current
+    setHistoryLoading(true)
+    setHistoryError(undefined)
+    const snapshot=readingRef.current ?? {events:eventsRef.current.slice(),historicalCount:0}
+    const requestedFirst=earliest()
+    try {
+      // The first page is located from the window itself (plus anything newer received since it was frozen), so
+      // stored messages between the join and the window are not skipped when some of the window was never saved.
+      const page = await window.api.history.page(info.roomId, {
+        before: historyBefore.current ?? info.historyBefore ?? 1,
+        windowIds: historyBefore.current === undefined
+          ? [...new Set([...snapshot.events, ...eventsRef.current].map((e) => e.id))] : undefined,
+      })
+      if (generation !== historyGeneration.current) return
+      if (!page.events.length) {
+        if (!snapshot.historicalCount) emptyAt.current=requestedFirst
+        setHistoryMore(false)
+        return
+      }
+      const top = el.getBoundingClientRect().top
+      const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
+      anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top,
+        height: el.scrollHeight, scroll: el.scrollTop }
+      historyBefore.current = page.before
+      const next = prependHistory(snapshot, page.events)
+      userScrollUntil.current = 0
+      stuckRef.current = false
+      setStuck(false)
+      readingRef.current = next
+      setReading(next)
+      setHistoryMore(page.hasMore)
+    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取历史失败：${String(err)}`) }
+    finally { historyLock.current = false; setHistoryLoading(false) }
+  }
+
+  const clearHistory = async (): Promise<void> => {
+    if (!clearAsked) { setClearAsked(true); return }
+    if (clearLock.current) return
+    clearLock.current=true;setClearing(true)
+    historyGeneration.current++
+    try {
+      await window.api.history.clear(info.roomId)
+      resetHistory()
+    } catch (err) { setHistoryError(`清空失败：${String(err)}`) }
+    finally { clearLock.current=false;setClearing(false);setClearAsked(false) }
+  }
+  const resetHistory = (): void => {
+    clearedBase.current=true;initialFirst.current=eventsRef.current[0]?.id;emptyAt.current=earliest()
+    followLatest();setHistoryMore(false);setHistoryError(undefined);setClearAsked(false)
+  }
+  useEffect(() => window.api.history.onCleared(roomId=>{if(roomId===info.roomId)resetHistory()}), [])
+  useEffect(() => { if (!readingRef.current) setHistoryMore(canReadEarlier()) }, [events[0]?.id])
+  useEffect(() => () => { historyGeneration.current++ }, [])
 
   useLayoutEffect(() => {
     const el = listRef.current
-    if (el && stuck) el.scrollTop = el.scrollHeight
-  }, [visible.length, stuck])
+    if (!el) return
+    if (anchor.current) {
+      const saved = anchor.current
+      const item = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((node) => node.dataset.eventId === saved.id)
+      el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
+      anchor.current = undefined
+    } else if (stuckRef.current) el.scrollTop = el.scrollHeight
+  }, [displayed, historicalCount, hideFreeGifts, stuck, preferences])
 
   // Count messages that arrive while the user is reading history.
   useEffect(() => {
+    const delta = received - seenCount.current
     if (stuck) setUnseen(0)
-    else if (visible.length > seenLength.current) setUnseen((n) => n + visible.length - seenLength.current)
-    seenLength.current = visible.length
-  }, [visible.length, stuck])
-
-  const stuckRef = useRef(true)
-  useEffect(() => { stuckRef.current = stuck }, [stuck])
+    else if (delta > 0) setUnseen((n) => n + delta)
+    seenCount.current = received
+  }, [received, stuck])
 
   useEffect(() => {
     const el = listRef.current
     if (!el) return
-    const onScroll = (): void => setStuck(el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD)
+    const onScroll = (): void => {
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
+      if (atBottom && !historyLock.current && performance.now() < userScrollUntil.current) followLatest()
+      else if (!atBottom && performance.now() < userScrollUntil.current) {
+        stuckRef.current = false
+        setStuck(false)
+        holdReading()
+      } else if (stuckRef.current) el.scrollTop = el.scrollHeight
+    }
     // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
     const observer = new ResizeObserver(() => { if (stuckRef.current) el.scrollTop = el.scrollHeight })
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -174,7 +306,11 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''}`} data-room-id={info.roomId}
       style={width ? { flex: `0 0 ${width}px`, width } : undefined}>
-    <section className={`room-column ${live ? 'is-live' : ''}`}>
+    <section className={`room-column ${live ? 'is-live' : ''}`} onClick={event=>{
+      const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
+      const uid=Number(button?.dataset.userUid)
+      if(button && Number.isSafeInteger(uid) && uid>0)onUserCard(info.roomId,uid)
+    }}>
       <header className="room-header">
         <div className="room-identity">
           {canReorder && (
@@ -216,20 +352,29 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
             title={hideFreeGifts ? '显示免费礼物' : '隐藏免费礼物'}>
             <Gift size={12} aria-hidden />{hideFreeGifts ? '免费礼物已隐藏' : '显示免费礼物'}
           </button>
+          <button type="button" className="chip chip-toggle display-filter-trigger" aria-label="打开显示设置" onClick={onFilters} aria-pressed={preferences.blockedKeywords.length+preferences.blockedUsers.length>0} title="本机关键词和用户屏蔽"><ShieldCheck size={12}/>{preferences.blockedKeywords.length+preferences.blockedUsers.length>0?`屏蔽 ${preferences.blockedKeywords.length+preferences.blockedUsers.length}`:'显示设置'}</button>
         </div>
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
-      <SuperChatBoard superChats={room.superChats} />
+      <SuperChatBoard superChats={visibleSuperChats} />
+      <details className="room-history">
+        <summary><History size={13}/><span>本地历史</span><small>{historyMore?'可加载更早记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
+        <div className="history-actions">
+          <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'正在读取…':'加载更早记录'}</button>
+          <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空此房间记录':'清空此房间历史'}</button>
+          {clearAsked && <button type="button" disabled={clearing} onClick={()=>setClearAsked(false)}>取消</button>}
+          <small>只清理本地存储；新消息仍按记录设置继续保存。</small>
+          {historyError && <span className="error" role="alert">{historyError}</span>}
+        </div>
+      </details>
+      <div className="entry-hint-anchor"><EntryHint roomId={info.roomId} preferences={preferences}/></div>
 
-      <ul className="event-list" ref={listRef}>
-        {visible.length === 0 && (
-          <li className="ev-empty">
-            <MessageSquareDashed size={28} aria-hidden />
-            <span>等待弹幕中<span className="dots" /></span>
-          </li>
-        )}
-        {visible.map((event) => <ChatItem key={event.id} event={event} selfUid={selfUid} />)}
+      <ul className="event-list" ref={listRef} onWheel={(event) => {
+        userScrollUntil.current = performance.now() + 1000
+        if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) void loadHistory()
+      }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
+        <MessageRows older={visibleHistory} live={visible} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
       </ul>
 
       {!stuck && (
@@ -239,7 +384,7 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
           onClick={() => {
             const el = listRef.current
             if (el) el.scrollTop = el.scrollHeight
-            setStuck(true)
+            followLatest()
           }}
         >
           <ArrowDown size={14} aria-hidden />
@@ -248,7 +393,8 @@ export function RoomColumn({ room, selfUid, onClose, onRefresh, dragging: reorde
       )}
 
       <footer className="composer">
-        <DanmakuInput roomId={info.roomId} loggedIn={selfUid !== 0} />
+        {repeatFeedback && <div className="send-feedback" role="status">{repeatFeedback}</div>}
+        <DanmakuInput key={selfUid} roomId={info.roomId} loggedIn={selfUid !== 0} />
         <div className="revenue-actions">
           <button type="button" className="action-gift" disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onClick={() => setRevenueSource('gold')}>
             <Gift size={14} aria-hidden />赠送礼物

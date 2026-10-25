@@ -1,5 +1,6 @@
 import { LiveWS } from '@laplace.live/ws'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
+import type { InteractionNotice } from '@shared/community'
 import type { AuthService } from './bili/auth'
 import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
@@ -15,16 +16,19 @@ interface Deps {
   auth: AuthService
   jar: CookieJar
   emit: (event: ChatEvent) => void
+  interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
 }
 
 class RoomConnection {
   private live: LiveWS | undefined
   private stopped = false
+  private generation = 0
   private attempt = 0
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
   private readonly seenSuperChats = new Set<string>()
+  private readonly seenInteractions = new Map<string, number>()
 
   constructor(
     readonly info: RoomInfo,
@@ -50,6 +54,7 @@ class RoomConnection {
   }
 
   private teardown(): void {
+    this.generation++
     clearTimeout(this.watchdog)
     clearTimeout(this.retryTimer)
     const live = this.live
@@ -58,18 +63,22 @@ class RoomConnection {
   }
 
   private async connect(): Promise<void> {
+    const generation = ++this.generation
+    const current = (): boolean => !this.stopped && generation === this.generation
     const { roomId } = this.info
     this.deps.status({ roomId, state: this.attempt === 0 ? 'connecting' : 'reconnecting' })
 
     let conf: Awaited<ReturnType<typeof getDanmuConf>>
     try {
       await this.deps.auth.ensureChecked()
+      if (!current()) return
       conf = await getDanmuConf(roomId)
     } catch (err) {
+      if (!current()) return
       this.scheduleRetry(err instanceof Error ? err.message : String(err))
       return
     }
-    if (this.stopped || this.live) return
+    if (!current() || this.live) return
 
     const live = new LiveWS(roomId, {
       address: conf.address,
@@ -78,7 +87,7 @@ class RoomConnection {
       buvid: this.deps.jar.get('buvid3'),
     })
     this.live = live
-    const isCurrent = (): boolean => this.live === live
+    const isCurrent = (): boolean => current() && this.live === live
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
@@ -94,9 +103,17 @@ class RoomConnection {
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
       this.feedWatchdog()
-      const { event, status } = parseCommand(roomId, data)
+      const { event, status, interaction } = parseCommand(roomId, data)
       if (status) this.deps.status({ roomId, state: 'connected', ...status })
       if (event && !this.isDuplicate(event)) this.deps.emit(event)
+      if (interaction) {
+        const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
+        if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
+          this.seenInteractions.set(key, now)
+          if (this.seenInteractions.size > 500) this.seenInteractions.delete(this.seenInteractions.keys().next().value!)
+          this.deps.interact(interaction)
+        }
+      }
     })
     live.addEventListener('error', () => {
       if (isCurrent()) console.warn(`[room ${roomId}] socket error`)
@@ -143,8 +160,10 @@ class RoomConnection {
 
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
+  info(roomId: number): RoomInfo | undefined { return this.rooms.get(roomId)?.info }
   private readonly rooms = new Map<number, RoomConnection>()
   private pending = new Map<number, ChatEvent[]>()
+  private pendingInteractions = new Map<number, InteractionNotice[]>()
   private readonly flushTimer: NodeJS.Timeout
 
   constructor(
@@ -160,12 +179,18 @@ export class RoomManager {
     return this.rooms.has(roomId)
   }
 
+  flushPending(): void { this.flush() }
+
   join(info: RoomInfo): void {
     if (this.rooms.has(info.roomId)) return
     const conn = new RoomConnection(info, {
       auth: this.auth,
       jar: this.jar,
       emit: (event) => this.queue(event),
+      interact: (notice) => {
+        const recent = this.pendingInteractions.get(notice.roomId) ?? []
+        this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
+      },
       status: this.sendStatus,
     })
     this.rooms.set(info.roomId, conn)
@@ -188,9 +213,11 @@ export class RoomManager {
   }
 
   leave(roomId: number): void {
+    this.flush()
     this.rooms.get(roomId)?.stop()
     this.rooms.delete(roomId)
     this.pending.delete(roomId)
+    this.pendingInteractions.delete(roomId)
   }
 
   restartAll(): void {
@@ -199,14 +226,18 @@ export class RoomManager {
 
   dispose(): void {
     clearInterval(this.flushTimer)
+    this.flush()
     for (const conn of this.rooms.values()) conn.stop()
     this.rooms.clear()
   }
 
   private flush(): void {
-    if (this.pending.size === 0) return
-    const batches = [...this.pending].map(([roomId, events]) => ({ roomId, events }))
+    if (this.pending.size === 0 && this.pendingInteractions.size === 0) return
+    const ids = new Set([...this.pending.keys(), ...this.pendingInteractions.keys()])
+    const batches: RoomEventBatch[] = [...ids].map((roomId) => ({ roomId, events: this.pending.get(roomId) ?? [],
+      ...(this.pendingInteractions.has(roomId) ? { interactions: this.pendingInteractions.get(roomId) } : {}) }))
     this.pending = new Map()
+    this.pendingInteractions = new Map()
     this.sendEvents(batches)
   }
 }

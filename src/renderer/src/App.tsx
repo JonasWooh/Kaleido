@@ -1,11 +1,17 @@
-import type { AuthStatus, UserInfo } from '@shared/types'
-import { CircleAlert, LogOut, Monitor, Moon, Plus, QrCode, Search, Sun, X } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import type { AppSettings, AuthStatus, UserInfo } from '@shared/types'
+import { CircleAlert, Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, Search, Settings, Sun, X } from 'lucide-react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { DisplayPreferences } from '@shared/community'
+import { CommunityPanel, type CommunityTab } from './CommunityPanel'
+import { UserCardDialog } from './UserCardDialog'
+import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
 import { AssetsProvider } from './styleAssets'
 import { LoginDialog } from './LoginDialog'
+import { SettingsDialog } from './SettingsDialog'
 import { RoomColumn } from './RoomColumn'
 import { useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
+import { useColumnWidths } from './useColumnWidths'
 import { useRooms } from './useRooms'
 
 const THEME_LABEL = { system: '跟随系统', dark: '深色', light: '浅色' } as const
@@ -16,10 +22,41 @@ export default function App() {
   const [roomInput, setRoomInput] = useState('')
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState<string>()
+  const [settings, setSettings] = useState<AppSettings>()
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [communityTab, setCommunityTab] = useState<CommunityTab>()
+  const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
+  const [preferences, setPreferences] = useState(readDisplay)
+  const [card, setCard] = useState<{ roomId: number; uid: number }>()
+  const [cardOpen, setCardOpen] = useState(false)
+  useEffect(() => saveDisplay(preferences), [preferences])
+  const closeCommunity = useCallback(() => setCommunityTab(undefined), [])
+  const loginFromCommunity = useCallback(() => { setCommunityTab(undefined);setShowLogin(true) }, [])
+  const closeCard = useCallback(() => setCardOpen(false), [])
+  const showCard = useCallback((roomId: number, uid: number) => { setCard({roomId,uid});setCardOpen(true) }, [])
+  const openFilters = useCallback(() => {setCommunitySide('right');setCommunityTab('filters')}, [])
+  const updateDisplay = useCallback((next: DisplayPreferences) => setPreferences(normalizeDisplay(next)), [])
+  const toggleBlock = useCallback((uid: number, name: string) => setPreferences(current => normalizeDisplay({ ...current,
+    blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
+  })), [])
+  useEffect(() => window.api.history.onError(setError), [])
+  useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => setError(String(err))) }, [])
+  const toggleHistory = async () => {
+    if (!settings || savingSettings) return
+    setSavingSettings(true)
+    try { setSettings(await window.api.settings.update({ saveDanmaku: !settings.saveDanmaku })) }
+    catch (err) { setError(`本地记录设置失败：${String(err)}`) }
+    finally { setSavingSettings(false) }
+  }
   const { rooms, join, leave, refresh, move } = useRooms()
+  const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName]))
+  const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`})), [roomSignature])
+  const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   const roomsRef = useRef<HTMLElement>(null)
+  const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
-  const { theme, preference, cycle } = useTheme()
+  const { preference, cycle } = useTheme()
 
   useEffect(() => {
     window.api.auth
@@ -50,6 +87,7 @@ export default function App() {
     try {
       await window.api.auth.logout()
       setAuth({ loggedIn: false })
+      setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -58,19 +96,16 @@ export default function App() {
   const onLoginSuccess = useCallback((user: UserInfo) => {
     setAuth({ loggedIn: true, user })
     setShowLogin(false)
+    setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
   }, [])
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
 
   return (
-    <AssetsProvider theme={theme} enabled={rooms.length > 0}>
+    <AssetsProvider enabled={rooms.length > 0}>
       <div className="app">
         <header className="topbar">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden>L</span>
-            <span className="brand-text">LAPLACE Chat<small>Local</small></span>
-          </div>
-
+          <button type="button" className="follow-trigger" aria-label="打开关注直播" title="我的收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <form className="join-form" onSubmit={onJoin}>
             <Search size={16} className="join-icon" aria-hidden />
             <input
@@ -79,12 +114,19 @@ export default function App() {
               placeholder="直播间号或链接"
               aria-label="直播间号或链接"
             />
-            <button type="submit" className="primary" disabled={joining || !roomInput.trim()}>
-              <Plus size={16} aria-hidden />{joining ? '连接中…' : '添加直播间'}
+            <button type="submit" className="primary" aria-label={joining ? '正在添加直播间' : '添加直播间'} disabled={joining || !roomInput.trim()}>
+              <Plus size={16} aria-hidden /><span className="join-submit-label">{joining ? '连接中…' : '添加直播间'}</span>
             </button>
           </form>
 
           <div className="account">
+            <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="我的粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
+            <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setShowSettings(true)}><Settings size={17} /></button>
+            <button type="button" className="chip chip-toggle history-setting" disabled={!settings || savingSettings}
+              aria-pressed={settings?.saveDanmaku ?? false} onClick={() => void toggleHistory()}
+              title="按直播间保存在本机；暂停保存不删除已有记录" aria-label="切换本地弹幕记录">
+              <Database size={13}/><span className="history-setting-label">{settings?.saveDanmaku ? '本地记录已开启' : '本地记录已暂停'}</span>
+            </button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
               <ThemeIcon size={17} />
@@ -137,7 +179,13 @@ export default function App() {
                 key={room.info.roomId}
                 room={room}
                 selfUid={auth?.loggedIn ? auth.user.uid : 0}
-                onClose={() => void leave(room.info.roomId)}
+                preferences={preferences}
+                onUserCard={showCard}
+                onFilters={openFilters}
+                width={columnWidths.widths[room.info.roomId]}
+                onResizeStart={columnWidths.freeze}
+                onWidthChange={columnWidths.setWidth}
+                onClose={() => void leave(room.info.roomId).catch((err) => setError(err instanceof Error ? err.message : String(err)))}
                 onRefresh={() => refresh(room.info.roomId)}
                 dragging={reorder.draggingId === room.info.roomId}
                 canReorder={rooms.length > 1}
@@ -148,7 +196,12 @@ export default function App() {
           )}
         </main>
 
+        <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
+          rooms={contexts} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>
+        {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
+
         {showLogin && <LoginDialog onClose={() => setShowLogin(false)} onSuccess={onLoginSuccess} />}
+        {showSettings && settings && <SettingsDialog settings={settings} preferences={preferences} onClose={() => setShowSettings(false)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
       </div>
     </AssetsProvider>
   )

@@ -1,8 +1,9 @@
-import type { RoomSendConfig, SendDanmakuResult } from '@shared/types'
+import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
-import { biliRequest } from './http'
+import { biliData, biliRequest } from './http'
 import { signWbi } from './wbi'
+import { parseEmoticonPacks } from './emoticons'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 const DEFAULT_MAX_LENGTH = 20
@@ -22,6 +23,8 @@ interface DanmuSettings {
 export class DanmakuSender {
   private readonly settings = new Map<number, DanmuSettings>()
   private readonly lastSent = new Map<number, number>()
+  private readonly busyRooms = new Set<number>()
+  private generation = 0
   /** Mirrors the web client's per-page-load `rnd` value. */
   private readonly rnd = Math.floor(Date.now() / 1000)
 
@@ -32,7 +35,25 @@ export class DanmakuSender {
 
   /** Login status changed: per-user limits no longer apply. */
   reset(): void {
+    this.generation++
     this.settings.clear()
+  }
+
+  async getEmoticons(roomId: number): Promise<EmoticonCatalog> {
+    this.checkRoom(roomId)
+    const generation = this.generation
+    await this.auth.ensureChecked()
+    const uid = this.auth.uid
+    if (!uid || !this.jar.get('bili_jct')) throw new Error('登录后才能获取账号的直播表情')
+    const query = await signWbi({ platform: 'pc', room_id: roomId, web_location: '444.8' })
+    const data = await biliData<unknown>(`${LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons?${query}`, { referer: `https://live.bilibili.com/${roomId}` })
+    if (generation !== this.generation || uid !== this.auth.uid) throw new Error('登录账号已变化，请重新打开表情面板')
+    return { roomId, uid, packs: parseEmoticonPacks(data) }
+  }
+
+  sendEmoticon(roomId: number, unique: string): Promise<SendDanmakuResult> {
+    if (typeof unique !== 'string' || !unique || unique.length > 256) return Promise.reject(new Error('无效的表情标识'))
+    return this.sendMessage(roomId, '', unique)
   }
 
   async getConfig(roomId: number): Promise<RoomSendConfig> {
@@ -42,47 +63,76 @@ export class DanmakuSender {
     return { canSend: true, maxLength: settings.maxLength }
   }
 
-  async send(roomId: number, rawText: string): Promise<SendDanmakuResult> {
-    const csrf = this.jar.get('bili_jct')
-    if (!this.auth.uid || !csrf) throw new Error('登录后才能发送弹幕')
-
-    const text = rawText.trim()
-    if (!text) throw new Error('弹幕内容不能为空')
-    const settings = await this.loadSettings(roomId)
-    const length = [...text].length
-    if (length > settings.maxLength) throw new Error(`弹幕太长了（${length}/${settings.maxLength}）`)
-
-    const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
-    if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
-    this.lastSent.set(roomId, Date.now())
-
-    let res: Awaited<ReturnType<typeof biliRequest>>
-    try {
-      res = await this.post(roomId, text, settings, csrf)
-    } catch (err) {
-      this.lastSent.delete(roomId)
-      throw err
-    }
-
-    if (res.code !== 0) {
-      // Failed sends don't count towards the local cooldown.
-      this.lastSent.delete(roomId)
-      throw new Error(`${res.message || '发送失败'} [${res.code}]`)
-    }
-    // code 0 with message "f"/"k" means the server accepted it but filtered it for everyone else.
-    if (res.message === 'f' || res.message === 'k') {
-      return { warning: '弹幕可能含屏蔽词，只有你自己能看到' }
-    }
-    return {}
+  send(roomId: number, rawText: string): Promise<SendDanmakuResult> {
+    return this.sendMessage(roomId, rawText)
   }
 
-  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string) {
+  private async sendMessage(roomId: number, rawText: string, unique?: string): Promise<SendDanmakuResult> {
+    this.checkRoom(roomId)
+    if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后再试')
+    const generation = this.generation
+    const uid = this.auth.uid
+    const csrf = this.jar.get('bili_jct')
+    if (!uid || !csrf) throw new Error('登录后才能发送弹幕')
+    const checkSession = (): void => {
+      if (generation !== this.generation || uid !== this.auth.uid || csrf !== this.jar.get('bili_jct')) throw new Error('登录账号已变化，未发送弹幕')
+    }
+    this.busyRooms.add(roomId)
+    try {
+      let text: string
+      if (unique) {
+        const catalog = await this.getEmoticons(roomId)
+        const emoticon = catalog.packs.flatMap((p) => p.emoticons).find((e) => e.id === unique && e.kind === 'standalone')
+        if (!emoticon || !emoticon.allowed) throw new Error(emoticon?.unlockText ?? '该表情未解锁或已不可用，请刷新表情列表')
+        text = emoticon.id
+      } else {
+        if (typeof rawText !== 'string') throw new Error('无效的弹幕内容')
+        text = rawText.trim()
+        if (!text) throw new Error('弹幕内容不能为空')
+      }
+
+      const settings = await this.loadSettings(roomId)
+      const length = [...text].length
+      if (!unique && length > settings.maxLength) throw new Error(`弹幕太长了（${length}/${settings.maxLength}）`)
+
+      const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
+      if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
+      this.lastSent.set(roomId, Date.now())
+
+      let res: Awaited<ReturnType<typeof biliRequest>>
+      try {
+        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession)
+      } catch (err) {
+        this.lastSent.delete(roomId)
+        throw err
+      }
+
+      if (res.code !== 0) {
+        // Failed sends don't count towards the local cooldown.
+        this.lastSent.delete(roomId)
+        throw new Error(`${res.message || '发送失败'} [${res.code}]`)
+      }
+      // code 0 with message "f"/"k" means the server accepted it but filtered it for everyone else.
+      if (res.message === 'f' || res.message === 'k') {
+        return { warning: '弹幕可能含屏蔽词，只有你自己能看到' }
+      }
+      return {}
+    } finally { this.busyRooms.delete(roomId) }
+  }
+
+  private checkRoom(roomId: number): void {
+    if (!Number.isSafeInteger(roomId) || roomId < 1) throw new Error('无效的直播间号')
+  }
+
+  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void) {
     const query = await signWbi({ web_location: '444.8' })
+    checkSession()
     return biliRequest<unknown>(`${LIVE_API}/msg/send?${query}`, {
       referer: `https://live.bilibili.com/${roomId}`,
       form: {
         bubble: 0,
         msg: text,
+        dm_type: dmType,
         color: settings.color,
         mode: settings.mode,
         room_type: 0,
@@ -104,6 +154,7 @@ export class DanmakuSender {
   }
 
   private async loadSettings(roomId: number): Promise<DanmuSettings> {
+    const generation = this.generation
     const cached = this.settings.get(roomId)
     if (cached) return cached
     let settings: DanmuSettings = { maxLength: DEFAULT_MAX_LENGTH, color: 16777215, mode: 1 }
@@ -122,7 +173,7 @@ export class DanmakuSender {
     } catch (err) {
       console.warn(`[danmaku] getInfoByUser failed for room ${roomId}, using defaults`, err)
     }
-    this.settings.set(roomId, settings)
+    if (generation === this.generation) this.settings.set(roomId, settings)
     return settings
   }
 }

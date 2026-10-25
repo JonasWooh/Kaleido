@@ -1,8 +1,11 @@
 import type { ChatEvent, DanmakuBubble, InlineEmot, LiveStatus, Medal, MedalColors, RoomStatus, SuperChatEvent } from '@shared/types'
+import type { InteractionNotice } from '@shared/community'
+import { parseInteraction } from './interactions'
 
 export interface ParsedCommand {
   event?: ChatEvent
   status?: Partial<RoomStatus>
+  interaction?: InteractionNotice
 }
 
 // Raw payloads are loosely typed on purpose: Bilibili changes fields without notice, so every access is defensive.
@@ -38,6 +41,8 @@ const guardLevel = (value: unknown): number => {
   const level = Number(value)
   return level >= 1 && level <= 3 ? level : 0
 }
+
+const privateIdentity = (user: Raw): boolean => Boolean(user?.is_mystery || user?.base?.is_mystery || user?.anon?.masked)
 
 /** UINFO medal (DANMU_MSG `info[0][15].user.medal`) with the v2 color set the web uses. */
 function uinfoMedal(raw: Raw): Medal | undefined {
@@ -102,6 +107,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
   const bubble: DanmakuBubble | undefined = bubbleId || bubbleColor
     ? { ...(bubbleId ? { id: bubbleId } : {}), ...(bubbleColor ? { color: bubbleColor } : {}) } : undefined
   const text = String(info[1] ?? '')
+  const hidden = privateIdentity(meta[15]?.user)
   const emots = emote ? undefined : inlineEmots(meta[15]?.extra, text)
 
   return {
@@ -109,7 +115,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     id: nextId(roomId),
     roomId,
     ts: typeof meta[4] === 'number' ? meta[4] : Date.now(),
-    uid: Number(user[0]) || 0,
+    uid: hidden ? 0 : Number(user[0]) || 0,
     uname: String(meta[15]?.user?.base?.name ?? user[1] ?? ''),
     text,
     ...(emots ? { emots } : {}),
@@ -117,6 +123,8 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     guardLevel: guardLevel(info[7]),
     isAdmin: user[2] === 1,
     emoteUrl: https(emote?.url),
+    ...(typeof emote?.emoticon_unique === 'string' && emote.emoticon_unique && emote.emoticon_unique.length <= 256
+      ? { emoteId: emote.emoticon_unique } : {}),
     wealthLevel: Array.isArray(info[16]) ? Number(info[16][0]) || 0 : 0,
     ...(rank === 1 || rank === 2 || rank === 3 ? { onlineRank: rank } : {}),
     ...(cssColor(user[7]) ? { nameColor: cssColor(user[7]) } : {}),
@@ -139,7 +147,7 @@ export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): Su
     id: `sc-${data?.id ?? nextId(roomId)}`,
     roomId,
     ts,
-    uid: Number(data?.uid) || 0,
+    uid: privateIdentity(data?.uinfo ?? data?.user_info) || data?.is_mystery ? 0 : Number(data?.uid) || 0,
     uname: String(data?.user_info?.uname ?? ''),
     text: String(data?.message ?? ''),
     price: Number(data?.price) || 0,
@@ -174,7 +182,7 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           id: nextId(roomId),
           roomId,
           ts: Number(raw.send_time) || Date.now(),
-          uid: Number(data?.uid) || 0,
+          uid: privateIdentity(data?.sender_uinfo ?? data?.uinfo) || data?.is_mystery ? 0 : Number(data?.uid) || 0,
           uname: String(data?.uname ?? ''),
           action: String(data?.action ?? '投喂'),
           giftName: String(data?.giftName ?? ''),
@@ -203,7 +211,7 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           id: nextId(roomId),
           roomId,
           ts: Date.now(),
-          uid: Number(data?.sender_uinfo?.uid) || 0,
+          uid: privateIdentity(data?.sender_uinfo) ? 0 : Number(data?.sender_uinfo?.uid) || 0,
           uname: String(data?.sender_uinfo?.base?.name ?? ''),
           guardLevel: Number(data?.guard_info?.guard_level) || 3,
           num: Number(data?.pay_info?.num) || 1,
@@ -211,6 +219,12 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           price: Number(data?.pay_info?.price) || 0,
         },
       }
+
+    case 'INTERACT_WORD':
+    case 'INTERACT_WORD_V2':
+    case 'ENTRY_EFFECT':
+    case 'ENTRY_EFFECT_MUST_RECEIVE':
+      return { interaction: parseInteraction(roomId, cmd, data) }
 
     case 'LIVE':
       return { status: { liveStatus: 1 }, event: system(roomId, '直播开始了') }

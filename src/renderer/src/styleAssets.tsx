@@ -1,17 +1,15 @@
 import type { StyleAssets } from '@shared/types'
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
-import type { Theme } from './theme'
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 
 interface AssetsValue {
   assets: StyleAssets
-  theme: Theme
 }
 
 const EMPTY: StyleAssets = { wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }
-const AssetsContext = createContext<AssetsValue>({ assets: EMPTY, theme: 'dark' })
+const AssetsContext = createContext<AssetsValue>({ assets: EMPTY })
 
 /** Loads the official decoration assets once; components render text fallbacks until (or unless) they arrive. */
-export function AssetsProvider({ theme, enabled, children }: { theme: Theme; enabled: boolean; children: ReactNode }) {
+export function AssetsProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [assets, setAssets] = useState<StyleAssets>(EMPTY)
   useEffect(() => {
     if (!enabled) return
@@ -20,7 +18,8 @@ export function AssetsProvider({ theme, enabled, children }: { theme: Theme; ena
       .catch((err) => console.warn('style assets unavailable', err))
     return () => { cancelled = true }
   }, [enabled])
-  return <AssetsContext.Provider value={{ assets, theme }}>{children}</AssetsContext.Provider>
+  const value = useMemo(() => ({ assets }), [assets])
+  return <AssetsContext.Provider value={value}>{children}</AssetsContext.Provider>
 }
 
 export const useAssets = (): AssetsValue => useContext(AssetsContext)

@@ -245,15 +245,17 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
                     </div>}
                     {gift?.warning && <p className="revenue-warning">B 站提示：{gift.warning}。可以尝试赠送，由服务器决定是否接受。</p>}
                     {gift?.notice && <p className="revenue-warning">{gift.notice}</p>}
-                    <label className="revenue-field">数量
+                    {gift && <label className="revenue-field">数量
                       <input type="number" min={1} max={gift?.maxQuantity} step={1} value={quantity} disabled={busy || !gift} onChange={(e) => setQuantity(e.target.value)} />
-                    </label>
+                    </label>}
                     {gift && <div className="gift-presets">{gift.presets?.filter((num) => num <= gift.maxQuantity).map((num) =>
                       <button type="button" key={num} disabled={busy} aria-pressed={count === num} onClick={() => setQuantity(String(num))}>{num}</button>)}</div>}
                     {gift && <p className="hint">最多 {gift.maxQuantity} 个</p>}
                   </>
                 )}
-                <p className="revenue-amount">本次扣除：{Number.isSafeInteger(totalGold) && totalGold >= 0 ? formatGold(totalGold) : '—'}</p>
+                {(source === 'superchat' ? tier : gift) && <p className="revenue-amount">{source === 'bag'
+                  ? `使用背包礼物：${validCount ? count : '—'} 个 · 不扣电池`
+                  : `本次扣除：${Number.isSafeInteger(totalGold) && totalGold >= 0 ? formatGold(totalGold) : '—'}`}</p>}
                 {!enough && <p className="error">电池余额不足</p>}
               </>
             )}

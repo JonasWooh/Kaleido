@@ -12,6 +12,9 @@ export interface RoomView {
   events: ChatEvent[]
   /** Every SC seen this session (pinned and expired); not trimmed with `events`. */
   superChats: PinnedSuperChat[]
+  /** Monotonic counts keep scroll/unread tracking working when the buffer is full. */
+  received: number
+  receivedPaid: number
 }
 
 type Action =
@@ -20,7 +23,6 @@ type Action =
   | { type: 'events'; batches: RoomEventBatch[] }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
-  | { type: 'move'; roomId: number; to: number }
 
 function reducer(rooms: RoomView[], action: Action): RoomView[] {
   switch (action.type) {
@@ -33,12 +35,15 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           status: { roomId: action.info.roomId, state: 'connecting', liveStatus: action.info.liveStatus },
           events: [],
           superChats: mergeSuperChats([], action.info.superChats ?? []),
+          received: 0,
+          receivedPaid: 0,
         },
       ]
     case 'remove':
       return rooms.filter((r) => r.info.roomId !== action.roomId)
     case 'events': {
-      const byRoom = new Map(action.batches.map((b) => [b.roomId, b.events]))
+      const byRoom = new Map(action.batches.filter((b) => b.events.length).map((b) => [b.roomId, b.events]))
+      if (!byRoom.size) return rooms
       return rooms.map((r) => {
         const incoming = byRoom.get(r.info.roomId)
         if (!incoming?.length) return r
@@ -46,7 +51,9 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         // Deletions only update the SC board; they are not chat lines.
         const lines = incoming.filter((e) => e.kind !== 'superchat-delete')
         const events = lines.length ? r.events.concat(lines) : r.events
-        return { ...r, superChats, events: events.length > MAX_EVENTS ? events.slice(-MAX_EVENTS) : events }
+        return { ...r, superChats, events: events.length > MAX_EVENTS ? events.slice(-MAX_EVENTS) : events,
+          received: r.received + lines.length,
+          receivedPaid: r.receivedPaid + lines.filter((e) => e.kind !== 'gift' || e.coinType === 'gold').length }
       })
     }
     case 'refresh': {
@@ -57,14 +64,6 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
               superChats: mergeSuperChats(r.superChats, superChats) }
           : r,
       )
-    }
-    case 'move': {
-      const from = rooms.findIndex((r) => r.info.roomId === action.roomId)
-      const to = Math.max(0, Math.min(rooms.length - 1, action.to))
-      if (from < 0 || from === to) return rooms
-      const next = rooms.slice()
-      next.splice(to, 0, ...next.splice(from, 1))
-      return next
     }
     case 'status':
       return rooms.map((r) =>
@@ -87,7 +86,7 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
 function loadSavedRooms(): number[] {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
-    return Array.isArray(saved) ? saved.filter((n) => Number.isSafeInteger(n)) : []
+    return Array.isArray(saved) ? [...new Set<number>(saved.filter((n) => Number.isSafeInteger(n) && n > 0))] : []
   } catch {
     return []
   }
@@ -96,7 +95,13 @@ function loadSavedRooms(): number[] {
 export function useRooms() {
   const [rooms, dispatch] = useReducer(reducer, [])
   const restored = useRef(false)
-  const [ready, setReady] = useState(false)
+  const [savedOrder, setSavedOrder] = useState(loadSavedRooms)
+  const orderRef = useRef(savedOrder)
+  const saveOrder = useCallback((next: number[]) => {
+    orderRef.current = next
+    setSavedOrder(next)
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch { /* convenience only */ }
+  }, [])
 
   useEffect(() => {
     const offEvents = window.api.rooms.onEvents((batches) => dispatch({ type: 'events', batches }))
@@ -109,14 +114,16 @@ export function useRooms() {
 
   const join = useCallback(async (input: string) => {
     const info = await window.api.rooms.join(input)
+    if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
     dispatch({ type: 'add', info })
     return info
-  }, [])
+  }, [saveOrder])
 
   const leave = useCallback(async (roomId: number) => {
+    saveOrder(orderRef.current.filter((id) => id !== roomId))
     dispatch({ type: 'remove', roomId })
     await window.api.rooms.leave(roomId)
-  }, [])
+  }, [saveOrder])
 
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
@@ -124,27 +131,28 @@ export function useRooms() {
   }, [])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
-  const move = useCallback((roomId: number, to: number) => dispatch({ type: 'move', roomId, to }), [])
+  const ordered = rooms.slice().sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
+  const visibleOrder = useRef<number[]>([])
+  visibleOrder.current = ordered.map((r) => r.info.roomId)
+  const move = useCallback((roomId: number, to: number) => {
+    const ids = visibleOrder.current.slice()
+    const from = ids.indexOf(roomId)
+    if (from < 0) return
+    ids.splice(Math.max(0, Math.min(ids.length - 1, to)), 0, ...ids.splice(from, 1))
+    const visible = new Set(ids)
+    let at = 0
+    saveOrder(orderRef.current.map((id) => visible.has(id) ? ids[at++] : id))
+  }, [saveOrder])
 
-  // Reopen the rooms from the last session once; only start persisting after that settles, so a failed
-  // restore (e.g. offline at startup) doesn't wipe the saved list.
+  // Failed restores retain their saved slots. Network completion order never determines column order.
   useEffect(() => {
     if (restored.current) return
     restored.current = true
-    const saved = loadSavedRooms()
+    const saved = orderRef.current.slice()
     void Promise.allSettled(
       saved.map((id) => join(String(id)).catch((err) => console.warn(`restore room ${id} failed`, err))),
-    ).then(() => setReady(true))
+    )
   }, [join])
 
-  useEffect(() => {
-    if (!ready) return
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(rooms.map((r) => r.info.roomId)))
-    } catch {
-      // Persisting the room list is a convenience only.
-    }
-  }, [rooms, ready])
-
-  return { rooms, join, leave, refresh, move }
+  return { rooms: ordered, join, leave, refresh, move }
 }

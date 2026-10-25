@@ -1,0 +1,118 @@
+import { expect, test } from 'bun:test'
+import { ArchiveOverflowError, BufferedArchive, MAX_PENDING, type AsyncArchive } from '../src/main/buffered-archive'
+import { prependHistory, MAX_READING_EVENTS } from '../src/renderer/src/chatWindow'
+import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
+const event = (i: number, roomId = 1): ChatEvent => ({ kind: 'system', id: `e${i}`, ts: i, roomId, text: 'test' })
+const batch = (start: number, count: number, roomId = 1): RoomEventBatch => ({ roomId, events: Array.from({ length: count }, (_, i) => event(start + i, roomId)) })
+function fakeStore() {
+  const calls: RoomEventBatch[][] = []
+  const store: AsyncArchive = { append: async (batches) => { calls.push(batches) }, boundary: async () => 1,
+    page: async () => ({ events: [], before: 1, hasMore: false }), clear: async () => {}, close: async () => {}, rooms: async()=>[], remember: async()=>{} }
+  return { calls, store }
+}
+
+test('incoming 100ms UI batches do not write until the independent save clock; small batches coalesce', async () => {
+  const { calls, store } = fakeStore()
+  let tick = () => {}, interval = 0, cancelled = 0
+  const buffer = new BufferedArchive(store, () => {}, (callback, ms) => { tick = callback; interval = ms; return () => { cancelled++ } })
+  buffer.configure(30)
+  for (let i = 0; i < 60; i++) buffer.enqueue([batch(i * 10, 10)])
+  expect(calls).toHaveLength(0)
+  expect(interval).toBe(30000)
+  tick(); await buffer.sync()
+  expect(calls).toHaveLength(2)
+  expect(calls[0].reduce((n, b) => n + b.events.length, 0)).toBe(500)
+  expect(calls.flat(2).flatMap((b) => b.events).map((e) => e.id)).toEqual(Array.from({ length: 600 }, (_, i) => `e${i}`))
+  buffer.configure(120)
+  expect(interval).toBe(120000)
+  expect(cancelled).toBe(1)
+  await buffer.close()
+})
+
+test('a failed write retains all uncommitted messages in order and can be retried', async () => {
+  const { store } = fakeStore()
+  let fail = true
+  const written: string[] = []
+  store.append = async (batches) => {
+    if (fail) { fail = false; throw new Error('disk full') }
+    written.push(...batches.flatMap((b) => b.events.map((e) => e.id)))
+  }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(0, 1200)])
+  await expect(buffer.flush()).rejects.toThrow('disk full')
+  buffer.enqueue([batch(1200, 5)])
+  await buffer.sync()
+  expect(written).toEqual(Array.from({ length: 1205 }, (_, i) => `e${i}`))
+  await buffer.close()
+})
+
+test('shutdown waits for in-flight writes and saves new arrivals; room clear removes queued messages too', async () => {
+  const { calls, store } = fakeStore()
+  let release = () => {}, closed = false
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  store.append = async (batches) => { await gate; calls.push(batches) }
+  store.close = async () => { closed = true }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(0, 5)])
+  const first = buffer.flush()
+  expect(buffer.flush()).toBe(first)
+  buffer.enqueue([batch(5, 5), batch(50, 5, 2)])
+  release(); await first
+  await buffer.clear(2)
+  await buffer.close()
+  expect(closed).toBe(true)
+  expect(calls.flat().flatMap((b) => b.events.map((e) => e.id))).toEqual(Array.from({ length: 10 }, (_, i) => `e${i}`))
+})
+
+test('clearing a room while its write fails does not bring the cleared messages back', async () => {
+  const { store } = fakeStore()
+  let fail: () => void = () => {}
+  const written: string[] = []
+  let cleared = 0
+  store.append = (batches) => new Promise((resolve, reject) => {
+    if (!written.length && !cleared) { fail = () => reject(new Error('disk full')); return }
+    written.push(...batches.flatMap((b) => b.events.map((e) => e.id))); resolve()
+  })
+  store.clear = async () => { cleared++ }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(0, 3, 1), batch(100, 3, 2)])
+  const inFlight = buffer.flush()
+  const clearing = buffer.clear(1)
+  buffer.enqueue([batch(200, 2, 1)])
+  fail()
+  await expect(inFlight).rejects.toThrow('disk full')
+  await clearing
+  expect(cleared).toBe(1)
+  await buffer.sync()
+  // Room 2 is retried; room 1 keeps only what arrived after the clear.
+  expect(written).toEqual(['e100', 'e101', 'e102', 'e200', 'e201'])
+})
+
+test('a write failure that never recovers keeps memory bounded by dropping the oldest messages', async () => {
+  const { store } = fakeStore()
+  store.append = async () => { throw new Error('disk full') }
+  const errors: unknown[] = []
+  const buffer = new BufferedArchive(store, (error) => errors.push(error))
+  buffer.enqueue([batch(0, MAX_PENDING - 10)])
+  await expect(buffer.flush()).rejects.toThrow('disk full')
+  buffer.enqueue([batch(MAX_PENDING - 10, 25)])
+  expect(errors.some((e) => e instanceof ArchiveOverflowError && e.dropped === 15)).toBe(true)
+  const written: string[] = []
+  store.append = async (batches) => { written.push(...batches.flatMap((b) => b.events.map((e) => e.id))) }
+  await buffer.sync()
+  expect(written).toHaveLength(MAX_PENDING)
+  expect(written[0]).toBe('e15')
+  expect(written.at(-1)).toBe(`e${MAX_PENDING + 14}`)
+})
+
+test('history window stays bounded over repeated paging without mutating the retained live snapshot', () => {
+  const live = batch(10000, 1000).events
+  let view = { events: live, historicalCount: 0 }
+  for (let i = 0; i < 60; i++) view = prependHistory(view, batch(9900 - i * 100, 100).events)
+  expect(view.events).toHaveLength(MAX_READING_EVENTS)
+  expect(view.historicalCount).toBe(MAX_READING_EVENTS)
+  expect(view.events[0].id).toBe('e4000')
+  expect(new Set(view.events.map((e) => e.id)).size).toBe(MAX_READING_EVENTS)
+  expect(live).toHaveLength(1000)
+  expect(prependHistory(view, view.events).events).toEqual(view.events)
+})

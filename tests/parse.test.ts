@@ -78,6 +78,15 @@ describe('DANMU_MSG styling fields', () => {
     expect(broken && 'emots' in broken).toBe(false)
   })
 
+  test('sticker danmaku keep their emoticon_unique so +1 can resend the sticker', () => {
+    const sticker = { emoticon_unique: 'upower_[dog]', url: 'http://i0.hdslb.com/bfs/live/dog.png', width: 162, height: 162 }
+    const raw = danmaku({ meta: { 13: sticker } })
+    ;(raw.info as unknown[])[1] = '[dog]'
+    expect(parseCommand(1, raw).event).toMatchObject({ text: '[dog]', emoteUrl: 'https://i0.hdslb.com/bfs/live/dog.png', emoteId: 'upower_[dog]' })
+    const unnamed = parseCommand(1, danmaku({ meta: { 13: { url: sticker.url } } })).event
+    expect(unnamed && 'emoteId' in unnamed).toBe(false)
+  })
+
   test('malformed colors never reach the UI', () => {
     const { event } = parseCommand(1, danmaku({ meta: { 11: 'red;background:url(x)', 15: { user: { medal: {
       name: 'x', level: 1, v2_medal_color_start: 'url(javascript:x)', color_start: 'nope' } } } } }))

@@ -15,6 +15,25 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  community: {
+    room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),
+    following: (refresh) => invoke(IPC.communityFollowing, refresh),
+    user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
+    medals: (roomId, page, refresh) => invoke(IPC.communityMedals, roomId, page, refresh),
+    wear: (roomId, medalId) => invoke(IPC.communityWear, roomId, medalId),
+  },
+  settings: {
+    get: () => invoke(IPC.settingsGet),
+    update: (patch) => invoke(IPC.settingsUpdate, patch),
+  },
+  history: {
+    rooms: () => invoke(IPC.historyRooms),
+    onCleared: (callback) => subscribe(IPC.historyCleared, callback),
+    page: (roomId, query) => invoke(IPC.historyPage, roomId, query),
+    clear: (roomId) => invoke(IPC.historyClear, roomId),
+    onError: (listener) => subscribe<string>(IPC.archiveError, listener),
+  },
+  clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text) },
   auth: {
     status: () => invoke(IPC.authStatus),
     startQr: () => invoke(IPC.authStartQr),
@@ -27,6 +46,8 @@ const api: BiliApi = {
     refresh: (roomId) => invoke(IPC.roomRefresh, roomId),
     sendConfig: (roomId) => invoke(IPC.roomSendConfig, roomId),
     sendDanmaku: (roomId, text) => invoke(IPC.roomSendDanmaku, roomId, text),
+    emoticons: (roomId) => invoke(IPC.roomEmoticons, roomId),
+    sendEmoticon: (roomId, unique) => invoke(IPC.roomSendEmoticon, roomId, unique),
     onEvents: (listener) => subscribe<RoomEventBatch[]>(IPC.roomEvents, listener),
     onStatus: (listener) => subscribe<RoomStatus>(IPC.roomStatus, listener),
   },

@@ -12,8 +12,13 @@
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test",
-    "test:ui": "bun run build && electron tests/ui-smoke.cjs",
+    "test": "bun test && bun run test:archive",
+    "test:archive": "bun build src/main/archive.ts src/main/settings.ts src/main/archive-client.ts src/main/buffered-archive.ts src/main/archive-worker.ts --target=node --format=cjs --outdir=test-results/archive-test && electron tests/archive-smoke.cjs",
+    "test:performance": "bun run build && electron tests/performance-smoke.cjs",
+    "test:motion": "bun run build && electron tests/motion-smoke.cjs",
+    "test:community": "bun run build && electron tests/community-ui-smoke.cjs",
+    "test:reading": "bun run build && bun run test:archive && electron tests/reading-ui-smoke.cjs",
+    "test:ui": "bun run build && electron tests/ui-smoke.cjs && bun run test:archive && electron tests/history-ui-smoke.cjs",
     "test:startup": "bun run build && electron tests/startup-smoke.cjs"
   },
   "build": {

@@ -1,11 +1,15 @@
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
-import type { IpcResult, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { BrowserWindow, app, ipcMain, shell } from 'electron'
+import type { AppSettings, HistoryQuery, IpcResult, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
+import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { ArchiveClient } from './archive-client'
+import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
+import { SettingsStore } from './settings'
 import { StyleAssetsService } from './bili/assets'
 import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
+import { CommunityService, communityGateway } from './bili/community'
 import { initHttp } from './bili/http'
 import { resolveRoom } from './bili/room'
 import { revenueGateway } from './bili/revenue-api'
@@ -14,6 +18,7 @@ import { RoomManager } from './rooms'
 
 let mainWindow: BrowserWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
+const QUIT_SAVE_TIMEOUT_MS = 15_000
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -61,7 +66,17 @@ function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Pro
 
 app.whenReady().then(() => {
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'))
-  sessionReady = jar.load()
+  const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  const archiveClient = new ArchiveClient(join(app.getPath('userData'), 'history.sqlite'))
+  const reportArchiveError = (error: unknown): void => {
+    console.error('[archive] save failed', error)
+    const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，未保存消息保留在内存中，将在下次保存时重试'
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message)
+  }
+  const archive = new BufferedArchive(archiveClient, reportArchiveError)
+  /** While a pause request is being applied, new batches are no longer queued for saving. */
+  let pausing = 0
+  sessionReady = Promise.all([jar.load(), settings.load()]).then(() => { archive.configure(settings.get().saveIntervalSeconds) })
   initHttp(jar)
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar)
@@ -79,10 +94,47 @@ app.whenReady().then(() => {
   const rooms = new RoomManager(
     auth,
     jar,
-    (batches) => send(IPC.roomEvents, batches),
+    (batches) => {
+      if (!pausing && settings.get().saveDanmaku) {
+        archive.enqueue(batches)
+      }
+      send(IPC.roomEvents, batches)
+    },
     (status) => send(IPC.roomStatus, status),
   )
 
+  const community = new CommunityService({ uid: () => auth.uid, csrf: () => jar.get('bili_jct'),
+    ensureChecked: () => auth.ensureChecked(), room: (roomId) => rooms.info(roomId), gateway: communityGateway })
+  handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
+  handle(IPC.communityRoom, (input: string, refresh?: boolean) => community.roomInfo(input,refresh))
+  handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
+  handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
+  handle(IPC.communityWear, (roomId: number, medalId: number | null) => community.wear(roomId, medalId))
+
+  handle(IPC.settingsGet, () => settings.get())
+  handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
+    // Messages received before the request are still saved; nothing after it is queued.
+    rooms.flushPending()
+    const pause = patch?.saveDanmaku === false
+    if (pause) pausing++
+    try {
+      if (pause) await archive.sync()
+      const next = await settings.update(patch)
+      archive.configure(next.saveIntervalSeconds)
+      return next
+    } finally { if (pause) pausing-- }
+  })
+  handle(IPC.historyPage, (roomId: number, query: HistoryQuery) => archive.page(roomId, query))
+  handle(IPC.historyRooms, () => { rooms.flushPending(); return archive.rooms() })
+  handle(IPC.historyClear, async (roomId: number) => {
+    rooms.flushPending()
+    await archive.clear(roomId)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.historyCleared, roomId)
+  })
+  handle(IPC.clipboardCopy, (text: string) => {
+    if (typeof text !== 'string' || text.length > 10000) throw new Error('无效的复制内容')
+    clipboard.writeText(text)
+  })
   handle(IPC.authStatus, () => auth.status())
   handle(IPC.authStartQr, () => auth.startQr())
   handle(IPC.authPollQr, async (key: string) => {
@@ -90,12 +142,14 @@ app.whenReady().then(() => {
     // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
     if (result.state === 'success') {
       revenue.reset()
+      community.reset()
       sender.reset()
       rooms.restartAll()
     }
     return result
   })
   handle(IPC.authLogout, async () => {
+    community.reset()
     revenue.reset()
     await auth.logout()
     sender.reset()
@@ -104,10 +158,17 @@ app.whenReady().then(() => {
   handle(IPC.roomJoin, async (input: string) => {
     const info = await resolveRoom(input)
     await auth.ensureBuvid()
+    try { await archive.remember(info.roomId,info.anchorName); info.historyBefore = await archive.boundary(info.roomId) }
+    catch (error) { console.error('[archive] unavailable', error) }
     rooms.join(info)
     return info
   })
-  handle(IPC.roomLeave, (roomId: number) => { revenue.leave(roomId); rooms.leave(roomId) })
+  handle(IPC.roomLeave, async (roomId: number) => {
+    revenue.leave(roomId)
+    rooms.leave(roomId)
+    // The room is closed either way; a save failure is reported separately and its messages stay queued.
+    await archive.sync().catch(reportArchiveError)
+  })
   handle(IPC.roomRefresh, async (roomId: number) => {
     if (!rooms.has(roomId)) throw new Error('直播间未打开')
     // Re-read title / live status / pinned SCs too; reconnecting must not wait on (or fail with) that lookup.
@@ -120,6 +181,8 @@ app.whenReady().then(() => {
   })
   handle(IPC.roomSendConfig, (roomId: number) => sender.getConfig(roomId))
   handle(IPC.roomSendDanmaku, (roomId: number, text: string) => sender.send(roomId, text))
+  handle(IPC.roomEmoticons, (roomId: number) => sender.getEmoticons(roomId))
+  handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => sender.sendEmoticon(roomId, unique))
   handle(IPC.assetsGet, () => assets.get())
   handle(IPC.revenueCatalog, (roomId: number, source: RevenueSource) => revenue.catalog(roomId, source))
   handle(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))
@@ -137,7 +200,29 @@ app.whenReady().then(() => {
     mainWindow = null
   })
 
-  app.on('before-quit', () => rooms.dispose())
+  let quitting = false
+  let closing = false
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
+    rooms.dispose()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`本地记录在 ${QUIT_SAVE_TIMEOUT_MS / 1000} 秒内未完成保存`)), QUIT_SAVE_TIMEOUT_MS)
+    })
+    void Promise.race([archive.close(), timeout]).catch((error) => {
+      console.error('[archive] final save failed', error)
+      dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
+    }).finally(async () => {
+      clearTimeout(timer)
+      // An unresponsive worker must never keep the app alive.
+      await archiveClient.terminate().catch(() => {})
+      quitting = true
+      app.quit()
+    })
+  })
 })
 
 app.on('window-all-closed', () => {
