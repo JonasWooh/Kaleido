@@ -225,6 +225,7 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelector(".settings-modal") !== null')
     assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '30')
     assert.equal(await evaluate('document.activeElement.textContent'), '取消')
+    assert.ok(await evaluate('document.querySelector(".shortcut-list").textContent.includes("Ctrl+L")'), 'settings list the shortcuts')
     await setValue('.settings-modal input[type=number]', '1')
     assert.equal(await evaluate('document.querySelector(".settings-modal button.primary").disabled'), true)
     await setValue('.settings-modal input[type=number]', '45')
@@ -335,7 +336,8 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))')
     await waitFor(`document.querySelector(".room-slot").style.width === "${Math.min(1400, Math.round(firstWidth) + 40)}px" || Math.abs(parseFloat(document.querySelector(".room-slot").style.width) - ${firstWidth + 40}) < 1`)
     await evaluate('document.querySelector(".col-resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))')
-    await waitFor('document.querySelector(".room-slot").style.width === ""')
+    // Resizing recorded both widths; a reset column takes the others' width instead of stretching over the rest.
+    await waitFor('(() => { const [a, b] = document.querySelectorAll(".room-slot"); return a.style.width !== "" && a.style.width === b.style.width })()')
 
     // Resizing a later column must keep its left edge AND the preceding column still.
     const secondWidth = await evaluate('document.querySelectorAll(".room-slot")[1].getBoundingClientRect().width')
@@ -582,6 +584,23 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('[...document.querySelectorAll(".revenue-modal button")].find(b => b.textContent.includes("下一步")).disabled'), true)
     assert.equal(confirms, 1)
     await click('取消')
+
+    // Keyboard: Ctrl+L focuses the add box, Alt+1 the first composer, Alt+R reconnects the focused column.
+    const press = (init) => evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ bubbles: true, cancelable: true, ...init })}))`)
+    await press({ code: 'KeyL', key: 'l', ctrlKey: true })
+    assert.ok(await evaluate('document.activeElement === document.querySelector(".join-form input")'))
+    await press({ code: 'Digit1', key: '1', altKey: true })
+    assert.ok(await evaluate('document.activeElement === document.querySelector(".danmaku-input textarea")'))
+    const refreshesBefore = refreshes
+    await press({ code: 'KeyR', key: 'r', altKey: true })
+    for (const until = Date.now() + 3000; refreshes === refreshesBefore && Date.now() < until;) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(refreshes, refreshesBefore + 1)
+    // App-wide errors are toasts that stay until closed.
+    win.webContents.send('archive:error', '模拟的保存失败')
+    await waitFor('document.querySelector(".toast-error")?.textContent.includes("模拟的保存失败")')
+    await evaluate('document.querySelector(".toast-error [aria-label=关闭通知]").click()')
+    await waitFor('!document.querySelector(".toast")')
+
     await evaluate('document.querySelector("[aria-label=退出登录]").click()')
     await waitFor('document.querySelector(".account-hint") !== null')
     assert.equal(await evaluate('document.querySelector(".emoticon-picker")'), null, 'logging out discards the previous account catalog')

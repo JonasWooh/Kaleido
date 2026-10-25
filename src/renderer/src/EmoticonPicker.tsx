@@ -55,7 +55,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
   const renderItem = (emoticon: LiveEmoticon, prefix: string) => (
     <button type="button" key={`${prefix}-${emoticon.id}`} className={`emoticon-item ${!emoticon.allowed ? 'locked' : ''}`}
       disabled={busy || !emoticon.allowed || (cooling && emoticon.kind === 'standalone')} aria-label={emoticon.name}
-      title={emoticon.allowed ? `${emoticon.name} · ${emoticon.kind === 'inline' ? '插入输入框' : '点击发送一次'}` : `${emoticon.name} · ${emoticon.unlockText}`}
+      title={emoticon.allowed ? `${emoticon.name} · ${emoticon.kind === 'inline' ? '插入到输入框' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
       onClick={() => onSelect(emoticon)}>
       <img src={emoticon.image} alt="" loading="lazy" draggable={false} />
       {!emoticon.allowed && <span className="emoticon-lock"><LockKeyhole size={11} />{emoticon.unlockText}</span>}
@@ -66,14 +66,14 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
       if (event.key === 'Escape') { event.stopPropagation(); onClose() }
     }}>
       <header className="emoticon-picker-head">
-        <span>直播表情{pack ? ` · ${pack.name}` : ''}</span>
+        <span>{pack ? pack.name : '表情'}</span>
         <button type="button" className="icon-btn" disabled={loading || busy} aria-label="刷新表情" onClick={() => setRevision((n) => n + 1)}><RefreshCw size={13} className={loading ? 'spin' : undefined} /></button>
         <button type="button" className="icon-btn" aria-label="关闭表情面板" onClick={onClose}><X size={14} /></button>
       </header>
       {error && (
         <div className="emoticon-status" role="alert"><p>{error}</p><button type="button" onClick={() => setRevision((n) => n + 1)}>重试</button></div>
       )}
-      {!catalog && loading ? <p className="emoticon-status" role="status">正在读取账号的表情包…</p> : !catalog?.packs.length ? (!error && <p className="emoticon-status">此房间暂无可用表情包。</p>) : <>
+      {!catalog && loading ? <p className="emoticon-status" role="status">加载中…</p> : !catalog?.packs.length ? (!error && <p className="emoticon-status">这个直播间没有可用的表情。</p>) : <>
         <div ref={tabs} className="emoticon-tabs" role="tablist" aria-label="表情包分组" onKeyDown={(event) => {
           const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
           const at = items.indexOf(document.activeElement as HTMLButtonElement)
@@ -93,9 +93,9 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
           aria-labelledby={`${scope}-tab-${catalog.packs.findIndex((p) => p.id === activeId)}`}>
           {recent.length > 0 && <><div className="emoticon-section-label">最近使用</div><div className="emoticon-grid recent">{recent.map((e) => renderItem(e, 'recent'))}</div><div className="emoticon-section-label">全部表情</div></>}
           <div className={`emoticon-grid ${pack?.emoticons[0]?.kind === 'inline' ? 'inline-pack' : ''}`}>{pack?.emoticons.map((e) => renderItem(e, 'all'))}</div>
-          {!pack?.emoticons.length && <p className="emoticon-status">此分组暂无表情。</p>}
+          {!pack?.emoticons.length && <p className="emoticon-status">这一组是空的。</p>}
         </div>
-        <footer className="emoticon-hint">{pack?.emoticons[0]?.kind === 'inline' ? '点击插入输入框，按发送后发出' : '点击图片立即发送一次；锁定表情仅展示条件'}</footer>
+        <footer className="emoticon-hint">{pack?.emoticons[0]?.kind === 'inline' ? '点击插入到输入框' : '点击直接发送；带锁的需要先解锁'}</footer>
       </>}
     </section>
   )

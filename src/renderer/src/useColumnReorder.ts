@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useRef, useState } from 'react'
+import { useFlip } from './useFlip'
 
 const EDGE = 64
 
@@ -12,31 +13,8 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
   const orderRef = useRef(order)
   orderRef.current = order
 
-  // FLIP: after the order changes, animate each column from its previous position.
-  const lefts = useRef(new Map<number, number>())
-  const lastOrder = useRef('')
-  const orderKey = order.join(',')
-  useLayoutEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    const key = order.join(',')
-    const animate = key !== lastOrder.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    for (const slot of container.querySelectorAll<HTMLElement>('.room-slot')) {
-      const id = Number(slot.dataset.roomId)
-      const left = slot.offsetLeft
-      const previous = lefts.current.get(id)
-      if (animate && previous !== undefined && previous !== left) {
-        slot.animate([{ transform: `translateX(${previous - left}px)` }, { transform: 'none' }],
-          { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
-      }
-      lefts.current.set(id, left)
-    }
-    lastOrder.current = key
-  }, [containerRef, orderKey])
-
-  const capturePositions = (): void => {
-    for (const slot of containerRef.current?.querySelectorAll<HTMLElement>('.room-slot') ?? []) lefts.current.set(Number(slot.dataset.roomId), slot.offsetLeft)
-  }
+  // FLIP: after the order changes, each column slides from its previous position.
+  const capturePositions = useFlip(containerRef, '.room-slot', 'roomId', order.join(','))
 
   const reorderAt = (roomId: number, x: number): void => {
     const container = containerRef.current

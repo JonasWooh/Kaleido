@@ -8,6 +8,7 @@ import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
+import { errorMessage } from './toasts'
 import { prependHistory, type ReadingWindow } from './chatWindow'
 import { DanmakuInput } from './DanmakuInput'
 import { RevenueDialog } from './RevenueDialog'
@@ -28,6 +29,10 @@ const STICK_THRESHOLD = 48
 const HISTORY_TRIGGER_PX = 80
 /** Only small arrivals animate row by row; larger bursts appear at once. */
 const MAX_ANIMATED_ARRIVALS = 8
+/** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
+const NEW_DIVIDER_MS = 4000
+/** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
+const SMOOTH_FOLLOW_MS = 700
 
 const compactCount = (value: number): string =>
   value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
@@ -42,6 +47,8 @@ interface Props {
   onUserCard: (roomId: number, uid: number) => void
   onFilters: () => void
   width: number | undefined
+  /** Used when this column has no width of its own but other columns do. */
+  fallbackWidth: number | undefined
   onResizeStart: () => void
   onWidthChange: (roomId: number, width: number | undefined) => void
   onClose: () => void
@@ -53,7 +60,7 @@ interface Props {
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
 }
 
-export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, onFilters, width, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
+export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -64,7 +71,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
     try {
       await onRefresh()
     } catch (err) {
-      setRefreshError(`刷新失败：${err instanceof Error ? err.message : String(err)}`)
+      setRefreshError(`重新连接失败：${errorMessage(err)}`)
     } finally {
       // Keep the spinner visible briefly so the click registers even when the reconnect is instant.
       setTimeout(() => setRefreshing(false), Math.max(0, 600 - (Date.now() - started)))
@@ -193,6 +200,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
     }
   }
 
+  const appliedWidth = width ?? fallbackWidth
   const displayed = reading?.events ?? events
   const filter = useMemo(() => displayFilter(preferences), [preferences])
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
@@ -265,12 +273,43 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
       readingRef.current = next
       setReading(next)
       setHistoryMore(page.hasMore)
-    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取历史失败：${String(err)}`) }
+    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
     finally { historyLock.current = false; setHistoryLoading(false) }
   }
 
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
+
+  // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
+  // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
+  // reading are marked by a divider for a few seconds.
+  const [newAfter, setNewAfter] = useState<string>()
+  const smoothFollow = useRef(false)
+  const smoothUntil = useRef(0)
+  useEffect(() => {
+    if (!newAfter) return
+    const timer = setTimeout(() => setNewAfter(undefined), NEW_DIVIDER_MS)
+    return () => clearTimeout(timer)
+  }, [newAfter])
+  const jumpToLatest = (): void => {
+    const el = listRef.current
+    const lastSeen = readingRef.current?.events.at(-1)?.id
+    const live = eventsRef.current
+    if (unseen > 0 && lastSeen && live.at(-1)?.id !== lastSeen && live.some((e) => e.id === lastSeen)) setNewAfter(lastSeen)
+    if (el) {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!reduced && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
+        const top = el.getBoundingClientRect().top
+        const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
+        anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top, height: el.scrollHeight, scroll: el.scrollTop }
+        smoothFollow.current = true
+      } else {
+        el.scrollTop = el.scrollHeight
+        if (!reduced) el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' })
+      }
+    }
+    followLatest()
+  }
 
   const clearHistory = async (): Promise<void> => {
     if (!clearAsked) { setClearAsked(true); return }
@@ -280,7 +319,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
     try {
       await window.api.history.clear(info.roomId)
       resetHistory()
-    } catch (err) { setHistoryError(`清空失败：${String(err)}`) }
+    } catch (err) { setHistoryError(`清空失败：${errorMessage(err)}`) }
     finally { clearLock.current=false;setClearing(false);setClearAsked(false) }
   }
   const resetHistory = (): void => {
@@ -299,6 +338,11 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
       const item = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((node) => node.dataset.eventId === saved.id)
       el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
       anchor.current = undefined
+      if (smoothFollow.current) {
+        smoothFollow.current = false
+        smoothUntil.current = performance.now() + SMOOTH_FOLLOW_MS
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+      }
     } else if (stuckRef.current) el.scrollTop = el.scrollHeight
   }, [displayed, historicalCount, hideFreeGifts, stuck, preferences])
 
@@ -323,10 +367,10 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
         holdReading()
         // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
         if (el.scrollTop <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
-      } else if (stuckRef.current) el.scrollTop = el.scrollHeight
+      } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight
     }
     // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
-    const observer = new ResizeObserver(() => { if (stuckRef.current) el.scrollTop = el.scrollHeight })
+    const observer = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
     el.addEventListener('scroll', onScroll, { passive: true })
     observer.observe(el)
     return () => {
@@ -342,7 +386,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`} data-room-id={info.roomId}
-      style={width ? { flex: `0 0 ${width}px`, width } : undefined} inert={leaving}>
+      style={appliedWidth ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)
@@ -368,7 +412,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
           </div>
           <div className="room-actions">
             <button type="button" className="icon-btn" onClick={() => void refresh()} disabled={refreshing}
-              title="强制刷新：重新获取凭证并重连弹幕" aria-label="刷新直播间连接">
+              title="重新连接（Alt+R）" aria-label="刷新直播间连接">
               <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
             </button>
             <a className="icon-btn" href={roomUrl} target="_blank" rel="noreferrer" title="在浏览器中打开" aria-label="在浏览器中打开">
@@ -386,22 +430,22 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
             <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden />{compactCount(status.watched)}</span>
           )}
           <button type="button" className="chip chip-toggle" aria-pressed={!hideFreeGifts} onClick={() => setHideFreeGifts((v) => !v)}
-            title={hideFreeGifts ? '显示免费礼物' : '隐藏免费礼物'}>
-            <Gift size={12} aria-hidden />{hideFreeGifts ? '免费礼物已隐藏' : '显示免费礼物'}
+            title={hideFreeGifts ? '点击显示免费礼物' : '点击隐藏免费礼物'}>
+            <Gift size={12} aria-hidden />{hideFreeGifts ? '免费礼物：隐藏' : '免费礼物：显示'}
           </button>
-          <button type="button" className="chip chip-toggle display-filter-trigger" aria-label="打开显示设置" onClick={onFilters} aria-pressed={preferences.blockedKeywords.length+preferences.blockedUsers.length>0} title="本机关键词和用户屏蔽"><ShieldCheck size={12}/>{preferences.blockedKeywords.length+preferences.blockedUsers.length>0?`屏蔽 ${preferences.blockedKeywords.length+preferences.blockedUsers.length}`:'显示设置'}</button>
+          <button type="button" className="chip chip-toggle display-filter-trigger" aria-label="打开显示设置" onClick={onFilters} aria-pressed={preferences.blockedKeywords.length+preferences.blockedUsers.length>0} title="关键词和用户屏蔽"><ShieldCheck size={12}/>{preferences.blockedKeywords.length+preferences.blockedUsers.length>0?`屏蔽 ${preferences.blockedKeywords.length+preferences.blockedUsers.length}`:'显示设置'}</button>
         </div>
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
       <SuperChatBoard superChats={visibleSuperChats} />
       <details className="room-history">
-        <summary><History size={13}/><span>本地历史</span><small>{historyMore?'可加载更早记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
+        <summary><History size={13}/><span>本地记录</span><small>{historyMore?'有更早的记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
         <div className="history-actions">
-          <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'正在读取…':'加载更早记录'}</button>
-          <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空此房间记录':'清空此房间历史'}</button>
+          <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'加载中…':'加载更早记录'}</button>
+          <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空':'清空本房间记录'}</button>
           {clearAsked && <button type="button" disabled={clearing} onClick={()=>setClearAsked(false)}>取消</button>}
-          <small>只清理本地存储；新消息仍按记录设置继续保存。</small>
+          <small>只删除本机保存的记录。</small>
           {historyError && <span className="error" role="alert">{historyError}</span>}
         </div>
       </details>
@@ -412,18 +456,14 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
         if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) void loadHistory()
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={fresh.current.ids} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
+        <MessageRows older={visibleHistory} live={visible} fresh={fresh.current.ids} newAfter={newAfter} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
       </ul>
 
       {!stuck && (
         <button
           type="button"
           className="jump-latest"
-          onClick={() => {
-            const el = listRef.current
-            if (el) el.scrollTop = el.scrollHeight
-            followLatest()
-          }}
+          onClick={jumpToLatest}
         >
           <ArrowDown size={14} aria-hidden />
           {unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'}
@@ -445,8 +485,8 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
       {revenue && selfUid !== 0 && <RevenueDialog key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} initialSource={revenue.source} onClose={() => setRevenue(undefined)} />}
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
-      aria-label="调整直播间栏宽度" title="拖动调整宽度，双击恢复自动宽度"
-      aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width ? Math.round(width) : undefined}
+      aria-label="调整栏宽" title="拖动调整宽度，双击恢复默认"
+      aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={appliedWidth ? Math.round(appliedWidth) : undefined}
       onPointerDown={startResize} onDoubleClick={() => applyWidth(undefined)} onKeyDown={resizeByKey} />
     </div>
   )

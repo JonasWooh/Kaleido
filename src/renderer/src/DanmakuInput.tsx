@@ -145,7 +145,7 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
       {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
-          disabled={!loggedIn || disabled || sending} title={loggedIn ? '直播表情（含账号拥有的表情包）' : '登录后获取直播表情'}
+          disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
           onFocus={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
           onClick={() => { setPickerMounted(true); setPickerOpen((open) => !open) }}><Smile size={17} /></button>
@@ -159,7 +159,7 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
           }}
           onKeyDown={onKeyDown}
           disabled={disabled}
-          placeholder={config ? (config.canSend ? '发个弹幕吧，回车发送' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
+          placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
           aria-label="弹幕内容"
           title="回车发送，Shift+回车换行"
         />

@@ -29,6 +29,21 @@ test('same text with different inline emoji artwork does not merge; high rate se
   expect(rows.map(r=>r.count)).toEqual([500,500])
   expect(rows[0].event.id).not.toBe(rows[1].event.id)
 })
+const gift=(i:number,ts:number,extra:Partial<Extract<ChatEvent,{kind:'gift'}>>={}):ChatEvent=>({kind:'gift',id:`g${i}`,roomId:1,ts,uid:7,uname:'送礼的人',
+  action:'投喂',giftName:'小花花',giftId:31036,num:1,coinType:'gold',totalCoin:100,...extra})
+test('combo gifts merge into one row at the latest send, even with chat in between',()=>{
+  const rows=foldRepeated([gift(0,0),event(1,'聊天',500),gift(2,1000),gift(3,2000,{num:2,totalCoin:200})],DEFAULT_DISPLAY)
+  expect(rows.map(r=>r.event.id)).toEqual(['d1','g0'])
+  expect(rows[1]).toMatchObject({lastId:'g3',endTs:2000,gift:{num:4,totalCoin:400,sends:3}})
+})
+test('combo merging stops at a gap, a different combo id, another sender, a hidden sender or when disabled',()=>{
+  expect(foldRepeated([gift(0,0),gift(1,6000)],DEFAULT_DISPLAY)).toHaveLength(2)
+  expect(foldRepeated([gift(0,0,{comboId:'a'}),gift(1,500,{comboId:'b'})],DEFAULT_DISPLAY)).toHaveLength(2)
+  expect(foldRepeated([gift(0,0,{comboId:'a'}),gift(1,9000,{comboId:'a'})],DEFAULT_DISPLAY)).toHaveLength(1)
+  expect(foldRepeated([gift(0,0),gift(1,500,{uid:8})],DEFAULT_DISPLAY)).toHaveLength(2)
+  expect(foldRepeated([gift(0,0,{uid:0}),gift(1,500,{uid:0})],DEFAULT_DISPLAY)).toHaveLength(2)
+  expect(foldRepeated([gift(0,0),gift(1,500)],normalizeDisplay({mergeGifts:false}))).toHaveLength(2)
+})
 test('new defaults and one-time migration turn hints off without discarding block rules; explicit choices persist',()=>{
   const prior=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),values=new Map<string,string>()
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)}})

@@ -186,6 +186,9 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           uname: String(data?.uname ?? ''),
           action: String(data?.action ?? '投喂'),
           giftName: String(data?.giftName ?? ''),
+          ...(Number(data?.giftId) > 0 ? { giftId: Number(data.giftId) } : {}),
+          ...(typeof data?.batch_combo_id === 'string' && data.batch_combo_id && data.batch_combo_id.length <= 128
+            ? { comboId: data.batch_combo_id } : {}),
           num: Number(data?.num) || 1,
           coinType: data?.coin_type === 'gold' ? 'gold' : 'silver',
           totalCoin: Number(data?.total_coin) || 0,

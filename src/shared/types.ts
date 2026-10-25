@@ -137,6 +137,9 @@ export interface GiftEvent extends EventBase {
   uname: string
   action: string
   giftName: string
+  giftId?: number
+  /** `batch_combo_id`: sends of one combo share it. */
+  comboId?: string
   num: number
   /** Paid gifts are 'gold' (金瓜子, 1000 = 1 CNY); free gifts are 'silver'. */
   coinType: 'gold' | 'silver'

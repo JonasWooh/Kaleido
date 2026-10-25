@@ -74,7 +74,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
           )}
         </div>
         <p className={`qr-state ${error ? 'error' : ''}`}>{error ?? STATE_TEXT[state]}</p>
-        <p className="hint">登录信息只加密保存在本机，不会上传到任何第三方服务器。</p>
+        <p className="hint">登录信息加密保存在本机。</p>
         <div className="modal-actions">
           {(state === 'expired' || error) && (
             <button type="button" className="primary" onClick={() => void start()}>

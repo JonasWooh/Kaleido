@@ -83,6 +83,8 @@ app.whenReady().then(async () => {
     await reloadWith([456, 457])
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.room-slot')].map(e => +e.dataset.roomId)`), [456, 457])
     assert.equal(await evaluate(`localStorage.getItem('openRooms')`), '[456,457]')
+    // 456 has a saved width and 457 none: 457 takes the same width instead of filling the rest of the row.
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.room-slot')].map(e => Math.round(e.getBoundingClientRect().width))`), [340, 340])
     // A slow restore keeps its saved slot as a placeholder; the faster room does not jump ahead of it.
     mode = 'slow'
     await evaluate(`localStorage.setItem('openRooms', '[456,457]')`)
@@ -177,6 +179,8 @@ app.whenReady().then(async () => {
     await delay(60)
     assert.equal(typeof releaseHistory, 'function')
     await evaluate(`document.querySelector('.jump-latest').click()`)
+    // The message that arrived while reading is marked by a temporary divider.
+    assert.ok(await evaluate(`(() => { const d = document.querySelector('.new-divider'); return d !== null && d.previousElementSibling?.dataset.eventId === 'history-probe-12000' })()`))
     releaseHistory(); holdHistory = false
     await waitFor(`document.querySelector('.history-actions button').disabled === false`)
     assert.equal(await evaluate(`document.querySelector('.history-boundary')`), null, 'returning to latest invalidates an in-flight history page')

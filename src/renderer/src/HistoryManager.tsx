@@ -27,17 +27,17 @@ export function HistoryManager() {
   }
   const visible=rooms?.filter(r=>`${r.name} ${r.roomId}`.toLowerCase().includes(query.toLowerCase()))??[]
   return <section className="archive-manager">
-    <div className="settings-section-heading"><div><Database size={16}/><h3>已存储的直播间</h3>{rooms && <small>{rooms.length} 个 · {rooms.reduce((n,r)=>n+r.count,0).toLocaleString()} 条</small>}</div><button type="button" className="icon-btn" aria-label="刷新本地存储列表" disabled={loading||Boolean(deleting)} onClick={refresh}><RefreshCw size={15} className={loading?'spin':undefined}/></button></div>
-    <p className="hint">包含已关闭的直播间。清理即刻生效，不影响设置页中的未保存选项。</p>
+    <div className="settings-section-heading"><div><Database size={16}/><h3>已保存的直播间</h3>{rooms && <small>{rooms.length} 个 · {rooms.reduce((n,r)=>n+r.count,0).toLocaleString()} 条</small>}</div><button type="button" className="icon-btn" aria-label="刷新本地存储列表" disabled={loading||Boolean(deleting)} onClick={refresh}><RefreshCw size={15} className={loading?'spin':undefined}/></button></div>
+    <p className="hint">包括已关闭的直播间，删除后立即生效。</p>
     {rooms && rooms.length>5 && <input className="archive-search" aria-label="搜索已存储直播间" placeholder="搜索主播或房间号" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50)}}/>}
-    {!rooms && loading && <p className="archive-empty"><LoaderCircle size={15} className="spin"/>正在读取本地记录…</p>}
-    {rooms && !visible.length && <p className="archive-empty">{query?'没有匹配的直播间':'暂无已保存的弹幕记录'}</p>}
+    {!rooms && loading && <p className="archive-empty"><LoaderCircle size={15} className="spin"/>加载中…</p>}
+    {rooms && !visible.length && <p className="archive-empty">{query?'没有匹配的直播间':'暂无已保存的记录'}</p>}
     <div className="archive-room-list">{visible.slice(0,limit).map(room=><article className="archive-room" key={room.roomId} data-archive-room={room.roomId}>
-      <div><strong>{room.name||`直播间 ${room.roomId}`}</strong><small>房间 {room.roomId} · {room.count.toLocaleString()} 条 · 内容 {bytes(room.contentBytes)}</small><small>最近记录 {room.lastTs?new Date(room.lastTs).toLocaleString('zh-CN'):'时间未知'}</small></div>
-      <button type="button" className={confirm===room.roomId?'danger':''} disabled={Boolean(deleting)||loading} aria-label={`清理房间 ${room.roomId} 的历史`} onClick={()=>void clear(room.roomId)}><Trash2 size={13}/>{deleting===room.roomId?'清理中…':confirm===room.roomId?'确认清理':'清理'}</button>
+      <div><strong>{room.name||`直播间 ${room.roomId}`}</strong><small>房间 {room.roomId} · {room.count.toLocaleString()} 条 · {bytes(room.contentBytes)}</small><small>最后一条 {room.lastTs?new Date(room.lastTs).toLocaleString('zh-CN'):'未知'}</small></div>
+      <button type="button" className={confirm===room.roomId?'danger':''} disabled={Boolean(deleting)||loading} aria-label={`清理房间 ${room.roomId} 的历史`} onClick={()=>void clear(room.roomId)}><Trash2 size={13}/>{deleting===room.roomId?'删除中…':confirm===room.roomId?'确认删除':'删除'}</button>
     </article>)}</div>
-    {visible.length>limit && <button type="button" className="community-more" onClick={()=>setLimit(n=>n+50)}>显示更多直播间</button>}
-    {confirm && <div className="archive-confirm" role="status"><span>再次点击确认，将删除房间 {confirm} 已保存的历史。开启记录时，新消息仍会继续保存。</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消清理</button></div>}
+    {visible.length>limit && <button type="button" className="community-more" onClick={()=>setLimit(n=>n+50)}>显示更多</button>}
+    {confirm && <div className="archive-confirm" role="status"><span>再点一次「确认删除」，将删除房间 {confirm} 的全部本地记录。</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消</button></div>}
     {error && <p className="error" role="alert">{error}</p>}
   </section>
 }

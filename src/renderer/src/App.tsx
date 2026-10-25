@@ -1,5 +1,5 @@
 import type { AppSettings, AuthStatus, UserInfo } from '@shared/types'
-import { CircleAlert, Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, Search, Settings, Sun, X } from 'lucide-react'
+import { Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, Search, Settings, Sun } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { CommunityPanel, type CommunityTab } from './CommunityPanel'
@@ -14,6 +14,8 @@ import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, useRooms } from './useRooms'
 import { RoomPlaceholder } from './RoomPlaceholder'
+import { useShortcuts } from './shortcuts'
+import { errorMessage, toast, Toaster } from './toasts'
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -28,7 +30,6 @@ export default function App() {
   const showLogin = useCallback(() => setLoginId(++dialogOpens.current), [])
   const [roomInput, setRoomInput] = useState('')
   const [joining, setJoining] = useState(false)
-  const [error, setError] = useState<string>()
   const [settings, setSettings] = useState<AppSettings>()
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsId, setSettingsId] = useState<number>()
@@ -47,13 +48,13 @@ export default function App() {
   const toggleBlock = useCallback((uid: number, name: string) => setPreferences(current => normalizeDisplay({ ...current,
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
   })), [])
-  useEffect(() => window.api.history.onError(setError), [])
-  useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => setError(String(err))) }, [])
+  useEffect(() => window.api.history.onError((message) => toast(message)), [])
+  useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
   const toggleHistory = async () => {
     if (!settings || savingSettings) return
     setSavingSettings(true)
     try { setSettings(await window.api.settings.update({ saveDanmaku: !settings.saveDanmaku })) }
-    catch (err) { setError(`本地记录设置失败：${String(err)}`) }
+    catch (err) { toast(`切换本地记录失败：${errorMessage(err)}`) }
     finally { setSavingSettings(false) }
   }
   const { rooms, columns, join, leave, refresh, move } = useRooms()
@@ -73,7 +74,7 @@ export default function App() {
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
-      void leave(roomId).catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      void leave(roomId).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`))
       setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
@@ -86,20 +87,29 @@ export default function App() {
       .then(setAuth)
       .catch((err) => {
         setAuth({ loggedIn: false })
-        setError(`检查登录状态失败：${err instanceof Error ? err.message : err}`)
+        toast(`检查登录状态失败：${errorMessage(err)}`)
       })
   }, [])
+
+  const joinInput = useRef<HTMLInputElement>(null)
+  useShortcuts({
+    focusJoin: () => { joinInput.current?.focus(); joinInput.current?.select() },
+    closeTop: () => {
+      if (cardOpen) { setCardOpen(false); return true }
+      if (communityTab) { setCommunityTab(undefined); return true }
+      return false
+    },
+  })
 
   const onJoin = async (e: FormEvent) => {
     e.preventDefault()
     if (!roomInput.trim() || joining) return
     setJoining(true)
-    setError(undefined)
     try {
       await join(roomInput)
       setRoomInput('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      toast(`打开直播间失败：${errorMessage(err)}`)
     } finally {
       setJoining(false)
     }
@@ -111,7 +121,7 @@ export default function App() {
       setAuth({ loggedIn: false })
       setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      toast(`退出登录失败：${errorMessage(err)}`)
     }
   }
 
@@ -123,6 +133,7 @@ export default function App() {
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
 
+  const fallbackWidth = columnWidths.fallbackWidth(rooms.map((room) => room.info.roomId))
   const renderRoom = (room: RoomView) => (
     <RoomColumn
       key={room.info.roomId}
@@ -133,6 +144,7 @@ export default function App() {
       onUserCard={showCard}
       onFilters={openFilters}
       width={columnWidths.widths[room.info.roomId]}
+      fallbackWidth={fallbackWidth}
       onResizeStart={columnWidths.freeze}
       onWidthChange={columnWidths.setWidth}
       onClose={() => closeRoom(room.info.roomId)}
@@ -148,10 +160,12 @@ export default function App() {
     <AssetsProvider enabled={rooms.length > 0}>
       <div className="app">
         <header className="topbar">
-          <button type="button" className="follow-trigger" aria-label="打开关注直播" title="我的收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
+          <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <form className="join-form" onSubmit={onJoin}>
             <Search size={16} className="join-icon" aria-hidden />
             <input
+              ref={joinInput}
+              title="Ctrl+L"
               value={roomInput}
               onChange={(e) => setRoomInput(e.target.value)}
               placeholder="直播间号或链接"
@@ -163,12 +177,12 @@ export default function App() {
           </form>
 
           <div className="account">
-            <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="我的粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
+            <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
             <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setSettingsId(++dialogOpens.current)}><Settings size={17} /></button>
             <button type="button" className="chip chip-toggle history-setting" disabled={!settings || savingSettings}
               aria-pressed={settings?.saveDanmaku ?? false} onClick={() => void toggleHistory()}
-              title="按直播间保存在本机；暂停保存不删除已有记录" aria-label="切换本地弹幕记录">
-              <Database size={13}/><span className="history-setting-label">{settings?.saveDanmaku ? '本地记录已开启' : '本地记录已暂停'}</span>
+              title={settings?.saveDanmaku ? '正在把收到的消息保存到本机，点击暂停' : '已暂停保存，点击继续（已有记录不受影响）'} aria-label="切换本地弹幕记录">
+              <Database size={13}/><span className="history-setting-label">{settings?.saveDanmaku ? '本地记录：开' : '本地记录：关'}</span>
             </button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
@@ -186,7 +200,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                <span className="account-hint">未登录 · 部分用户名可能被打码</span>
+                <span className="account-hint">未登录时部分用户名会打码</span>
                 <button type="button" className="primary" onClick={showLogin}>
                   <QrCode size={16} aria-hidden />扫码登录
                 </button>
@@ -194,16 +208,6 @@ export default function App() {
             )}
           </div>
         </header>
-
-        {error && (
-          <div className="banner error" role="alert">
-            <CircleAlert size={16} aria-hidden />
-            <span>{error}</span>
-            <button type="button" className="icon-btn" onClick={() => setError(undefined)} aria-label="关闭">
-              <X size={15} />
-            </button>
-          </div>
-        )}
 
         <main className="rooms" ref={roomsRef}>
           {columns.length === 0 ? (
@@ -213,12 +217,12 @@ export default function App() {
                 <span className="bubble b2" />
                 <span className="bubble b3" />
               </div>
-              <h1>打开一个直播间开始吧</h1>
-              <p>在上方输入直播间号，或直接粘贴 live.bilibili.com 的链接。可以同时打开多个直播间并排查看。</p>
+              <h1>还没有打开直播间</h1>
+              <p>在上方输入房间号或粘贴直播间链接，可以同时打开多个。</p>
             </div>
           ) : (
             columns.map((column) => column.kind === 'pending'
-              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} />
+              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} />
               : renderRoom(column.room))
           )}
         </main>
@@ -228,6 +232,7 @@ export default function App() {
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
+        <Toaster />
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} onClose={() => setSettingsId(undefined)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
       </div>
     </AssetsProvider>

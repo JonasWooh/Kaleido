@@ -30,7 +30,7 @@ test('following and medals parse the actual web structures, deduplicate and reje
   expect(()=>parseMedals({},1)).toThrow()
 })
 test('cards mask mystery users and validate the returned identity',()=>{
-  expect(parseCommunityUser({uid:501,uname:'private',is_mystery:true,face:'https://i0.hdslb.com/a.jpg'},501)).toEqual({uid:0,name:'神秘观众',mystery:true,description:'这位观众隐藏了个人信息'})
+  expect(parseCommunityUser({uid:501,uname:'private',is_mystery:true,face:'https://i0.hdslb.com/a.jpg'},501)).toEqual({uid:0,name:'神秘观众',mystery:true,description:'该用户隐藏了身份'})
   expect(parseCommunityUser({uid:501,uname:'观众',follow_num:20,attention_num:4,uinfo_medal:{name:'牌子',level:3}},501)).toMatchObject({name:'观众',followers:20,following:4,medal:{name:'牌子',level:3}})
   expect(()=>parseCommunityUser({uid:502},501)).toThrow()
 })

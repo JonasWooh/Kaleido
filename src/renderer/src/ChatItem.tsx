@@ -135,7 +135,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
           : <RichText text={event.text} emots={event.emots} />}
-        {mergedCount>1 && <span className="repeat-count" title={`${mergedCount} 条连续相同弹幕 · ${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)} · 昵称为首条发送者`}>×{mergedCount}</span>}
+        {mergedCount>1 && <span className="repeat-count" title={`连续 ${mergedCount} 条相同弹幕（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
         <span className="message-end">
           <span className="message-actions">
             <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
@@ -153,24 +153,32 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
   )
 }
 
-function GiftItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean }) {
+type GiftTotals = { num: number; totalCoin: number; sends: number }
+
+/** A combo row shows the running totals; its count bumps when a new send joins it. */
+function GiftItem({ event, fresh, bump, totals, endTs }: {
+  event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number
+}) {
   const paid = event.coinType === 'gold'
-  const cny = event.totalCoin / 1000
+  const num = totals?.num ?? event.num
+  const cny = (totals?.totalCoin ?? event.totalCoin) / 1000
+  const combo = (totals?.sends ?? 1) > 1
   return (
-    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''}`}>
+    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
         <UserName uid={event.uid} name={event.uname}/>
         <span className="gift-action">{event.action}</span>
         <span className="gift-name">{event.giftName}</span>
-        <span className="gift-count">×{event.num}</span>
+        {/* Keyed by the total, so a bump replays on every new send. */}
+        <span key={num} className={`gift-count ${bump ? 'bump' : ''}`} title={combo ? `连击 ${totals!.sends} 次` : undefined}>×{num}</span>
       </span>
       {event.giftImage
         ? <img className="gift-thumb" src={event.giftImage} alt="" loading="lazy" draggable={false} />
         : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
       {paid && <span className="price-pill">{formatCny(cny)}</span>}
-      <Time ts={event.ts} />
+      <Time ts={endTs ?? event.ts} />
     </li>
   )
 }
@@ -252,12 +260,12 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
-  event: ChatEvent; fresh?: boolean; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = false, gift, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
+  event: ChatEvent; fresh?: boolean; bump?: boolean; gift?: GiftTotals; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
 }) {
   switch (event.kind) {
     case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} />
-    case 'gift': return <GiftItem event={event} fresh={fresh} />
+    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} />
     case 'superchat': return <SuperChatCard event={event} fresh={fresh} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />

@@ -64,7 +64,7 @@ app.whenReady().then(async()=>{
   await click('[aria-label="移除收藏 电台主播"]');await waitFor('document.querySelectorAll(".directory-row").length===1')
   await evaluate('document.querySelector(".following-card").click();document.querySelector(".following-card").click()')
   await waitFor('document.querySelector(".room-column")!==null');assert.equal(joins,1)
-  await click('[aria-label=关闭直播工具箱]');await waitFor('document.querySelector(".community-backdrop").hidden')
+  await click('.drawer-panel [aria-label=关闭]');await waitFor('document.querySelector(".community-backdrop").hidden')
   assert.equal(await evaluate('document.querySelector(".action-medal")'),null)
   assert.equal(await evaluate('document.querySelectorAll("[aria-label=管理粉丝牌]").length'),1)
   send([message(1,'一条普通弹幕')],[{roomId:456,id:'entry',uid:900,name:'新朋友',action:'enter',guardLevel:0,ts:Date.now()}])
@@ -111,7 +111,7 @@ app.whenReady().then(async()=>{
   await click('[aria-label=退出登录]');await waitFor('document.querySelector(".account-hint")!==null')
   await click('[aria-label=打开关注直播]');await waitFor('document.querySelectorAll(".directory-row").length===1')
   assert.ok(await evaluate('document.querySelector(".directory-row").textContent.includes("我的晚间频道")'),'favorites persist and remain accessible logged out')
-  await click('[aria-label=关闭直播工具箱]')
+  await click('.drawer-panel [aria-label=关闭]')
   // Unknown availability probes once, with no reading-state/scroll flicker on empty results.
   await setValue('.join-form input','458');await evaluate('document.querySelector(".join-form").requestSubmit()')
   await waitFor(`document.querySelector('[data-room-id="458"]')!==null`)
@@ -128,7 +128,7 @@ app.whenReady().then(async()=>{
   win.setSize(720,480);await waitFor('innerWidth<=720')
   assert.ok(await evaluate('[...document.querySelectorAll(".topbar button")].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})'))
   assert.ok(await evaluate('(()=>{const p=document.querySelector(".drawer-panel"),r=p.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&p.scrollWidth<=p.clientWidth+1})()'))
-  await click('[aria-label=关闭直播工具箱]');await click('[aria-label=打开设置]');await waitFor('document.querySelector(".settings-modal")!==null')
+  await click('.drawer-panel [aria-label=关闭]');await click('[aria-label=打开设置]');await waitFor('document.querySelector(".settings-modal")!==null')
   assert.ok(await evaluate('(()=>{const m=document.querySelector(".settings-modal"),r=m.getBoundingClientRect(),a=m.querySelector(".modal-actions").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&a.bottom<=innerHeight})()'),'settings actions stay reachable in a short window')
   await screenshot('settings-small-dark')
   const report={pageCalls,roomReads,followingReads,joins,passed:['default-off hints','left live directory','favorite add/edit/remove and persistence','follow-to-favorite','on-demand live status','known/unknown empty history without flicker','external fold for clearing','closed-room storage management','delete errors and acknowledgement','windowed repeat counts and raw archive retention','display setting validation/cancel/persistence']}

@@ -1,7 +1,7 @@
 import type { DisplayPreferences, InteractionNotice } from '@shared/community'
 import type { ChatEvent } from '@shared/types'
 
-export const DEFAULT_DISPLAY: DisplayPreferences = { blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3 }
+export const DEFAULT_DISPLAY: DisplayPreferences = { blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeGifts: true }
 const KEY = 'displayPreferences.v2'
 const integer = (value: unknown, min: number, max: number, fallback: number): number => Number.isInteger(value) && Number(value)>=min && Number(value)<=max ? Number(value) : fallback
 export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPreferences {
@@ -14,6 +14,7 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     mergeRepeated: value.mergeRepeated === true,
     mergeWindowSeconds: integer(value.mergeWindowSeconds, 1, 30, 5),
     mergeMinCount: integer(value.mergeMinCount, 2, 20, 3),
+    mergeGifts: value.mergeGifts !== false,
   }
 }
 export function readDisplay(): DisplayPreferences {

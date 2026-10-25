@@ -58,7 +58,7 @@ export function parseMedals(raw: unknown, page: number): MedalPage {
 export function parseCommunityUser(raw: unknown, uid: number): CommunityUser {
   const data = obj(raw)
   if (!id(data.uid) || id(data.uid) !== uid) throw new Error('用户信息已变化，请重新打开')
-  if (data.is_mystery || obj(data.anon).masked) return { uid: 0, name: '神秘观众', description: '这位观众隐藏了个人信息', mystery: true }
+  if (data.is_mystery || obj(data.anon).masked) return { uid: 0, name: '神秘观众', description: '该用户隐藏了身份', mystery: true }
   const medal = obj(data.uinfo_medal ?? data.fans_medal), name = text(medal.name ?? medal.medal_name, 40)
   return { uid, name: text(data.uname) || `用户 ${uid}`, face: image(data.face), description: text(data.desc, 1000), mystery: false,
     followers: count(data.follow_num), following: count(data.attention_num), wealthLevel: count(obj(data.wealth_info).level),

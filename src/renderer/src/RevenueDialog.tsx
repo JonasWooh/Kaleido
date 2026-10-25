@@ -197,14 +197,14 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
               <button type="button" aria-pressed={source === 'bag'} disabled={busy} onClick={() => selectPage('bag')}>包裹</button>
               <button type="button" className="tab-sc" aria-pressed={source === 'superchat'} disabled={busy} onClick={() => selectPage('superchat')}>醒目留言 SC</button>
             </div>
-            {loading ? <p role="status">正在加载礼物与余额…</p> : catalog && (
+            {loading ? <p role="status">加载中…</p> : catalog && (
               <>
                 <div className="revenue-balance">电池余额：{formatGold(catalog.wallet.gold)}
                   <button type="button" disabled={busy} onClick={() => setRevision((v) => v + 1)}>刷新</button>
                 </div>
                 {source === 'superchat' ? (
                   <>
-                    {catalog.room.liveStatus !== 1 && <p className="revenue-warning">当前未开播。入口保持可用，服务器仍可能拒绝发送。</p>}
+                    {catalog.room.liveStatus !== 1 && <p className="revenue-warning">主播未开播，B 站可能会拒绝这条 SC。</p>}
                     <label className="revenue-field">价格档位
                       <select value={selection} disabled={busy} onChange={(e) => setSelection(e.target.value)}>
                         <option value="">请选择价格档位</option>

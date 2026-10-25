@@ -51,6 +51,6 @@ export const EntryHint = memo(function EntryHint({ roomId, preferences }: { room
   },[roomId,preferences])
   const Icon=item?.notice.action==='follow'?Heart:Sparkles
   return <div className="entry-hint" hidden={!visible} aria-live="polite" role="status">
-    {item && <><span className={`entry-hint-icon ${item.notice.action}`}><Icon size={16}/></span><span className="entry-hint-copy" key={item.notice.id}><strong>{item.notice.name}</strong><span>{item.notice.action==='follow'?'关注了直播间':'进入了直播间'}{item.count>1?` · ${item.count} 条互动`:''}</span></span><i className="entry-hint-dot"/></>}
+    {item && <><span className={`entry-hint-icon ${item.notice.action}`}><Icon size={16}/></span><span className="entry-hint-copy" key={item.notice.id}><strong>{item.notice.name}</strong><span>{item.notice.action==='follow'?'关注了直播间':'进入了直播间'}{item.count>1?` · 共 ${item.count} 条`:''}</span></span><i className="entry-hint-dot"/></>}
   </div>
 })

@@ -21,6 +21,8 @@ export interface DisplayPreferences {
   mergeRepeated: boolean
   mergeWindowSeconds: number
   mergeMinCount: number
+  /** Combo gifts (same sender and gift in quick succession) show as one row with a running total. */
+  mergeGifts: boolean
 }
 export interface FavoriteRoom { roomId: number; name: string }
 export interface InteractionNotice {

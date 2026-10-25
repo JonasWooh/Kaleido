@@ -1,8 +1,12 @@
 import { X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
 
-export function CommunityOverlay({ open, title, subtitle, kind = 'drawer', side='right', onClose, children }: {
-  open: boolean; title: string; subtitle?: string; kind?: 'drawer' | 'profile'; side?: 'left'|'right'; onClose: () => void; children: ReactNode
+export function CommunityOverlay({ open, title, header, kind = 'drawer', side='right', onClose, children }: {
+  open: boolean
+  /** Accessible name; also shown as the heading unless `header` replaces it. */
+  title: string
+  header?: ReactNode
+  kind?: 'drawer' | 'profile'; side?: 'left'|'right'; onClose: () => void; children: ReactNode
 }) {
   const panel = useRef<HTMLElement>(null), close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -23,8 +27,8 @@ export function CommunityOverlay({ open, title, subtitle, kind = 'drawer', side=
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus() }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
       }}>
-      <header className="community-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-        <button type="button" className="icon-btn" ref={close} onClick={onClose} aria-label={`关闭${title}`}><X size={18} /></button>
+      <header className={`community-heading ${header ? 'has-tabs' : ''}`}>{header ?? <h2>{title}</h2>}
+        <button type="button" className="icon-btn" ref={close} onClick={onClose} aria-label="关闭" title="关闭（Esc）"><X size={18} /></button>
       </header>
       {children}
     </aside>

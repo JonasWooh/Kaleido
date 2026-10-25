@@ -1,9 +1,10 @@
 import { LoaderCircle } from 'lucide-react'
 
 /** Occupies a column's slot while its room is being opened, so the row does not jump when it arrives. */
-export function RoomPlaceholder({ label }: { label: string }) {
+export function RoomPlaceholder({ label, width }: { label: string; width?: number }) {
   return (
-    <div className="room-placeholder" role="status" aria-label={`正在打开${label}`}>
+    <div className="room-placeholder" role="status" aria-label={`正在打开${label}`}
+      style={width ? { flex: `0 0 ${width}px`, width } : undefined}>
       <div className="room-placeholder-card">
         <div className="placeholder-head">
           <span className="skeleton skeleton-avatar" />

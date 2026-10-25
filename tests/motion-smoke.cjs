@@ -119,6 +119,19 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelector(".sc-chip") !== null')
     const drain = await evaluate(`(() => { const a = document.querySelector('.sc-chip').getAnimations().find(a => a.animationName === 'sc-drain'); return a && { state: a.playState, progress: a.effect.getComputedTiming().progress } })()`)
     assert.ok(drain && drain.state === 'running' && drain.progress > 0.4 && drain.progress < 0.6, `drain starts mid-way: ${JSON.stringify(drain)}`)
+    // A deleted SC shrinks out of the strip before it is removed.
+    win.webContents.send('room:events', [{ roomId:456, events:[{ kind:'superchat-delete', id:'motion-del', roomId:456, ts:Date.now(), ids:['motion-sc'] }] }])
+    await waitFor(`document.querySelector('.sc-chip.is-leaving')?.getAnimations().some(a => a.animationName === 'sc-chip-out') === true`)
+    await waitFor('!document.querySelector(".sc-chip")')
+
+    // Combo gifts: later sends of the same gift join one row and bump its count instead of adding rows.
+    for (let i = 0; i < 3; i++) {
+      win.webContents.send('room:events', [{ roomId:456, events:[{ kind:'gift', id:'motion-gift-'+i, roomId:456, ts:Date.now(), uid:42, uname:'连击观众',
+        action:'投喂', giftName:'小花花', giftId:31036, num:1, coinType:'gold', totalCoin:100 }] }])
+      await waitFor(`document.querySelector('.ev-gift .gift-count')?.textContent === '×${i + 1}'`)
+    }
+    assert.equal(await evaluate('document.querySelectorAll(".ev-gift").length'), 1)
+    assert.ok(await evaluate(`document.querySelector('.ev-gift.is-combo .gift-count.bump') !== null`))
 
     // Native dialogs: entering and leaving both transition before the dialog unmounts.
     await evaluate('document.querySelector("[aria-label=打开设置]").click()')

@@ -1,0 +1,60 @@
+import { CircleAlert, CircleCheck, Info, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+export type ToastTone = 'error' | 'info' | 'ok'
+interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean }
+
+/** At most this many at once; the oldest goes first. */
+const MAX_TOASTS = 3
+const AUTO_DISMISS_MS = 3200
+/** Matches the toast-out animation in styles.css. */
+const EXIT_MS = 160
+
+let toasts: Toast[] = []
+let sequence = 0
+const listeners = new Set<(list: Toast[]) => void>()
+const emit = (): void => { for (const listener of listeners) listener(toasts) }
+
+/**
+ * App-wide notices (bottom right). Errors stay until closed; other tones fade on their own. Messages that belong to
+ * one column (a failed send, a refresh error) stay in that column instead.
+ */
+export function toast(text: string, tone: ToastTone = 'error'): void {
+  const id = ++sequence
+  // The same message again replaces the old one instead of stacking.
+  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text }].slice(-MAX_TOASTS)
+  emit()
+  if (tone !== 'error') setTimeout(() => dismissToast(id), AUTO_DISMISS_MS)
+}
+
+export function dismissToast(id: number): void {
+  if (!toasts.some((item) => item.id === id && !item.leaving)) return
+  toasts = toasts.map((item) => item.id === id ? { ...item, leaving: true } : item)
+  emit()
+  const remove = (): void => { toasts = toasts.filter((item) => item.id !== id); emit() }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) remove()
+  else setTimeout(remove, EXIT_MS)
+}
+
+export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+const ICONS = { error: CircleAlert, info: Info, ok: CircleCheck }
+
+export function Toaster() {
+  const [list, setList] = useState(toasts)
+  useEffect(() => { listeners.add(setList); setList(toasts); return () => { listeners.delete(setList) } }, [])
+  return (
+    <div className="toast-stack" aria-label="通知">
+      {list.map((item) => {
+        const Icon = ICONS[item.tone]
+        return (
+          <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}>
+            <Icon size={16} aria-hidden />
+            <span>{item.text}</span>
+            <button type="button" className="icon-btn" aria-label="关闭通知" onClick={() => dismissToast(item.id)}><X size={14} /></button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
