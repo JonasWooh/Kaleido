@@ -6,6 +6,8 @@ import { EntryHint } from './EntryHint'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
+import { markSent } from './sendCooldown'
+import { useTransient } from './useTransient'
 import { prependHistory, type ReadingWindow } from './chatWindow'
 import { DanmakuInput } from './DanmakuInput'
 import { RevenueDialog } from './RevenueDialog'
@@ -22,12 +24,18 @@ const CONN_TEXT: Record<ConnState, string> = {
 
 /** Pixels from the bottom within which the list keeps following new messages. */
 const STICK_THRESHOLD = 48
+/** Pixels from the top at which a user scroll loads the next history page. */
+const HISTORY_TRIGGER_PX = 80
+/** Only small arrivals animate row by row; larger bursts appear at once. */
+const MAX_ANIMATED_ARRIVALS = 8
 
 const compactCount = (value: number): string =>
   value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
 
 interface Props {
   room: RoomView
+  /** Closing: the slot folds away before the room is removed. */
+  leaving: boolean
   /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
   selfUid: number
   preferences: DisplayPreferences
@@ -45,7 +53,7 @@ interface Props {
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
 }
 
-export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, width, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
+export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, onFilters, width, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -67,7 +75,10 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
   const [stuck, setStuck] = useState(true)
   const [unseen, setUnseen] = useState(0)
   const [hideFreeGifts, setHideFreeGifts] = useState(true)
-  const [revenueSource, setRevenueSource] = useState<RevenueSource>()
+  // Each open is a new dialog instance, so reopening during the previous one's exit transition is never swallowed.
+  const [revenue, setRevenue] = useState<{ source: RevenueSource; id: number }>()
+  const revenueOpens = useRef(0)
+  const openRevenue = (source: RevenueSource): void => setRevenue({ source, id: ++revenueOpens.current })
   const [faceFailed, setFaceFailed] = useState(false)
   const [reading, setReading] = useState<ReadingWindow | null>(null)
   const readingRef = useRef(reading)
@@ -91,7 +102,8 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
   const anchor = useRef<{ id?: string; top: number; height: number; scroll: number }>(undefined)
   const [repeating, setRepeating] = useState(false)
   const repeatLock = useRef(false)
-  const [repeatFeedback, setRepeatFeedback] = useState<string>()
+  // Successes fade on their own; errors stay until the next +1.
+  const [repeatFeedback, setRepeatFeedback] = useTransient<{ tone: 'ok' | 'warn' | 'error'; text: string }>(2400)
   const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
     repeatLock.current = true
@@ -100,15 +112,25 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
     try {
       // Stickers go through the emoticon sender, which re-checks that this account may use them.
       const result = emoteId ? await window.api.rooms.sendEmoticon(info.roomId, emoteId) : await window.api.rooms.sendDanmaku(info.roomId, text)
-      setRepeatFeedback(result.warning ?? (emoteId ? '已发送 +1 表情' : '已发送 +1 弹幕'))
-    } catch (err) { setRepeatFeedback(err instanceof Error ? err.message : String(err)) }
+      markSent(info.roomId)
+      if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, true)
+      else setRepeatFeedback({ tone: 'ok', text: emoteId ? '已发送 +1 表情' : '已发送 +1 弹幕' })
+    } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true) }
     finally { repeatLock.current = false; setRepeating(false) }
-  }, [info.roomId, selfUid])
+  }, [info.roomId, selfUid, setRepeatFeedback])
   const slotRef = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLElement>(null)
+  // While the slot folds, the column keeps its width and is clipped, so its messages are not re-laid out per frame.
+  useLayoutEffect(() => {
+    const column = columnRef.current
+    if (!leaving || !column) return
+    column.style.flex = 'none'
+    column.style.width = `${column.getBoundingClientRect().width}px`
+  }, [leaving])
   const [dragging, setDragging] = useState(false)
   const stopResize = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => stopResize.current?.(), [])
-  useEffect(() => setRevenueSource(undefined), [selfUid])
+  useEffect(() => setRevenue(undefined), [selfUid])
 
   const applyWidth = (next: number | undefined): void => {
     onWidthChange(info.roomId, next)
@@ -183,6 +205,15 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
   const seenCount = useRef(received)
   const stuckRef = useRef(true)
   const userScrollUntil = useRef(0)
+  // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
+  // changes and large bursts do not. Recomputed only when lines arrive, so other renders never cut an animation short.
+  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received: room.received, ids: new Set() })
+  if (fresh.current.received !== room.received) {
+    const added = room.received - fresh.current.received
+    const following = stuckRef.current && !reading
+    fresh.current = { received: room.received,
+      ids: following && added > 0 && added <= MAX_ANIMATED_ARRIVALS ? new Set(visible.slice(-added).map((e) => e.id)) : new Set() }
+  }
   const holdReading = (): void => {
     if (readingRef.current) return
     const snapshot = { events: eventsRef.current.slice(), historicalCount: 0 }
@@ -238,6 +269,9 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
     finally { historyLock.current = false; setHistoryLoading(false) }
   }
 
+  const loadHistoryRef = useRef(loadHistory)
+  loadHistoryRef.current = loadHistory
+
   const clearHistory = async (): Promise<void> => {
     if (!clearAsked) { setClearAsked(true); return }
     if (clearLock.current) return
@@ -281,11 +315,14 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
     if (!el) return
     const onScroll = (): void => {
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
-      if (atBottom && !historyLock.current && performance.now() < userScrollUntil.current) followLatest()
-      else if (!atBottom && performance.now() < userScrollUntil.current) {
+      const byUser = performance.now() < userScrollUntil.current
+      if (atBottom && !historyLock.current && byUser) followLatest()
+      else if (!atBottom && byUser) {
         stuckRef.current = false
         setStuck(false)
         holdReading()
+        // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
+        if (el.scrollTop <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
       } else if (stuckRef.current) el.scrollTop = el.scrollHeight
     }
     // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
@@ -304,9 +341,9 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
-    <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''}`} data-room-id={info.roomId}
-      style={width ? { flex: `0 0 ${width}px`, width } : undefined}>
-    <section className={`room-column ${live ? 'is-live' : ''}`} onClick={event=>{
+    <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`} data-room-id={info.roomId}
+      style={width ? { flex: `0 0 ${width}px`, width } : undefined} inert={leaving}>
+    <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)
       if(button && Number.isSafeInteger(uid) && uid>0)onUserCard(info.roomId,uid)
@@ -374,7 +411,8 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
         userScrollUntil.current = performance.now() + 1000
         if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) void loadHistory()
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
-        <MessageRows older={visibleHistory} live={visible} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
+        {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
+        <MessageRows older={visibleHistory} live={visible} fresh={fresh.current.ids} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
       </ul>
 
       {!stuck && (
@@ -393,18 +431,18 @@ export function RoomColumn({ room, selfUid, preferences, onUserCard, onFilters, 
       )}
 
       <footer className="composer">
-        {repeatFeedback && <div className="send-feedback" role="status">{repeatFeedback}</div>}
+        {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
         <DanmakuInput key={selfUid} roomId={info.roomId} loggedIn={selfUid !== 0} />
         <div className="revenue-actions">
-          <button type="button" className="action-gift" disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onClick={() => setRevenueSource('gold')}>
+          <button type="button" className="action-gift" disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onClick={() => openRevenue('gold')}>
             <Gift size={14} aria-hidden />赠送礼物
           </button>
-          <button type="button" className="action-sc" disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onClick={() => setRevenueSource('superchat')}>
+          <button type="button" className="action-sc" disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onClick={() => openRevenue('superchat')}>
             <Zap size={14} aria-hidden />发送 SC
           </button>
         </div>
       </footer>
-      {revenueSource && selfUid !== 0 && <RevenueDialog key={selfUid} room={info} uid={selfUid} initialSource={revenueSource} onClose={() => setRevenueSource(undefined)} />}
+      {revenue && selfUid !== 0 && <RevenueDialog key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} initialSource={revenue.source} onClose={() => setRevenue(undefined)} />}
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
       aria-label="调整直播间栏宽度" title="拖动调整宽度，双击恢复自动宽度"

@@ -1,5 +1,6 @@
 import type { QrPollState, UserInfo } from '@shared/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Modal, type ModalHandle } from './Modal'
 
 const POLL_INTERVAL_MS = 1500
 
@@ -22,6 +23,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
   const [error, setError] = useState<string>()
   // Bumped on refresh so a stale poll loop from the previous QR code stops.
   const generation = useRef(0)
+  const modal = useRef<ModalHandle>(null)
 
   const start = useCallback(async () => {
     const gen = ++generation.current
@@ -42,7 +44,10 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
         setState(result.state)
         if (result.state === 'expired') return
         if (result.state === 'success' && result.user) {
-          onSuccess(result.user)
+          const user = result.user
+          // Let the dialog leave with its exit transition before the account switches.
+          if (modal.current) modal.current.close(() => onSuccess(user))
+          else onSuccess(user)
           return
         }
       }
@@ -59,8 +64,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
   }, [start])
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-label="扫码登录" onClick={(e) => e.stopPropagation()}>
+    <Modal ref={modal} className="modal" label="扫码登录" onClose={onClose}>
         <h2>扫码登录哔哩哔哩</h2>
         <div className="qr-box">
           {qrImage ? (
@@ -77,11 +81,10 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
               刷新二维码
             </button>
           )}
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => modal.current?.close()}>
             取消
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

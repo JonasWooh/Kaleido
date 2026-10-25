@@ -2,19 +2,22 @@ import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
 import { LoaderCircle, SendHorizontal, Smile } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EmoticonPicker } from './EmoticonPicker'
+import { markSent, useSendCooldown } from './sendCooldown'
+import { useTransient } from './useTransient'
 
 interface Props {
   roomId: number
   loggedIn: boolean
 }
 
-type Feedback = { tone: 'error' | 'warn'; text: string }
+type Feedback = { tone: 'error' | 'warn' | 'ok'; text: string }
 
 export function DanmakuInput({ roomId, loggedIn }: Props) {
   const [config, setConfig] = useState<RoomSendConfig>()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const [feedback, setFeedback] = useState<Feedback>()
+  // Confirmations fade out; warnings and errors stay until the draft changes or the next send.
+  const [feedback, setFeedback] = useTransient<Feedback>(2400)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerMounted, setPickerMounted] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -64,7 +67,7 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     window.api.rooms
       .sendConfig(roomId)
       .then((c) => !cancelled && setConfig(c))
-      .catch((err) => !cancelled && setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }))
+      .catch((err) => !cancelled && setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true))
     return () => {
       cancelled = true
     }
@@ -73,7 +76,10 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
   const length = [...text.trim()].length
   const maxLength = config?.maxLength ?? 20
   const tooLong = length > maxLength
-  const canSend = Boolean(config?.canSend) && length > 0 && !tooLong && !sending
+  // The shared per-room interval (text, +1 and stickers) shows on the button instead of failing a send.
+  const cooldownEndsAt = useSendCooldown(roomId)
+  const cooling = cooldownEndsAt > 0
+  const canSend = Boolean(config?.canSend) && length > 0 && !tooLong && !sending && !cooling
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
@@ -83,11 +89,12 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     setFeedback(undefined)
     try {
       const result = await window.api.rooms.sendDanmaku(roomId, text)
+      markSent(roomId)
       if (!alive.current) return
       setText('')
-      if (result.warning) setFeedback({ tone: 'warn', text: result.warning })
+      if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
     } catch (err) {
-      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
+      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
     } finally {
       sendLock.current = false
       setSending(false)
@@ -101,13 +108,14 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
       const start = field?.selectionStart ?? text.length, end = field?.selectionEnd ?? text.length
       const token = emoticon.text ?? ''
       const next = text.slice(0, start) + token + text.slice(end)
-      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }); return }
+      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, true); return }
       setText(next)
       setFeedback(undefined)
       setPickerOpen(false)
       requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
       return
     }
+    if (cooling) return
     sendLock.current = true
     setSending(true)
     setFeedback(undefined)
@@ -115,9 +123,13 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     pickerButton.current?.focus()
     try {
       const result = await window.api.rooms.sendEmoticon(roomId, emoticon.id)
-      if (alive.current) setFeedback({ tone: 'warn', text: result.warning ?? `已发送表情：${emoticon.name}` })
+      markSent(roomId)
+      if (alive.current) {
+        if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
+        else setFeedback({ tone: 'ok', text: `已发送表情：${emoticon.name}` })
+      }
     } catch (err) {
-      if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) })
+      if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
     } finally { sendLock.current = false; if (alive.current) setSending(false) }
   }
 
@@ -129,7 +141,7 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
   const disabled = !config?.canSend
   return (
     <form className="danmaku-input" onSubmit={submit} ref={form}>
-      {pickerMounted && loggedIn && <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />}
+      {pickerMounted && loggedIn && <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />}
       {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
@@ -152,8 +164,13 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
           title="回车发送，Shift+回车换行"
         />
         {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
-        <button type="submit" className="primary send-btn" disabled={!canSend} aria-label="发送弹幕">
-          {sending ? <LoaderCircle size={16} className="spin" aria-hidden /> : <SendHorizontal size={16} aria-hidden />}
+        <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"
+          title={cooling ? '同一直播间两次发送至少间隔 1.5 秒' : undefined}>
+          {sending ? <LoaderCircle size={16} className="spin" aria-hidden />
+            : cooling ? <svg key={cooldownEndsAt} className="cooldown-ring" width={16} height={16} viewBox="0 0 16 16" aria-hidden>
+              <circle cx="8" cy="8" r="6" pathLength={100} style={{ animationDuration: `${Math.max(0, cooldownEndsAt - Date.now())}ms` }} />
+            </svg>
+            : <SendHorizontal size={16} aria-hidden />}
           <span className="send-label">{sending ? '发送中' : '发送'}</span>
         </button>
       </div>

@@ -6,6 +6,8 @@ interface Props {
   roomId: number
   open: boolean
   busy: boolean
+  /** During the send interval stickers wait; inline emoticons only edit the draft and stay usable. */
+  cooling?: boolean
   onSelect: (emoticon: LiveEmoticon) => void
   onClose: () => void
 }
@@ -13,7 +15,7 @@ interface Props {
 /** Follows the web's pack covers, recent row, locked items and two different selection actions. */
 const CACHE_TTL = 5 * 60_000
 
-export function EmoticonPicker({ roomId, open, busy, onSelect, onClose }: Props) {
+export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, onClose }: Props) {
   const [catalog, setCatalog] = useState<EmoticonCatalog>()
   const [activeId, setActiveId] = useState('')
   const [revision, setRevision] = useState(0)
@@ -52,7 +54,7 @@ export function EmoticonPicker({ roomId, open, busy, onSelect, onClose }: Props)
   const recent = pack?.recentIds.flatMap((id) => pack.emoticons.find((e) => e.id === id) ?? []) ?? []
   const renderItem = (emoticon: LiveEmoticon, prefix: string) => (
     <button type="button" key={`${prefix}-${emoticon.id}`} className={`emoticon-item ${!emoticon.allowed ? 'locked' : ''}`}
-      disabled={busy || !emoticon.allowed} aria-label={emoticon.name}
+      disabled={busy || !emoticon.allowed || (cooling && emoticon.kind === 'standalone')} aria-label={emoticon.name}
       title={emoticon.allowed ? `${emoticon.name} · ${emoticon.kind === 'inline' ? '插入输入框' : '点击发送一次'}` : `${emoticon.name} · ${emoticon.unlockText}`}
       onClick={() => onSelect(emoticon)}>
       <img src={emoticon.image} alt="" loading="lazy" draggable={false} />

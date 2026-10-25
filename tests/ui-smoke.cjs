@@ -109,9 +109,13 @@ const activeSuperChats = () => {
     uid: id, uname, text: `${uname} 的醒目留言`, price, seconds: 3600, endsAt: now - agoSeconds * 1000 + 3_600_000 })
   return [sc(901, '早来的三十', 30, 40), sc(902, '一百块', 100, 30), sc(903, '后来的三十', 30, 10), sc(904, '五十块', 50, 20)]
 }
-handle('room:join', (input) => Number(input) === 457
-  ? { ...room, roomId: 457, anchorName: '第二个直播间', title: '多直播间布局测试' }
-  : { ...room, superChats: activeSuperChats() })
+handle('room:join', async (input) => {
+  // The second room resolves slowly enough to observe its placeholder column.
+  if (Number(input) === 457) await new Promise((resolve) => setTimeout(resolve, 300))
+  return Number(input) === 457
+    ? { ...room, roomId: 457, anchorName: '第二个直播间', title: '多直播间布局测试' }
+    : { ...room, superChats: activeSuperChats() }
+})
 handle('room:leave', () => {})
 let refreshes = 0
 handle('room:refresh', (roomId) => {
@@ -231,9 +235,19 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("[aria-label=打开设置]").click()')
     await waitFor('document.querySelector(".settings-modal") !== null')
     assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '45')
+    // Settings is a native modal dialog: the page behind it is inert while open.
+    assert.ok(await evaluate('document.querySelector("dialog.modal-dialog").open && document.querySelector("dialog.modal-dialog").matches(":modal")'))
     await setValue('.settings-modal input[type=number]', '80')
     await evaluate('document.querySelector(".settings-modal .modal-actions button").click()')
     assert.equal(saveIntervalSeconds, 45, 'cancelling settings must not change the interval')
+    // It closes at once (the page is usable again) and stays mounted only for its exit transition.
+    assert.ok(await evaluate('(() => { const d = document.querySelector("dialog.modal-dialog"); return d !== null && !d.open })()'))
+    await waitFor('!document.querySelector(".settings-modal")')
+    // Esc (the dialog's cancel event) closes it the same way.
+    await evaluate('document.querySelector("[aria-label=打开设置]").click()')
+    await waitFor('document.querySelector("dialog.modal-dialog")?.open === true')
+    await evaluate('document.querySelector("dialog.modal-dialog").dispatchEvent(new Event("cancel", { cancelable: true }))')
+    await waitFor('!document.querySelector(".settings-modal")')
     await setValue('.join-form input', '456')
     await click('添加直播间')
     await waitFor('document.querySelector(".room-column") !== null')
@@ -297,7 +311,10 @@ app.whenReady().then(async () => {
     // Several rooms share the row; below the minimum width the row scrolls horizontally instead of squeezing.
     await setValue('.join-form input', '457')
     await click('添加直播间')
-    await waitFor('document.querySelectorAll(".room-column").length === 2')
+    // The new room holds its place at the end while it opens, then the real column replaces the placeholder.
+    await waitFor('document.querySelector(".rooms > .room-placeholder:last-child") !== null')
+    assert.ok(await evaluate('document.querySelector(".room-placeholder").textContent.includes("457")'))
+    await waitFor('document.querySelectorAll(".room-column").length === 2 && !document.querySelector(".room-placeholder")')
     win.setSize(1000, 900)
     await waitFor('window.innerWidth < 1100')
     // Wide enough: the two columns split the row and nothing scrolls.
@@ -363,7 +380,9 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelector(".room-slot").dataset.roomId === "456" && !document.querySelector(".room-slot.is-dragging")')
     await waitFor('localStorage.getItem("openRooms") === "[456,457]"')
     await evaluate('[...document.querySelectorAll("[aria-label=\'关闭直播间\']")][1].click()')
-    await waitFor('document.querySelectorAll(".room-column").length === 1')
+    // Closing folds the slot away first (inert meanwhile), then removes the room.
+    assert.ok(await evaluate('(() => { const s = document.querySelector(".room-slot.is-leaving"); return s !== null && s.inert && s.dataset.roomId === "457" })()'))
+    await waitFor('document.querySelectorAll(".room-column").length === 1 && !document.querySelector(".is-leaving")')
     assert.equal(await evaluate('document.querySelectorAll(".fans-medal").length'), 7)
     assert.equal(await evaluate('document.querySelectorAll(".fans-medal.has-guard").length'), 3)
     assert.equal(await evaluate('document.querySelectorAll(".badge-wealth").length'), 4)
@@ -402,6 +421,13 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(".danmaku-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))')
     await waitFor('document.querySelector(".danmaku-input textarea").value === ""')
     assert.equal(textSends, 1, 'Enter sends once and clears the draft')
+    // The shared send interval shows on the button; Enter during it does not reach the main process.
+    assert.ok(await evaluate('document.querySelector(".send-btn.is-cooling .cooldown-ring") !== null'))
+    await setValue('.danmaku-input textarea', '冷却中')
+    assert.equal(await evaluate('document.querySelector(".send-btn").disabled'), true)
+    await evaluate('document.querySelector(".danmaku-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))')
+    assert.equal(textSends, 1, 'a send during the interval is not attempted')
+    await waitFor('!document.querySelector(".send-btn.is-cooling") && !document.querySelector(".send-btn").disabled')
     await setValue('.danmaku-input textarea', 'AB')
     await evaluate('document.querySelector(".danmaku-input textarea").setSelectionRange(1, 1)')
     // A hidden window updates activeElement without emitting focusin; supply that event explicitly.
@@ -431,6 +457,9 @@ app.whenReady().then(async () => {
     await evaluate('(() => {const b=document.querySelector(".emoticon-grid [aria-label=装扮招手]");b.click();b.click()})()')
     await waitFor('document.querySelector(".danmaku-input").textContent.includes("已发送表情：装扮招手")')
     assert.equal(emoticonSends, 1)
+    // Stickers share the interval; inline emoticons (draft edits) stay usable during it.
+    assert.equal(await evaluate('document.querySelector(".emoticon-grid [aria-label=装扮招手]").disabled'), true)
+    await waitFor('!document.querySelector(".send-btn.is-cooling")')
     assert.equal(await evaluate('document.querySelector(".danmaku-input textarea").value'), 'A[笑]B', 'standalone sending preserves the text draft')
     emoticonSendError = true
     await evaluate('document.querySelector(".emoticon-toggle").click()')

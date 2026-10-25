@@ -26,8 +26,13 @@ export function superChatColors(event: SuperChatEvent): { header: string; body: 
 /** Share of the pinned duration still left, 0–1. */
 export function superChatRemaining(event: SuperChatEvent, now: number): number {
   const endsAt = superChatEndsAt(event)
-  const startsAt = event.seconds ? endsAt - event.seconds * 1000 : event.ts
+  const startsAt = superChatStartsAt(event)
   return endsAt > startsAt ? Math.max(0, Math.min(1, (endsAt - now) / (endsAt - startsAt))) : 0
+}
+
+/** When the pinned duration began (the send time unless the payload states the duration). */
+export function superChatStartsAt(event: SuperChatEvent): number {
+  return event.seconds ? superChatEndsAt(event) - event.seconds * 1000 : event.ts
 }
 
 export function superChatEndsAt(event: SuperChatEvent): number {

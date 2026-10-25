@@ -12,19 +12,26 @@ import { RoomColumn } from './RoomColumn'
 import { useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
-import { useRooms } from './useRooms'
+import { type RoomView, useRooms } from './useRooms'
+import { RoomPlaceholder } from './RoomPlaceholder'
+
+/** Matches the column-out animation in styles.css. */
+const COLUMN_EXIT_MS = 200
 
 const THEME_LABEL = { system: '跟随系统', dark: '深色', light: '浅色' } as const
 
 export default function App() {
   const [auth, setAuth] = useState<AuthStatus>()
-  const [showLogin, setShowLogin] = useState(false)
+  // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
+  const dialogOpens = useRef(0)
+  const [loginId, setLoginId] = useState<number>()
+  const showLogin = useCallback(() => setLoginId(++dialogOpens.current), [])
   const [roomInput, setRoomInput] = useState('')
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState<string>()
   const [settings, setSettings] = useState<AppSettings>()
   const [savingSettings, setSavingSettings] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
+  const [settingsId, setSettingsId] = useState<number>()
   const [communityTab, setCommunityTab] = useState<CommunityTab>()
   const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
   const [preferences, setPreferences] = useState(readDisplay)
@@ -32,7 +39,7 @@ export default function App() {
   const [cardOpen, setCardOpen] = useState(false)
   useEffect(() => saveDisplay(preferences), [preferences])
   const closeCommunity = useCallback(() => setCommunityTab(undefined), [])
-  const loginFromCommunity = useCallback(() => { setCommunityTab(undefined);setShowLogin(true) }, [])
+  const loginFromCommunity = useCallback(() => { setCommunityTab(undefined);showLogin() }, [showLogin])
   const closeCard = useCallback(() => setCardOpen(false), [])
   const showCard = useCallback((roomId: number, uid: number) => { setCard({roomId,uid});setCardOpen(true) }, [])
   const openFilters = useCallback(() => {setCommunitySide('right');setCommunityTab('filters')}, [])
@@ -49,7 +56,7 @@ export default function App() {
     catch (err) { setError(`本地记录设置失败：${String(err)}`) }
     finally { setSavingSettings(false) }
   }
-  const { rooms, join, leave, refresh, move } = useRooms()
+  const { rooms, columns, join, leave, refresh, move } = useRooms()
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
@@ -57,6 +64,21 @@ export default function App() {
   const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
   const { preference, cycle } = useTheme()
+  // A closing column folds away first; then it is removed and its connection closed.
+  const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set())
+  const leavingRef = useRef(leaving)
+  leavingRef.current = leaving
+  const closeRoom = (roomId: number): void => {
+    if (leavingRef.current.has(roomId)) return
+    setLeaving((current) => new Set(current).add(roomId))
+    const finish = (): void => {
+      reorder.capturePositions()
+      void leave(roomId).catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
+    else setTimeout(finish, COLUMN_EXIT_MS)
+  }
 
   useEffect(() => {
     window.api.auth
@@ -95,11 +117,32 @@ export default function App() {
 
   const onLoginSuccess = useCallback((user: UserInfo) => {
     setAuth({ loggedIn: true, user })
-    setShowLogin(false)
+    setLoginId(undefined)
     setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
   }, [])
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
+
+  const renderRoom = (room: RoomView) => (
+    <RoomColumn
+      key={room.info.roomId}
+      room={room}
+      leaving={leaving.has(room.info.roomId)}
+      selfUid={auth?.loggedIn ? auth.user.uid : 0}
+      preferences={preferences}
+      onUserCard={showCard}
+      onFilters={openFilters}
+      width={columnWidths.widths[room.info.roomId]}
+      onResizeStart={columnWidths.freeze}
+      onWidthChange={columnWidths.setWidth}
+      onClose={() => closeRoom(room.info.roomId)}
+      onRefresh={() => refresh(room.info.roomId)}
+      dragging={reorder.draggingId === room.info.roomId}
+      canReorder={rooms.length > 1}
+      onReorderStart={(event) => reorder.startDrag(room.info.roomId, event)}
+      onReorderKey={(event) => reorder.moveByKey(room.info.roomId, event)}
+    />
+  )
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
@@ -121,7 +164,7 @@ export default function App() {
 
           <div className="account">
             <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="我的粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
-            <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setShowSettings(true)}><Settings size={17} /></button>
+            <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setSettingsId(++dialogOpens.current)}><Settings size={17} /></button>
             <button type="button" className="chip chip-toggle history-setting" disabled={!settings || savingSettings}
               aria-pressed={settings?.saveDanmaku ?? false} onClick={() => void toggleHistory()}
               title="按直播间保存在本机；暂停保存不删除已有记录" aria-label="切换本地弹幕记录">
@@ -144,7 +187,7 @@ export default function App() {
             ) : (
               <>
                 <span className="account-hint">未登录 · 部分用户名可能被打码</span>
-                <button type="button" className="primary" onClick={() => setShowLogin(true)}>
+                <button type="button" className="primary" onClick={showLogin}>
                   <QrCode size={16} aria-hidden />扫码登录
                 </button>
               </>
@@ -163,7 +206,7 @@ export default function App() {
         )}
 
         <main className="rooms" ref={roomsRef}>
-          {rooms.length === 0 ? (
+          {columns.length === 0 ? (
             <div className="empty-state">
               <div className="empty-art" aria-hidden>
                 <span className="bubble b1" />
@@ -174,25 +217,9 @@ export default function App() {
               <p>在上方输入直播间号，或直接粘贴 live.bilibili.com 的链接。可以同时打开多个直播间并排查看。</p>
             </div>
           ) : (
-            rooms.map((room) => (
-              <RoomColumn
-                key={room.info.roomId}
-                room={room}
-                selfUid={auth?.loggedIn ? auth.user.uid : 0}
-                preferences={preferences}
-                onUserCard={showCard}
-                onFilters={openFilters}
-                width={columnWidths.widths[room.info.roomId]}
-                onResizeStart={columnWidths.freeze}
-                onWidthChange={columnWidths.setWidth}
-                onClose={() => void leave(room.info.roomId).catch((err) => setError(err instanceof Error ? err.message : String(err)))}
-                onRefresh={() => refresh(room.info.roomId)}
-                dragging={reorder.draggingId === room.info.roomId}
-                canReorder={rooms.length > 1}
-                onReorderStart={(event) => reorder.startDrag(room.info.roomId, event)}
-                onReorderKey={(event) => reorder.moveByKey(room.info.roomId, event)}
-              />
-            ))
+            columns.map((column) => column.kind === 'pending'
+              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} />
+              : renderRoom(column.room))
           )}
         </main>
 
@@ -200,8 +227,8 @@ export default function App() {
           rooms={contexts} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
-        {showLogin && <LoginDialog onClose={() => setShowLogin(false)} onSuccess={onLoginSuccess} />}
-        {showSettings && settings && <SettingsDialog settings={settings} preferences={preferences} onClose={() => setShowSettings(false)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
+        {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} onClose={() => setSettingsId(undefined)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
       </div>
     </AssetsProvider>
   )

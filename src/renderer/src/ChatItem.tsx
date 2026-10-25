@@ -1,7 +1,8 @@
 import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
-import { Copy, Gift, Info, Timer } from 'lucide-react'
+import { Check, Copy, Gift, Info, Timer } from 'lucide-react'
 import { type CSSProperties, memo, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
+import { useTransient } from './useTransient'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 
@@ -108,18 +109,19 @@ function UserName({ uid, name, color }: { uid: number; name: string; color?: str
 /** What +1 resends: plain text, or a standalone sticker by its unique id. */
 export interface RepeatMessage { text: string; emoteId?: string }
 
-function DanmakuItem({ event, selfUid, onRepeat, repeating, mergedCount=1, mergedEndTs }: {
-  event: Extract<ChatEvent, { kind: 'danmaku' }>; selfUid: number
+function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1, mergedEndTs }: {
+  event: Extract<ChatEvent, { kind: 'danmaku' }>; fresh: boolean; selfUid: number
   onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
 }) {
   const bubble = useBubble(event.bubble, event.guardLevel)
-  const [copyState, setCopyState] = useState('')
+  // The check mark and its text clear themselves; a failure stays until the next attempt.
+  const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   const self = selfUid !== 0 && event.uid === selfUid
   // A sticker's text is only its description; repeating it must resend the sticker itself.
   const sticker = Boolean(event.emoteUrl)
   return (
     <li
-      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className}`}
+      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''}`}
       style={bubble.style}
       data-event-id={event.id}
     >
@@ -136,9 +138,9 @@ function DanmakuItem({ event, selfUid, onRepeat, repeating, mergedCount=1, merge
         {mergedCount>1 && <span className="repeat-count" title={`${mergedCount} 条连续相同弹幕 · ${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)} · 昵称为首条发送者`}>×{mergedCount}</span>}
         <span className="message-end">
           <span className="message-actions">
-            <button type="button" aria-label="复制弹幕" title="复制弹幕内容" onClick={() => {
-              void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败'))
-            }}><Copy size={13} /><span className="copy-result" role="status">{copyState}</span></button>
+            <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
+              void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
+            }}>{copyState === '已复制' ? <Check size={13} /> : <Copy size={13} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
             <button type="button" aria-label="加一发送相同弹幕"
               title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
               disabled={!selfUid || repeating || (sticker ? !event.emoteId : !event.text.trim())}
@@ -151,11 +153,11 @@ function DanmakuItem({ event, selfUid, onRepeat, repeating, mergedCount=1, merge
   )
 }
 
-function GiftItem({ event }: { event: Extract<ChatEvent, { kind: 'gift' }> }) {
+function GiftItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean }) {
   const paid = event.coinType === 'gold'
   const cny = event.totalCoin / 1000
   return (
-    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'}`}>
+    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
@@ -187,11 +189,13 @@ type SuperChatMode = 'inline' | 'pinned' | 'history'
  * SC card in the official colors. The send time is always shown (like the web); pinned cards add the remaining
  * time and a draining bar, history cards say whether the SC ended or was deleted.
  */
-export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false }: {
+export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false }: {
   event: SuperChatEvent
   mode?: SuperChatMode
   now?: number
   deleted?: boolean
+  /** Inline cards animate only when they just arrived; pinned and history cards animate when shown. */
+  fresh?: boolean
 }) {
   const style = event.colors
     ? ({ '--sc-header': event.colors.header, '--sc-body': event.colors.body, '--sc-price': event.colors.price,
@@ -200,7 +204,7 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
   const remaining = Math.max(0, superChatEndsAt(event) - now)
   const ratio = superChatRemaining(event, now)
   return (
-    <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''}`}
+    <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''} ${fresh ? 'ev-new' : ''}`}
       style={style}>
       <div className="sc-head">
         <Avatar src={event.face} size={32} />
@@ -223,9 +227,9 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
   )
 }
 
-function GuardItem({ event }: { event: Extract<ChatEvent, { kind: 'guard' }> }) {
+function GuardItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'guard' }>; fresh: boolean }) {
   return (
-    <li data-event-id={event.id} className={`ev ev-guard guard-${event.guardLevel}`}>
+    <li data-event-id={event.id} className={`ev ev-guard guard-${event.guardLevel} ${fresh ? 'ev-new' : ''}`}>
       <GuardIcon level={event.guardLevel} size={34} />
       <div className="guard-copy">
         <UserName uid={event.uid} name={event.uname}/>
@@ -239,24 +243,24 @@ function GuardItem({ event }: { event: Extract<ChatEvent, { kind: 'guard' }> }) 
   )
 }
 
-function SystemItem({ event }: { event: Extract<ChatEvent, { kind: 'system' }> }) {
+function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'system' }>; fresh: boolean }) {
   return (
-    <li data-event-id={event.id} className="ev ev-system">
+    <li data-event-id={event.id} className={`ev ev-system ${fresh ? 'ev-new' : ''}`}>
       <span className="system-pill"><Info size={12} aria-hidden />{event.text}</span>
     </li>
   )
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
-  event: ChatEvent; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+export const ChatItem = memo(function ChatItem({ event, fresh = false, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
+  event: ChatEvent; fresh?: boolean; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
 }) {
   switch (event.kind) {
-    case 'danmaku': return <DanmakuItem event={event} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} />
-    case 'gift': return <GiftItem event={event} />
-    case 'superchat': return <SuperChatCard event={event} />
-    case 'guard': return <GuardItem event={event} />
-    case 'system': return <SystemItem event={event} />
+    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} />
+    case 'gift': return <GiftItem event={event} fresh={fresh} />
+    case 'superchat': return <SuperChatCard event={event} fresh={fresh} />
+    case 'guard': return <GuardItem event={event} fresh={fresh} />
+    case 'system': return <SystemItem event={event} fresh={fresh} />
     case 'superchat-delete': return null
   }
 })

@@ -101,5 +101,6 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
     move(roomId, index + (event.key === 'ArrowLeft' ? -1 : 1))
   }
 
-  return { draggingId, startDrag, moveByKey }
+  /** Call right before columns change for another reason (a closing column), so neighbours slide from where they are. */
+  return { draggingId, startDrag, moveByKey, capturePositions }
 }

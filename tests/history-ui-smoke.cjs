@@ -36,7 +36,7 @@ handle('clipboard:copy', text => { copied = text })
 handle('room:join', async input => {
   const roomId = Number(input)
   if (mode === 'offline' || (mode === 'partial' && roomId === 456)) throw Error('offline probe')
-  await delay(roomId === 456 ? 120 : 10)
+  await delay(roomId === 456 ? (mode === 'slow' ? 800 : 120) : 10)
   return { roomId, shortId: 0, anchorUid: 789, anchorName: '历史测试主播', title: '本地记录离线测试', liveStatus: 1, historyBefore: archive.boundary(roomId) }
 })
 handle('room:leave', () => {})
@@ -83,8 +83,17 @@ app.whenReady().then(async () => {
     await reloadWith([456, 457])
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.room-slot')].map(e => +e.dataset.roomId)`), [456, 457])
     assert.equal(await evaluate(`localStorage.getItem('openRooms')`), '[456,457]')
+    // A slow restore keeps its saved slot as a placeholder; the faster room does not jump ahead of it.
+    mode = 'slow'
+    await evaluate(`localStorage.setItem('openRooms', '[456,457]')`)
+    await win.loadFile(join(root, 'out/renderer/index.html'))
+    await waitFor(`document.querySelector('.room-slot[data-room-id="457"]') !== null && document.querySelector('.room-placeholder') !== null`)
+    assert.deepEqual(await evaluate(`[...document.querySelector('.rooms').children].map(e => e.classList.contains('room-placeholder') ? 'placeholder' : +e.dataset.roomId)`), ['placeholder', 457])
+    await waitFor(`document.querySelectorAll('.room-slot').length === 2 && !document.querySelector('.room-placeholder')`)
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.room-slot')].map(e => +e.dataset.roomId)`), [456, 457])
     mode = 'offline'
     await reloadWith([456, 457])
+    assert.equal(await evaluate(`document.querySelector('.room-placeholder')`), null, 'failed restores remove their placeholders')
     assert.equal(await evaluate(`localStorage.getItem('openRooms')`), '[456,457]')
     mode = 'partial'
     await reloadWith([456, 457])
@@ -94,12 +103,18 @@ app.whenReady().then(async () => {
     send(Array.from({ length: 30 }, (_, i) => event(500 + i, i === 1 ? '这是一条用来检查时间位置的多行弹幕，文字不应该被遮挡。'.repeat(4) : '短弹幕')))
     await waitFor(`document.querySelectorAll('.ev-danmaku').length === 30`)
     assert.equal(await evaluate(`document.querySelector('.history-boundary')`), null)
-    await evaluate(`document.querySelector('.event-list').dispatchEvent(new WheelEvent('wheel',{deltaY:-10,bubbles:true}));document.querySelector('.event-list').scrollTop = 0`)
-    await delay(60)
+    // Reaching the top by any user scroll (here a scrollbar-style jump, not a wheel at the very top) loads a page,
+    // with a placeholder at the top while it is read.
+    holdHistory = true
+    await evaluate(`(() => { const l = document.querySelector('.event-list'); l.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); l.scrollTop = 0 })()`)
+    for (const until = Date.now() + 3000; !releaseHistory && Date.now() < until;) await delay(20)
+    assert.equal(typeof releaseHistory, 'function', 'scrolling to the top starts loading history')
+    await waitFor(`document.querySelector('.event-list > .history-skeleton') !== null`)
     const anchorTop = () => evaluate(`document.querySelector('[data-event-id="history-probe-500"]').getBoundingClientRect().top`)
     const topBefore = await anchorTop()
-    await evaluate(`document.querySelector('.event-list').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))`)
+    releaseHistory(); releaseHistory = undefined; holdHistory = false
     await waitFor(`document.querySelectorAll('.ev-danmaku').length === 130`)
+    assert.equal(await evaluate(`document.querySelector('.history-skeleton')`), null)
     assert.ok(Math.abs(await anchorTop() - topBefore) < 2, 'prepending history must preserve the visible message position')
     for (const expected of [230, 235]) {
       await evaluate(`document.querySelector('.event-list').scrollTop = 0`)
@@ -117,12 +132,17 @@ app.whenReady().then(async () => {
     await waitFor(`getComputedStyle(document.querySelector('[data-event-id="history-probe-500"] .message-actions')).opacity === '1'`)
     await evaluate(`document.querySelector('[data-event-id="history-probe-500"] [aria-label="复制弹幕"]').click()`)
     await waitFor(`document.querySelector('[data-event-id="history-probe-500"] .copy-result').textContent === '已复制'`)
+    assert.ok(await evaluate(`document.querySelector('[data-event-id="history-probe-500"] [aria-label="复制弹幕"]').classList.contains('is-done')`))
     assert.equal(copied, '短弹幕')
+    await waitFor(`document.querySelector('[data-event-id="history-probe-500"] .copy-result').textContent === ''`)
     await evaluate(`(() => { const b = document.querySelector('[data-event-id="history-probe-500"] [aria-label="加一发送相同弹幕"]');b.click();b.click() })()`)
     await delay(60)
     assert.equal(sends, 1)
     releaseSend()
     await waitFor(`document.querySelector('.composer').textContent.includes('已发送 +1 弹幕')`)
+    // A +1 starts the room's shared send interval on the composer, and its confirmation fades on its own.
+    assert.ok(await evaluate(`document.querySelector('.send-btn').classList.contains('is-cooling')`))
+    await waitFor(`!document.querySelector('.composer').textContent.includes('已发送 +1 弹幕')`)
     sendError = '发送太快了，请 2 秒后再试'
     await evaluate(`document.querySelector('[data-event-id="history-probe-500"] [aria-label="加一发送相同弹幕"]').click()`)
     await waitFor(`document.querySelector('.composer').textContent.includes('发送太快了，请 2 秒后再试')`)
@@ -171,7 +191,7 @@ app.whenReady().then(async () => {
     await waitFor(`document.querySelector('.history-setting').getAttribute('aria-pressed') === 'false'`)
     send([event(13000)])
     assert.equal(archive.page(456, { before: archive.boundary(456) }).events.length, 0)
-    report.passed = ['saved order', 'offline/partial restore', 'previous session 3-page history', 'dedupe', 'scroll anchor', 'time layout', 'copy', '+1 single send and error', '1000-line scrolling/unread', 'room clear', 'recording pause']
+    report.passed = ['saved order', 'slow restore placeholder', 'offline/partial restore', 'scroll-to-top loading', 'previous session 3-page history', 'dedupe', 'scroll anchor', 'time layout', 'copy', '+1 single send and error', '1000-line scrolling/unread', 'room clear', 'recording pause']
     writeFileSync(join(root, 'test-results', 'history-ui.json'), JSON.stringify(report, null, 2))
     console.log('PASS:', JSON.stringify(report))
     clearTimeout(deadline); archive.close(); app.exit(0)

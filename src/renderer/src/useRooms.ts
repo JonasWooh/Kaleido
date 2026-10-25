@@ -92,11 +92,20 @@ function loadSavedRooms(): number[] {
   }
 }
 
+/** A column shown while a room is being opened: in its saved slot when restoring, at the end when added. */
+export interface PendingRoom { key: string; roomId?: number; label: string }
+export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
+
 export function useRooms() {
   const [rooms, dispatch] = useReducer(reducer, [])
   const restored = useRef(false)
   const [savedOrder, setSavedOrder] = useState(loadSavedRooms)
   const orderRef = useRef(savedOrder)
+  // Restores start as placeholders right away, so columns never pop in in network completion order.
+  const [pending, setPending] = useState<PendingRoom[]>(() => savedOrder.map((id) => ({ key: `restore:${id}`, roomId: id, label: `直播间 ${id}` })))
+  const joinSeq = useRef(0)
+  const openIds = useRef<number[]>([])
+  openIds.current = rooms.map((r) => r.info.roomId)
   const saveOrder = useCallback((next: number[]) => {
     orderRef.current = next
     setSavedOrder(next)
@@ -112,11 +121,19 @@ export function useRooms() {
     }
   }, [])
 
-  const join = useCallback(async (input: string) => {
-    const info = await window.api.rooms.join(input)
-    if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
-    dispatch({ type: 'add', info })
-    return info
+  /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
+  const join = useCallback(async (input: string, placeholder?: string) => {
+    const key = placeholder ?? (openIds.current.includes(Number(input.trim())) ? undefined : `join:${++joinSeq.current}`)
+    if (key && !placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
+    try {
+      const info = await window.api.rooms.join(input)
+      if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
+      dispatch({ type: 'add', info })
+      return info
+    } finally {
+      // Removed in the same render that adds the room, so the real column takes the placeholder's place.
+      if (key) setPending((list) => list.filter((item) => item.key !== key))
+    }
   }, [saveOrder])
 
   const leave = useCallback(async (roomId: number) => {
@@ -150,9 +167,19 @@ export function useRooms() {
     restored.current = true
     const saved = orderRef.current.slice()
     void Promise.allSettled(
-      saved.map((id) => join(String(id)).catch((err) => console.warn(`restore room ${id} failed`, err))),
+      saved.map((id) => join(String(id), `restore:${id}`).catch((err) => console.warn(`restore room ${id} failed`, err))),
     )
   }, [join])
 
-  return { rooms: ordered, join, leave, refresh, move }
+  // Rooms and restore placeholders follow the saved order; rooms being added go last.
+  const rank = (roomId: number | undefined): number => {
+    const index = roomId === undefined ? -1 : savedOrder.indexOf(roomId)
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index
+  }
+  const columns: ColumnEntry[] = [
+    ...ordered.map((room) => ({ kind: 'room' as const, room })),
+    ...pending.filter((item) => item.roomId === undefined || !openIds.current.includes(item.roomId)).map((item) => ({ kind: 'pending' as const, pending: item })),
+  ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
+
+  return { rooms: ordered, columns, join, leave, refresh, move }
 }

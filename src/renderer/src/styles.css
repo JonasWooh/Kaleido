@@ -259,8 +259,9 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   /* Positioned so column offsetLeft (used by drag-to-reorder) is measured within the scrolling row. */
   position: relative;
   flex: 1;
+  --rooms-gap: 14px;
   display: flex;
-  gap: 14px;
+  gap: var(--rooms-gap);
   padding: 14px;
   overflow-x: auto;
   min-height: 0;
@@ -314,6 +315,32 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .drag-grip { flex-shrink: 0; width: 22px; margin-left: -6px; cursor: grab; color: var(--text-3); opacity: 0.6; touch-action: none; }
 .room-header:hover .drag-grip, .drag-grip:focus-visible { opacity: 1; }
 .rooms.reordering, .rooms.reordering .drag-grip { cursor: grabbing; user-select: none; }
+/* Closing: the slot folds to nothing (including its share of the row gap); the column inside keeps its width. */
+.room-slot.is-leaving { overflow: hidden; pointer-events: none; animation: column-out 200ms var(--ease-out) forwards; }
+.room-slot.is-leaving .room-column { opacity: 0; transform: scale(0.97); transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out); }
+.room-slot.is-leaving .col-resizer { display: none; }
+@keyframes column-out { to { flex: 0 0 0px; width: 0; min-width: 0; margin-inline-end: calc(-1 * var(--rooms-gap)); } }
+/* Placeholder while a room is opened (or restored), in the slot the room will take. */
+.room-placeholder { display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; animation: fade-in var(--dur) var(--ease-out); }
+.room-placeholder-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md);
+}
+.placeholder-head { display: flex; align-items: center; gap: 12px; }
+.skeleton-avatar { flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
+.placeholder-lines { display: flex; flex: 1; flex-direction: column; gap: 8px; }
+.placeholder-lines .skeleton { width: 60%; }
+.placeholder-lines .skeleton.short { width: 38%; }
+.placeholder-state { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.placeholder-rows { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
 .room-slot.is-dragging { z-index: 4; }
 .room-slot.is-dragging .room-column {
   box-shadow: var(--shadow-lg), 0 0 0 2px var(--accent);
@@ -411,9 +438,10 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 
 .room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-meta .chip-toggle { margin-left: auto; }
-.conn .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.conn .dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .conn-connected { color: var(--ok); }
-.conn-connected .dot { box-shadow: 0 0 0 0 currentColor; animation: dot-pulse 2.4s ease-out infinite; }
+/* The pulse is a scaled, fading copy of the dot: transform/opacity only, so it never repaints the chip. */
+.conn-connected .dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: dot-pulse 2.4s ease-out infinite; }
 .conn-connecting, .conn-reconnecting { color: var(--warn); }
 .conn-connecting .dot, .conn-reconnecting .dot { animation: blink 1s ease-in-out infinite; }
 .conn-closed { color: var(--danger); }
@@ -441,9 +469,10 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   padding: 5px 10px;
   border-radius: 10px;
   word-break: break-word;
-  animation: ev-in var(--dur) var(--ease-out) both;
   transition: background-color var(--dur-fast);
 }
+/* Only rows that just arrived while following the chat animate; history, restores and bursts appear at once. */
+.ev-new { animation: ev-in var(--dur) var(--ease-out) both; }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
 .ev:hover { background: var(--surface-hover); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
@@ -467,6 +496,20 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .message-actions button { display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
 .message-actions button:hover { color: var(--text); background: var(--surface-hover); }
 .copy-result { font-size: 10px; }
+.message-actions button.is-done { color: var(--ok); }
+/* Shown at the top of the list while the next history page loads. */
+.history-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; }
+.history-skeleton > span, .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+.history-skeleton > span:nth-child(1) { width: 72%; }
+.history-skeleton > span:nth-child(2) { width: 48%; }
+.history-skeleton > span:nth-child(3) { width: 61%; }
 .room-history { flex: none; margin: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-3); font-size: 10px; }
 .room-history summary { display: flex; align-items: center; gap: 6px; padding: 7px 2px; cursor: pointer; list-style: none; }
 .room-history summary::-webkit-details-marker { display: none; }
@@ -612,7 +655,8 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   background: linear-gradient(100deg, color-mix(in srgb, var(--gold) 20%, transparent), color-mix(in srgb, var(--pink) 10%, transparent) 70%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
 }
-.ev-gift.paid.tier-high .gift-thumb { width: 40px; height: 40px; animation: pop var(--dur-slow) var(--ease-spring); }
+.ev-gift.paid.tier-high .gift-thumb { width: 40px; height: 40px; }
+.ev-gift.paid.tier-high.ev-new .gift-thumb { animation: pop var(--dur-slow) var(--ease-spring); }
 .price-pill {
   flex-shrink: 0;
   padding: 2px 8px;
@@ -636,8 +680,8 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: var(--shadow-md);
-  animation: sc-in var(--dur-slow) var(--ease-spring) both;
 }
+.ev-sc:not(.sc-mode-inline), .ev-sc.ev-new { animation: sc-in var(--dur-slow) var(--ease-spring) both; }
 .ev-sc:hover { background: transparent; }
 .ev-sc.tier-50 { --sc-header: #dbfffd; --sc-body: #427d9e; --sc-price: #7da4bd; }
 .ev-sc.tier-100 { --sc-header: #fff1c5; --sc-body: #e2b52b; --sc-price: #eccf75; }
@@ -733,8 +777,11 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
-  animation: pop-in var(--dur) var(--ease-spring);
+  /* The drain runs continuously from the share already used (negative delay) instead of stepping each second. */
+  animation: pop-in var(--dur) var(--ease-spring), sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both;
 }
+@property --chip-ratio { syntax: '<number>'; inherits: false; initial-value: 1; }
+@keyframes sc-drain { from { --chip-ratio: 1; } to { --chip-ratio: 0; } }
 .sc-chip:hover:not(:disabled) { border-color: transparent; background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0); filter: brightness(1.08); }
 .sc-chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--chip-fill); }
 .sc-detail, .sc-history-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 8px 6px; overflow-y: auto; list-style: none; animation: fade-up var(--dur) var(--ease-out); }
@@ -752,8 +799,8 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   border-radius: var(--radius);
   background: linear-gradient(100deg, color-mix(in srgb, var(--guard-color) 22%, transparent), color-mix(in srgb, var(--guard-color) 5%, transparent));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--guard-color) 40%, transparent);
-  animation: sc-in var(--dur-slow) var(--ease-spring) both;
 }
+.ev-guard.ev-new { animation: sc-in var(--dur-slow) var(--ease-spring) both; }
 .ev-guard.guard-2 { --guard-color: var(--guard-2); }
 .ev-guard.guard-1 { --guard-color: var(--guard-1); }
 .guard-icon { flex-shrink: 0; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
@@ -856,6 +903,11 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .send-feedback { margin: 0 4px 8px; padding: 5px 10px; border-radius: var(--radius-sm); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
 .send-feedback.error { background: var(--danger-soft); color: var(--danger); }
 .send-feedback.warn { background: var(--warn-soft); color: var(--warn); }
+.send-feedback.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+/* The shared send interval drains around the button's icon instead of failing a send. */
+.cooldown-ring { flex-shrink: 0; transform: rotate(-90deg); }
+.cooldown-ring circle { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 100; animation: cooldown-ring linear both; }
+@keyframes cooldown-ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
 
 .revenue-actions { display: flex; gap: 8px; margin-top: 8px; }
 .revenue-actions button { flex: 1; min-height: 30px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
@@ -865,18 +917,43 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 /* ============================================================
    Dialogs (login, gifts / SC)
    ============================================================ */
-.modal-backdrop {
+/*
+ * Native modal <dialog>: a transparent full-window box in the top layer (a click on it is a backdrop click) with
+ * the panel centered inside. Opening and closing both transition; `display`/`overlay` stay discrete until the
+ * exit has played, so the panel can leave before the dialog is hidden.
+ */
+.modal-dialog {
   position: fixed;
   inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
   padding: 16px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+.modal-dialog[open] { display: grid; place-items: center; }
+.modal-dialog:not([open]) { opacity: 0; }
+.modal-dialog::backdrop {
   background: rgb(6 8 12 / 55%);
   backdrop-filter: blur(6px);
-  animation: fade-in var(--dur) var(--ease-out);
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;
 }
-:root[data-theme='light'] .modal-backdrop { background: rgb(24 25 28 / 32%); }
+:root[data-theme='light'] .modal-dialog::backdrop { background: rgb(24 25 28 / 32%); }
+.modal-dialog:not([open])::backdrop { opacity: 0; }
+.modal-dialog > .modal { transform: none; transition: transform 240ms var(--ease-spring); }
+.modal-dialog:not([open]) > .modal { transform: translateY(6px) scale(0.98); transition-duration: 180ms; transition-timing-function: var(--ease-out); }
+@starting-style {
+  .modal-dialog[open], .modal-dialog[open]::backdrop { opacity: 0; }
+  .modal-dialog[open] > .modal { transform: translateY(8px) scale(0.96); }
+}
 .modal {
   width: 340px;
   padding: 22px 24px;
@@ -885,7 +962,6 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   background: var(--surface-3);
   box-shadow: var(--shadow-lg);
   text-align: center;
-  animation: pop-in var(--dur-slow) var(--ease-spring);
 }
 .modal h2 { margin: 0 0 14px; font-size: 17px; }
 .modal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
@@ -907,9 +983,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .qr-state { margin: 14px 0 4px; font-weight: 600; }
 .qr-state.error { color: var(--danger); }
 
-.revenue-backdrop { z-index: 20; }
 .modal.revenue-modal { width: min(580px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 22px 22px 18px; text-align: left; }
-.revenue-modal:focus { outline: none; }
 .revenue-modal h2 { margin-bottom: 4px; }
 .revenue-target { margin: 0; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
 .revenue-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0 12px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
@@ -1177,7 +1251,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 @keyframes column-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes jump-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @keyframes live-ring { 0% { opacity: 0.8; transform: scale(0.94); } 100% { opacity: 0; transform: scale(1.25); } }
-@keyframes dot-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes dot-pulse { 0% { opacity: 0.6; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(3); } }
 @keyframes blink { 50% { opacity: 0.3; } }
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -1234,7 +1308,13 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .directory-empty p { font-size: 11px; line-height: 1.8; }
 .community-empty > button { margin-top: 20px; gap: 6px; font-size: 12px; }
 
+/* Looping decorations rest while the window is in the background (see idleMotion.ts). */
+.app-idle .conn .dot::after, .app-idle .conn .dot, .app-idle .room-avatar::after, .app-idle .empty-art .bubble,
+.app-idle .dots::after { animation-play-state: paused; }
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  /* The SC chip drain is a progress indicator, not decoration: keep its real duration. */
+  .sc-chip { animation: sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both !important; }
 }

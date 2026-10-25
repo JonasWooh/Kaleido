@@ -1,6 +1,7 @@
 import type { GiftOption, GiftTab, RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo } from '@shared/types'
 import { amountMatches, yuan } from '@shared/money'
 import { useEffect, useId, useRef, useState } from 'react'
+import { Modal, type ModalHandle } from './Modal'
 
 export const formatGold = (gold: number): string => `${gold / 100} 电池（¥${yuan(gold)}）`
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -32,14 +33,14 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
   const [amountText, setAmountText] = useState('')
   const lock = useRef(false)
   const quoteRef = useRef<RevenueQuote | undefined>(undefined)
-  const panel = useRef<HTMLDivElement>(null)
+  const modal = useRef<ModalHandle>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const titleId = useId()
 
+  // The native dialog restores focus when it closes; an unconfirmed quote is released on unmount.
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
     cancelButton.current?.focus()
-    return () => { previous?.focus(); if (quoteRef.current) void window.api.revenue.cancel(quoteRef.current.id).catch(() => {}) }
+    return () => { if (quoteRef.current) void window.api.revenue.cancel(quoteRef.current.id).catch(() => {}) }
   }, [])
 
   useEffect(() => { cancelButton.current?.focus() }, [quote, receipt])
@@ -139,18 +140,11 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
   }
 
   return (
-    <div className="modal-backdrop revenue-backdrop" onClick={() => { if (!lock.current) onClose() }}>
-      <div className="modal revenue-modal" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+    // Esc and the backdrop close only when nothing is being checked or paid; the dialog traps focus natively.
+    <Modal ref={modal} className="modal revenue-modal" labelledBy={titleId} canClose={() => !lock.current} onClose={onClose}>
+      <div className="revenue-content" onKeyDown={(event) => {
           // A payment always requires an intentional click (or Space); Enter never pays.
           if (event.key === 'Enter' && (event.target as HTMLElement).dataset.payment === 'true') event.preventDefault()
-          if (event.key === 'Escape' && !lock.current) { event.stopPropagation(); onClose() }
-          if (event.key !== 'Tab') return
-          const items = panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
-          if (!items?.length) { event.preventDefault(); return }
-          const first = items[0], last = items[items.length - 1]
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last.focus() }
-          else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first.focus() }
         }}>
         <h2 id={titleId}>{receipt ? '赠送结果' : quote ? '确认赠送' : source === 'superchat' ? '发送醒目留言 SC' : '赠送礼物'}</h2>
         <p className="revenue-target">{room.anchorName || `主播 UID ${room.anchorUid}`} · 房间 {room.roomId}</p>
@@ -264,7 +258,7 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
         {error && <p className="error" role="alert">{error}</p>}
         {busy && <p className="hint" role="status">{quote ? '正在核对并提交，请勿关闭或重复付款…' : '正在核对赠送信息…'}</p>}
         <div className="modal-actions">
-          <button type="button" ref={cancelButton} disabled={busy} onClick={onClose}>{receipt ? '关闭' : '取消'}</button>
+          <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>{receipt ? '关闭' : '取消'}</button>
           {!receipt && (quote ? <>
             <button type="button" disabled={busy} onClick={edit}>返回修改</button>
             <button type="button" data-payment="true" className={quote.requiresAmountInput ? 'payment-danger' : 'primary'} disabled={busy || expired || quote.uid !== uid || !amountConfirmed} onClick={() => void confirm()}>
@@ -278,6 +272,6 @@ export function RevenueDialog({ room, uid, initialSource, onClose }: Props) {
           </>)}
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }

@@ -14,6 +14,9 @@ handle('settings:get', () => ({ saveDanmaku: true, saveIntervalSeconds: 30 }))
 handle('room:join', () => ({ roomId: 456, anchorUid: 789, anchorName: '离线测试', title: '动效回归', liveStatus: 1 }))
 handle('room:send-config', () => ({ canSend: true, maxLength: 20 }))
 handle('assets:get', () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }))
+handle('settings:update', (patch) => ({ saveDanmaku: true, saveIntervalSeconds: 30, ...patch }))
+handle('room:leave', () => {})
+handle('history:rooms', () => [])
 handle('room:emoticons', () => {
   requests++
   return { roomId: 456, uid: 123, packs: [{ id: 'test', name: '测试表情', cover: '', recentIds: [],
@@ -92,7 +95,57 @@ app.whenReady().then(async () => {
     const fallbackTarget = await toggle()
     await waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(fallbackTarget)} && !document.documentElement.classList.contains('theme-changing')`)
     assert.deepEqual(await evaluate('window.motionErrors'), [])
-    const report = { theme, panelTransitions:await evaluate('window.panelTransitions'), requests, rapidSwitches:true, reducedMotion:true, fallback:true }
+
+    // Message rows: the 1000-row burst above appeared without per-row animations; a small arrival animates.
+    const rowAnimations = `document.getAnimations().filter(a => a.animationName === 'ev-in').length`
+    assert.equal(await evaluate(rowAnimations), 0, 'a burst does not animate row by row')
+    assert.equal(await evaluate('document.querySelectorAll(".ev-new").length'), 0)
+    win.webContents.send('room:events', [{ roomId:456, events:Array.from({length:3},(_,i)=>({
+      kind:'danmaku',id:'motion-new-'+i,roomId:456,ts:Date.now(),uid:i+1,uname:'新观众',text:'刚到的弹幕',guardLevel:0,isAdmin:false,
+    })) }])
+    await waitFor('document.querySelectorAll(".ev-new").length === 3')
+    const arrivals = await evaluate(rowAnimations)
+    assert.ok(arrivals >= 1 && arrivals <= 3, 'only the new rows animate')
+
+    // Looping decorations rest while the window is in the background (a hidden test window never has focus).
+    assert.ok(await evaluate('document.documentElement.classList.contains("app-idle")'))
+    const loops = await evaluate(`document.getAnimations().filter(a => ['dot-pulse','blink','live-ring'].includes(a.animationName)).map(a => a.playState)`)
+    assert.ok(loops.length > 0 && loops.every(state => state === 'paused'), `loops pause in the background: ${loops}`)
+    await evaluate('window.dispatchEvent(new Event("focus"))')
+
+    // SC chips drain continuously from the share already used: half of a 60s SC sent 30s ago.
+    win.webContents.send('room:events', [{ roomId:456, events:[{ kind:'superchat', id:'motion-sc', roomId:456, ts:Date.now()-30000,
+      uid:7, uname:'动效SC', text:'进度检查', price:30, seconds:60, endsAt:Date.now()+30000 }] }])
+    await waitFor('document.querySelector(".sc-chip") !== null')
+    const drain = await evaluate(`(() => { const a = document.querySelector('.sc-chip').getAnimations().find(a => a.animationName === 'sc-drain'); return a && { state: a.playState, progress: a.effect.getComputedTiming().progress } })()`)
+    assert.ok(drain && drain.state === 'running' && drain.progress > 0.4 && drain.progress < 0.6, `drain starts mid-way: ${JSON.stringify(drain)}`)
+
+    // Native dialogs: entering and leaving both transition before the dialog unmounts.
+    await evaluate('document.querySelector("[aria-label=打开设置]").click()')
+    await waitFor('document.querySelector("dialog.modal-dialog")?.open === true')
+    await waitFor(`document.querySelector("dialog.modal-dialog").getAnimations({ subtree: true }).some(a => a instanceof CSSTransition)`)
+    // Let the entrance finish (closing mid-entrance reverses it with a proportionally shortened duration).
+    await evaluate('Promise.all(document.querySelector("dialog.modal-dialog").getAnimations({ subtree: true }).map(a => a.finished))')
+    await evaluate('document.querySelector(".settings-modal .modal-actions button").click()')
+    const exiting = await evaluate(`(async () => {
+      const d = document.querySelector("dialog.modal-dialog")
+      const running = d.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition)
+      // A hidden window does not advance its animation clock reliably, so check the scheduled durations instead.
+      const fade = running.find(a => a.transitionProperty === 'opacity' && a.effect.target === d && !a.effect.pseudoElement)
+      return { open: d.open, transitions: running.map(a => a.transitionProperty), fadeMs: fade?.effect.getComputedTiming().duration ?? 0 }
+    })()`)
+    assert.equal(exiting.open, false)
+    assert.ok(exiting.transitions.includes('opacity') && exiting.transitions.includes('transform'), `dialog fades out: ${exiting.transitions}`)
+    assert.ok(exiting.fadeMs >= 150, `the exit fade keeps its full duration: ${exiting.fadeMs}`)
+    await waitFor('!document.querySelector("dialog.modal-dialog")')
+
+    // Closing a column folds its slot before removal.
+    await evaluate(`document.querySelector("[aria-label='关闭直播间']").click()`)
+    assert.ok(await evaluate(`document.querySelector('.room-slot.is-leaving').getAnimations().some(a => a.animationName === 'column-out')`))
+    await waitFor('!document.querySelector(".room-slot")')
+
+    const report = { theme, panelTransitions:await evaluate('window.panelTransitions'), requests, rapidSwitches:true, reducedMotion:true, fallback:true,
+      rows:{ burst:0, arrivals }, idleLoops:loops.length, drain, dialogExit:exiting.transitions }
     mkdirSync(join(root,'test-results'),{recursive:true})
     writeFileSync(join(root,'test-results/motion.json'),JSON.stringify(report,null,2))
     console.log('PASS:',JSON.stringify(report))

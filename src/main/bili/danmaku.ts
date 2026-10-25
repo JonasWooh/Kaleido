@@ -1,3 +1,4 @@
+import { DANMAKU_SEND_INTERVAL_MS } from '../../shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
@@ -8,7 +9,7 @@ import { parseEmoticonPacks } from './emoticons'
 const LIVE_API = 'https://api.live.bilibili.com'
 const DEFAULT_MAX_LENGTH = 20
 /** Manual sends only; this just stops double-submits and keeps us clear of the server's rate limit. */
-const MIN_SEND_INTERVAL_MS = 1500
+const MIN_SEND_INTERVAL_MS = DANMAKU_SEND_INTERVAL_MS
 
 interface InfoByUser {
   property?: { danmu?: { length?: number; color?: number; mode?: number } }

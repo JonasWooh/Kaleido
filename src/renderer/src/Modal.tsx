@@ -1,0 +1,68 @@
+import { type ReactNode, type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef } from 'react'
+
+/** Matches the exit transition in styles.css. */
+const EXIT_MS = 180
+
+export interface ModalHandle {
+  /** Plays the exit transition, then calls `after` (default: `onClose`). Ignored while one is already running. */
+  close(after?: () => void): void
+}
+
+/**
+ * A native modal `<dialog>`: the browser keeps it in the top layer, makes the page behind it inert, traps Tab and
+ * restores focus when it closes. Closing first plays the exit transition, then the parent unmounts it.
+ */
+export function Modal({ ref, className, label, labelledBy, canClose = () => true, onClose, children }: {
+  ref?: Ref<ModalHandle>
+  /** Classes of the visible panel (for example `modal settings-modal`). */
+  className: string
+  label?: string
+  labelledBy?: string
+  /** Evaluated when Esc or the backdrop asks to close; for example `false` while a payment is in flight. */
+  canClose?: () => boolean
+  onClose: () => void
+  children: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const closing = useRef(false)
+  const latest = useRef({ onClose, canClose })
+  latest.current = { onClose, canClose }
+
+  const mounted = useRef(true)
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    mounted.current = true
+    if (!element.open) element.showModal()
+    return () => { mounted.current = false; if (element.open) element.close() }
+  }, [])
+
+  const finish = useCallback((done: () => void) => {
+    const run = (): void => { if (mounted.current) done() }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) run()
+    else setTimeout(run, EXIT_MS)
+  }, [])
+  const close = useCallback((after?: () => void) => {
+    const element = dialog.current
+    if (!element || closing.current) return
+    closing.current = true
+    element.close()
+    finish(after ?? latest.current.onClose)
+  }, [finish])
+  useImperativeHandle(ref, () => ({ close }), [close])
+
+  return (
+    <dialog ref={dialog} className="modal-dialog" aria-label={label} aria-labelledby={labelledBy}
+      onCancel={(event) => { event.preventDefault(); if (latest.current.canClose()) close() }}
+      // Chromium may close without a cancelable `cancel` (repeated Esc without user activation). Honour it when
+      // closing is allowed; otherwise (a payment in flight) put the dialog back so its result stays visible.
+      onClose={() => {
+        if (closing.current || !mounted.current) return
+        if (latest.current.canClose()) { closing.current = true; finish(latest.current.onClose) }
+        else dialog.current?.showModal()
+      }}
+      // The panel fills the dialog box, so a click whose target is the dialog itself landed on the backdrop.
+      onClick={(event) => { if (event.target === event.currentTarget && latest.current.canClose()) close() }}>
+      <div className={className}>{children}</div>
+    </dialog>
+  )
+}

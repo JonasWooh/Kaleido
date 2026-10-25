@@ -1,7 +1,7 @@
 import { ChevronDown, History, Zap } from 'lucide-react'
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { formatCny, SuperChatCard } from './ChatItem'
-import { type PinnedSuperChat, splitSuperChats, superChatColors, superChatRemaining } from './superChats'
+import { type PinnedSuperChat, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 
 /**
  * SCs pinned above the chat like on the web: a strip of amount chips (larger amounts first, newer first within
@@ -15,14 +15,26 @@ export function SuperChatBoard({ superChats }: { superChats: PinnedSuperChat[] }
   const { active, history } = useMemo(() => splitSuperChats(superChats, now), [superChats, now])
   const hasActive = active.length > 0
   const open = active.find((item) => item.event.id === openId)
+  const chipShownAt = useRef(new Map<string, number>())
+  useEffect(() => {
+    const ids = new Set(active.map(({ event }) => event.id))
+    for (const id of chipShownAt.current.keys()) if (!ids.has(id)) chipShownAt.current.delete(id)
+  })
 
-  // Re-evaluate on arrival, then tick once a second only while something is counting down.
+  // Chips drain through a CSS animation; React only wakes when the next SC ends (to move it to history), and once a
+  // second while an SC is open for its countdown text.
+  const nextEnd = hasActive ? Math.min(...active.map(({ event }) => superChatEndsAt(event))) : 0
   useEffect(() => setNow(Date.now()), [superChats])
   useEffect(() => {
-    if (!hasActive) return
+    if (!nextEnd) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextEnd - Date.now()) + 20)
+    return () => clearTimeout(timer)
+  }, [nextEnd, now])
+  useEffect(() => {
+    if (!open) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [hasActive])
+  }, [Boolean(open)])
 
   if (superChats.length === 0) return null
 
@@ -33,12 +45,21 @@ export function SuperChatBoard({ superChats }: { superChats: PinnedSuperChat[] }
         <div className="sc-chips" role="list">
           {hasActive ? active.map(({ event }) => {
             const colors = superChatColors(event)
+            const startsAt = superChatStartsAt(event)
+            const total = Math.max(1, superChatEndsAt(event) - startsAt)
+            // A chip's animation starts when its element is created; existing chips never move (their sort keys are
+            // fixed), so the share used at that moment stays the right offset for the element's whole life.
+            let shownAt = chipShownAt.current.get(event.id)
+            if (shownAt === undefined) chipShownAt.current.set(event.id, shownAt = Date.now())
             return (
               <button key={event.id} type="button" role="listitem" className="sc-chip"
                 aria-pressed={event.id === openId} aria-label={`${formatCny(event.price)} ${event.uname} 的醒目留言`}
                 title={`${event.uname}：${event.text}`}
+                // `--chip-ratio` is the static value (used if animations are off); the drain animation starts from
+                // the share already used, via a negative delay, and runs to the end without React re-rendering.
                 style={{ '--chip-fill': colors.body, '--chip-rest': colors.header,
-                  '--chip-ratio': superChatRemaining(event, now) } as CSSProperties}
+                  '--chip-ratio': superChatRemaining(event, now),
+                  '--chip-duration': `${total}ms`, '--chip-delay': `${-Math.max(0, shownAt - startsAt)}ms` } as CSSProperties}
                 onClick={() => setOpenId((id) => (id === event.id ? undefined : event.id))}>
                 {formatCny(event.price)}
               </button>

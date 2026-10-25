@@ -3,6 +3,7 @@ import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/se
 import { useEffect, useId, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { HistoryManager } from './HistoryManager'
+import { Modal, type ModalHandle } from './Modal'
 import { normalizeDisplay } from './displayPreferences'
 import { Layers3, Sparkles } from 'lucide-react'
 
@@ -16,9 +17,13 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
   const [mergeSeconds,setMergeSeconds]=useState(String(preferences.mergeWindowSeconds)),[minCount,setMinCount]=useState(String(preferences.mergeMinCount))
   const cancel = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
+  const modal = useRef<ModalHandle>(null)
+  const busyRef = useRef(busy)
+  busyRef.current = busy
   const title = useId()
-  useEffect(() => { const previous = document.activeElement as HTMLElement; cancel.current?.focus(); return () => previous?.focus() }, [])
+  // The native dialog restores focus on close; start on 取消 so Enter never saves by accident.
+  useEffect(() => { cancel.current?.focus() }, [])
+  const close = (): void => modal.current?.close()
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20
@@ -26,20 +31,11 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval },normalizeDisplay({...preferences,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount)})); onClose() }
+    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval },normalizeDisplay({...preferences,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount)})); close() }
     catch (err) { setError(String(err)) }
     finally { setBusy(false) }
   }
-  return <div className="modal-backdrop" onClick={() => { if (!busy) onClose() }}>
-    <div className="modal settings-modal" role="dialog" aria-labelledby={title} aria-modal="true" ref={panel}
-      onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
-        if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose() }
-        if (event.key !== 'Tab') return
-        const items = panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')
-        if (!items?.length) return
-        if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus() }
-        else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus() }
-      }}>
+  return <Modal ref={modal} className="modal settings-modal" labelledBy={title} canClose={() => !busyRef.current} onClose={onClose}>
       <h2 id={title}>设置</h2>
       <div className="settings-body">
       <section className="settings-reading">
@@ -62,7 +58,6 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
       <HistoryManager/>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="modal-actions"><button type="button" ref={cancel} disabled={busy} onClick={onClose}>取消</button><button type="button" className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存设置'}</button></div>
-    </div>
-  </div>
+      <div className="modal-actions"><button type="button" ref={cancel} disabled={busy} onClick={close}>取消</button><button type="button" className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存设置'}</button></div>
+  </Modal>
 }
