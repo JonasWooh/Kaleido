@@ -86,6 +86,7 @@ function handle(channel, fn) {
     catch (error) { return { ok: false, error: error.message } }
   })
 }
+handle('live:watch', () => [])
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }))
 let saveDanmaku = true
 let saveIntervalSeconds = 30
@@ -223,22 +224,22 @@ app.whenReady().then(async () => {
     await screenshot('empty-state')
     await evaluate('document.querySelector("[aria-label=打开设置]").click()')
     await waitFor('document.querySelector(".settings-modal") !== null')
-    assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '30')
+    assert.equal(await evaluate('document.querySelector(".settings-recording input[type=number]").value'), '30')
     assert.equal(await evaluate('document.activeElement.textContent'), '取消')
     assert.ok(await evaluate('document.querySelector(".shortcut-list").textContent.includes("Ctrl+L")'), 'settings list the shortcuts')
-    await setValue('.settings-modal input[type=number]', '1')
+    await setValue('[aria-label="自动保存间隔（秒）"]', '1')
     assert.equal(await evaluate('document.querySelector(".settings-modal button.primary").disabled'), true)
-    await setValue('.settings-modal input[type=number]', '45')
+    await setValue('[aria-label="自动保存间隔（秒）"]', '45')
     await screenshot('settings-dialog')
     await evaluate('document.querySelector(".settings-modal button.primary").click()')
     await waitFor('!document.querySelector(".settings-modal")')
     assert.equal(saveIntervalSeconds, 45)
     await evaluate('document.querySelector("[aria-label=打开设置]").click()')
     await waitFor('document.querySelector(".settings-modal") !== null')
-    assert.equal(await evaluate('document.querySelector(".settings-modal input[type=number]").value'), '45')
+    assert.equal(await evaluate('document.querySelector(".settings-recording input[type=number]").value'), '45')
     // Settings is a native modal dialog: the page behind it is inert while open.
     assert.ok(await evaluate('document.querySelector("dialog.modal-dialog").open && document.querySelector("dialog.modal-dialog").matches(":modal")'))
-    await setValue('.settings-modal input[type=number]', '80')
+    await setValue('[aria-label="自动保存间隔（秒）"]', '80')
     await evaluate('document.querySelector(".settings-modal .modal-actions button").click()')
     assert.equal(saveIntervalSeconds, 45, 'cancelling settings must not change the interval')
     // It closes at once (the page is usable again) and stays mounted only for its exit transition.

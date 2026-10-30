@@ -1,4 +1,6 @@
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from './community'
+import type { FavoriteRoom } from './community'
+import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 
 export interface UserInfo {
   uid: number
@@ -40,7 +42,7 @@ export interface RoomInfo {
   historyBefore?: number
 }
 
-export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number }
+export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings }
 export interface HistoryQuery {
   before?: number
   beforeId?: string
@@ -349,6 +351,12 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  live: {
+    watch(favorites: FavoriteRoom[]): Promise<LiveRoomSnapshot[]>
+    onRooms(listener: (rooms: LiveRoomSnapshot[]) => void): () => void
+    onStarted(listener: (notice: LiveStartedNotice) => void): () => void
+    onOpen(listener: (roomId: number) => void): () => void
+  }
   community: {
     room(input: string, refresh?: boolean): Promise<RoomInfo>
     following(refresh?: boolean): Promise<FollowingList>

@@ -1,5 +1,6 @@
 import { IPC } from '@shared/ipc'
 import type { BiliApi, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
+import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -15,6 +16,12 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  live: {
+    watch: (favorites) => invoke(IPC.liveWatch, favorites),
+    onRooms: (listener) => subscribe<LiveRoomSnapshot[]>(IPC.liveRooms, listener),
+    onStarted: (listener) => subscribe<LiveStartedNotice>(IPC.liveStarted, listener),
+    onOpen: (listener) => subscribe<number>(IPC.liveOpen, listener),
+  },
   community: {
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),
     following: (refresh) => invoke(IPC.communityFollowing, refresh),

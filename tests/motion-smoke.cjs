@@ -9,6 +9,7 @@ app.setPath('userData', mkdtempSync(join(tmpdir(), 'laplace-motion-')))
 app.disableHardwareAcceleration()
 let win, requests = 0
 const handle = (name, fn) => ipcMain.handle(name, async (_, ...args) => ({ ok: true, data: await fn(...args) }))
+handle('live:watch', () => [])
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '动画测试', face: '' } }))
 handle('settings:get', () => ({ saveDanmaku: true, saveIntervalSeconds: 30 }))
 handle('room:join', () => ({ roomId: 456, anchorUid: 789, anchorName: '离线测试', title: '动效回归', liveStatus: 1 }))

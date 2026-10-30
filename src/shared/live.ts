@@ -1,0 +1,45 @@
+import type { LiveStatus } from './types'
+
+export interface LiveReminderSettings {
+  enabled: boolean
+  favorites: boolean
+  opened: boolean
+  system: boolean
+  pollSeconds: number
+}
+
+export const DEFAULT_LIVE_REMINDERS: LiveReminderSettings = {
+  enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60,
+}
+export const MIN_LIVE_POLL_SECONDS = 30
+export const MAX_LIVE_POLL_SECONDS = 300
+
+export function normalizeLiveReminders(value: unknown): LiveReminderSettings {
+  const v = value && typeof value === 'object' ? value as Partial<LiveReminderSettings> : {}
+  return {
+    enabled: typeof v.enabled === 'boolean' ? v.enabled : DEFAULT_LIVE_REMINDERS.enabled,
+    favorites: typeof v.favorites === 'boolean' ? v.favorites : DEFAULT_LIVE_REMINDERS.favorites,
+    opened: typeof v.opened === 'boolean' ? v.opened : DEFAULT_LIVE_REMINDERS.opened,
+    system: typeof v.system === 'boolean' ? v.system : DEFAULT_LIVE_REMINDERS.system,
+    pollSeconds: Number.isInteger(v.pollSeconds) && v.pollSeconds! >= MIN_LIVE_POLL_SECONDS && v.pollSeconds! <= MAX_LIVE_POLL_SECONDS
+      ? v.pollSeconds! : DEFAULT_LIVE_REMINDERS.pollSeconds,
+  }
+}
+
+export function validLiveReminders(value: unknown): value is LiveReminderSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const v = value as LiveReminderSettings
+  return ['enabled', 'favorites', 'opened', 'system'].every(key => typeof v[key as keyof LiveReminderSettings] === 'boolean') &&
+    Number.isInteger(v.pollSeconds) && v.pollSeconds >= MIN_LIVE_POLL_SECONDS && v.pollSeconds <= MAX_LIVE_POLL_SECONDS &&
+    Object.keys(v).every(key => key in DEFAULT_LIVE_REMINDERS)
+}
+
+export interface LiveRoomSnapshot {
+  roomId: number
+  anchorName: string
+  title: string
+  liveStatus: LiveStatus
+  anchorFace?: string
+  updatedAt: number
+}
+export interface LiveStartedNotice extends LiveRoomSnapshot { name: string }

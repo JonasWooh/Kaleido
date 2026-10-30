@@ -16,6 +16,7 @@ import { type RoomView, useRooms } from './useRooms'
 import { RoomPlaceholder } from './RoomPlaceholder'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
+import { useLiveMonitor } from './useLiveMonitor'
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -58,9 +59,17 @@ export default function App() {
     finally { setSavingSettings(false) }
   }
   const { rooms, columns, join, leave, refresh, move } = useRooms()
-  const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName]))
-  const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`})), [roomSignature])
+  const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
+  const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
+  const openNotifiedRoom = useCallback(async (roomId: number) => {
+    const selector = `.room-slot[data-room-id="${roomId}"]`
+    if (!document.querySelector(selector)) await join(String(roomId))
+    // A newly joined column is committed by React before the next frame.
+    requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }))
+  }, [join])
+  const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
   const roomsRef = useRef<HTMLElement>(null)
   const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
@@ -228,7 +237,7 @@ export default function App() {
         </main>
 
         <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>
+          rooms={contexts} liveRooms={liveRooms} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}

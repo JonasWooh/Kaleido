@@ -1,0 +1,164 @@
+import { expect, test } from 'bun:test'
+import { LiveMonitor } from '../src/main/live-monitor'
+import { DEFAULT_LIVE_REMINDERS, normalizeLiveReminders, validLiveReminders, type LiveStartedNotice } from '../src/shared/live'
+import type { RoomInfo } from '../src/shared/types'
+
+const room = (roomId = 456, liveStatus: 0 | 1 | 2 = 0, title = '今天的直播'): RoomInfo =>
+  ({ roomId, shortId: 0, anchorUid: roomId + 100, anchorName: `主播 ${roomId}`, title, liveStatus })
+function fixture(load: (id: number) => Promise<RoomInfo> = async id => room(id)) {
+  let now = 1000
+  const notices: LiveStartedNotice[] = [], changes: unknown[] = []
+  const monitor = new LiveMonitor({ load, notify: n => notices.push(n), publish: p => changes.push(p), now: () => now, autoPoll: false })
+  return { monitor, notices, changes, advance: (ms: number) => { now += ms } }
+}
+
+test('opened rooms establish a baseline; live pushes notify once and share favorite deduplication/cooldown', () => {
+  const { monitor, notices, changes, advance } = fixture()
+  monitor.setFavorites([{ roomId: 456, name: '晚间频道' }])
+  monitor.open(room()); monitor.status({ roomId: 456, state: 'connected' })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 2 })
+  expect(notices).toHaveLength(0)
+  monitor.status({ roomId: 456, state: 'connected', title: '新标题' })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  expect(notices[0]).toMatchObject({ name: '晚间频道', title: '新标题' })
+  const count = changes.length
+  for (let i = 0; i < 10; i++) monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  monitor.status({ roomId: 456, state: 'reconnecting' })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(changes).toHaveLength(count)
+  expect(notices).toHaveLength(1)
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  advance(300_000)
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(2)
+  monitor.dispose()
+})
+
+test('favorites are checked with the drawer closed; initial live/replay and network failures are not starts', async () => {
+  let value = room(456, 1), fail = false
+  const { monitor, notices } = fixture(async () => { if (fail) throw Error('offline network'); return value })
+  monitor.setFavorites([{ roomId: 456, name: '' }])
+  await monitor.poll(); expect(notices).toHaveLength(0)
+  fail = true; await monitor.poll(); expect(monitor.snapshots()[0].liveStatus).toBe(1)
+  fail = false; await monitor.poll(); expect(notices).toHaveLength(0)
+  value = room(456, 2); await monitor.poll(); expect(notices).toHaveLength(0)
+  value = room(456, 1); await monitor.poll(); expect(notices).toHaveLength(1)
+  monitor.dispose()
+})
+
+test('initially live opened rooms, disabled scopes, enabling on an already live room do not alert', async () => {
+  const { monitor, notices } = fixture(async id => room(id, 1))
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, opened: false })
+  monitor.open(room(456, 1)); monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  monitor.open(room(457)); monitor.status({ roomId: 457, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(0)
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS })
+  monitor.status({ roomId: 457, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(0)
+  monitor.status({ roomId: 457, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 457, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: false })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.dispose()
+})
+
+test('background favorite polling never opens extra connections or polls connected opened rooms', async () => {
+  const calls: number[] = []
+  const { monitor } = fixture(async id => { calls.push(id); return room(id) })
+  monitor.setFavorites([{ roomId: 456, name: '' }, { roomId: 457, name: '' }])
+  monitor.open(room()); monitor.status({ roomId: 456, state: 'connected' })
+  await monitor.poll(); expect(calls).toEqual([457])
+  monitor.close(456); await monitor.poll(); expect(calls).toEqual([457, 456, 457])
+  monitor.setFavorites([]); await monitor.poll(); expect(calls).toHaveLength(3)
+  expect(monitor.snapshots()).toEqual([])
+  monitor.dispose()
+})
+
+test('late HTTP results cannot undo websocket title/live changes or removed and re-added favorites', async () => {
+  let resolve!: (value: RoomInfo) => void
+  const { monitor, notices } = fixture(() => new Promise(r => { resolve = r }))
+  monitor.setFavorites([{ roomId: 456, name: '' }]); monitor.open(room())
+  const pending = monitor.poll()
+  monitor.status({ roomId: 456, state: 'connected', title: '实时标题', liveStatus: 1 })
+  resolve(room()); await pending
+  expect(monitor.snapshots()[0]).toMatchObject({ title: '实时标题', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.close(456)
+  const old = monitor.poll()
+  monitor.setFavorites([]); monitor.setFavorites([{ roomId: 456, name: '重新收藏' }])
+  resolve(room(456, 1)); await old
+  expect(monitor.snapshots()).toEqual([])
+  monitor.dispose()
+})
+
+test('poll rounds are coalesced, bounded to three requests, and disposed work never publishes', async () => {
+  let concurrent = 0, maximum = 0, calls = 0
+  const { monitor, changes } = fixture(async id => {
+    calls++; maximum = Math.max(maximum, ++concurrent)
+    await Bun.sleep(2); concurrent--; return room(id)
+  })
+  monitor.setFavorites(Array.from({ length: 12 }, (_, i) => ({ roomId: i + 1, name: '' })))
+  const first = monitor.poll(); expect(monitor.poll()).toBe(first)
+  await first; expect(maximum).toBe(3); expect(calls).toBe(12)
+  const before = changes.length, last = monitor.poll(); monitor.dispose(); await last
+  expect(changes).toHaveLength(before)
+})
+
+test('manual refresh synchronizes metadata but preserves a newer push received during the request', async () => {
+  const { monitor, notices } = fixture()
+  monitor.open(room())
+  let resolve!: (value: RoomInfo) => void
+  const pending = monitor.refresh(456, () => new Promise(r => { resolve = r }))
+  monitor.status({ roomId: 456, state: 'connected', title: '较新的标题', liveStatus: 1 })
+  resolve(room()); expect(await pending).toMatchObject({ title: '较新的标题', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  await monitor.refresh(456, async () => room(456, 1, '手动刷新标题'))
+  expect(monitor.snapshots()[0].title).toBe('手动刷新标题')
+  const stale = monitor.refresh(456, () => new Promise(r => { resolve = r }))
+  monitor.close(456); monitor.open(room(456, 1, '重新打开的标题'))
+  resolve(room()); expect(await stale).toMatchObject({ title: '重新打开的标题', liveStatus: 1 })
+  monitor.dispose()
+})
+
+test('new favorite eligibility, scope changes and master switch keep a connected room baseline usable', () => {
+  const { monitor, notices } = fixture()
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, opened: false })
+  monitor.open(room()); monitor.status({ roomId: 456, state: 'connected' })
+  monitor.setFavorites([{ roomId: 456, name: '收藏' }])
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.setFavorites([])
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.dispose()
+})
+
+test('notification settings migrate safely and reject malformed intervals and favorites', () => {
+  expect(normalizeLiveReminders(undefined)).toEqual(DEFAULT_LIVE_REMINDERS)
+  expect(normalizeLiveReminders({ enabled: false, pollSeconds: '30' })).toMatchObject({ enabled: false, pollSeconds: 60 })
+  expect(validLiveReminders(DEFAULT_LIVE_REMINDERS)).toBe(true)
+  for (const pollSeconds of [0, 29, 301, 60.1, '60']) expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, pollSeconds })).toBe(false)
+  const { monitor } = fixture()
+  for (const v of [null, {}, [{ roomId: -1, name: '' }], [{ roomId: 1, name: 123 }]]) expect(() => monitor.setFavorites(v)).toThrow()
+  monitor.dispose()
+})
+
+test('the production scheduler starts with a quiet poll and does not restart for unchanged favorite subscriptions', async () => {
+  let calls = 0
+  const monitor = new LiveMonitor({ load: async id => { calls++; return room(id) }, publish: () => {}, notify: () => { throw Error('initial poll must be quiet') } })
+  monitor.setFavorites([{ roomId: 456, name: '' }])
+  await Bun.sleep(20); expect(calls).toBe(1)
+  monitor.setFavorites([{ roomId: 456, name: '改名' }])
+  await Bun.sleep(10); expect(calls).toBe(1)
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: false })
+  await monitor.poll(); expect(calls).toBe(1)
+  monitor.dispose()
+})

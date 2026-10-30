@@ -24,6 +24,7 @@ const handle = (name, fn) => ipcMain.handle(name, async (_, ...args) => {
   try { return { ok: true, data: await fn(...args) } }
   catch (error) { return { ok: false, error: error.message } }
 })
+handle('live:watch', () => [])
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }))
 handle('settings:get', () => ({ saveDanmaku, saveIntervalSeconds: 30 }))
 handle('settings:update', (patch) => ({ saveDanmaku: saveDanmaku = patch.saveDanmaku, saveIntervalSeconds: patch.saveIntervalSeconds ?? 30 }))

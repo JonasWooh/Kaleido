@@ -21,6 +21,7 @@ interface Deps {
 }
 
 class RoomConnection {
+  state: RoomStatus['state'] = 'connecting'
   private live: LiveWS | undefined
   private stopped = false
   private generation = 0
@@ -161,6 +162,11 @@ class RoomConnection {
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
   info(roomId: number): RoomInfo | undefined { return this.rooms.get(roomId)?.info }
+  connectionStatus(roomId: number): Pick<RoomStatus, 'state'> { return { state: this.rooms.get(roomId)?.state ?? 'closed' } }
+  patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
+    const info = this.rooms.get(roomId)?.info
+    if (info) Object.assign(info, patch)
+  }
   private readonly rooms = new Map<number, RoomConnection>()
   private pending = new Map<number, ChatEvent[]>()
   private pendingInteractions = new Map<number, InteractionNotice[]>()
@@ -191,7 +197,12 @@ export class RoomManager {
         const recent = this.pendingInteractions.get(notice.roomId) ?? []
         this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
       },
-      status: this.sendStatus,
+      status: (status) => {
+        conn.state = status.state
+        this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title } : {}),
+          ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
+        this.sendStatus(status)
+      },
     })
     this.rooms.set(info.roomId, conn)
     conn.start()

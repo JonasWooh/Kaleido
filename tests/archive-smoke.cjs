@@ -8,6 +8,7 @@ const { ArchiveStore } = require('../test-results/archive-test/archive.js')
 const { SettingsStore } = require('../test-results/archive-test/settings.js')
 const { ArchiveClient } = require('../test-results/archive-test/archive-client.js')
 const { BufferedArchive } = require('../test-results/archive-test/buffered-archive.js')
+const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60 }
 const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1000 - id, text: `消息${id}` })
 
 app.whenReady().then(async () => {
@@ -69,13 +70,22 @@ app.whenReady().then(async () => {
     assert.equal(reopened.get().saveDanmaku, false)
     assert.equal(reopened.get().saveIntervalSeconds, 30)
     await reopened.update({ saveIntervalSeconds: 45 })
-    assert.deepEqual(reopened.get(), { saveDanmaku: false, saveIntervalSeconds: 45 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: false, saveIntervalSeconds: 45, liveReminders })
     await Promise.all([reopened.update({ saveDanmaku: true }), reopened.update({ saveIntervalSeconds: 60 })])
-    assert.deepEqual(reopened.get(), { saveDanmaku: true, saveIntervalSeconds: 60 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: true, saveIntervalSeconds: 60, liveReminders })
     for (const saveIntervalSeconds of [0, 1.5, 301, '60']) await assert.rejects(reopened.update({ saveIntervalSeconds }))
     writeFileSync(file, JSON.stringify({ saveDanmaku: false }))
     const legacy = new SettingsStore(file); await legacy.load()
-    assert.deepEqual(legacy.get(), { saveDanmaku: false, saveIntervalSeconds: 30 })
+    assert.deepEqual(legacy.get(), { saveDanmaku: false, saveIntervalSeconds: 30, liveReminders })
+    const customReminders = { ...liveReminders, system: true, pollSeconds: 120 }
+    await legacy.update({ liveReminders: customReminders })
+    customReminders.pollSeconds = 10
+    const notificationReload = new SettingsStore(file); await notificationReload.load()
+    assert.deepEqual(notificationReload.get().liveReminders, { ...liveReminders, system: true, pollSeconds: 120 })
+    const copy = notificationReload.get(); copy.liveReminders.enabled = false
+    assert.equal(notificationReload.get().liveReminders.enabled, true)
+    for (const pollSeconds of [0, 29, 301, 60.1, '60']) await assert.rejects(legacy.update({ liveReminders: { ...liveReminders, pollSeconds } }))
+    await assert.rejects(legacy.update({ liveReminders: { ...liveReminders, enabled: 'true' } }))
     await assert.rejects(reopened.update({ saveDanmaku: 'true' }))
     const backgroundFile = join(dir, 'background.sqlite')
     background = new BufferedArchive(new ArchiveClient(backgroundFile, join(__dirname, '../test-results/archive-test/archive-worker.js')))

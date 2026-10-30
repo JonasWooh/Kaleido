@@ -4,9 +4,11 @@ import { type CSSProperties, memo, useEffect, useRef, useState } from 'react'
 import { CommunityOverlay } from './CommunityOverlay'
 import { normalizeDisplay } from './displayPreferences'
 import { LiveDirectory } from './LiveDirectory'
+import type { LiveRoomSnapshot } from '@shared/live'
+import type { LiveStatus } from '@shared/types'
 
 export type CommunityTab = 'following' | 'medals' | 'filters'
-export interface RoomContext { roomId: number; name: string }
+export interface RoomContext { roomId: number; name: string; title: string; liveStatus: LiveStatus }
 const labels = { following: '直播列表', medals: '粉丝牌', filters: '显示设置' }
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)
 function Empty({ icon: Icon, title, detail }: { icon: typeof Heart; title: string; detail?: string }) {
@@ -16,8 +18,8 @@ function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>
 }
 
-export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, preferences, side, onTab, onClose, onLogin, onAddRoom, onSave }: {
-  tab?: CommunityTab; uid: number; rooms: RoomContext[]; preferences: DisplayPreferences; side: 'left'|'right'
+export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, liveRooms, preferences, side, onTab, onClose, onLogin, onAddRoom, onSave }: {
+  tab?: CommunityTab; uid: number; rooms: RoomContext[]; liveRooms: Record<number, LiveRoomSnapshot>; preferences: DisplayPreferences; side: 'left'|'right'
   onTab: (tab: CommunityTab) => void; onClose: () => void; onLogin: () => void; onAddRoom: (roomId: number) => Promise<void>; onSave: (value: DisplayPreferences) => void
 }) {
   const [medals, setMedals] = useState<MedalPage>()
@@ -91,7 +93,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, pr
       })}
     </nav>}>
     <div className="community-body">
-      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} onAddRoom={onAddRoom} onLogin={onLogin}/>}
+      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onLogin={onLogin}/>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>
           {rooms.length ? <div className="community-toolbar"><label className="community-room-select">直播间<select value={roomId} disabled={busy} onChange={e => setRoomId(Number(e.target.value))}>{rooms.map(r=><option key={r.roomId} value={r.roomId}>{r.name} · {r.roomId}</option>)}</select></label>

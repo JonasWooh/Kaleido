@@ -1,0 +1,178 @@
+import type { FavoriteRoom } from '../shared/community'
+import { DEFAULT_LIVE_REMINDERS, type LiveReminderSettings, type LiveRoomSnapshot, type LiveStartedNotice } from '../shared/live'
+import type { RoomInfo, RoomStatus } from '../shared/types'
+
+const REMINDER_COOLDOWN_MS = 5 * 60_000
+interface WatchedRoom {
+  favorite?: FavoriteRoom
+  opened: boolean
+  connected: boolean
+  info?: LiveRoomSnapshot
+  revision: number
+  armed: boolean
+  notifiedAt?: number
+}
+
+/** One state machine per canonical room: HTTP polling and websocket messages share the same baseline. */
+export class LiveMonitor {
+  private entries = new Map<number, WatchedRoom>()
+  private settings: LiveReminderSettings = { ...DEFAULT_LIVE_REMINDERS }
+  private timer?: ReturnType<typeof setTimeout>
+  private pending?: Promise<void>
+  private disposed = false
+
+  constructor(private readonly deps: {
+    load: (roomId: number) => Promise<RoomInfo>
+    publish: (rooms: LiveRoomSnapshot[]) => void
+    notify: (notice: LiveStartedNotice) => void
+    now?: () => number
+    autoPoll?: boolean
+  }) {}
+
+  private now(): number { return this.deps.now?.() ?? Date.now() }
+  private eligible(entry: WatchedRoom): boolean {
+    return this.settings.enabled && ((this.settings.favorites && !!entry.favorite) || (this.settings.opened && entry.opened))
+  }
+  configure(next: LiveReminderSettings): void {
+    const reset = ['enabled', 'favorites', 'opened'].some(key => this.settings[key as keyof LiveReminderSettings] !== next[key as keyof LiveReminderSettings])
+    const changed = JSON.stringify(this.settings) !== JSON.stringify(next)
+    this.settings = { ...next }
+    if (reset) for (const entry of this.entries.values()) {
+      // Connected rooms still receive statuses while reminders are disabled; their baseline stays current.
+      entry.armed = this.eligible(entry) && entry.opened && entry.connected && !!entry.info
+      entry.revision++
+    }
+    if (changed) this.schedule(true)
+  }
+
+  setFavorites(value: unknown): LiveRoomSnapshot[] {
+    if (!Array.isArray(value) || value.length > 100 || value.some(v => !v || !Number.isSafeInteger(v.roomId) || v.roomId <= 0 || typeof v.name !== 'string' || v.name.length > 80)) {
+      throw new Error('无效的收藏列表')
+    }
+    const favorites = new Map<number, FavoriteRoom>(value.map(v => [v.roomId, { roomId: v.roomId, name: v.name }]))
+    let changed = false
+    for (const [roomId, entry] of this.entries) {
+      const wasEligible = this.eligible(entry)
+      if (!!entry.favorite !== favorites.has(roomId)) changed = true
+      entry.favorite = favorites.get(roomId)
+      if (wasEligible !== this.eligible(entry)) {
+        entry.armed = this.eligible(entry) && entry.opened && entry.connected && !!entry.info
+        entry.revision++
+      }
+      if (!entry.favorite && !entry.opened) this.entries.delete(roomId)
+    }
+    for (const [roomId, favorite] of favorites) {
+      let entry = this.entries.get(roomId)
+      if (!entry) {
+        entry = { opened: false, connected: false, revision: 0, armed: false }
+        this.entries.set(roomId, entry); changed = true
+      }
+      if (!entry.favorite) changed = true
+      entry.favorite = favorite
+    }
+    if (changed) this.schedule(true)
+    return this.snapshots()
+  }
+
+  open(info: RoomInfo): void {
+    let entry = this.entries.get(info.roomId)
+    if (entry?.opened) return
+    if (!entry) {
+      entry = { opened: true, connected: false, revision: 0, armed: false }
+      this.entries.set(info.roomId, entry)
+    }
+    entry.opened = true
+    this.accept(entry, info)
+    this.schedule()
+  }
+
+  close(roomId: number): void {
+    const entry = this.entries.get(roomId)
+    if (!entry) return
+    entry.opened = false; entry.connected = false
+    entry.revision++
+    if (!entry.favorite) this.entries.delete(roomId)
+    else if (!this.eligible(entry)) entry.armed = false
+    this.schedule()
+  }
+
+  status(status: RoomStatus): void {
+    const entry = this.entries.get(status.roomId)
+    if (!entry?.opened) return
+    const connected = status.state === 'connected'
+    if (entry.connected !== connected) { entry.connected = connected; this.schedule() }
+    if (!entry.info || (status.title === undefined && status.liveStatus === undefined)) return
+    this.accept(entry, { ...entry.info, ...(status.title !== undefined ? { title: status.title } : {}),
+      ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
+  }
+
+  snapshots(): LiveRoomSnapshot[] { return [...this.entries.values()].flatMap(e => e.info ? [{ ...e.info }] : []) }
+
+  /** Explicit fresh reads share the push baseline; an in-flight read cannot roll metadata backwards. */
+  async refresh(roomId: number, load: () => Promise<RoomInfo>): Promise<RoomInfo> {
+    const entry = this.entries.get(roomId), revision = entry?.revision
+    const info = await load()
+    if (this.disposed || info.roomId !== roomId) return info
+    const latest = this.entries.get(roomId)
+    if (entry && latest === entry && entry.revision === revision) this.accept(entry, info)
+    return { ...info, title: latest?.info?.title ?? info.title, liveStatus: latest?.info?.liveStatus ?? info.liveStatus }
+  }
+
+  private accept(entry: WatchedRoom, info: Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'liveStatus' | 'anchorFace'>): void {
+    if (![0, 1, 2].includes(info.liveStatus)) return
+    const previous = entry.info
+    const next: LiveRoomSnapshot = { roomId: info.roomId, anchorName: info.anchorName || previous?.anchorName || '',
+      title: info.title || previous?.title || '', anchorFace: info.anchorFace || previous?.anchorFace,
+      liveStatus: info.liveStatus, updatedAt: this.now() }
+    const eligible = this.eligible(entry)
+    const started = eligible && entry.armed && previous && previous.liveStatus !== 1 && next.liveStatus === 1
+    entry.info = next; entry.revision++; entry.armed = eligible
+    // Heartbeats never reach here. Unchanged polling results do not rerender the application.
+    if (!previous || ['title', 'liveStatus', 'anchorName', 'anchorFace'].some(key => previous[key as keyof LiveRoomSnapshot] !== next[key as keyof LiveRoomSnapshot])) {
+      this.deps.publish([next])
+    }
+    if (started && (entry.notifiedAt === undefined || this.now() - entry.notifiedAt >= REMINDER_COOLDOWN_MS)) {
+      entry.notifiedAt = this.now()
+      this.deps.notify({ ...next, name: entry.favorite?.name || next.anchorName || `直播间 ${info.roomId}` })
+    }
+  }
+
+  private targets(): number[] {
+    return [...this.entries].filter(([, e]) => this.eligible(e) && (!e.opened || !e.connected)).map(([id]) => id)
+  }
+
+  /** Bounded concurrency, no overlapping rounds; failures preserve the last known state. */
+  poll(): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    if (this.pending) return this.pending
+    clearTimeout(this.timer)
+    this.timer = undefined
+    const ids = this.targets()
+    let index = 0
+    this.pending = Promise.all(Array.from({ length: Math.min(3, ids.length) }, async () => {
+      while (index < ids.length && !this.disposed) {
+        const roomId = ids[index++], entry = this.entries.get(roomId)
+        if (!entry || !this.eligible(entry)) continue
+        const revision = entry.revision
+        try {
+          const info = await this.deps.load(roomId)
+          // A pushed status, removal/re-add, or scope change must not be undone by an older HTTP request.
+          if (!this.disposed && this.entries.get(roomId) === entry && entry.revision === revision && this.eligible(entry) && info.roomId === roomId) this.accept(entry, info)
+        } catch { /* Network failure is unknown, never an offline transition or a toast on every interval. */ }
+      }
+    })).then(() => {}).finally(() => { this.pending = undefined; this.schedule() })
+    return this.pending
+  }
+
+  private schedule(immediate = false): void {
+    if (this.disposed || this.deps.autoPoll === false || this.pending || !this.targets().length) {
+      clearTimeout(this.timer); this.timer = undefined; return
+    }
+    // Socket reconnects must not continually postpone the favorites' next check.
+    if (this.timer && !immediate) return
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, immediate ? 0 : this.settings.pollSeconds * 1000)
+  }
+
+  dispose(): void { this.disposed = true; clearTimeout(this.timer); this.entries.clear() }
+}

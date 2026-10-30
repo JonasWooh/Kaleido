@@ -1,4 +1,8 @@
 export const IPC = {
+  liveWatch: 'live:watch',
+  liveRooms: 'live:rooms',
+  liveStarted: 'live:started',
+  liveOpen: 'live:open',
   communityRoom: 'community:room',
   historyRooms: 'history:rooms',
   historyCleared: 'history:cleared',

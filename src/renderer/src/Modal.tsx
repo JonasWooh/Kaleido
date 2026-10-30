@@ -53,10 +53,11 @@ export function Modal({ ref, className, label, labelledBy, canClose = () => true
   return (
     <dialog ref={dialog} className="modal-dialog" aria-label={label} aria-labelledby={labelledBy}
       onCancel={(event) => { event.preventDefault(); if (latest.current.canClose()) close() }}
-      // Chromium may close without a cancelable `cancel` (repeated Esc without user activation). Honour it when
-      // closing is allowed; otherwise (a payment in flight) put the dialog back so its result stays visible.
-      onClose={() => {
-        if (closing.current || !mounted.current) return
+      // `close` is queued: StrictMode cleanup can close this element and reopen it before the event arrives.
+      // Only handle an element that is still closed, never dismiss a newer opening because of that stale event.
+      // Genuine browser closes still respect canClose (a payment in flight must keep its result visible).
+      onClose={(event) => {
+        if (closing.current || !mounted.current || event.currentTarget.open) return
         if (latest.current.canClose()) { closing.current = true; finish(latest.current.onClose) }
         else dialog.current?.showModal()
       }}

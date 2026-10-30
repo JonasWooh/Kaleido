@@ -266,6 +266,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .toast-error > svg { color: var(--danger); }
 .toast-ok > svg { color: var(--ok); }
 .toast-info > svg { color: var(--blue); }
+.toast .toast-action { display: block; min-height: 24px; padding: 2px 0; margin-top: 3px; border: 0; background: transparent; color: var(--blue); font-size: 11px; }
 .toast.is-leaving { animation: toast-out 160ms var(--ease-out) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateX(12px); } }
@@ -1293,7 +1294,13 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 
 .settings-modal { display: flex; flex-direction: column; width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow: hidden; text-align: left; }
 .settings-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
-.settings-reading, .settings-recording, .settings-shortcuts, .archive-manager { padding: 0 0 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.settings-reading, .settings-recording, .settings-shortcuts, .settings-notifications, .archive-manager { padding: 0 0 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.reminder-options { min-width: 0; margin: 12px 0; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.reminder-options legend { padding: 0 5px; color: var(--text-3); font-size: 11px; }
+.reminder-options:disabled { opacity: .5; }
+.reminder-options .settings-toggle { flex-wrap: wrap; }
+.reminder-options small { color: var(--text-3); font-size: 10px; }
+.settings-notifications .entry-setting small { font-size: 10px; line-height: 1.5; }
 .shortcut-list { display: grid; gap: 6px; margin: 0; font-size: 12px; }
 .shortcut-list > div { display: flex; align-items: center; gap: 12px; }
 .shortcut-list dt { flex: 0 0 96px; }

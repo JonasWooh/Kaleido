@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type { AppSettings, HistoryQuery, IpcResult, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from 'electron'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
@@ -11,10 +11,11 @@ import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
 import { initHttp } from './bili/http'
-import { resolveRoom } from './bili/room'
+import { parseRoomInput, resolveRoom } from './bili/room'
 import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
+import { LiveMonitor } from './live-monitor'
 
 let mainWindow: BrowserWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
@@ -65,6 +66,8 @@ function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Pro
 }
 
 app.whenReady().then(() => {
+  // Match the installer shortcut's AUMID; development uses Electron's executable identity.
+  if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.laplace-chat.desktop' : process.execPath)
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'))
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
   const archiveClient = new ArchiveClient(join(app.getPath('userData'), 'history.sqlite'))
@@ -76,7 +79,10 @@ app.whenReady().then(() => {
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
   /** While a pause request is being applied, new batches are no longer queued for saving. */
   let pausing = 0
-  sessionReady = Promise.all([jar.load(), settings.load()]).then(() => { archive.configure(settings.get().saveIntervalSeconds) })
+  sessionReady = Promise.all([jar.load(), settings.load()]).then(() => {
+    archive.configure(settings.get().saveIntervalSeconds)
+    liveMonitor.configure(settings.get().liveReminders)
+  })
   initHttp(jar)
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar)
@@ -100,13 +106,48 @@ app.whenReady().then(() => {
       }
       send(IPC.roomEvents, batches)
     },
-    (status) => send(IPC.roomStatus, status),
+    (status) => { liveMonitor.status(status); send(IPC.roomStatus, status) },
   )
 
   const community = new CommunityService({ uid: () => auth.uid, csrf: () => jar.get('bili_jct'),
     ensureChecked: () => auth.ensureChecked(), room: (roomId) => rooms.info(roomId), gateway: communityGateway })
+  const notifications = new Set<Notification>()
+  const liveMonitor = new LiveMonitor({
+    load: (roomId) => community.roomInfo(String(roomId), true),
+    publish: (snapshots) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
+      for (const snapshot of snapshots) {
+        if (!rooms.has(snapshot.roomId)) continue
+        rooms.patchInfo(snapshot.roomId, { title: snapshot.title, liveStatus: snapshot.liveStatus,
+          anchorName: snapshot.anchorName, anchorFace: snapshot.anchorFace })
+        // Also repairs the column's metadata after a missed push while reconnecting.
+        send(IPC.roomStatus, { roomId: snapshot.roomId, ...rooms.connectionStatus(snapshot.roomId), title: snapshot.title, liveStatus: snapshot.liveStatus })
+      }
+    },
+    notify: (notice) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send(IPC.liveStarted, notice)
+      if (!settings.get().liveReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
+      try {
+        const notification = new Notification({ title: `${notice.name} 开播了`, body: notice.title || `直播间 ${notice.roomId}`,
+          silent: true, timeoutType: 'default' })
+        notifications.add(notification)
+        notification.on('click', () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return
+          if (mainWindow.isMinimized()) mainWindow.restore()
+          mainWindow.show(); mainWindow.focus()
+          mainWindow.webContents.send(IPC.liveOpen, notice.roomId)
+        })
+        const release = () => notifications.delete(notification)
+        notification.once('close', release); notification.once('failed', release)
+        notification.show()
+      } catch (error) { console.warn('[live] system notification unavailable', error) }
+    },
+  })
+  handle(IPC.liveWatch, (favorites: unknown) => liveMonitor.setFavorites(favorites))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
-  handle(IPC.communityRoom, (input: string, refresh?: boolean) => community.roomInfo(input,refresh))
+  handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
+    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
   handle(IPC.communityWear, (roomId: number, medalId: number | null) => community.wear(roomId, medalId))
@@ -121,6 +162,7 @@ app.whenReady().then(() => {
       if (pause) await archive.sync()
       const next = await settings.update(patch)
       archive.configure(next.saveIntervalSeconds)
+      liveMonitor.configure(next.liveReminders)
       return next
     } finally { if (pause) pausing-- }
   })
@@ -160,11 +202,13 @@ app.whenReady().then(() => {
     await auth.ensureBuvid()
     try { await archive.remember(info.roomId,info.anchorName); info.historyBefore = await archive.boundary(info.roomId) }
     catch (error) { console.error('[archive] unavailable', error) }
+    liveMonitor.open(info)
     rooms.join(info)
     return info
   })
   handle(IPC.roomLeave, async (roomId: number) => {
     revenue.leave(roomId)
+    liveMonitor.close(roomId)
     rooms.leave(roomId)
     // The room is closed either way; a save failure is reported separately and its messages stay queued.
     await archive.sync().catch(reportArchiveError)
@@ -172,12 +216,16 @@ app.whenReady().then(() => {
   handle(IPC.roomRefresh, async (roomId: number) => {
     if (!rooms.has(roomId)) throw new Error('直播间未打开')
     // Re-read title / live status / pinned SCs too; reconnecting must not wait on (or fail with) that lookup.
-    const info = resolveRoom(String(roomId)).catch((err) => {
+    const info = liveMonitor.refresh(roomId, () => resolveRoom(String(roomId))).catch((err) => {
       console.warn(`[room ${roomId}] refresh info failed`, err)
       return null
     })
     rooms.restart(roomId)
-    return await info
+    const result = await info
+    if (result && rooms.has(roomId)) {
+      rooms.patchInfo(roomId, result)
+    }
+    return result
   })
   handle(IPC.roomSendConfig, (roomId: number) => sender.getConfig(roomId))
   handle(IPC.roomSendDanmaku, (roomId: number, text: string) => sender.send(roomId, text))
@@ -207,6 +255,9 @@ app.whenReady().then(() => {
     event.preventDefault()
     if (closing) return
     closing = true
+    liveMonitor.dispose()
+    for (const notification of notifications) notification.close()
+    notifications.clear()
     rooms.dispose()
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {

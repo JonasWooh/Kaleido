@@ -2,7 +2,8 @@ import { CircleAlert, CircleCheck, Info, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 export type ToastTone = 'error' | 'info' | 'ok'
-interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean }
+interface ToastAction { label: string; run: () => void }
+interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction }
 
 /** At most this many at once; the oldest goes first. */
 const MAX_TOASTS = 3
@@ -19,12 +20,12 @@ const emit = (): void => { for (const listener of listeners) listener(toasts) }
  * App-wide notices (bottom right). Errors stay until closed; other tones fade on their own. Messages that belong to
  * one column (a failed send, a refresh error) stay in that column instead.
  */
-export function toast(text: string, tone: ToastTone = 'error'): void {
+export function toast(text: string, tone: ToastTone = 'error', options: { duration?: number; action?: ToastAction } = {}): void {
   const id = ++sequence
   // The same message again replaces the old one instead of stacking.
-  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text }].slice(-MAX_TOASTS)
+  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action }].slice(-MAX_TOASTS)
   emit()
-  if (tone !== 'error') setTimeout(() => dismissToast(id), AUTO_DISMISS_MS)
+  if (tone !== 'error') setTimeout(() => dismissToast(id), options.duration ?? AUTO_DISMISS_MS)
 }
 
 export function dismissToast(id: number): void {
@@ -50,7 +51,7 @@ export function Toaster() {
         return (
           <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}>
             <Icon size={16} aria-hidden />
-            <span>{item.text}</span>
+            <span>{item.text}{item.action && <button type="button" className="toast-action" onClick={() => { item.action?.run(); dismissToast(item.id) }}>{item.action.label}</button>}</span>
             <button type="button" className="icon-btn" aria-label="关闭通知" onClick={() => dismissToast(item.id)}><X size={14} /></button>
           </div>
         )

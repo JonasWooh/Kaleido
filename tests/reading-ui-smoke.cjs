@@ -13,6 +13,7 @@ let settings={saveDanmaku:true,saveIntervalSeconds:30}
 const delay=ms=>new Promise(r=>setTimeout(r,ms))
 const handle=(key,fn)=>ipcMain.handle(key,async(_, ...args)=>{try{return{ok:true,data:await fn(...args)}}catch(e){return{ok:false,error:e.message}}})
 const room=id=>({roomId:id,shortId:0,anchorUid:id+100,anchorName:`主播 ${id}`,title:'今天也一起聊天吧',liveStatus})
+handle('live:watch',()=>[])
 handle('auth:status',()=>loggedIn?{loggedIn:true,user:{uid:123,uname:'测试账号',face:''}}:{loggedIn:false})
 handle('auth:logout',()=>{loggedIn=false})
 handle('settings:get',()=>settings)

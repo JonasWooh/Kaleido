@@ -16,6 +16,8 @@
     "test:archive": "bun build src/main/archive.ts src/main/settings.ts src/main/archive-client.ts src/main/buffered-archive.ts src/main/archive-worker.ts --target=node --format=cjs --outdir=test-results/archive-test && electron tests/archive-smoke.cjs",
     "test:performance": "bun run build && electron tests/performance-smoke.cjs",
     "test:motion": "bun run build && electron tests/motion-smoke.cjs",
+    "test:modal-dev": "bun run build && electron tests/modal-dev-smoke.cjs",
+    "test:live": "bun run build && bun build src/main/live-monitor.ts src/main/settings.ts --target=node --format=cjs --outdir=test-results/live-test && electron tests/live-ui-smoke.cjs",
     "test:community": "bun run build && electron tests/community-ui-smoke.cjs",
     "test:reading": "bun run build && bun run test:archive && electron tests/reading-ui-smoke.cjs",
     "test:ui": "bun run build && electron tests/ui-smoke.cjs && bun run test:archive && electron tests/history-ui-smoke.cjs",
