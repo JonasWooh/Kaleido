@@ -1,4 +1,8 @@
 export const IPC = {
+  autoSendState: 'auto-send:state',
+  autoSendStart: 'auto-send:start',
+  autoSendControl: 'auto-send:control',
+  autoSendChanged: 'auto-send:changed',
   liveWatch: 'live:watch',
   liveRooms: 'live:rooms',
   liveStarted: 'live:started',

@@ -12,6 +12,7 @@ let win,server,loggedIn=true,historyReads=0
 const delay=ms=>new Promise(r=>setTimeout(r,ms))
 const handle=(name,fn)=>ipcMain.handle(name,async(_, ...args)=>{try{return{ok:true,data:await fn(...args)}}catch(e){return{ok:false,error:e.message}}})
 handle('live:watch',()=>[])
+handle('auto-send:state',()=>null)
 handle('auth:status',()=>loggedIn?{loggedIn:true,user:{uid:123,uname:'测试账号',face:''}}:{loggedIn:false})
 handle('auth:logout',()=>{loggedIn=false})
 handle('auth:start-qr',()=>({url:'https://example.invalid/offline-qr',key:'offline'}))

@@ -595,6 +595,19 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 :root[data-theme='light'] .ev-danmaku.has-bubble .text { color: #18191c; }
 .ev-danmaku.self { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
 .ev-danmaku.self .uname { color: var(--accent); }
+.room-column[data-custom-self-bubble] .ev-danmaku.self {
+  background: var(--self-bubble-bg);
+  color: var(--self-bubble-fg);
+  border-image: none;
+  border-radius: 10px;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
+  filter: none;
+}
+.room-column[data-custom-self-bubble] .ev-danmaku.self .text,
+.room-column[data-custom-self-bubble] .ev-danmaku.self .sep { color: var(--self-bubble-fg); }
+.room-column[data-custom-self-bubble] .ev-danmaku.self .uname { color: var(--self-bubble-fg) !important; }
+.room-column[data-custom-self-bubble] .ev-danmaku.self .ev-time,
+.room-column[data-custom-self-bubble] .ev-danmaku.self .message-actions button { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
 
 /* 荣耀等级 */
 .badge-wealth { width: 36px; height: 16px; margin-right: 4px; vertical-align: middle; }
@@ -893,6 +906,31 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
    ============================================================ */
 .composer { flex-shrink: 0; padding: 10px 12px 12px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .danmaku-input { position: relative; margin: 0; }
+.auto-send-toolbar { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.auto-send-toolbar button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 7px; font-size: 11px; }
+.auto-send-toolbar .auto-send-trigger { min-width: 0; margin-right: auto; background: transparent; border-color: transparent; }
+.auto-send-trigger small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 10px; }
+.auto-send-toolbar.is-running .auto-send-trigger { color: var(--accent); background: var(--accent-soft); }
+.modal.auto-send-modal { display: flex; flex-direction: column; width: 570px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); text-align: left; overflow: hidden; }
+.auto-send-room { margin: 0 0 12px; color: var(--text-3); font-size: 12px; }
+.auto-send-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.auto-send-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.auto-send-fields:disabled { opacity: .6; }
+.auto-send-fields .revenue-field:first-child { margin-top: 0; }
+.auto-send-intervals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.auto-send-intervals .revenue-field:first-child { margin-top: 14px; }
+.auto-send-preview, .auto-send-status { padding: 12px 14px; margin: 14px 0; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 12px; }
+.auto-send-preview ol { max-height: 160px; overflow-y: auto; margin-bottom: 0; padding-left: 25px; }
+.auto-send-preview li, .auto-send-status p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.auto-send-status strong, .auto-send-status > span { display: block; }
+.auto-send-status > span { margin-top: 5px; color: var(--text-2); }
+.auto-send-status.phase-running { border-color: var(--accent); }
+.auto-send-modal > .modal-actions { flex: none; padding-top: 12px; flex-wrap: wrap; }
+.self-bubble-setting { padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.self-bubble-inputs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.self-bubble-inputs input[type='color'] { width: 42px; height: 34px; padding: 3px; border: 1px solid var(--border-strong); background: var(--surface-1); border-radius: 7px; }
+.self-bubble-inputs input[type='text'] { width: 100px; min-width: 0; padding: 8px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-1); color: var(--text); }
+.self-bubble-preview { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
 .emoticon-picker { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 6; width: min(360px, 100%); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-3); box-shadow: var(--shadow-lg); overflow: hidden; opacity: 1; transform: translateY(0) scale(1); transform-origin: left bottom; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete; }
 .emoticon-picker[hidden] { display: none; opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; }
 @starting-style {

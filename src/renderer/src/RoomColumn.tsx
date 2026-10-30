@@ -1,9 +1,10 @@
 import type { ConnState, RevenueSource } from '@shared/types'
 import { ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
 import type { DisplayPreferences } from '@shared/community'
-import { displayFilter } from './displayPreferences'
+import { bubbleTextColor, displayFilter } from './displayPreferences'
+import { AutoSendControl } from './AutoSendControl'
 import { EntryHint } from './EntryHint'
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
@@ -387,7 +388,8 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`} data-room-id={info.roomId}
       style={appliedWidth ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
-    <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} onClick={event=>{
+    <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
+      style={preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } as CSSProperties : undefined} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)
       if(button && Number.isSafeInteger(uid) && uid>0)onUserCard(info.roomId,uid)
@@ -471,6 +473,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
       )}
 
       <footer className="composer">
+        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} />
         {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
         <DanmakuInput key={selfUid} roomId={info.roomId} loggedIn={selfUid !== 0} />
         <div className="revenue-actions">

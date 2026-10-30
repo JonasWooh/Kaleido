@@ -16,6 +16,8 @@ import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
+import { AutoSendService } from './auto-send'
+import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 
 let mainWindow: BrowserWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
@@ -111,6 +113,16 @@ app.whenReady().then(() => {
 
   const community = new CommunityService({ uid: () => auth.uid, csrf: () => jar.get('bili_jct'),
     ensureChecked: () => auth.ensureChecked(), room: (roomId) => rooms.info(roomId), gateway: communityGateway })
+  const autoSend = new AutoSendService({
+    uid: () => auth.uid, hasRoom: (roomId) => rooms.has(roomId), config: (roomId) => sender.getConfig(roomId),
+    availableIn: (roomId) => sender.availableIn(roomId), send: (roomId, text, check) => sender.send(roomId, text, check),
+    publish: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.autoSendChanged, state)
+    },
+  })
+  handle(IPC.autoSendState, (roomId: number) => autoSend.state(roomId))
+  handle(IPC.autoSendStart, (request: AutoSendRequest) => autoSend.start(request))
+  handle(IPC.autoSendControl, (roomId: number, action: AutoSendAction) => autoSend.control(roomId, action))
   const notifications = new Set<Notification>()
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true),
@@ -183,6 +195,7 @@ app.whenReady().then(() => {
     const result = await auth.pollQr(key)
     // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
     if (result.state === 'success') {
+      autoSend.reset()
       revenue.reset()
       community.reset()
       sender.reset()
@@ -191,6 +204,7 @@ app.whenReady().then(() => {
     return result
   })
   handle(IPC.authLogout, async () => {
+    autoSend.reset()
     community.reset()
     revenue.reset()
     await auth.logout()
@@ -207,6 +221,7 @@ app.whenReady().then(() => {
     return info
   })
   handle(IPC.roomLeave, async (roomId: number) => {
+    autoSend.leave(roomId)
     revenue.leave(roomId)
     liveMonitor.close(roomId)
     rooms.leave(roomId)
@@ -244,6 +259,9 @@ app.whenReady().then(() => {
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
 
   mainWindow = createWindow()
+  // Reloads/crashes never leave a sender running without its visible controls.
+  mainWindow.webContents.on('did-navigate', () => autoSend.reset())
+  mainWindow.webContents.on('render-process-gone', () => autoSend.reset())
   mainWindow.on('closed', () => {
     mainWindow = null
   })
@@ -255,6 +273,7 @@ app.whenReady().then(() => {
     event.preventDefault()
     if (closing) return
     closing = true
+    autoSend.dispose()
     liveMonitor.dispose()
     for (const notification of notifications) notification.close()
     notifications.clear()

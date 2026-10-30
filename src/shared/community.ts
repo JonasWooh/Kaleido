@@ -15,6 +15,8 @@ export interface CommunityUser {
   followers?: number; following?: number; wealthLevel?: number; guardLevel?: number; medal?: Medal
 }
 export interface DisplayPreferences {
+  /** Local background of the current account's messages; null keeps the theme default. */
+  selfBubbleColor: string | null
   blockedKeywords: string[]
   blockedUsers: { uid: number; name: string }[]
   entryHints: boolean

@@ -87,6 +87,7 @@ function handle(channel, fn) {
   })
 }
 handle('live:watch', () => [])
+handle('auto-send:state', () => null)
 handle('auth:status', () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }))
 let saveDanmaku = true
 let saveIntervalSeconds = 30

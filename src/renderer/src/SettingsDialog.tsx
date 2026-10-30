@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { HistoryManager } from './HistoryManager'
 import { Modal, type ModalHandle } from './Modal'
-import { normalizeDisplay } from './displayPreferences'
+import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
 import { Bell, Gift, Layers3, Sparkles } from 'lucide-react'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders } from '@shared/live'
@@ -19,6 +19,8 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
   const [mergeSeconds,setMergeSeconds]=useState(String(preferences.mergeWindowSeconds)),[minCount,setMinCount]=useState(String(preferences.mergeMinCount))
   const [mergeGifts,setMergeGifts]=useState(preferences.mergeGifts)
+  const [customBubble, setCustomBubble] = useState(Boolean(preferences.selfBubbleColor))
+  const [bubbleColor, setBubbleColor] = useState(preferences.selfBubbleColor || '#264a60')
   const [reminders,setReminders]=useState(()=>normalizeLiveReminders(settings.liveReminders))
   const [pollSeconds,setPollSeconds]=useState(()=>String(normalizeLiveReminders(settings.liveReminders).pollSeconds))
   const cancel = useRef<HTMLButtonElement>(null)
@@ -33,11 +35,11 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
-  const valid=validInterval && (!merge||validMerge) && validPoll
+  const valid=validInterval && (!merge||validMerge) && validPoll && (!customBubble || validBubbleColor(bubbleColor))
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeGifts})); close() }
+    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeGifts})); close() }
     catch (err) { setError(String(err)) }
     finally { setBusy(false) }
   }
@@ -59,6 +61,17 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
       </section>
       <section className="settings-reading">
         <h3>显示</h3>
+        <div className="self-bubble-setting">
+          <label className="settings-toggle"><input type="checkbox" aria-label="自定义我的气泡颜色" checked={customBubble} disabled={busy} onChange={e=>setCustomBubble(e.target.checked)}/>自定义我的气泡背景色</label>
+          {customBubble && <div className="self-bubble-inputs">
+            <input type="color" aria-label="我的气泡背景色" value={validBubbleColor(bubbleColor)?bubbleColor:'#264a60'} disabled={busy} onChange={e=>setBubbleColor(e.target.value)}/>
+            <input type="text" aria-label="气泡颜色十六进制" value={bubbleColor} maxLength={7} placeholder="#264a60" disabled={busy} onChange={e=>setBubbleColor(e.target.value)}/>
+            <button type="button" disabled={busy} onClick={()=>setCustomBubble(false)}>恢复默认</button>
+          </div>}
+          {customBubble && !validBubbleColor(bubbleColor) && <p className="error">请输入 # 加六位十六进制颜色。</p>}
+          {customBubble && validBubbleColor(bubbleColor) && <div className="self-bubble-preview" style={{background:bubbleColor,color:bubbleTextColor(bubbleColor)}}>我：这是一条气泡预览</div>}
+          <p className="hint">只改变本机自己消息的背景色，适用于所有房间和本地历史；文字自动使用深色或白色。</p>
+        </div>
         <label className="entry-setting"><span className="entry-setting-icon"><Sparkles size={19}/></span><span><strong>进场和关注提示</strong><small>在弹幕区上方显示</small></span><input type="checkbox" aria-label="设置进场与关注提示" checked={hints} disabled={busy} onChange={e=>setHints(e.target.checked)}/></label>
         <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>合并连续重复弹幕</strong><small>显示为「原文 ×数量」</small></span><input type="checkbox" aria-label="合并连续重复弹幕" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
         {merge && <div className="merge-options"><label>时间窗口（秒）<input type="number" aria-label="重复弹幕合并时间（秒）" value={mergeSeconds} min={1} max={30} disabled={busy} onChange={e=>setMergeSeconds(e.target.value)}/></label><label>至少几条<input type="number" aria-label="重复弹幕合并门槛" value={minCount} min={2} max={20} disabled={busy} onChange={e=>setMinCount(e.target.value)}/></label><p className="hint">从第一条开始计时，超时或中间夹了别的消息就重新计数。本地记录仍逐条保存。</p>{!validMerge && <p className="error">时间 1–30 秒，条数 2–20，都要是整数。</p>}</div>}

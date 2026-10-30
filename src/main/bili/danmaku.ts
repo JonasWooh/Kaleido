@@ -8,7 +8,7 @@ import { parseEmoticonPacks } from './emoticons'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 const DEFAULT_MAX_LENGTH = 20
-/** Manual sends only; this just stops double-submits and keeps us clear of the server's rate limit. */
+/** Shared by manual sends and explicitly started text schedules. */
 const MIN_SEND_INTERVAL_MS = DANMAKU_SEND_INTERVAL_MS
 
 interface InfoByUser {
@@ -64,11 +64,15 @@ export class DanmakuSender {
     return { canSend: true, maxLength: settings.maxLength }
   }
 
-  send(roomId: number, rawText: string): Promise<SendDanmakuResult> {
-    return this.sendMessage(roomId, rawText)
+  availableIn(roomId: number): number {
+    return Math.max(this.busyRooms.has(roomId) ? MIN_SEND_INTERVAL_MS : 0, (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now(), 0)
   }
 
-  private async sendMessage(roomId: number, rawText: string, unique?: string): Promise<SendDanmakuResult> {
+  send(roomId: number, rawText: string, beforePost?: () => void): Promise<SendDanmakuResult> {
+    return this.sendMessage(roomId, rawText, undefined, beforePost)
+  }
+
+  private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void): Promise<SendDanmakuResult> {
     this.checkRoom(roomId)
     if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后再试')
     const generation = this.generation
@@ -76,6 +80,7 @@ export class DanmakuSender {
     const csrf = this.jar.get('bili_jct')
     if (!uid || !csrf) throw new Error('登录后才能发送弹幕')
     const checkSession = (): void => {
+      beforePost?.()
       if (generation !== this.generation || uid !== this.auth.uid || csrf !== this.jar.get('bili_jct')) throw new Error('登录账号已变化，未发送弹幕')
     }
     this.busyRooms.add(roomId)

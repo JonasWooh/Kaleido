@@ -21,6 +21,7 @@ const monitor=new LiveMonitor({autoPoll:false,load:async id=>({...rooms.get(id)}
 const handle=(key,fn)=>ipcMain.handle(key,async(_, ...args)=>{try{return{ok:true,data:await fn(...args)}}catch(e){return{ok:false,error:e.message}}})
 handle('auth:status',()=>({loggedIn:true,user:{uid:123,uname:'测试账号',face:''}}))
 handle('live:watch',favorites=>monitor.setFavorites(favorites))
+handle('auto-send:state',()=>null)
 handle('settings:get',()=>settings.get())
 handle('settings:update',async patch=>{const next=await settings.update(patch);monitor.configure(next.liveReminders);return next})
 handle('history:rooms',()=>[])

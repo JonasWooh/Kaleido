@@ -10,6 +10,7 @@ let win
 const delay = ms => new Promise(r => setTimeout(r, ms))
 const handle = (name, fn) => ipcMain.handle(name, async (_, ...args) => ({ ok: true, data: await fn(...args) }))
 handle('live:watch', () => [])
+handle('auto-send:state', () => null)
 handle('auth:status', () => ({ loggedIn: false }))
 handle('settings:get', () => ({ saveDanmaku: true, saveIntervalSeconds: 30 }))
 handle('room:join', () => ({ roomId: 456, anchorUid: 789, anchorName: '压力测试', title: '离线高弹幕量', liveStatus: 1, historyBefore: 101 }))

@@ -67,6 +67,18 @@ test('catalog requires login and uses the room-specific signed API with existing
   await expect(b.sender.getEmoticons(456)).rejects.toThrow('登录')
 })
 
+test('scheduled text cancellation is checked after signing and shares manual send availability', async () => {
+  const b = backend()
+  await expect(b.sender.send(456, 'cancel', () => { throw new Error('task stopped') })).rejects.toThrow('task stopped')
+  expect(b.posts).toHaveLength(0)
+  expect(b.sender.availableIn(456)).toBe(0)
+  await b.sender.send(456, 'hello')
+  expect(b.posts).toHaveLength(1)
+  expect(b.sender.availableIn(456)).toBeGreaterThan(0)
+  await expect(b.sender.sendEmoticon(456, unique)).rejects.toThrow('发送太快')
+  expect(b.posts).toHaveLength(1)
+})
+
 test('standalone emotes send unique ids with dm_type=1, bypass text length and share the text cooldown', async () => {
   const b = backend()
   await b.sender.sendEmoticon(456, unique)

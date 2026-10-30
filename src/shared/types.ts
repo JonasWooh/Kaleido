@@ -1,6 +1,7 @@
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from './community'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
+import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 
 export interface UserInfo {
   uid: number
@@ -351,6 +352,12 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  autoSend: {
+    state(roomId: number): Promise<AutoSendState | null>
+    start(request: AutoSendRequest): Promise<AutoSendState>
+    control(roomId: number, action: AutoSendAction): Promise<AutoSendState>
+    onChanged(listener: (state: AutoSendState) => void): () => void
+  }
   live: {
     watch(favorites: FavoriteRoom[]): Promise<LiveRoomSnapshot[]>
     onRooms(listener: (rooms: LiveRoomSnapshot[]) => void): () => void

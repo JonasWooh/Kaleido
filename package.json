@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "bun test && bun run test:archive",
     "test:archive": "bun build src/main/archive.ts src/main/settings.ts src/main/archive-client.ts src/main/buffered-archive.ts src/main/archive-worker.ts --target=node --format=cjs --outdir=test-results/archive-test && electron tests/archive-smoke.cjs",
+    "test:auto-send": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/auto-send/preload && bun build src/main/auto-send.ts --target=node --format=cjs --outdir=test-results/auto-send/main && electron tests/auto-send-ui-smoke.cjs",
     "test:performance": "bun run build && electron tests/performance-smoke.cjs",
     "test:motion": "bun run build && electron tests/motion-smoke.cjs",
     "test:modal-dev": "bun run build && electron tests/modal-dev-smoke.cjs",

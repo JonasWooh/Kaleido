@@ -1,6 +1,7 @@
-import { IPC } from '@shared/ipc'
+import { IPC } from '../shared/ipc'
 import type { BiliApi, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
+import type { AutoSendState } from '@shared/autoSend'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -16,6 +17,12 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  autoSend: {
+    state: (roomId) => invoke(IPC.autoSendState, roomId),
+    start: (request) => invoke(IPC.autoSendStart, request),
+    control: (roomId, action) => invoke(IPC.autoSendControl, roomId, action),
+    onChanged: (listener) => subscribe<AutoSendState>(IPC.autoSendChanged, listener),
+  },
   live: {
     watch: (favorites) => invoke(IPC.liveWatch, favorites),
     onRooms: (listener) => subscribe<LiveRoomSnapshot[]>(IPC.liveRooms, listener),

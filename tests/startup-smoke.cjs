@@ -62,6 +62,8 @@ app.once('browser-window-created', (_event, win) => {
       assert.equal(resolved, false, 'IPC must not see an empty cookie jar before persisted login has loaded')
       releaseSession()
       assert.deepEqual(await status, { loggedIn: false })
+      assert.equal(await win.webContents.executeJavaScript('window.api.autoSend.state(456)'), null)
+      await assert.rejects(win.webContents.executeJavaScript(`window.api.autoSend.start({roomId:456,mode:'repeat',text:'离线检查',intervalMode:'fixed',minSeconds:5,maxSeconds:5,repeatCount:1})`), /请先登录并打开直播间/)
       assert.deepEqual(await win.webContents.executeJavaScript('window.api.settings.get()'), { saveDanmaku: true, saveIntervalSeconds: 30, liveReminders })
       assert.deepEqual(await win.webContents.executeJavaScript('window.api.settings.update({saveIntervalSeconds:45})'), { saveDanmaku: true, saveIntervalSeconds: 45, liveReminders })
       assert.deepEqual(await win.webContents.executeJavaScript('window.api.settings.update({saveDanmaku:false})'), { saveDanmaku: false, saveIntervalSeconds: 45, liveReminders })
