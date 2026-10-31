@@ -1,0 +1,336 @@
+import { expect, test } from 'bun:test'
+import { ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
+import { normalizeScReservationRequest, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
+import type { RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
+
+const HOUR = 3600_000
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+const liveRequest = (patch: Partial<ScReservationRequest> = {}): ScReservationRequest => ({ roomId: 456, tierId: 30, text: '开播快乐',
+  amountText: '30', trigger: { kind: 'live', delaySeconds: 5, pollSeconds: 15, validHours: 6 }, ...patch })
+
+function fixture() {
+  let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0
+  let roomError: Error | undefined
+  let roomHold: Promise<void> | undefined
+  let preparing: Promise<void> | undefined
+  let paying: (payment: ScReservationPayment) => Promise<RevenueReceipt> = async () => ({ state: 'accepted', message: '已派发', orderId: 'o-1' })
+  const timers = new Map<number, { at: number; run: () => void }>()
+  const payments: ScReservationPayment[] = [], published: ScReservation[][] = [], roomReads: number[] = []
+  const watchers: { status: (s: RoomStatus) => void; stopped: boolean }[] = []
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '', liveStatus: 0 } as unknown as RoomInfo
+  const service = new ScReservationService({
+    uid: () => uid,
+    catalog: async () => ({ room: { ...room, liveStatus } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
+      tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable', reason: '今日已用' } }] }),
+    roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0 } },
+    watch: (_room, status) => { const watcher = { status, stopped: false }; watchers.push(watcher); return () => { watcher.stopped = true } },
+    pay: async (payment, beforeSubmit) => { await preparing; beforeSubmit(); payments.push(payment); return paying(payment) },
+    publish: (list) => published.push(list),
+    now: () => now,
+    setTimer: (run, ms) => { const id = ++seq; timers.set(id, { at: now + ms, run }); return id as unknown as ReturnType<typeof setTimeout> },
+    clearTimer: (timer) => { timers.delete(timer as unknown as number) },
+  })
+  return {
+    service, payments, published, roomReads, watchers, timers, now: () => now,
+    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined }) => {
+      if (patch.uid !== undefined) uid = patch.uid
+      if (patch.live !== undefined) liveStatus = patch.live
+      if (patch.gold !== undefined) gold = patch.gold
+      if ('roomError' in patch) roomError = patch.roomError
+    },
+    paying: (fn: typeof paying) => { paying = fn },
+    holdRoom: (value?: Promise<void>) => { roomHold = value },
+    preparing: (value?: Promise<void>) => { preparing = value },
+    latest: () => published.at(-1) ?? [],
+    advance: async (ms: number) => {
+      const target = now + ms
+      while (true) {
+        const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0]
+        if (!next || next[1].at > target) break
+        // A late timer (after `jump`) fires at the current time, like a suspended machine waking up.
+        timers.delete(next[0]); now = Math.max(now, next[1].at); next[1].run(); await settle()
+      }
+      now = target; await settle()
+    },
+    jump: (ms: number) => { now += ms },
+  }
+}
+
+test('requests are validated before anything is read', () => {
+  const now = 1_000_000
+  expect(() => normalizeScReservationRequest(liveRequest({ amountText: ' ' }), now)).toThrow('金额')
+  expect(() => normalizeScReservationRequest(liveRequest({ text: '  ' }), now)).toThrow('内容')
+  for (const pollSeconds of [9, 61, 15.5]) expect(() => normalizeScReservationRequest(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds, validHours: 6 } }), now)).toThrow('间隔')
+  expect(() => normalizeScReservationRequest(liveRequest({ trigger: { kind: 'live', delaySeconds: 601, pollSeconds: 15, validHours: 6 } }), now)).toThrow('延迟')
+  expect(() => normalizeScReservationRequest(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 5 } }), now)).toThrow('有效期')
+  for (const at of [now + 30_000, now + 73 * HOUR, NaN]) expect(() => normalizeScReservationRequest(liveRequest({ trigger: { kind: 'time', at, requireLive: false } }), now)).toThrow('定时')
+  expect(normalizeScReservationRequest(liveRequest({ text: ' 你好 ' }), now).text).toBe('你好')
+})
+
+test('creating re-reads the room and enforces amount, eligibility, balance, live state and the active limit', async () => {
+  const f = fixture()
+  await expect(f.service.create(liveRequest({ amountText: '3' }))).rejects.toThrow('请输入金额 30')
+  await expect(f.service.create(liveRequest({ tierId: 2, amountText: '2' }))).rejects.toThrow('今日已用')
+  await expect(f.service.create(liveRequest({ text: '长'.repeat(41) }))).rejects.toThrow('过长')
+  f.set({ gold: 29_999 }); await expect(f.service.create(liveRequest())).rejects.toThrow('余额不足'); f.set({ gold: 100_000 })
+  f.set({ live: 1 }); await expect(f.service.create(liveRequest())).rejects.toThrow('正在直播'); f.set({ live: 0 })
+  f.set({ uid: 0 }); await expect(f.service.create(liveRequest())).rejects.toThrow('登录'); f.set({ uid: 123 })
+  for (let i = 0; i < 3; i++) await f.service.create(liveRequest())
+  await expect(f.service.create(liveRequest())).rejects.toThrow('最多')
+  expect(f.service.list().map(item => item.phase)).toEqual(['waiting', 'waiting', 'waiting'])
+  expect(f.payments).toHaveLength(0)
+})
+
+test('a live push is rechecked over HTTP after the delay, then counts down and pays exactly once', async () => {
+  const f = fixture()
+  const created = await f.service.create(liveRequest())
+  expect(created).toMatchObject({ phase: 'waiting', watch: 'connecting', totalGold: 30_000, anchorUid: 789 })
+  expect(JSON.stringify(created)).not.toContain('amountText')
+  f.watchers[0].status({ roomId: 456, state: 'connected' }); await settle()
+  expect(f.latest()[0].watch).toBe('connected')
+  f.set({ live: 1 })
+  f.watchers[0].status({ roomId: 456, state: 'connected', liveStatus: 1 }); await settle()
+  expect(f.latest()[0]).toMatchObject({ phase: 'checking', fireAt: f.now() + 5000 })
+  expect(f.watchers[0].stopped).toBe(true)
+  await f.advance(5000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: f.now() + 10_000 })
+  expect(f.payments).toHaveLength(0)
+  await f.advance(9_999); expect(f.payments).toHaveLength(0)
+  await f.advance(1)
+  expect(f.payments).toEqual([{ roomId: 456, tierId: 30, text: '开播快乐', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: true }])
+  expect(f.latest()[0]).toMatchObject({ phase: 'sent', orderId: 'o-1', message: '已派发' })
+  await f.advance(10 * HOUR)
+  expect(f.payments).toHaveLength(1)
+  expect(f.timers.size).toBe(0)
+})
+
+test('a start that the recheck does not confirm goes back to waiting; polling is the fallback and backs off on errors', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest())
+  f.service.observe(456, 1) // e.g. a stale reminder snapshot; the room itself still reads offline
+  await f.advance(5000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'waiting', message: '复核时未在直播，继续等待' })
+  expect(f.watchers).toHaveLength(2)
+  expect(f.watchers[1].stopped).toBe(false)
+  const reads = f.roomReads.length
+  f.set({ roomError: new Error('412') })
+  await f.advance(15_000); await f.advance(30_000); await f.advance(60_000)
+  const gaps = f.roomReads.slice(reads).map((at, i, all) => i ? at - all[i - 1] : 0).slice(1)
+  expect(gaps).toEqual([30_000, 60_000])
+  f.set({ roomError: undefined, live: 1 })
+  await f.advance(120_000)
+  expect(f.latest()[0].phase).toBe('checking')
+  await f.advance(5000 + 10_000)
+  expect(f.payments).toHaveLength(1)
+})
+
+test('cancelling stops everything; an order being submitted cannot be cancelled or reset away', async () => {
+  const f = fixture()
+  const { id } = await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  expect(f.latest()[0].phase).toBe('countdown')
+  f.service.cancel(id)
+  await f.advance(HOUR)
+  expect(f.payments).toHaveLength(0)
+  expect(f.latest()[0]).toMatchObject({ phase: 'cancelled', message: '已手动取消，未发送' })
+  expect(() => f.service.cancel(id)).toThrow('已结束')
+
+  let release!: (receipt: RevenueReceipt) => void
+  f.paying(() => new Promise(resolve => { release = resolve }))
+  f.set({ live: 0 })
+  const second = await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(15_000)
+  expect(f.service.list()[0].phase).toBe('sending')
+  expect(() => f.service.cancel(second.id)).toThrow('正在提交')
+  f.service.reset()
+  expect(f.service.list()[0].phase).toBe('sending')
+  release({ state: 'unknown', message: '结果待核实', orderId: 'o-2' })
+  await settle()
+  expect(f.service.list()[0]).toMatchObject({ phase: 'unknown', orderId: 'o-2' })
+  expect(f.payments).toHaveLength(1) // only the second reservation; the cancelled one never paid
+})
+
+test('timed reservations: on time they pay, missed timers expire, offline rooms fail when live is required', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest({ trigger: { kind: 'time', at: f.now() + HOUR, requireLive: false } }))
+  await f.advance(HOUR)
+  expect(f.latest()[0].phase).toBe('countdown')
+  await f.advance(10_000)
+  expect(f.payments).toHaveLength(1)
+
+  const late = fixture()
+  await late.service.create(liveRequest({ trigger: { kind: 'time', at: late.now() + HOUR, requireLive: false } }))
+  late.jump(HOUR + 6 * 60_000) // the machine slept past the time; the timer only fires now
+  await late.advance(0)
+  expect(late.latest()[0]).toMatchObject({ phase: 'expired' })
+  expect(late.latest()[0].message).toContain('错过')
+  expect(late.payments).toHaveLength(0)
+
+  const offline = fixture()
+  await offline.service.create(liveRequest({ trigger: { kind: 'time', at: offline.now() + HOUR, requireLive: true } }))
+  await offline.advance(HOUR + 10_000)
+  expect(offline.latest()[0]).toMatchObject({ phase: 'failed', message: '预定时间主播未在直播，未发送' })
+  expect(offline.payments).toHaveLength(0)
+})
+
+test('login changes, failed payments and expiry never pay or retry', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  f.set({ uid: 999 })
+  await f.advance(10_000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '登录账号已变化，未发送' })
+  expect(f.payments).toHaveLength(0)
+
+  const failing = fixture()
+  failing.paying(async () => { throw new Error('余额不足') })
+  await failing.service.create(liveRequest())
+  failing.set({ live: 1 }); failing.service.observe(456, 1); await failing.advance(15_000)
+  expect(failing.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：余额不足' })
+  await failing.advance(10 * HOUR)
+  expect(failing.payments).toHaveLength(1)
+
+  const expiring = fixture()
+  await expiring.service.create(liveRequest())
+  await expiring.advance(6 * HOUR)
+  expect(expiring.latest()[0]).toMatchObject({ phase: 'expired', message: '有效期内未检测到开播，未发送' })
+  expect(expiring.watchers[0].stopped).toBe(true)
+  expect(expiring.timers.size).toBe(0)
+
+  const reset = fixture()
+  await reset.service.create(liveRequest())
+  reset.service.reset('界面已刷新，预约已取消')
+  expect(reset.latest()[0]).toMatchObject({ phase: 'cancelled', message: '界面已刷新，预约已取消' })
+  expect(reset.timers.size).toBe(0)
+  expect(reset.service.dismiss(reset.latest()[0].id)).toEqual([])
+})
+
+test('live-only reservations recheck after the countdown and refuse offline or replay rooms', async () => {
+  for (const kind of ['live', 'time'] as const) {
+    for (const live of [0, 2]) {
+      const f = fixture()
+      if (kind === 'time') {
+        f.set({ live: 1 })
+        await f.service.create(liveRequest({ trigger: { kind, at: f.now() + 60000, requireLive: true } }))
+        await f.advance(60000)
+      } else {
+        await f.service.create(liveRequest())
+        f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+      }
+      expect(f.latest()[0].phase).toBe('countdown')
+      f.set({ live }); await f.advance(10000)
+      expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：付款前主播未在直播' })
+      expect(f.payments).toHaveLength(0)
+      expect(f.timers.size).toBe(0)
+    }
+  }
+})
+
+test('a failed last live-status read prevents payment without retry', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  f.set({ roomError: Error('最后一次状态查询失败') }); await f.advance(10000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：最后一次状态查询失败' })
+  await f.advance(3600_000)
+  expect(f.payments).toHaveLength(0)
+})
+
+test('suspension during a visible countdown expires both live and timed reservations', async () => {
+  for (const kind of ['live', 'time'] as const) {
+    const f = fixture()
+    if (kind === 'time') {
+      await f.service.create(liveRequest({ trigger: { kind, at: f.now() + 60000, requireLive: false } }))
+      await f.advance(60000)
+    } else {
+      await f.service.create(liveRequest())
+      f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+    }
+    expect(f.latest()[0].phase).toBe('countdown')
+    f.jump(6 * 60000); await f.advance(0)
+    expect(f.latest()[0].phase).toBe('expired')
+    expect(f.payments).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('cancelling during the last status read prevents a late response from submitting', async () => {
+  const f = fixture(), task = await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  let release!: () => void
+  f.holdRoom(new Promise<void>(resolve => { release = resolve }))
+  await f.advance(10000)
+  expect(f.latest()[0].phase).toBe('checking')
+  f.service.cancel(task.id); release(); await settle()
+  expect(f.latest()[0].phase).toBe('cancelled')
+  expect(f.payments).toHaveLength(0)
+  expect(f.timers.size).toBe(0)
+})
+
+test('cancellation, reset and suspension while preparing are guarded again at the POST boundary', async () => {
+  for (const action of ['cancel', 'reset', 'suspend'] as const) {
+    const f = fixture(), task = await f.service.create(liveRequest())
+    f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+    let release!: () => void
+    f.preparing(new Promise<void>(resolve => { release = resolve }))
+    await f.advance(10000)
+    expect(f.latest()[0].phase).toBe('checking')
+    if (action === 'cancel') f.service.cancel(task.id)
+    else if (action === 'reset') f.service.reset()
+    else f.jump(6 * 60000)
+    release(); await settle()
+    expect(f.latest()[0].phase).toBe(action === 'suspend' ? 'expired' : 'cancelled')
+    expect(f.payments).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('expiry while an order is in flight preserves every real receipt instead of reporting not sent', async () => {
+  for (const [state, phase] of [['accepted', 'sent'], ['pending', 'pending'], ['unknown', 'unknown'], ['failed', 'failed']] as const) {
+    const f = fixture()
+    let release!: (receipt: RevenueReceipt) => void
+    f.paying(() => new Promise(resolve => { release = resolve }))
+    const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
+    f.jump(task.expiresAt - f.now() - 11000)
+    f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0)
+    expect(f.latest()[0].phase).toBe('countdown')
+    await f.advance(10000)
+    expect(f.payments).toHaveLength(1)
+    expect(f.latest()[0].phase).toBe('sending')
+    await f.advance(1000)
+    expect(f.latest()[0].phase).toBe('sending')
+    release({ state, message: '实际订单结果', orderId: 'last-second-order' }); await settle()
+    expect(f.latest()[0]).toMatchObject({ phase, message: '实际订单结果', orderId: 'last-second-order' })
+    await f.advance(3600_000)
+    expect(f.payments).toHaveLength(1)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('expiry during preparation cancels the reservation before any POST', async () => {
+  const f = fixture()
+  let release!: () => void
+  f.preparing(new Promise<void>(resolve => { release = resolve }))
+  const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
+  f.jump(task.expiresAt - f.now() - 11000)
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0); await f.advance(10000)
+  expect(f.latest()[0].phase).toBe('checking')
+  await f.advance(1000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'expired', message: '预约已超过有效期，未发送' })
+  release(); await settle()
+  expect(f.payments).toHaveLength(0)
+  expect(f.latest()[0].phase).toBe('expired')
+})
+
+test('a slow pre-countdown HTTP read cannot extend the original timed deadline', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest({ trigger: { kind: 'time', at: f.now() + 60000, requireLive: false } }))
+  let release!: () => void
+  f.holdRoom(new Promise<void>(resolve => { release = resolve }))
+  await f.advance(60000)
+  expect(f.latest()[0].phase).toBe('checking')
+  f.jump(6 * 60000); release(); await settle()
+  expect(f.latest()[0].phase).toBe('expired')
+  expect(f.payments).toHaveLength(0)
+  expect(f.timers.size).toBe(0)
+})

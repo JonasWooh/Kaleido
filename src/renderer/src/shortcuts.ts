@@ -5,11 +5,13 @@ export const SHORTCUTS: [keys: string, action: string][] = [
   ['Ctrl+L', '定位到「添加直播间」输入框'],
   ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框'],
   ['Alt+R', '重新连接当前直播间'],
+  ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
+  ['Ctrl+Alt+L', '锁定／解锁置顶弹幕窗（全局，置顶弹幕窗打开时有效）'],
   ['Esc', '关闭面板、对话框或表情框'],
 ]
 
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
-export function useShortcuts(actions: { focusJoin: () => void; closeTop: () => boolean }): void {
+export function useShortcuts(actions: { focusJoin: () => void; closeTop: () => boolean; switchLayout: (index: number) => void }): void {
   const latest = useRef(actions)
   latest.current = actions
   useEffect(() => {
@@ -20,6 +22,12 @@ export function useShortcuts(actions: { focusJoin: () => void; closeTop: () => b
       if (plainCtrl && event.code === 'KeyL') {
         event.preventDefault()
         latest.current.focusJoin()
+        return
+      }
+      const layoutDigit = event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey ? /^Digit([1-9])$/.exec(event.code) : null
+      if (layoutDigit) {
+        event.preventDefault()
+        latest.current.switchLayout(Number(layoutDigit[1]) - 1)
         return
       }
       const digit = plainAlt ? /^Digit([1-9])$/.exec(event.code) : null

@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
 import { integer, parseReceipt, type RevenueGateway } from './revenue-api'
 import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
+import { superChatBlockedReason } from '../../shared/superChatEligibility'
+import type { LedgerOrigin } from '../../shared/ledger'
+import type { PaymentRecorder } from '../ledger'
 
 interface Session { uid: number; csrf: string }
 interface Prepared {
@@ -22,6 +25,8 @@ export class RevenueService {
     private readonly api: RevenueGateway,
     private readonly session: () => Promise<Session>,
     private readonly now: () => number = Date.now,
+    /** Local ledger; it records, it never decides whether a payment goes ahead. */
+    private readonly recorder?: PaymentRecorder,
   ) {}
 
   reset(): void { this.generation++; this.quotes.clear() }
@@ -66,7 +71,8 @@ export class RevenueService {
 
   cancel(id: string): void { this.quotes.delete(id) }
 
-  async confirm(id: string, amountText = ''): Promise<RevenueReceipt> {
+  async confirm(id: string, amountText = '', beforeSubmit?: (quote: Readonly<RevenueQuote>) => void,
+    origin: LedgerOrigin = 'manual'): Promise<RevenueReceipt> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请勿重复点击')
     const prepared = this.quotes.get(id)
     if (!prepared) throw new Error('确认已失效或已使用，请重新核对赠送信息')
@@ -91,33 +97,54 @@ export class RevenueService {
       }
       if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
       let submitted = false
+      let entry: string | undefined
       let receipt: RevenueReceipt
       try {
         // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
         receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
           if (generation !== this.generation || prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          beforeSubmit?.(fresh.quote)
+          // Written before the request leaves, so a crash during it still leaves a record to check.
+          entry = this.recorder?.begin(fresh.quote, origin)
           submitted = true
         }))
       } catch (err) {
         if (!submitted) throw err
         receipt = { state: 'unknown', message: '赠送请求已发出，但结果无法确认。请先到 B 站查看余额和订单记录，勿重复赠送或付款' }
       }
+      if (entry) this.recorder!.settle(entry, receipt)
       if (receipt.state === 'accepted' || receipt.state === 'pending') this.spentGold += fresh.quote.totalGold
       else if (receipt.state === 'unknown') this.unsettledGold += fresh.quote.totalGold
       receipt.sessionSpentGold = this.spentGold
       receipt.unsettledGold = this.unsettledGold
-      // Refresh only reads. Failure here must never turn a successful payment into a retryable failure.
-      try {
-        if (generation === this.generation) {
-          receipt.wallet = await this.api.wallet(fresh.quote.room)
-          if (prepared.request.source === 'bag') {
-            const bagId = prepared.request.bagId
-            const bags = await this.api.bag(fresh.quote.room)
-            const remaining = bags.find((g) => g.bagId === bagId)
-            receipt.bagRemaining = remaining?.availableQuantity ?? remaining?.maxQuantity ?? 0
+      const ledger = this.recorder?.month(session.uid)
+      if (ledger) receipt.ledger = ledger
+      // Independent readbacks run together; neither may change the payment result or retry the POST.
+      await Promise.all([
+        (async () => {
+          try {
+            if (generation === this.generation) {
+              receipt.wallet = await this.api.wallet(fresh.quote.room)
+              if (entry) this.recorder!.balance(entry, receipt.wallet.gold)
+              if (prepared.request.source === 'bag') {
+                const bagId = prepared.request.bagId
+                const bags = await this.api.bag(fresh.quote.room)
+                const remaining = bags.find((g) => g.bagId === bagId)
+                receipt.bagRemaining = remaining?.availableQuantity ?? remaining?.maxQuantity ?? 0
+              }
+            }
+          } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
+        })(),
+        (async () => {
+          if (prepared.request.source !== 'superchat' || generation !== this.generation) return
+          try {
+            const tiers = await this.api.tiers(fresh.quote.room)
+            if (generation === this.generation) receipt.superChatTiers = tiers
+          } catch {
+            receipt.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准'
           }
-        }
-      } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
+        })(),
+      ])
       return receipt
     } finally { this.busy = false }
   }
@@ -140,12 +167,16 @@ export class RevenueService {
     const { room, wallet } = catalog
     let totalGold: number, unitGold: number, description: string, quantity: number, path: string
     let bagRemaining: number | undefined
+    let bagValueGold: number | undefined
     const notices: string[] = []
     const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
     let form: Record<string, string | number>
     if (request.source === 'superchat') {
       const tier = catalog.tiers.find((t) => t.id === request.tierId)
       if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
+      const blocked = superChatBlockedReason(tier)
+      if (blocked) throw new Error(blocked)
+      if (tier.eligibility?.description) notices.push(`B 站档位说明：${tier.eligibility.description}`)
       if (request.text.length > tier.maxLength) throw new Error(`SC 内容过长（${request.text.length}/${tier.maxLength}）`)
       totalGold = integer(tier.price * 1000, 'SC 总价', 1)
       unitGold = totalGold
@@ -165,6 +196,8 @@ export class RevenueService {
       totalGold = request.source === 'bag' ? 0 : integer(gift.unitGold * request.quantity, '礼物总价', 1)
       unitGold = gift.unitGold
       bagRemaining = gift.availableQuantity ?? gift.maxQuantity
+      // Silver bag gifts have no battery value; only gold ones are shown as consumed value in the ledger.
+      if (request.source === 'bag' && gift.coinType === 'gold' && gift.sendPrice) bagValueGold = gift.sendPrice * request.quantity
       description = gift.name
       quantity = request.quantity
       path = request.source === 'bag' ? '/xlive/revenue/v2/gift/sendBagMultiUser' : '/xlive/revenue/v2/gift/sendGoldMultiUser'
@@ -175,7 +208,9 @@ export class RevenueService {
         live_statistics: JSON.stringify({ pc_client: 'pcWeb', jumpfrom: '-99998', room_category: '-99998' }) }
     }
     if (wallet.gold < totalGold) throw new Error('电池余额不足，请先在 B 站充值后刷新')
+    const ledger = this.recorder?.month(session.uid)
     return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
+      ...(bagValueGold ? { bagValueGold } : {}), ...(ledger ? { ledger } : {}),
       uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
       requiresAmountInput: totalGold >= HIGH_VALUE_GOLD, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
       text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }

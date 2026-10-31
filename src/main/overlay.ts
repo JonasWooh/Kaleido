@@ -1,0 +1,177 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import type { BrowserWindow, Rectangle } from 'electron'
+import {
+  normalizeOverlayPreferences, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, validOverlayPatch,
+} from '../shared/overlay'
+import { IPC } from '../shared/ipc'
+import type { ChatEvent, RoomEventBatch } from '../shared/types'
+
+/** How much of a saved window must still be on some display, otherwise it is placed again. */
+const MIN_VISIBLE = 80
+
+/**
+ * Keeps the saved position when it is still on a display (monitors change); otherwise bottom-right of the primary one.
+ * Shared by the overlay and the picture window, which pass their own default and minimum sizes.
+ */
+export function fitBounds(saved: Partial<Rectangle> | undefined, workAreas: Rectangle[], primary: Rectangle,
+  size: { width: number; height: number } = { width: 380, height: 460 }, min: { width: number; height: number } = OVERLAY_MIN_SIZE): Rectangle {
+  const valid = saved && [saved.x, saved.y, saved.width, saved.height].every((n) => Number.isSafeInteger(n))
+  if (valid) {
+    const b = { x: saved.x!, y: saved.y!, width: Math.max(min.width, saved.width!), height: Math.max(min.height, saved.height!) }
+    const visible = workAreas.some((a) =>
+      Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= MIN_VISIBLE &&
+      Math.min(b.y + b.height, a.y + a.height) - Math.max(b.y, a.y) >= MIN_VISIBLE)
+    if (visible) return b
+  }
+  const width = Math.min(size.width, primary.width), height = Math.min(size.height, primary.height)
+  return { x: primary.x + primary.width - width - 24, y: primary.y + primary.height - height - 24, width, height }
+}
+
+/** Only what the overlay shows; everything else stays in the main window. */
+export function overlayEvents(events: readonly ChatEvent[], prefs: OverlayPreferences): ChatEvent[] {
+  return events.filter((e) => e.kind === 'danmaku' ? prefs.showDanmaku
+    : e.kind === 'superchat' ? prefs.showSuperChat
+    : e.kind === 'gift' ? prefs.showGift && e.coinType === 'gold'
+    : e.kind === 'guard' ? prefs.showGift
+    : false)
+}
+
+interface Deps {
+  /** Settings file (position, size, style); the room itself is not remembered. */
+  file: string
+  createWindow: (bounds: Rectangle) => BrowserWindow
+  displays: () => { workAreas: Rectangle[]; primary: Rectangle }
+  shortcuts: { register: (accelerator: string, run: () => void) => boolean; unregister: (accelerator: string) => void }
+  publish: (state: OverlayState) => void
+}
+
+export class OverlayService {
+  private win?: BrowserWindow
+  private roomId?: number
+  private roomName?: string
+  private locked = false
+  private shortcutRegistered = false
+  private prefs: OverlayPreferences = normalizeOverlayPreferences(undefined)
+  private bounds?: Partial<Rectangle>
+  private saveTimer?: ReturnType<typeof setTimeout>
+
+  constructor(private readonly deps: Deps) {}
+
+  async load(): Promise<void> {
+    try {
+      const stored = JSON.parse(await readFile(this.deps.file, 'utf8')) as { preferences?: unknown; bounds?: Partial<Rectangle> }
+      this.prefs = normalizeOverlayPreferences(stored.preferences)
+      this.bounds = stored.bounds
+    } catch { /* first run or unreadable: defaults */ }
+  }
+
+  state(): OverlayState {
+    return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, locked: this.locked,
+      preferences: { ...this.prefs }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
+  }
+
+  /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
+  open(roomId: number, roomName: string): OverlayState {
+    this.roomId = roomId
+    this.roomName = roomName
+    if (!this.win) {
+      const { workAreas, primary } = this.deps.displays()
+      const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary))
+      this.win = win
+      this.locked = false
+      const remember = (): void => {
+        if (win.isDestroyed()) return
+        this.bounds = win.getBounds()
+        clearTimeout(this.saveTimer)
+        this.saveTimer = setTimeout(() => void this.save(), 500)
+      }
+      win.on('moved', remember)
+      win.on('resized', remember)
+      win.on('closed', () => {
+        if (this.win !== win) return
+        this.win = undefined
+        this.roomId = undefined
+        this.roomName = undefined
+        this.unregister()
+        this.publish()
+      })
+      this.shortcutRegistered = this.deps.shortcuts.register(OVERLAY_SHORTCUT, () => { if (this.win) this.setLocked(!this.locked) })
+    } else {
+      this.win.webContents.send(IPC.overlayReset)
+    }
+    this.publish()
+    return this.state()
+  }
+
+  close(): OverlayState {
+    if (this.win && !this.win.isDestroyed()) this.win.close()
+    return this.state()
+  }
+
+  setLocked(locked: unknown): OverlayState {
+    if (typeof locked !== 'boolean') throw new Error('无效的锁定状态')
+    if (!this.win) throw new Error('置顶弹幕窗没有打开')
+    this.locked = locked
+    // `forward` keeps hover working for the page, but clicks reach the window underneath.
+    this.win.setIgnoreMouseEvents(locked, { forward: true })
+    this.win.setFocusable(!locked)
+    if (locked) this.win.blur()
+    this.publish()
+    return this.state()
+  }
+
+  update(patch: unknown): OverlayState {
+    if (!validOverlayPatch(patch)) throw new Error('无效的置顶弹幕窗设置')
+    this.prefs = normalizeOverlayPreferences({ ...this.prefs, ...patch })
+    void this.save()
+    this.publish()
+    return this.state()
+  }
+
+  /** From the page's own resize grip (a transparent window has no usable system frame). */
+  resize(width: unknown, height: unknown): void {
+    if (!this.win || this.locked || !Number.isFinite(width) || !Number.isFinite(height)) return
+    const b = this.win.getBounds()
+    this.win.setBounds({ ...b, width: Math.max(OVERLAY_MIN_SIZE.width, Math.min(4000, Math.round(width as number))),
+      height: Math.max(OVERLAY_MIN_SIZE.height, Math.min(4000, Math.round(height as number))) })
+  }
+
+  forward(batches: readonly RoomEventBatch[]): void {
+    if (!this.win || this.win.isDestroyed() || this.roomId === undefined) return
+    const events = overlayEvents(batches.filter((b) => b.roomId === this.roomId).flatMap((b) => b.events), this.prefs)
+    if (events.length) this.win.webContents.send(IPC.overlayEvents, events)
+  }
+
+  /** The column closed in the main window: the overlay has nothing left to show. */
+  roomClosed(roomId: number): void {
+    if (roomId === this.roomId) this.close()
+  }
+
+  dispose(): void {
+    clearTimeout(this.saveTimer)
+    void this.save()
+    this.unregister()
+    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    this.win = undefined
+  }
+
+  private unregister(): void {
+    if (this.shortcutRegistered) this.deps.shortcuts.unregister(OVERLAY_SHORTCUT)
+    this.shortcutRegistered = false
+  }
+
+  /** Both windows follow the same state: the main window for its buttons, the overlay for its look. */
+  private publish(): void {
+    const state = this.state()
+    this.deps.publish(state)
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.overlayChanged, state)
+  }
+
+  private async save(): Promise<void> {
+    try {
+      await mkdir(dirname(this.deps.file), { recursive: true })
+      await writeFile(this.deps.file, JSON.stringify({ preferences: this.prefs, bounds: this.bounds }, null, 2), 'utf8')
+    } catch (error) { console.warn('[overlay] settings not saved', error) }
+  }
+}

@@ -2,6 +2,10 @@ import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from 
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
+import type { ScReservation, ScReservationRequest } from './scReservation'
+import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerVerdict } from './ledger'
+import type { PopoutState, StreamInfo } from './player'
+import type { OverlayPreferences, OverlayState } from './overlay'
 
 export interface UserInfo {
   uid: number
@@ -285,6 +289,12 @@ export interface SuperChatTier {
   level?: number
   maxLength: number
   seconds: number
+  eligibility?: {
+    status: 'available' | 'unavailable' | 'unknown'
+    reason?: string
+    badge?: string
+    description?: string
+  }
 }
 
 export interface RevenueCatalog {
@@ -319,6 +329,16 @@ export interface RevenueQuote {
   text?: string
   /** Gift warnings/notices to show on the confirmation page. */
   notices?: string[]
+  /** Original gold value of the bag gifts used (gold bag gifts only); nothing is charged for it. */
+  bagValueGold?: number
+  /** This account's paid total this month in the local ledger; absent when the ledger is off. */
+  ledger?: RevenueLedgerInfo
+}
+
+export interface RevenueLedgerInfo {
+  spentGold: number
+  /** 0 when no reminder is set. */
+  reminderGold: number
 }
 
 export interface RevenueReceipt {
@@ -330,6 +350,11 @@ export interface RevenueReceipt {
   refreshWarning?: string
   sessionSpentGold?: number
   unsettledGold?: number
+  /** Refreshed after SC submission without changing the payment result. */
+  superChatTiers?: SuperChatTier[]
+  superChatEligibilityError?: string
+  /** Month total after this payment, from the local ledger. */
+  ledger?: RevenueLedgerInfo
 }
 
 export interface BubbleImage {
@@ -409,5 +434,50 @@ export interface BiliApi {
     prepare(request: RevenueRequest): Promise<RevenueQuote>
     confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
+  }
+  scReservations: {
+    list(): Promise<ScReservation[]>
+    create(request: ScReservationRequest): Promise<ScReservation>
+    cancel(id: string): Promise<ScReservation[]>
+    dismiss(id: string): Promise<ScReservation[]>
+    onChanged(listener: (list: ScReservation[]) => void): () => void
+  }
+  ledger: {
+    get(): Promise<LedgerSnapshot>
+    preferences(patch: Partial<LedgerPreferences>): Promise<LedgerSnapshot>
+    /** `verdict` undefined keeps it, null removes it; `note` undefined keeps it. */
+    mark(id: string, verdict?: LedgerVerdict | null, note?: string): Promise<LedgerSnapshot>
+    clear(): Promise<LedgerSnapshot>
+    /** Asks where to save; resolves with the saved path, or null if cancelled. */
+    exportCsv(filter: LedgerFilter): Promise<string | null>
+    onChanged(listener: (snapshot: LedgerSnapshot) => void): () => void
+    /** A failed ledger write; payments are never affected by it. */
+    onError(listener: (message: string) => void): () => void
+  }
+  player: {
+    /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
+    info(roomId: number, qn: number): Promise<StreamInfo>
+  }
+  popout: {
+    state(): Promise<PopoutState>
+    /** Plays an open room in the always-on-top picture window (or switches it to that room). */
+    open(roomId: number): Promise<PopoutState>
+    close(): Promise<PopoutState>
+    onChanged(listener: (state: PopoutState) => void): () => void
+  }
+  overlay: {
+    state(): Promise<OverlayState>
+    /** Opens the always-on-top danmaku window for an open room (or switches it to that room). */
+    open(roomId: number): Promise<OverlayState>
+    close(): Promise<OverlayState>
+    setLocked(locked: boolean): Promise<OverlayState>
+    update(patch: Partial<OverlayPreferences>): Promise<OverlayState>
+    /** Only from the overlay window's own resize grip. */
+    resize(width: number, height: number): Promise<void>
+    onChanged(listener: (state: OverlayState) => void): () => void
+    /** In the overlay window: already filtered messages of its room. */
+    onEvents(listener: (events: ChatEvent[]) => void): () => void
+    /** In the overlay window: it switched to another room. */
+    onReset(listener: () => void): () => void
   }
 }

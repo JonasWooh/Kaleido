@@ -1,7 +1,8 @@
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type { AppSettings, HistoryQuery, IpcResult, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, shell } from 'electron'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
@@ -10,14 +11,29 @@ import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
-import { initHttp } from './bili/http'
+import { initHttp, USER_AGENT } from './bili/http'
 import { parseRoomInput, resolveRoom } from './bili/room'
 import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
-import { RoomManager } from './rooms'
+import { RoomConnection, RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
 import { AutoSendService } from './auto-send'
+import { ScReservationService } from './sc-reservations'
+import { LedgerService } from './ledger'
+import { SqliteLedgerDb } from './ledger-db'
+import { dayKey, filterLedger, ledgerCsv, normalizeLedgerFilter } from '@shared/ledger'
+import { STREAM_SCHEME } from '@shared/player'
+import { getPlayInfo } from './bili/stream'
+import { StreamProxy } from './stream-proxy'
+import { OverlayService } from './overlay'
+import { createOverlayWindow, createPopoutWindow } from './overlay-window'
+import { PopoutService } from './popout'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
+import type { ScReservationRequest } from '@shared/scReservation'
+
+// Must run before `ready`: lets the renderer fetch/stream the proxied live video like an ordinary https resource.
+protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
+  privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 
 let mainWindow: BrowserWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
@@ -46,13 +62,19 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  loadRenderer(win)
   return win
 }
+
+/** The overlay is the same renderer bundle; `#overlay` makes main.tsx render the overlay page instead of the app. */
+function loadRenderer(win: BrowserWindow, hash?: string): void {
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}${hash ? `#${hash}` : ''}`)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
+  }
+}
+
 
 function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R> | R): void {
   ipcMain.handle(channel, async (_event, ...args): Promise<IpcResult<R>> => {
@@ -86,15 +108,48 @@ app.whenReady().then(() => {
     liveMonitor.configure(settings.get().liveReminders)
   })
   initHttp(jar)
+  const streams = new StreamProxy({ playInfo: getPlayInfo, fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  protocol.handle(STREAM_SCHEME, async (request) => { await sessionReady; return streams.handle(request) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar)
   const assets = new StyleAssetsService()
+  let ledgerErrorAt = 0
+  const ledger = new LedgerService({
+    db: new SqliteLedgerDb(join(app.getPath('userData'), 'ledger.sqlite')),
+    publish: (snapshot) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ledgerChanged, snapshot) },
+    onError: (error) => {
+      console.error('[ledger]', error)
+      if (Date.now() - ledgerErrorAt < 10_000 || !mainWindow || mainWindow.isDestroyed()) return
+      ledgerErrorAt = Date.now()
+      mainWindow.webContents.send(IPC.ledgerError, '消费账本写入失败，付款本身不受影响；请检查磁盘空间或权限，并以 B 站记录为准')
+    },
+  })
   const revenue = new RevenueService(revenueGateway, async () => {
     const status = await auth.status()
     const csrf = jar.get('bili_jct')
     if (!status.loggedIn || !csrf) throw new Error('请先登录后再赠送礼物或发送 SC')
     return { uid: status.user.uid, csrf }
+  }, Date.now, ledger)
+
+  const overlay = new OverlayService({
+    file: join(app.getPath('userData'), 'overlay.json'),
+    createWindow: (bounds) => createOverlayWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => loadRenderer(win, 'overlay') }),
+    displays: () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea }),
+    shortcuts: {
+      // Another app may own the accelerator; the overlay still works through its own buttons.
+      register: (accelerator, run) => { try { return globalShortcut.register(accelerator, run) } catch { return false } },
+      unregister: (accelerator) => globalShortcut.unregister(accelerator),
+    },
+    publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.overlayChanged, state) },
   })
+  void overlay.load()
+  const popout = new PopoutService({
+    file: join(app.getPath('userData'), 'popout.json'),
+    createWindow: (bounds) => createPopoutWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => loadRenderer(win, 'popout') }),
+    displays: () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea }),
+    publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.popoutChanged, state) },
+  })
+  void popout.load()
 
   const send = (channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
@@ -107,8 +162,14 @@ app.whenReady().then(() => {
         archive.enqueue(batches)
       }
       send(IPC.roomEvents, batches)
+      overlay.forward(batches)
     },
-    (status) => { liveMonitor.status(status); send(IPC.roomStatus, status) },
+    (status) => {
+      liveMonitor.status(status)
+      reservations.observe(status.roomId, status.liveStatus)
+      popout.observe(status.roomId, status.liveStatus, status.title)
+      send(IPC.roomStatus, status)
+    },
   )
 
   const community = new CommunityService({ uid: () => auth.uid, csrf: () => jar.get('bili_jct'),
@@ -124,11 +185,67 @@ app.whenReady().then(() => {
   handle(IPC.autoSendStart, (request: AutoSendRequest) => autoSend.start(request))
   handle(IPC.autoSendControl, (roomId: number, action: AutoSendAction) => autoSend.control(roomId, action))
   const notifications = new Set<Notification>()
+  const showNotification = (title: string, body: string, onClick?: () => void): void => {
+    try {
+      const notification = new Notification({ title, body, silent: true, timeoutType: 'default' })
+      notifications.add(notification)
+      notification.on('click', () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show(); mainWindow.focus()
+        onClick?.()
+      })
+      const release = () => notifications.delete(notification)
+      notification.once('close', release); notification.once('failed', release)
+      notification.show()
+    } catch (error) { console.warn('[notification] unavailable', error) }
+  }
+  const countdownNotified = new Set<string>()
+  const reservations = new ScReservationService({
+    uid: () => auth.uid,
+    catalog: (roomId) => revenue.catalog(roomId, 'superchat'),
+    roomInfo: (roomId) => community.roomInfo(String(roomId), true),
+    watch: (info, onStatus) => {
+      // A column-less connection: only its status (live start, connection state) is used, never its messages.
+      const connection: RoomConnection = new RoomConnection({ ...info }, { auth, jar, emit: () => {}, interact: () => {},
+        status: (status) => { connection.state = status.state; onStatus(status) } })
+      connection.start()
+      return () => connection.stop()
+    },
+    pay: async (payment, beforeSubmit) => {
+      const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
+      if (quote.uid !== payment.uid || quote.room.anchorUid !== payment.anchorUid || quote.totalGold !== payment.totalGold) {
+        revenue.cancel(quote.id)
+        throw new Error('账号、主播或金额与预约时不一致')
+      }
+      return revenue.confirm(quote.id, payment.amountText, (fresh) => {
+        if (payment.requireLive && fresh.room.liveStatus !== 1) throw new Error('付款前主播未在直播')
+        beforeSubmit()
+      }, 'reservation')
+    },
+    publish: (list) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)
+      // The countdown is the last chance to cancel; surface it even when the app is in the background.
+      for (const item of list) {
+        if (item.phase !== 'countdown' || countdownNotified.has(item.id)) continue
+        countdownNotified.add(item.id)
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused() && Notification.isSupported()) {
+          showNotification('预约 SC 即将发送', `${item.anchorName} · ¥${item.price}，约 10 秒后付款；点击回到应用可取消`)
+        }
+      }
+    },
+  })
+  handle(IPC.scReservationList, () => reservations.list())
+  handle(IPC.scReservationCreate, (request: ScReservationRequest) => reservations.create(request))
+  handle(IPC.scReservationCancel, (id: string) => reservations.cancel(id))
+  handle(IPC.scReservationDismiss, (id: string) => reservations.dismiss(id))
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true),
     publish: (snapshots) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
+        reservations.observe(snapshot.roomId, snapshot.liveStatus)
+        popout.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
         if (!rooms.has(snapshot.roomId)) continue
         rooms.patchInfo(snapshot.roomId, { title: snapshot.title, liveStatus: snapshot.liveStatus,
           anchorName: snapshot.anchorName, anchorFace: snapshot.anchorFace })
@@ -140,20 +257,8 @@ app.whenReady().then(() => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.liveStarted, notice)
       if (!settings.get().liveReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
-      try {
-        const notification = new Notification({ title: `${notice.name} 开播了`, body: notice.title || `直播间 ${notice.roomId}`,
-          silent: true, timeoutType: 'default' })
-        notifications.add(notification)
-        notification.on('click', () => {
-          if (!mainWindow || mainWindow.isDestroyed()) return
-          if (mainWindow.isMinimized()) mainWindow.restore()
-          mainWindow.show(); mainWindow.focus()
-          mainWindow.webContents.send(IPC.liveOpen, notice.roomId)
-        })
-        const release = () => notifications.delete(notification)
-        notification.once('close', release); notification.once('failed', release)
-        notification.show()
-      } catch (error) { console.warn('[live] system notification unavailable', error) }
+      showNotification(`${notice.name} 开播了`, notice.title || `直播间 ${notice.roomId}`,
+        () => mainWindow?.webContents.send(IPC.liveOpen, notice.roomId))
     },
   })
   handle(IPC.liveWatch, (favorites: unknown) => liveMonitor.setFavorites(favorites))
@@ -195,7 +300,9 @@ app.whenReady().then(() => {
     const result = await auth.pollQr(key)
     // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
     if (result.state === 'success') {
+      streams.reset()
       autoSend.reset()
+      reservations.reset()
       revenue.reset()
       community.reset()
       sender.reset()
@@ -204,7 +311,9 @@ app.whenReady().then(() => {
     return result
   })
   handle(IPC.authLogout, async () => {
+    streams.reset()
     autoSend.reset()
+    reservations.reset()
     community.reset()
     revenue.reset()
     await auth.logout()
@@ -223,6 +332,9 @@ app.whenReady().then(() => {
   handle(IPC.roomLeave, async (roomId: number) => {
     autoSend.leave(roomId)
     revenue.leave(roomId)
+    streams.stop(roomId)
+    overlay.roomClosed(roomId)
+    popout.roomClosed(roomId)
     liveMonitor.close(roomId)
     rooms.leave(roomId)
     // The room is closed either way; a save failure is reported separately and its messages stay queued.
@@ -257,13 +369,49 @@ app.whenReady().then(() => {
     }
   })
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
+  handle(IPC.playerInfo, (roomId: unknown, qn: unknown) => streams.info(roomId, qn))
+  handle(IPC.popoutState, () => popout.state())
+  handle(IPC.popoutOpen, (roomId: unknown) => {
+    const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
+    if (!info) throw new Error('请先在主窗口打开这个直播间')
+    return popout.open({ roomId: info.roomId, title: info.anchorName || `直播间 ${info.roomId}`, subtitle: info.title, liveStatus: info.liveStatus })
+  })
+  handle(IPC.popoutClose, () => popout.close())
+  handle(IPC.overlayState, () => overlay.state())
+  handle(IPC.overlayOpen, (roomId: unknown) => {
+    const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
+    if (!info) throw new Error('请先在主窗口打开这个直播间')
+    return overlay.open(info.roomId, info.anchorName || `直播间 ${info.roomId}`)
+  })
+  handle(IPC.overlayClose, () => overlay.close())
+  handle(IPC.overlayLock, (locked: unknown) => overlay.setLocked(locked))
+  handle(IPC.overlayUpdate, (patch: unknown) => overlay.update(patch))
+  handle(IPC.overlayResize, (width: unknown, height: unknown) => overlay.resize(width, height))
+  handle(IPC.ledgerGet, () => ledger.snapshot())
+  handle(IPC.ledgerPreferences, (patch: unknown) => ledger.setPreferences(patch))
+  handle(IPC.ledgerMark, (id: unknown, verdict: unknown, note: unknown) => ledger.mark(id, verdict, note))
+  handle(IPC.ledgerClear, () => ledger.clear())
+  handle(IPC.ledgerExport, async (filter: unknown) => {
+    const entries = filterLedger(ledger.snapshot().entries, normalizeLedgerFilter(filter))
+    if (!entries.length) throw new Error('没有可导出的记录')
+    const options = { title: '导出消费账本', filters: [{ name: 'CSV', extensions: ['csv'] }],
+      defaultPath: join(app.getPath('documents'), `LaplaceChat-消费账本-${dayKey(Date.now())}.csv`) }
+    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return null
+    await writeFile(picked.filePath, ledgerCsv(entries), 'utf8')
+    return picked.filePath
+  })
 
   mainWindow = createWindow()
   // Reloads/crashes never leave a sender running without its visible controls.
-  mainWindow.webContents.on('did-navigate', () => autoSend.reset())
-  mainWindow.webContents.on('render-process-gone', () => autoSend.reset())
+  // Reservations too: their countdown (the last chance to cancel) must always be on screen.
+  mainWindow.webContents.on('did-navigate', () => { autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
+  mainWindow.webContents.on('render-process-gone', () => { autoSend.reset(); reservations.reset('界面异常退出，预约已取消') })
   mainWindow.on('closed', () => {
     mainWindow = null
+    // The overlay and picture window would otherwise keep the app alive with no main window.
+    overlay.dispose()
+    popout.dispose()
   })
 
   let quitting = false
@@ -274,6 +422,10 @@ app.whenReady().then(() => {
     if (closing) return
     closing = true
     autoSend.dispose()
+    reservations.dispose()
+    streams.dispose()
+    overlay.dispose()
+    popout.dispose()
     liveMonitor.dispose()
     for (const notification of notifications) notification.close()
     notifications.clear()
@@ -289,6 +441,8 @@ app.whenReady().then(() => {
       clearTimeout(timer)
       // An unresponsive worker must never keep the app alive.
       await archiveClient.terminate().catch(() => {})
+      // A payment still in flight stays `submitting` on disk and is shown as 待核实 next time.
+      ledger.close()
       quitting = true
       app.quit()
     })

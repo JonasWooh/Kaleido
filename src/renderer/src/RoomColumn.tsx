@@ -1,15 +1,17 @@
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
+import { AppWindow, ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, MonitorPlay, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { EntryHint } from './EntryHint'
+import { LivePlayer } from './LivePlayer'
 import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
-import { errorMessage } from './toasts'
+import { errorMessage, toast } from './toasts'
+import { useOverlayState } from './useOverlayState'
 import { prependHistory, type ReadingWindow } from './chatWindow'
 import { DanmakuInput } from './DanmakuInput'
 import { RevenueDialog } from './RevenueDialog'
@@ -44,6 +46,8 @@ interface Props {
   leaving: boolean
   /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
   selfUid: number
+  /** Name and avatar for the SC composer preview. */
+  selfProfile?: { uname: string; face?: string }
   preferences: DisplayPreferences
   onUserCard: (roomId: number, uid: number) => void
   onFilters: () => void
@@ -61,7 +65,7 @@ interface Props {
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
 }
 
-export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
+export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -88,6 +92,15 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
   const revenueOpens = useRef(0)
   const openRevenue = (source: RevenueSource): void => setRevenue({ source, id: ++revenueOpens.current })
   const [faceFailed, setFaceFailed] = useState(false)
+  // Not remembered across restarts: opening the picture is what starts pulling a stream.
+  const [showPlayer, setShowPlayer] = useState(false)
+  const overlay = useOverlayState()
+  const overlayHere = !!overlay?.open && overlay.roomId === info.roomId
+  // Off → open here; open here and locked → unlock (the only way back without the global shortcut); unlocked → close.
+  const toggleOverlay = (): void => {
+    const run = !overlayHere ? window.api.overlay.open(info.roomId) : overlay?.locked ? window.api.overlay.setLocked(false) : window.api.overlay.close()
+    run.catch((err) => toast(`置顶弹幕窗：${errorMessage(err)}`))
+  }
   const [reading, setReading] = useState<ReadingWindow | null>(null)
   const readingRef = useRef(reading)
   const eventsRef = useRef(events)
@@ -413,6 +426,15 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
             <div className="room-sub" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</div>
           </div>
           <div className="room-actions">
+            <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => setShowPlayer((v) => !v)}
+              title={showPlayer ? '收起直播画面（停止拉流）' : '显示直播画面'} aria-label={showPlayer ? '收起直播画面' : '显示直播画面'}>
+              <MonitorPlay size={16} />
+            </button>
+            <button type="button" className="icon-btn overlay-toggle" aria-pressed={overlayHere} onClick={toggleOverlay}
+              title={!overlayHere ? '在置顶弹幕窗中显示这个直播间' : overlay?.locked ? '解锁置顶弹幕窗（可以移动和调整）' : '关闭置顶弹幕窗'}
+              aria-label={!overlayHere ? '打开置顶弹幕窗' : overlay?.locked ? '解锁置顶弹幕窗' : '关闭置顶弹幕窗'}>
+              <AppWindow size={16} />
+            </button>
             <button type="button" className="icon-btn" onClick={() => void refresh()} disabled={refreshing}
               title="重新连接（Alt+R）" aria-label="刷新直播间连接">
               <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
@@ -440,6 +462,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
+      {showPlayer && !leaving && <LivePlayer roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title} />}
       <SuperChatBoard superChats={visibleSuperChats} />
       <details className="room-history">
         <summary><History size={13}/><span>本地记录</span><small>{historyMore?'有更早的记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
@@ -485,7 +508,7 @@ export function RoomColumn({ room, leaving, selfUid, preferences, onUserCard, on
           </button>
         </div>
       </footer>
-      {revenue && selfUid !== 0 && <RevenueDialog key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} initialSource={revenue.source} onClose={() => setRevenue(undefined)} />}
+      {revenue && selfUid !== 0 && <RevenueDialog key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} onClose={() => setRevenue(undefined)} />}
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
       aria-label="调整栏宽" title="拖动调整宽度，双击恢复默认"

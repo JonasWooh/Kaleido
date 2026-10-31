@@ -1,4 +1,5 @@
 import type { ChatEvent, SuperChatEvent } from '@shared/types'
+import type { CSSProperties } from 'react'
 
 export interface PinnedSuperChat {
   event: SuperChatEvent
@@ -19,8 +20,18 @@ const TIER_COLORS: [number, { header: string; body: string }][] = [
   [50, { header: '#DBFFFD', body: '#427D9E' }], [0, { header: '#EDF5FF', body: '#2A60B2' }],
 ]
 
+export function superChatTierColors(price: number): { header: string; body: string } {
+  return TIER_COLORS.find(([min]) => price >= min)![1]
+}
+
+/** CSS variables for previews (composer, confirmation, reservations), so they look like the SC that will be sent. */
+export function superChatTierStyle(price: number): CSSProperties {
+  const colors = superChatTierColors(price)
+  return { '--sc-head': colors.header, '--sc-body': colors.body } as CSSProperties
+}
+
 export function superChatColors(event: SuperChatEvent): { header: string; body: string } {
-  return event.colors ?? TIER_COLORS.find(([price]) => event.price >= price)![1]
+  return event.colors ?? superChatTierColors(event.price)
 }
 
 /** Share of the pinned duration still left, 0–1. */

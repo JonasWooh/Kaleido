@@ -147,6 +147,27 @@ export function useRooms() {
     if (info) dispatch({ type: 'refresh', info })
   }, [])
 
+  /**
+   * Switches to exactly `target` (a saved layout): closes rooms not in it, opens the missing ones in their slots and
+   * keeps rooms already open connected. Resolves with the rooms that failed to open.
+   */
+  const replace = useCallback(async (target: readonly { roomId: number; label: string }[]) => {
+    const ids = target.map((room) => room.roomId)
+    const open = openIds.current
+    saveOrder(ids)
+    for (const roomId of open) {
+      if (ids.includes(roomId)) continue
+      dispatch({ type: 'remove', roomId })
+      void window.api.rooms.leave(roomId).catch((err) => console.warn(`leave room ${roomId} failed`, err))
+    }
+    const missing = target.filter((room) => !open.includes(room.roomId))
+    const keys = missing.map((room) => `layout:${room.roomId}:${++joinSeq.current}`)
+    // Callers only switch when nothing is opening, so no placeholder for these rooms exists yet.
+    setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
+    const results = await Promise.allSettled(missing.map((room, i) => join(String(room.roomId), keys[i])))
+    return missing.filter((_, i) => results[i].status === 'rejected')
+  }, [join, saveOrder])
+
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
   const ordered = rooms.slice().sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
   const visibleOrder = useRef<number[]>([])
@@ -181,5 +202,5 @@ export function useRooms() {
     ...pending.filter((item) => item.roomId === undefined || !openIds.current.includes(item.roomId)).map((item) => ({ kind: 'pending' as const, pending: item })),
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
-  return { rooms: ordered, columns, join, leave, refresh, move }
+  return { rooms: ordered, columns, join, leave, refresh, move, replace }
 }

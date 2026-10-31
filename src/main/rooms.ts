@@ -20,7 +20,8 @@ interface Deps {
   status: (status: RoomStatus) => void
 }
 
-class RoomConnection {
+/** Also used on its own (without a column) to watch a reserved SC's room for live-start pushes. */
+export class RoomConnection {
   state: RoomStatus['state'] = 'connecting'
   private live: LiveWS | undefined
   private stopped = false

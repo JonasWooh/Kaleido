@@ -7,6 +7,7 @@ type Widths = Record<string, number>
 
 /** Whole pixels, so columns sharing a width line up exactly. */
 export const clampColumnWidth = (width: number): number => Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, width)))
+export const validColumnWidth = (width: number): boolean => width >= MIN_COLUMN_WIDTH && width <= MAX_COLUMN_WIDTH
 
 function readWidths(): Widths {
   try {
@@ -40,6 +41,18 @@ export function useColumnWidths(container: RefObject<HTMLElement | null>) {
       return next
     })
   }, [])
+  /** Applies a layout's widths: `roomIds` lose their current width unless `layout` has one for them. */
+  const assign = useCallback((roomIds: readonly number[], layout: Readonly<Widths>) => {
+    setWidths((current) => {
+      const next = { ...current }
+      for (const id of roomIds) {
+        const width = layout[id]
+        if (width === undefined) delete next[id]
+        else next[id] = clampColumnWidth(width)
+      }
+      return next
+    })
+  }, [])
   /**
    * Width for open columns without their own. Once any open column has a width (a drag records every column's), an
    * unsized one would otherwise take all the remaining space; it uses the average of the sized ones instead.
@@ -49,5 +62,5 @@ export function useColumnWidths(container: RefObject<HTMLElement | null>) {
     const sized = openIds.map((id) => widths[id]).filter((w): w is number => w !== undefined)
     return sized.length ? clampColumnWidth(Math.round(sized.reduce((sum, w) => sum + w, 0) / sized.length)) : undefined
   }, [widths])
-  return { widths, freeze, setWidth, fallbackWidth }
+  return { widths, freeze, setWidth, assign, fallbackWidth }
 }

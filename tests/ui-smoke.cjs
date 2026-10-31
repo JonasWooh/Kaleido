@@ -16,6 +16,7 @@ let confirms = 0
 let prepares = 0
 let wallet = 128000
 let catalogError = false
+let catalogReads = 0
 let assetRequests = 0
 let qrStarts = 0
 let emoticonRequests = 0
@@ -149,6 +150,7 @@ handle('room:send-emoticon', async (roomId, unique) => {
 })
 handle('assets:get', () => { assetRequests++; return styleAssets })
 handle('revenue:catalog', (_id, source) => {
+  catalogReads++
   if (catalogError) throw new Error('无法获取余额')
   return { room, source, wallet: { gold: wallet }, gifts: source === 'gold' ? gifts : source === 'bag' ? [bag] : [],
     tabs: source === 'gold' ? tabs : [], tiers: source === 'superchat' ? tiers : [] }
@@ -557,8 +559,32 @@ app.whenReady().then(async () => {
     await click('取消')
     assert.equal(confirms, 1)
 
-    await openGift(); await click('包裹')
-    await waitFor('document.querySelectorAll(".gift-card").length === 1')
+    // Opening reads the visible tab, then prefetches the other two; switching tabs then reuses them without a reload.
+    const readsBefore = catalogReads
+    await openGift()
+    // The panel floats without a modal backdrop, so the room stays usable; its title bar drags it with real mouse input.
+    assert.equal(await evaluate('document.querySelector(".floating-panel").getAttribute("aria-modal")'), 'false')
+    assert.equal(await evaluate('document.querySelector(":modal")'), null)
+    const panelAt = () => evaluate('(() => { const r = document.querySelector(".floating-panel").getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top) } })()')
+    const startAt = await panelAt()
+    const head = await evaluate('(() => { const r = document.querySelector(".floating-head h2").getBoundingClientRect(); return { x: Math.round(r.left + 10), y: Math.round(r.top + r.height / 2) } })()')
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: head.x, y: head.y, button: 'left', clickCount: 1 })
+    for (let i = 1; i <= 6; i++) {
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: head.x - i * 20, y: head.y + i * 10, modifiers: ['leftButtonDown'] })
+      win.webContents.invalidate(); await win.webContents.capturePage()
+    }
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: head.x - 120, y: head.y + 60, button: 'left', clickCount: 1 })
+    await waitFor(`(() => { const r = document.querySelector(".floating-panel").getBoundingClientRect(); return Math.abs(r.left - ${startAt.x - 120}) <= 1 && Math.abs(r.top - ${startAt.y + 60}) <= 1 })()`)
+    assert.ok(await evaluate('JSON.parse(localStorage.getItem("laplace.revenuePanel.position")).x > 0'), 'the dropped position is remembered')
+    await screenshot('gift-floating')
+    for (let end = Date.now() + 3000; catalogReads < readsBefore + 3 && Date.now() < end;) await new Promise(r => setTimeout(r, 20))
+    await evaluate('new Promise(r => setTimeout(r, 50))')
+    assert.equal(catalogReads, readsBefore + 3, 'one read per tab when the dialog opens')
+    await click('醒目留言 SC')
+    assert.ok(await evaluate('document.querySelector(".sc-tier") !== null && !document.querySelector(".revenue-modal").innerText.includes("加载中")'), 'cached SC tab shows at once')
+    await click('包裹')
+    assert.equal(await evaluate('document.querySelectorAll(".gift-card").length'), 1, 'cached bag tab shows at once')
+    assert.equal(catalogReads, readsBefore + 3, 'switching fresh tabs does not reload them')
     assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null)
     await evaluate('document.querySelector(".gift-card").click()')
     await waitFor('document.querySelector(".revenue-amount")?.textContent.includes("不扣电池")')
@@ -570,11 +596,12 @@ app.whenReady().then(async () => {
     await click('取消')
 
     await click('发送 SC')
-    await waitFor(`document.querySelector('.revenue-modal select option[value="40"]') !== null`)
-    assert.equal(await evaluate('document.querySelector(".revenue-amount")'), null, 'an unselected SC tier must not show a zero charge')
-    await setValue('.revenue-modal select', '40')
+    await waitFor(`document.querySelector('.sc-tier[data-tier-id="40"]') !== null`)
+    assert.ok(await evaluate('document.querySelector(".sc-submit").disabled && !document.querySelector(".sc-submit").textContent.includes("电池")'), 'an unselected SC tier must not show a charge')
+    await evaluate(`document.querySelector('.sc-tier[data-tier-id="40"]').click()`)
     await setValue('.revenue-modal textarea', '测试醒目留言，只用于离线界面验证。')
-    await click('下一步：核对赠送信息')
+    await screenshot('sc-compose')
+    await evaluate('document.querySelector(".sc-submit").click()')
     await waitFor('document.querySelector(".sc-preview") !== null')
     await screenshot('sc-confirm')
     assert.equal(confirms, 1)

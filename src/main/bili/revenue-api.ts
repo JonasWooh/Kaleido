@@ -2,6 +2,7 @@ import type { GiftOption, GiftPanel, GiftTab, RevenueReceipt, RoomInfo, SuperCha
 import { biliData, biliRequest, type BiliResponse } from './http'
 import { resolveRoom } from './room'
 import { signWbi } from './wbi'
+import { isDailySuperChatTier } from '../../shared/superChatEligibility'
 
 const API = 'https://api.live.bilibili.com'
 type ObjectData = Record<string, unknown>
@@ -157,8 +158,18 @@ export function parseSuperChatConfig(value: unknown): SuperChatTier[] {
       try { level = integer(tier.level, 'SC 等级') }
       catch { throw new Error(`¥${price} 档位的 SC 等级字段异常：${JSON.stringify(tier.level)}`) }
     }
-    return { id: integer(tier.id, 'SC 档位 ID', 1), price, level,
+    const result: SuperChatTier = { id: integer(tier.id, 'SC 档位 ID', 1), price, level,
       maxLength: integer(tier.limit, 'SC 字数限制', 1), seconds: integer(tier.second, 'SC 展示时长', 1) }
+    // The official page uses type_detail.can_buy, not a client-side daily counter.
+    if (tier.type_detail != null || isDailySuperChatTier(result)) {
+      const detail = tier.type_detail && typeof tier.type_detail === 'object' && !Array.isArray(tier.type_detail)
+        ? tier.type_detail as ObjectData : {}
+      const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value.trim().slice(0, 1000) : undefined
+      const status = detail.can_buy === true ? 'available' : detail.can_buy === false ? 'unavailable' : 'unknown'
+      result.eligibility = { status, badge: text(detail.button_text), description: text(detail.desc),
+        reason: status === 'unavailable' ? text(detail.not_buy_desc) || '该 SC 档位当前不可购买' : undefined }
+    }
+    return result
   }).sort((a, b) => a.price - b.price)
 }
 

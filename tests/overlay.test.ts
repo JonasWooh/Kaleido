@@ -1,0 +1,156 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fitBounds, OverlayService, overlayEvents } from '../src/main/overlay'
+import { PopoutService } from '../src/main/popout'
+import { DEFAULT_OVERLAY_PREFERENCES, normalizeOverlayPreferences, validOverlayPatch } from '../src/shared/overlay'
+import type { ChatEvent } from '../src/shared/types'
+
+const primary = { x: 0, y: 0, width: 1920, height: 1040 }
+const second = { x: 1920, y: 0, width: 1280, height: 1000 }
+
+describe('overlay helpers', () => {
+  test('a saved position is kept while it is on a display, otherwise placed bottom-right', () => {
+    expect(fitBounds({ x: 2000, y: 100, width: 400, height: 300 }, [primary, second], primary)).toEqual({ x: 2000, y: 100, width: 400, height: 300 })
+    expect(fitBounds({ x: 2000, y: 100, width: 400, height: 300 }, [primary], primary)).toEqual({ x: 1516, y: 556, width: 380, height: 460 })
+    expect(fitBounds({ x: 10, y: 10, width: 50, height: 50 }, [primary], primary)).toEqual({ x: 10, y: 10, width: 240, height: 120 })
+    expect(fitBounds(undefined, [primary], primary).width).toBe(380)
+  })
+
+  test('only shown kinds pass; free gifts never do', () => {
+    const base = { roomId: 1, ts: 0 }
+    const events = [
+      { ...base, kind: 'danmaku', id: 'd', uid: 1, uname: 'a', text: 'hi', guardLevel: 0, isAdmin: false },
+      { ...base, kind: 'gift', id: 'g1', uid: 1, uname: 'a', action: '投喂', giftName: '辣条', num: 1, coinType: 'silver', totalCoin: 100 },
+      { ...base, kind: 'gift', id: 'g2', uid: 1, uname: 'a', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100 },
+      { ...base, kind: 'superchat', id: 's', uid: 1, uname: 'a', text: 'sc', price: 30 },
+      { ...base, kind: 'system', id: 'x', text: '系统' },
+    ] as ChatEvent[]
+    expect(overlayEvents(events, DEFAULT_OVERLAY_PREFERENCES).map((e) => e.id)).toEqual(['d', 'g2', 's'])
+    expect(overlayEvents(events, { ...DEFAULT_OVERLAY_PREFERENCES, showDanmaku: false, showGift: false }).map((e) => e.id)).toEqual(['s'])
+  })
+
+  test('preferences are clamped to known values', () => {
+    expect(normalizeOverlayPreferences({ mode: 'x', fontSize: 99, background: 0.5, fadeSeconds: 7.4 }))
+      .toEqual({ ...DEFAULT_OVERLAY_PREFERENCES, background: 0.5, fadeSeconds: 7 })
+    expect(validOverlayPatch({ mode: 'scroll', fontSize: 20 })).toBe(true)
+    expect(validOverlayPatch({ fontSize: 2 })).toBe(false)
+    expect(validOverlayPatch({ showGift: 'yes' })).toBe(false)
+    expect(validOverlayPatch({ bounds: {} })).toBe(false)
+  })
+})
+
+class FakeWindow {
+  sent: [string, unknown][] = []
+  ignore = false
+  focusable = true
+  closed = false
+  bounds = { x: 0, y: 0, width: 0, height: 0 }
+  private handlers = new Map<string, (() => void)[]>()
+  webContents = { send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) } }
+  constructor(bounds: typeof this.bounds) { this.bounds = bounds }
+  on(event: string, fn: () => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); return this }
+  emit(event: string) { for (const fn of this.handlers.get(event) ?? []) fn() }
+  isDestroyed() { return this.closed }
+  close() { this.closed = true; this.emit('closed') }
+  destroy() { this.close() }
+  blur() {}
+  setIgnoreMouseEvents(value: boolean) { this.ignore = value }
+  setFocusable(value: boolean) { this.focusable = value }
+  getBounds() { return { ...this.bounds } }
+  setBounds(value: typeof this.bounds) { this.bounds = value }
+}
+
+function service() {
+  const windows: FakeWindow[] = []
+  const published: unknown[] = []
+  const shortcuts = new Map<string, () => void>()
+  const file = join(mkdtempSync(join(tmpdir(), 'overlay-test-')), 'overlay.json')
+  const overlay = new OverlayService({ file, publish: (s) => published.push(s),
+    createWindow: (bounds) => { const w = new FakeWindow(bounds); windows.push(w); return w as never },
+    displays: () => ({ workAreas: [primary], primary }),
+    shortcuts: { register: (key, run) => { shortcuts.set(key, run); return true }, unregister: (key) => { shortcuts.delete(key) } } })
+  return { overlay, windows, published, shortcuts, file }
+}
+
+describe('PopoutService', () => {
+  test('one window: switches rooms, follows status, closes with its room, saves only the position', async () => {
+    const windows: FakeWindow[] = []
+    const published: unknown[] = []
+    const file = join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json')
+    const popout = new PopoutService({ file, publish: (s) => published.push(s),
+      createWindow: (bounds) => { const w = new FakeWindow(bounds); windows.push(w); return w as never },
+      displays: () => ({ workAreas: [primary], primary }) })
+    expect(popout.open({ roomId: 1, title: '甲', liveStatus: 1 })).toEqual({ open: true, roomId: 1, title: '甲', liveStatus: 1 })
+    expect(windows[0].bounds).toEqual({ x: 1416, y: 746, width: 480, height: 270 })
+    popout.open({ roomId: 2, title: '乙', liveStatus: 0 })
+    expect(windows).toHaveLength(1)
+    const count = published.length
+    popout.observe(1, 1)
+    popout.observe(2, 0)
+    expect(published).toHaveLength(count)
+    popout.observe(2, 1, '新标题')
+    expect(popout.state()).toMatchObject({ roomId: 2, liveStatus: 1, subtitle: '新标题' })
+    expect(windows[0].sent.at(-1)![0]).toBe('popout:changed')
+    windows[0].bounds = { x: 10, y: 20, width: 640, height: 360 }
+    windows[0].emit('resized')
+    popout.roomClosed(1)
+    expect(popout.state().open).toBe(true)
+    popout.roomClosed(2)
+    expect(popout.state()).toEqual({ open: false })
+    popout.dispose()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ bounds: { x: 10, y: 20, width: 640, height: 360 } })
+  })
+})
+
+describe('OverlayService', () => {
+  test('opens unlocked, switches rooms in the same window, and forwards only its room', () => {
+    const { overlay, windows } = service()
+    expect(overlay.open(1, '甲')).toMatchObject({ open: true, roomId: 1, locked: false, shortcutRegistered: true })
+    overlay.open(2, '乙')
+    expect(windows).toHaveLength(1)
+    expect(windows[0].sent.some(([c]) => c === 'overlay:reset')).toBe(true)
+    overlay.forward([{ roomId: 1, events: [{ kind: 'system', roomId: 1, id: 'a', ts: 0, text: 'x' }] },
+      { roomId: 2, events: [{ kind: 'danmaku', roomId: 2, id: 'b', ts: 0, uid: 1, uname: 'u', text: 't', guardLevel: 0, isAdmin: false }] }])
+    const forwarded = windows[0].sent.filter(([c]) => c === 'overlay:events')
+    expect(forwarded).toHaveLength(1)
+    expect((forwarded[0][1] as ChatEvent[]).map((e) => e.id)).toEqual(['b'])
+  })
+
+  test('lock makes the window click-through; the global shortcut toggles it; closing frees the shortcut', () => {
+    const { overlay, windows, shortcuts } = service()
+    overlay.open(1, '甲')
+    overlay.setLocked(true)
+    expect(windows[0]).toMatchObject({ ignore: true, focusable: false })
+    shortcuts.get('CommandOrControl+Alt+L')!()
+    expect(overlay.state().locked).toBe(false)
+    expect(windows[0].ignore).toBe(false)
+    overlay.setLocked(true)
+    overlay.resize(1000, 1000)
+    expect(windows[0].bounds.width).not.toBe(1000)
+    overlay.setLocked(false)
+    overlay.resize(10, 5000)
+    expect(windows[0].bounds).toMatchObject({ width: 240, height: 4000 })
+    overlay.roomClosed(2)
+    expect(overlay.state().open).toBe(true)
+    overlay.roomClosed(1)
+    expect(overlay.state()).toMatchObject({ open: false, roomId: undefined })
+    expect(shortcuts.size).toBe(0)
+    expect(() => overlay.setLocked(true)).toThrow('没有打开')
+  })
+
+  test('preferences and position are saved; the room is not', async () => {
+    const { overlay, windows, file } = service()
+    overlay.open(1, '甲')
+    overlay.update({ mode: 'scroll' })
+    expect(() => overlay.update({ fontSize: 1 })).toThrow()
+    windows[0].bounds = { x: 5, y: 6, width: 300, height: 200 }
+    windows[0].emit('moved')
+    overlay.dispose()
+    await new Promise((r) => setTimeout(r, 50))
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    expect(saved).toEqual({ preferences: { ...DEFAULT_OVERLAY_PREFERENCES, mode: 'scroll' }, bounds: { x: 5, y: 6, width: 300, height: 200 } })
+  })
+})

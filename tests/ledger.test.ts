@@ -1,0 +1,229 @@
+import { describe, expect, test } from 'bun:test'
+import type { GiftOption, RevenueQuote, RoomInfo } from '../src/shared/types'
+import {
+  anchorTotals, filterLedger, ledgerCsv, ledgerStatus, ledgerTotals, monthKey, monthSpentGold, normalizeLedgerFilter,
+  normalizeLedgerPreferences, validLedgerPreferencesPatch, type LedgerEntry, type LedgerPreferences, type LedgerSnapshot,
+} from '../src/shared/ledger'
+import { parseYuan } from '../src/shared/money'
+import { INTERRUPTED_MESSAGE, LedgerService, type LedgerDb } from '../src/main/ledger'
+import { RevenueService } from '../src/main/bili/revenue'
+import type { RevenueGateway } from '../src/main/bili/revenue-api'
+
+const NOW = new Date(2026, 9, 30, 20, 0).getTime()
+const LAST_MONTH = new Date(2026, 8, 28, 12, 0).getTime()
+
+function entry(patch: Partial<LedgerEntry> = {}): LedgerEntry {
+  return { id: 'e1', at: NOW, uid: 1, roomId: 10, anchorUid: 100, anchorName: '主播甲', source: 'gold', item: '小花花',
+    quantity: 1, totalGold: 1000, state: 'accepted', origin: 'manual', ...patch }
+}
+
+class MemoryDb implements LedgerDb {
+  rows = new Map<string, LedgerEntry>()
+  prefs: unknown
+  failPut = false
+  closed = false
+  all() { return [...this.rows.values()].map((e) => ({ ...e })) }
+  put(e: LedgerEntry) { if (this.failPut) throw new Error('disk full'); this.rows.set(e.id, { ...e }) }
+  clear() { this.rows.clear() }
+  preferences() { return this.prefs }
+  savePreferences(value: LedgerPreferences) { this.prefs = { ...value } }
+  close() { this.closed = true }
+}
+
+function service(db = new MemoryDb()) {
+  let n = 0
+  const published: LedgerSnapshot[] = []
+  const errors: unknown[] = []
+  const ledger = new LedgerService({ db, now: () => NOW, id: () => `id${++n}`, publish: (s) => published.push(s), onError: (e) => errors.push(e) })
+  return { ledger, db, published, errors }
+}
+
+const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '', liveStatus: 1 }
+const quote = (patch: Partial<RevenueQuote> = {}): RevenueQuote => ({ id: 'q', expiresAt: NOW + 60_000, uid: 1, room, source: 'superchat',
+  description: '醒目留言 SC · ¥30', quantity: 1, totalGold: 30_000, unitGold: 30_000, requiresAmountInput: false, sessionSpentGold: 0,
+  unsettledGold: 0, wallet: { gold: 50_000 }, text: '你好', ...patch })
+
+describe('ledger arithmetic', () => {
+  test('status: accepted/pending count, failed does not, unknown waits; a verdict overrides', () => {
+    expect(ledgerStatus({ state: 'accepted' })).toBe('paid')
+    expect(ledgerStatus({ state: 'pending' })).toBe('paid')
+    expect(ledgerStatus({ state: 'failed' })).toBe('none')
+    expect(ledgerStatus({ state: 'unknown' })).toBe('unknown')
+    expect(ledgerStatus({ state: 'submitting' })).toBe('unknown')
+    expect(ledgerStatus({ state: 'unknown', verdict: 'charged' })).toBe('paid')
+    expect(ledgerStatus({ state: 'unknown', verdict: 'not-charged' })).toBe('none')
+  })
+
+  test('totals keep unknown apart and bag value out of spending', () => {
+    const totals = ledgerTotals([
+      entry({ id: 'a', totalGold: 30_000 }),
+      entry({ id: 'b', state: 'unknown', totalGold: 50_000 }),
+      entry({ id: 'c', state: 'failed', totalGold: 99_000 }),
+      entry({ id: 'd', source: 'bag', totalGold: 0, bagValueGold: 5_200 }),
+      entry({ id: 'e', state: 'unknown', verdict: 'charged', totalGold: 1_000 }),
+    ])
+    expect(totals).toEqual({ paidGold: 31_000, paidCount: 3, unknownGold: 50_000, unknownCount: 1, bagValueGold: 5_200 })
+  })
+
+  test('month spending is per account and per local month', () => {
+    const list = [entry({ id: 'a', totalGold: 2_000 }), entry({ id: 'b', uid: 2, totalGold: 7_000 }),
+      entry({ id: 'c', at: LAST_MONTH, totalGold: 9_000 })]
+    expect(monthSpentGold(list, 1, NOW)).toBe(2_000)
+    expect(monthKey(NOW)).toBe('2026-10')
+    expect(filterLedger(list, { month: '2026-09' }).map((e) => e.id)).toEqual(['c'])
+  })
+
+  test('anchor ranking sums paid entries only, highest first', () => {
+    const ranking = anchorTotals([entry({ id: 'a', anchorUid: 1, anchorName: 'A', totalGold: 1_000 }),
+      entry({ id: 'b', anchorUid: 2, anchorName: 'B', totalGold: 30_000 }), entry({ id: 'c', anchorUid: 1, totalGold: 500 }),
+      entry({ id: 'd', anchorUid: 1, state: 'failed', totalGold: 99_000 })])
+    expect(ranking).toEqual([{ anchorUid: 2, anchorName: 'B', paidGold: 30_000, count: 1 }, { anchorUid: 1, anchorName: 'A', paidGold: 1_500, count: 2 }])
+  })
+
+  test('filters from IPC are sanitised', () => {
+    expect(normalizeLedgerFilter({ uid: 1, month: '2026-10', status: 'paid', source: 'superchat', anchorUid: 7 }))
+      .toEqual({ uid: 1, month: '2026-10', status: 'paid', source: 'superchat', anchorUid: 7 })
+    expect(normalizeLedgerFilter({ uid: '1', month: '2026-1', status: 'x', source: 'guard', extra: 1 })).toEqual({})
+    expect(normalizeLedgerFilter(null)).toEqual({})
+  })
+
+  test('CSV has a BOM, quotes commas and newlines, and defuses formulas', () => {
+    const csv = ledgerCsv([entry({ text: '=HYPERLINK("x")', note: '第一行\n第二行', item: 'A,B', source: 'superchat', totalGold: 30_000, orderId: '12' })])
+    expect(csv.startsWith('﻿时间,')).toBe(true)
+    expect(csv).toContain('"A,B"')
+    expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
+    expect(csv).toContain('"第一行\n第二行"')
+    expect(csv).toContain(',30,')
+    expect(csv.split('\r\n')).toHaveLength(3)
+  })
+
+  test('preferences and yuan parsing', () => {
+    expect(normalizeLedgerPreferences(undefined)).toEqual({ enabled: true, monthlyReminderGold: 0 })
+    expect(normalizeLedgerPreferences({ enabled: false, monthlyReminderGold: -1 })).toEqual({ enabled: false, monthlyReminderGold: 0 })
+    expect(validLedgerPreferencesPatch({ monthlyReminderGold: 500_000 })).toBe(true)
+    expect(validLedgerPreferencesPatch({ monthlyReminderGold: 1.5 })).toBe(false)
+    expect(validLedgerPreferencesPatch({ enabled: 'yes' })).toBe(false)
+    expect(validLedgerPreferencesPatch({ other: 1 })).toBe(false)
+    expect(parseYuan('500')).toBe(500_000)
+    expect(parseYuan('0.5')).toBe(500)
+    expect(parseYuan('1.2345')).toBeUndefined()
+    expect(parseYuan('-1')).toBeUndefined()
+  })
+})
+
+describe('LedgerService', () => {
+  test('begin writes a submitting row first; settle and balance complete it', () => {
+    const { ledger, db } = service()
+    const id = ledger.begin(quote(), 'reservation')!
+    expect(db.rows.get(id)).toMatchObject({ state: 'submitting', totalGold: 30_000, balanceBefore: 50_000, text: '你好', origin: 'reservation', anchorUid: 789 })
+    ledger.settle(id, { state: 'accepted', message: '已派发', orderId: 'o-1' })
+    ledger.balance(id, 20_000)
+    expect(db.rows.get(id)).toMatchObject({ state: 'accepted', orderId: 'o-1', balanceAfter: 20_000, settledAt: NOW })
+    expect(ledger.month(1)).toEqual({ spentGold: 30_000, reminderGold: 0 })
+  })
+
+  test('rows left submitting by a crash become 待核实 on the next start', () => {
+    const db = new MemoryDb()
+    db.rows.set('x', entry({ id: 'x', state: 'submitting' }))
+    const { ledger } = service(db)
+    expect(ledger.snapshot().entries[0]).toMatchObject({ state: 'unknown', message: INTERRUPTED_MESSAGE })
+    expect(db.rows.get('x')!.state).toBe('unknown')
+  })
+
+  test('turned off: nothing is recorded and no month total is offered', () => {
+    const { ledger, db } = service()
+    ledger.setPreferences({ enabled: false })
+    expect(ledger.begin(quote(), 'manual')).toBeUndefined()
+    expect(ledger.month(1)).toBeUndefined()
+    expect(db.rows.size).toBe(0)
+    expect(() => ledger.setPreferences({ enabled: 1 })).toThrow('无效的账本设置')
+  })
+
+  test('a failing disk never throws into the payment', () => {
+    const { ledger, db, errors } = service()
+    db.failPut = true
+    expect(() => ledger.begin(quote(), 'manual')).not.toThrow()
+    expect(errors.length).toBeGreaterThan(0)
+  })
+
+  test('only unknown results take a verdict; notes are limited', () => {
+    const db = new MemoryDb()
+    db.rows.set('ok', entry({ id: 'ok' }))
+    db.rows.set('u', entry({ id: 'u', state: 'unknown' }))
+    const { ledger } = service(db)
+    expect(() => ledger.mark('ok', 'charged', undefined)).toThrow('只有待核实')
+    ledger.mark('u', 'not-charged', '  查过了  ')
+    expect(db.rows.get('u')).toMatchObject({ verdict: 'not-charged', note: '查过了' })
+    ledger.mark('u', null, '')
+    expect(db.rows.get('u')!.verdict).toBeUndefined()
+    expect(db.rows.get('u')!.note).toBeUndefined()
+    expect(() => ledger.mark('ok', undefined, 'x'.repeat(201))).toThrow('备注最多')
+    expect(() => ledger.mark('missing', undefined, 'x')).toThrow('找不到')
+    expect(() => ledger.mark('u', 'maybe', undefined)).toThrow('无效的核实结果')
+  })
+
+  test('clear waits for a submitting payment', () => {
+    const { ledger, db } = service()
+    const id = ledger.begin(quote(), 'manual')!
+    expect(() => ledger.clear()).toThrow('有付款正在提交')
+    ledger.settle(id, { state: 'failed', message: '失败' })
+    expect(ledger.clear().entries).toHaveLength(0)
+    expect(db.rows.size).toBe(0)
+  })
+})
+
+describe('RevenueService records payments', () => {
+  function setup() {
+    const { ledger, db } = service()
+    let balance = 100_000
+    let postError = false
+    let response = { code: 0, message: 'OK', data: { status: 5, order_id: 'order-9' } }
+    const seenAtSend: (LedgerEntry | undefined)[] = []
+    const gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
+    const bags: GiftOption[] = [{ id: 20, name: '背包礼物', unitGold: 0, sendPrice: 1_000, maxQuantity: 3, bagId: 30, coinType: 'gold' }]
+    const api: RevenueGateway = {
+      room: async () => ({ ...room }), wallet: async () => ({ gold: balance }),
+      gifts: async () => ({ gifts, tabs: [] }), bag: async () => bags,
+      tiers: async () => [{ id: 40, price: 30, level: 1, maxLength: 20, seconds: 60 }],
+      post: async (_room, _path, _form, beforeSend) => {
+        beforeSend()
+        seenAtSend.push([...db.rows.values()].at(-1))
+        if (postError) throw new Error('timeout')
+        balance -= 30_000
+        return response
+      },
+    }
+    const revenue = new RevenueService(api, async () => ({ uid: 1, csrf: 'c' }), () => NOW, ledger)
+    return { revenue, db, ledger, seenAtSend, failPost: () => { postError = true }, respond: (r: typeof response) => { response = r } }
+  }
+
+  test('the record exists before the POST and is settled with order and balance', async () => {
+    const f = setup()
+    const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
+    expect(q.ledger).toEqual({ spentGold: 0, reminderGold: 0 })
+    const receipt = await f.revenue.confirm(q.id)
+    expect(f.seenAtSend[0]).toMatchObject({ state: 'submitting', totalGold: 30_000, origin: 'manual' })
+    expect([...f.db.rows.values()][0]).toMatchObject({ state: 'accepted', orderId: 'order-9', balanceBefore: 100_000, balanceAfter: 70_000, text: '留言' })
+    expect(receipt.ledger).toEqual({ spentGold: 30_000, reminderGold: 0 })
+  })
+
+  test('a transport failure after sending is kept as 待核实; a rejection before sending leaves no row', async () => {
+    const f = setup()
+    f.failPost()
+    const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
+    expect((await f.revenue.confirm(q.id, '', undefined, 'reservation')).state).toBe('unknown')
+    expect([...f.db.rows.values()][0]).toMatchObject({ state: 'unknown', origin: 'reservation' })
+    const blocked = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
+    await expect(f.revenue.confirm(blocked.id, '', () => { throw new Error('付款前主播未在直播') })).rejects.toThrow('未在直播')
+    expect(f.db.rows.size).toBe(1)
+  })
+
+  test('bag gifts record their original gold value without spending', async () => {
+    const f = setup()
+    const q = await f.revenue.prepare({ source: 'bag', roomId: 456, giftId: 20, quantity: 2, bagId: 30 })
+    expect(q.bagValueGold).toBe(2_000)
+    await f.revenue.confirm(q.id)
+    expect([...f.db.rows.values()][0]).toMatchObject({ source: 'bag', totalGold: 0, bagValueGold: 2_000, quantity: 2 })
+    expect(f.ledger.month(1)!.spentGold).toBe(0)
+  })
+})

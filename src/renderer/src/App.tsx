@@ -1,5 +1,5 @@
 import type { AppSettings, AuthStatus, UserInfo } from '@shared/types'
-import { Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, Search, Settings, Sun } from 'lucide-react'
+import { Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, ReceiptText, Search, Settings, Sun } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { CommunityPanel, type CommunityTab } from './CommunityPanel'
@@ -14,6 +14,10 @@ import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, useRooms } from './useRooms'
 import { RoomPlaceholder } from './RoomPlaceholder'
+import { ScReservationCenter } from './ScReservationCenter'
+import { LedgerPanel } from './LedgerPanel'
+import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
+import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { useLiveMonitor } from './useLiveMonitor'
@@ -49,7 +53,9 @@ export default function App() {
   const toggleBlock = useCallback((uid: number, name: string) => setPreferences(current => normalizeDisplay({ ...current,
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
   })), [])
+  const [ledgerId, setLedgerId] = useState<number>()
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
+  useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
   const toggleHistory = async () => {
     if (!settings || savingSettings) return
@@ -58,7 +64,7 @@ export default function App() {
     catch (err) { toast(`切换本地记录失败：${errorMessage(err)}`) }
     finally { setSavingSettings(false) }
   }
-  const { rooms, columns, join, leave, refresh, move } = useRooms()
+  const { rooms, columns, join, leave, refresh, move, replace } = useRooms()
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
@@ -100,8 +106,16 @@ export default function App() {
       })
   }, [])
 
+  const layoutMenu = useRef<LayoutMenuHandle>(null)
+  const applyLayout = async (layout: SavedLayout) => {
+    reorder.capturePositions()
+    columnWidths.assign(layout.rooms.map((room) => room.roomId), layout.widths)
+    return replace(layout.rooms)
+  }
+
   const joinInput = useRef<HTMLInputElement>(null)
   useShortcuts({
+    switchLayout: (index) => layoutMenu.current?.switchTo(index),
     focusJoin: () => { joinInput.current?.focus(); joinInput.current?.select() },
     closeTop: () => {
       if (cardOpen) { setCardOpen(false); return true }
@@ -149,6 +163,7 @@ export default function App() {
       room={room}
       leaving={leaving.has(room.info.roomId)}
       selfUid={auth?.loggedIn ? auth.user.uid : 0}
+      selfProfile={auth?.loggedIn ? auth.user : undefined}
       preferences={preferences}
       onUserCard={showCard}
       onFilters={openFilters}
@@ -186,6 +201,12 @@ export default function App() {
           </form>
 
           <div className="account">
+            <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
+              opening={columns.some((column) => column.kind === 'pending') || leaving.size > 0}
+              openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
+            <ScReservationCenter />
+            <button type="button" className="icon-btn" aria-label="打开消费账本" title="消费账本" aria-expanded={ledgerId !== undefined}
+              onClick={() => setLedgerId((current) => current ?? ++dialogOpens.current)}><ReceiptText size={17}/></button>
             <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
             <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setSettingsId(++dialogOpens.current)}><Settings size={17} /></button>
             <button type="button" className="chip chip-toggle history-setting" disabled={!settings || savingSettings}
@@ -242,6 +263,7 @@ export default function App() {
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
         <Toaster />
+        {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} onClose={() => setSettingsId(undefined)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
       </div>
     </AssetsProvider>

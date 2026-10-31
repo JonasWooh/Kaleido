@@ -1,0 +1,89 @@
+// A real, decodable live FLV for offline tests. The renderer encodes a few seconds of H.264 video (numbered colour
+// frames) and AAC audio (a 440 Hz tone) with WebCodecs; Node wraps them in FLV tags and replays them as an endless
+// live stream: a new connection gets the current GOP first (like a CDN's GOP cache), then tags in real time.
+
+/** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
+const generate = ({ width = 320, height = 180, bitrate = 400000 } = {}) => `(async () => {
+  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024
+  const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
+  const video = []; let vdesc
+  const venc = new VideoEncoder({ error: (e) => { throw e }, output: (chunk, meta) => {
+    if (meta?.decoderConfig?.description) vdesc = new Uint8Array(meta.decoderConfig.description)
+    const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data)
+    video.push({ ts: Math.round(chunk.timestamp / 1000), key: chunk.type === 'key', d: b64(data) })
+  } })
+  venc.configure({ codec: W > 640 ? 'avc1.42002a' : 'avc1.42001f', width: W, height: H, bitrate: ${bitrate}, framerate: FPS, avc: { format: 'avc' }, latencyMode: 'realtime' })
+  const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d')
+  for (let i = 0; i < FPS * SECONDS; i++) {
+    ctx.fillStyle = 'hsl(' + (i * 9 % 360) + ' 70% 45%)'; ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 64px sans-serif'; ctx.fillText(String(i), 24, 120)
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS) })
+    venc.encode(frame, { keyFrame: i % FPS === 0 }); frame.close()
+  }
+  await venc.flush()
+  const audio = []; let adesc
+  const aenc = new AudioEncoder({ error: (e) => { throw e }, output: (chunk, meta) => {
+    if (meta?.decoderConfig?.description) adesc = new Uint8Array(meta.decoderConfig.description)
+    const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data)
+    audio.push({ ts: Math.round(chunk.timestamp / 1000), d: b64(data) })
+  } })
+  aenc.configure({ codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: 96000 })
+  for (let n = 0; n * FRAMES < RATE * SECONDS; n++) {
+    const pcm = new Float32Array(FRAMES * 2)
+    for (let k = 0; k < FRAMES; k++) { const s = Math.sin(2 * Math.PI * 440 * (n * FRAMES + k) / RATE) * 0.1; pcm[k] = s; pcm[FRAMES + k] = s }
+    const data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: FRAMES, numberOfChannels: 2, timestamp: Math.round(n * FRAMES * 1e6 / RATE), data: pcm })
+    aenc.encode(data); data.close()
+  }
+  await aenc.flush()
+  // AAC-LC, 44.1 kHz, stereo AudioSpecificConfig if the encoder did not report one.
+  return { width: W, height: H, duration: SECONDS * 1000, vdesc: b64(vdesc), adesc: b64(adesc ?? new Uint8Array([0x12, 0x10])), video, audio }
+})()`
+
+function tag(type, ts, body) {
+  const head = Buffer.alloc(11)
+  head[0] = type
+  head.writeUIntBE(body.length, 1, 3)
+  head.writeUIntBE(ts & 0xffffff, 4, 3)
+  head[7] = (ts >>> 24) & 0xff
+  const previous = Buffer.alloc(4)
+  previous.writeUInt32BE(11 + body.length)
+  return Buffer.concat([head, body, previous])
+}
+
+/** Builds an endless live source from the generated media; returns `serve(res)`. */
+function liveFlv(fixture) {
+  const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, 0x05, 0, 0, 0, 9, 0, 0, 0, 0])
+  const vdesc = Buffer.from(fixture.vdesc, 'base64'), adesc = Buffer.from(fixture.adesc, 'base64')
+  const media = [
+    ...fixture.video.map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
+    ...fixture.audio.map((a) => ({ type: 8, ts: a.ts, key: false, body: Buffer.concat([Buffer.from([0xaf, 1]), Buffer.from(a.d, 'base64')]) })),
+  ].sort((a, b) => a.ts - b.ts || b.type - a.type)
+  const D = fixture.duration
+  const t0 = Date.now()
+  return function serve(res) {
+    const now = Date.now() - t0
+    let loop = Math.floor(now / D)
+    const pos = now % D
+    // Start at the last keyframe at or before the live position (a CDN's GOP cache).
+    let i = 0
+    media.forEach((m, index) => { if (m.type === 9 && m.key && m.ts <= pos) i = index })
+    res.write(header)
+    res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
+    res.write(tag(8, 0, Buffer.concat([Buffer.from([0xaf, 0]), adesc])))
+    const pump = () => {
+      const live = Date.now() - t0
+      for (;;) {
+        const m = media[i]
+        const ts = loop * D + m.ts
+        if (ts > live) break
+        res.write(tag(m.type, ts, m.body))
+        if (++i >= media.length) { i = 0; loop++ }
+      }
+    }
+    pump()
+    const timer = setInterval(pump, 20)
+    res.on('close', () => clearInterval(timer))
+  }
+}
+
+module.exports = { generate, liveFlv }

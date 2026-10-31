@@ -2,6 +2,11 @@ import { IPC } from '../shared/ipc'
 import type { BiliApi, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { AutoSendState } from '@shared/autoSend'
+import type { ScReservation } from '@shared/scReservation'
+import type { LedgerSnapshot } from '@shared/ledger'
+import type { OverlayState } from '@shared/overlay'
+import type { PopoutState } from '@shared/player'
+import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -73,6 +78,42 @@ const api: BiliApi = {
     prepare: (request) => invoke(IPC.revenuePrepare, request),
     confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
     cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
+  },
+  scReservations: {
+    list: () => invoke(IPC.scReservationList),
+    create: (request) => invoke(IPC.scReservationCreate, request),
+    cancel: (id) => invoke(IPC.scReservationCancel, id),
+    dismiss: (id) => invoke(IPC.scReservationDismiss, id),
+    onChanged: (listener) => subscribe<ScReservation[]>(IPC.scReservationChanged, listener),
+  },
+  ledger: {
+    get: () => invoke(IPC.ledgerGet),
+    preferences: (patch) => invoke(IPC.ledgerPreferences, patch),
+    mark: (id, verdict, note) => invoke(IPC.ledgerMark, id, verdict, note),
+    clear: () => invoke(IPC.ledgerClear),
+    exportCsv: (filter) => invoke(IPC.ledgerExport, filter),
+    onChanged: (listener) => subscribe<LedgerSnapshot>(IPC.ledgerChanged, listener),
+    onError: (listener) => subscribe<string>(IPC.ledgerError, listener),
+  },
+  player: {
+    info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
+  },
+  popout: {
+    state: () => invoke(IPC.popoutState),
+    open: (roomId) => invoke(IPC.popoutOpen, roomId),
+    close: () => invoke(IPC.popoutClose),
+    onChanged: (listener) => subscribe<PopoutState>(IPC.popoutChanged, listener),
+  },
+  overlay: {
+    state: () => invoke(IPC.overlayState),
+    open: (roomId) => invoke(IPC.overlayOpen, roomId),
+    close: () => invoke(IPC.overlayClose),
+    setLocked: (locked) => invoke(IPC.overlayLock, locked),
+    update: (patch) => invoke(IPC.overlayUpdate, patch),
+    resize: (width, height) => invoke(IPC.overlayResize, width, height),
+    onChanged: (listener) => subscribe<OverlayState>(IPC.overlayChanged, listener),
+    onEvents: (listener) => subscribe<ChatEvent[]>(IPC.overlayEvents, listener),
+    onReset: (listener) => subscribe<void>(IPC.overlayReset, () => listener()),
   },
 }
 

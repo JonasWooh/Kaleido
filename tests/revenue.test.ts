@@ -3,6 +3,7 @@ import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src
 import { RevenueService } from '../src/main/bili/revenue'
 import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
 import { amountMatches, yuan } from '../src/shared/money'
+import { superChatBlockedReason } from '../src/shared/superChatEligibility'
 
 function fixture() {
   let now = 1_000_000
@@ -67,6 +68,70 @@ describe('manual gift and SC payments', () => {
     await f.service.confirm(q.id)
     expect(f.posts[0].form).toMatchObject({ context_id: 456, context_type: 1, ruid: 789, goods_id: 12, goods_num: 1, pay_gold: 30_000 })
     expect(JSON.parse(String(f.posts[0].form.biz_extra))).toEqual({ msg: '测试留言', level: 1, biz_id: 40, trans_key: '', sc_image_id: 0 })
+  })
+
+  test('SC daily eligibility is enforced during preparation and revalidated before payment', async () => {
+    const daily = (canBuy: boolean) => parseSuperChatConfig({ rate: 1000, price_configs: [{ id: 2, price: 2, level: 0,
+      limit: 40, second: 5, type_detail: { can_buy: canBuy, not_buy_desc: '今日次数已用完', desc: '每天可发送一次' } }] })
+    const f = fixture(), request: RevenueRequest = { ...f.sc, tierId: 2 }
+    f.tiers(daily(false))
+    expect((await f.service.catalog(456, 'superchat')).tiers[0].eligibility?.status).toBe('unavailable')
+    await expect(f.service.prepare(request)).rejects.toThrow('今日次数已用完')
+    f.tiers(daily(true)); const quote = await f.service.prepare(request)
+    expect(quote.notices).toEqual(['B 站档位说明：每天可发送一次'])
+    f.tiers(daily(false))
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('今日次数已用完')
+    expect(f.posts).toHaveLength(0)
+    // A consumed confirmation cannot be reused even if the server later restores eligibility.
+    f.tiers(daily(true)); await expect(f.service.confirm(quote.id)).rejects.toThrow('确认已失效')
+    const fresh = await f.service.prepare(request); await f.service.confirm(fresh.id)
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('unknown daily SC eligibility cannot become purchasable through a forged UI request', async () => {
+    const f = fixture()
+    f.tiers([{ id: 2, price: 2, maxLength: 40, seconds: 5 }])
+    await expect(f.service.prepare({ ...f.sc, tierId: 2 } as RevenueRequest)).rejects.toThrow('暂无法确认')
+    expect(f.posts).toHaveLength(0)
+    f.tiers([{ id: 40, price: 30, maxLength: 20, seconds: 60 }])
+    expect((await f.service.prepare(f.sc)).totalGold).toBe(30000)
+  })
+
+  test('SC receipts refresh eligibility from the server and never infer quota use from an accepted order', async () => {
+    for (const canBuyAfter of [true, false]) {
+      const f = fixture()
+      const available: SuperChatTier = { id: 40, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'available' } }
+      f.tiers([available])
+      const post = f.api.post
+      f.api.post = async (...args) => { const result = await post(...args); f.tiers([{ ...available,
+        eligibility: canBuyAfter ? { status: 'available' } : { status: 'unavailable', reason: '今日已用完' } }]); return result }
+      const quote = await f.service.prepare(f.sc), receipt = await f.service.confirm(quote.id)
+      expect(receipt.state).toBe('accepted')
+      expect(receipt.superChatTiers?.[0].eligibility?.status).toBe(canBuyAfter ? 'available' : 'unavailable')
+      expect(f.posts).toHaveLength(1)
+    }
+  })
+
+  test('post-payment qualification failures preserve accepted, pending and unknown results without retry', async () => {
+    for (const [status, expected] of [[5, 'accepted'], [2, 'pending'], [999, 'unknown']] as const) {
+      const f = fixture(); f.response({ code: 0, message: 'OK', data: { status, order_id: 'order-1' } })
+      const post = f.api.post
+      f.api.post = async (...args) => { const result = await post(...args); f.api.tiers = async () => { throw Error('资格接口断网') }; return result }
+      const quote = await f.service.prepare(f.sc), receipt = await f.service.confirm(quote.id)
+      expect(receipt.state).toBe(expected)
+      expect(receipt.superChatEligibilityError).toContain('资格刷新失败')
+      expect(receipt.wallet).toEqual({ gold: 100000 })
+      expect(f.posts).toHaveLength(1)
+    }
+  })
+
+  test('SC eligibility still refreshes when the independent wallet refresh fails', async () => {
+    const f = fixture(), post = f.api.post
+    f.api.post = async (...args) => { const result = await post(...args); f.api.wallet = async () => { throw Error('wallet offline') }; return result }
+    const quote = await f.service.prepare(f.sc), receipt = await f.service.confirm(quote.id)
+    expect(receipt.state).toBe('accepted'); expect(receipt.refreshWarning).toBeDefined()
+    expect(receipt.superChatTiers).toHaveLength(1)
+    expect(receipt.superChatEligibilityError).toBeUndefined()
   })
 
   test('bag gifts consume inventory and cost zero even when the wallet is empty', async () => {
@@ -167,6 +232,32 @@ describe('manual gift and SC payments', () => {
       expect(f.posts).toHaveLength(0)
     }
   })
+
+  test('reservation submission guards inspect the freshly re-read room and reject before POST', async () => {
+    const f = fixture()
+    f.room.liveStatus = 1
+    const quote = await f.service.prepare(f.sc)
+    f.room.liveStatus = 0
+    await expect(f.service.confirm(quote.id, '', fresh => {
+      if (fresh.room.liveStatus !== 1) throw Error('付款前主播未在直播')
+    })).rejects.toThrow('付款前主播未在直播')
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('a reservation guard cancelled during signing never becomes an unknown payment or retries', async () => {
+    const f = fixture()
+    let release!: () => void, reached!: () => void, cancelled = false
+    const hold = new Promise<void>(resolve => { release = resolve })
+    const atSigning = new Promise<void>(resolve => { reached = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { reached(); await hold; return post(...args) }
+    const quote = await f.service.prepare(f.sc)
+    const result = f.service.confirm(quote.id, '', () => { if (cancelled) throw Error('预约已取消') })
+    await atSigning; cancelled = true; release()
+    await expect(result).rejects.toThrow('预约已取消')
+    expect(f.posts).toHaveLength(0)
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('确认已失效')
+  })
 })
 
 describe('Bilibili revenue response contracts', () => {
@@ -260,6 +351,26 @@ describe('Bilibili revenue response contracts', () => {
     expect(parseSuperChatConfig(config)[0]).toMatchObject({ id: 40, maxLength: 20, price: 30 })
     expect(() => parseSuperChatConfig({ ...config, rate: 100 })).toThrow()
     expect(() => parseSuperChatConfig({ ...config, user_ban_info: { limited: true } })).toThrow()
+  })
+
+  test('SC config retains authoritative eligibility, badge and reasons without labelling every rejection as daily exhaustion', () => {
+    const parse = (detail: unknown) => parseSuperChatConfig({ rate: 1000, price_configs: [
+      { id: 2, price: 2, level: 0, limit: 40, second: 5, type_detail: detail },
+      { id: 30, price: 30, limit: 40, second: 60 },
+    ] })
+    const available = parse({ can_buy: true, button_text: '每天限1次', desc: '粉丝团用户每天可发送一次' })
+    expect(available[0].eligibility).toMatchObject({ status: 'available', badge: '每天限1次', description: '粉丝团用户每天可发送一次' })
+    expect(superChatBlockedReason(available[0])).toBeUndefined()
+    const used = parse({ can_buy: false, button_text: '今日已用', not_buy_desc: '今日次数已用完' })
+    expect(used[0].eligibility).toMatchObject({ status: 'unavailable', badge: '今日已用', reason: '今日次数已用完' })
+    expect(superChatBlockedReason(used[0])).toBe('今日次数已用完')
+    expect(parse({ can_buy: false, not_buy_desc: '加入粉丝团后可购买' })[0].eligibility?.reason).toBe('加入粉丝团后可购买')
+    expect(superChatBlockedReason(used[1])).toBeUndefined()
+    for (const detail of [undefined, null, {}, [], { can_buy: 'true' }, { can_buy: 1 }, 'bad']) {
+      expect(parse(detail)[0].eligibility?.status).toBe('unknown')
+      expect(superChatBlockedReason(parse(detail)[0])).toContain('暂无法确认')
+    }
+    expect(parse({ can_buy: false })[0].eligibility?.reason).toBe('该 SC 档位当前不可购买')
   })
 
   test('SC level of 0 or missing is accepted and passed through like the official page', () => {
