@@ -18,19 +18,22 @@ function remaining(ms: number): string {
   return h ? `${h} 小时 ${m} 分` : m ? `${m} 分 ${s} 秒` : `${s} 秒`
 }
 
+const kindLabel = (item: ScReservation): string => item.action === 'superchat' ? `¥${item.price} 预约 SC` : '预约弹幕'
+
 function statusText(item: ScReservation, now: number): string {
   const trigger = item.trigger
   switch (item.phase) {
     case 'waiting': {
+      const what = trigger.kind === 'live' ? '开播' : trigger.kind === 'title' ? `改标题${trigger.orLive ? '或开播' : ''}` : ''
       const base = trigger.kind === 'time'
         ? `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}`
-        : `等待开播 · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'} · 每 ${trigger.pollSeconds} 秒备用检测 · 有效至 ${clock(item.expiresAt)}`
+        : `等待${what} · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'} · 每 ${trigger.pollSeconds} 秒备用检测 · 有效至 ${clock(item.expiresAt)}`
       return item.message ? `${item.message}。${base}` : base
     }
     case 'checking':
-      return item.fireAt && item.fireAt > now ? `${item.message ?? '已检测到开播'}，${seconds(item.fireAt - now)} 秒后复核` : item.message ?? '正在核对'
+      return item.fireAt && item.fireAt > now ? `${item.message ?? '已检测到变化'}，${seconds(item.fireAt - now)} 秒后复核` : item.message ?? '正在核对'
     case 'countdown': return `${seconds((item.fireAt ?? now) - now)} 秒后付款`
-    case 'sending': return '正在提交订单，请勿重复付款…'
+    case 'sending': return item.action === 'superchat' ? '正在提交订单，请勿重复付款…' : '正在发送弹幕…'
     default: return `${item.message ?? PHASE_LABEL[item.phase]}${item.orderId ? `（订单号 ${item.orderId}）` : ''}`
   }
 }
@@ -39,7 +42,8 @@ function statusText(item: ScReservation, now: number): string {
 export function ScReservationCenter() {
   const list = useScReservations()
   const active = list.filter(isActiveReservation)
-  const urgent = active.filter((item) => item.phase === 'countdown' || item.phase === 'sending')
+  // Only paid work gets the banner: a danmaku is sent right away and cannot be cancelled in a countdown.
+  const urgent = active.filter((item) => item.action === 'superchat' && (item.phase === 'countdown' || item.phase === 'sending'))
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
   const root = useRef<HTMLDivElement>(null)
@@ -59,7 +63,7 @@ export function ScReservationCenter() {
       phases.current.set(item.id, item.phase)
       if (!before || before === item.phase || isActiveReservation(item) || !ACTIVE_RESERVATION_PHASES.includes(before)) continue
       if (item.phase === 'cancelled' && item.message?.startsWith('已手动取消')) continue
-      toast(`预约 SC（${item.anchorName} · ¥${item.price}）：${statusText(item, Date.now())}`, RESULT_TONE[item.phase] ?? 'info', { duration: 6000 })
+      toast(`${kindLabel(item)}（${item.anchorName}）：${statusText(item, Date.now())}`, RESULT_TONE[item.phase] ?? 'info', { duration: 6000 })
     }
   }, [list])
 
@@ -80,15 +84,16 @@ export function ScReservationCenter() {
   return <>
     <div className="reserve-center" ref={root} onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
       <button type="button" className={`chip reserve-chip${urgent.length ? ' is-urgent' : ''}${active.length ? '' : ' is-idle'}`}
-        aria-expanded={open} aria-label={`预约 SC：${active.length} 个进行中`} title="预约 SC" onClick={() => setOpen((value) => !value)}>
+        aria-expanded={open} aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
         <AlarmClock size={13} aria-hidden/><span>预约 {active.length}</span>
       </button>
-      {open && <div className="reserve-popover" role="dialog" aria-label="预约 SC 列表">
-        <div className="reserve-popover-head"><strong>预约 SC</strong><span>保持应用运行时有效</span></div>
+      {open && <div className="reserve-popover" role="dialog" aria-label="预约列表">
+        <div className="reserve-popover-head"><strong>预约</strong><span>弹幕和 SC · 保持应用运行时有效</span></div>
         <ul className="reserve-list">
-          {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase}`} style={superChatTierStyle(item.price)}>
+          {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase} action-${item.action}`}
+            style={item.action === 'superchat' ? superChatTierStyle(item.price) : undefined}>
             <div className="reserve-item-head">
-              <span className="reserve-price">¥{item.price}</span>
+              <span className="reserve-price">{item.action === 'superchat' ? `¥${item.price}` : '弹幕'}</span>
               <span className="reserve-target">{item.anchorName}<small>{describeTrigger(item.trigger)}</small></span>
               {isActiveReservation(item)
                 ? item.phase !== 'sending' && <button type="button" className="reserve-cancel" onClick={() => cancel(item.id)}>取消预约</button>

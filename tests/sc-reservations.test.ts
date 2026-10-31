@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
-import { normalizeScReservationRequest, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
+import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
 import type { RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
 
 const HOUR = 3600_000
@@ -9,7 +9,10 @@ const liveRequest = (patch: Partial<ScReservationRequest> = {}): ScReservationRe
   amountText: '30', trigger: { kind: 'live', delaySeconds: 5, pollSeconds: 15, validHours: 6 }, ...patch })
 
 function fixture() {
-  let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0
+  let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0, title = '日常杂谈', available = 0
+  let canSend = true
+  let sending: (text: string, beforePost: () => void) => Promise<{ warning?: string }> = async (_text, beforePost) => { beforePost(); return {} }
+  const danmaku: string[] = []
   let roomError: Error | undefined
   let roomHold: Promise<void> | undefined
   let preparing: Promise<void> | undefined
@@ -20,9 +23,12 @@ function fixture() {
   const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '', liveStatus: 0 } as unknown as RoomInfo
   const service = new ScReservationService({
     uid: () => uid,
-    catalog: async () => ({ room: { ...room, liveStatus } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
+    catalog: async () => ({ room: { ...room, liveStatus, title } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
       tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable', reason: '今日已用' } }] }),
-    roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0 } },
+    roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0, title, anchorName: '测试主播' } },
+    danmakuConfig: async () => canSend ? { canSend: true, maxLength: 20 } : { canSend: false, maxLength: 20, reason: '你已被禁言' },
+    sendDanmaku: async (_roomId, text, beforePost) => { const result = await sending(text, () => { beforePost(); danmaku.push(text) }); available = 1500; return result },
+    availableIn: () => available,
     watch: (_room, status) => { const watcher = { status, stopped: false }; watchers.push(watcher); return () => { watcher.stopped = true } },
     pay: async (payment, beforeSubmit) => { await preparing; beforeSubmit(); payments.push(payment); return paying(payment) },
     publish: (list) => published.push(list),
@@ -31,8 +37,12 @@ function fixture() {
     clearTimer: (timer) => { timers.delete(timer as unknown as number) },
   })
   return {
-    service, payments, published, roomReads, watchers, timers, now: () => now,
-    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined }) => {
+    service, payments, published, roomReads, watchers, timers, danmaku, now: () => now,
+    sending: (fn: typeof sending) => { sending = fn },
+    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number }) => {
+      if (patch.title !== undefined) title = patch.title
+      if (patch.canSend !== undefined) canSend = patch.canSend
+      if (patch.available !== undefined) available = patch.available
       if (patch.uid !== undefined) uid = patch.uid
       if (patch.live !== undefined) liveStatus = patch.live
       if (patch.gold !== undefined) gold = patch.gold
@@ -333,4 +343,129 @@ test('a slow pre-countdown HTTP read cannot extend the original timed deadline',
   expect(f.latest()[0].phase).toBe('expired')
   expect(f.payments).toHaveLength(0)
   expect(f.timers.size).toBe(0)
+})
+
+const titleTrigger = (patch: Partial<{ keywords: string[]; orLive: boolean; delaySeconds: number }> = {}) =>
+  ({ kind: 'title' as const, delaySeconds: 0, pollSeconds: 15, validHours: 6, keywords: [] as string[], orLive: false, ...patch })
+const danmakuRequest = (patch: Partial<ScReservationRequest> = {}): ScReservationRequest =>
+  ({ action: 'danmaku', roomId: 456, text: '来了来了', trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 }, ...patch })
+
+test('title triggers and danmaku requests are validated', () => {
+  const now = 1_000_000
+  expect(parseTitleKeywords(' 开播，测试、 开播  B ')).toEqual(['开播', '测试', 'B'])
+  expect(titleMatches('今晚开播啦', '日常', ['开播'])).toBe(true)
+  expect(titleMatches('日常', '日常', [])).toBe(false)
+  expect(titleMatches('新标题', '日常', [])).toBe(true)
+  expect(titleMatches('NEW Game', '日常', ['new game'])).toBe(true)
+  expect(titleMatches('其他', '日常', ['开播'])).toBe(false)
+  expect(normalizeScReservationRequest(liveRequest({ trigger: titleTrigger({ keywords: ['开播', ' 开播 ', ''] }) }), now).trigger)
+    .toMatchObject({ kind: 'title', keywords: ['开播'] })
+  expect(() => normalizeScReservationRequest(liveRequest({ trigger: titleTrigger({ keywords: ['a', 'b', 'c', 'd', 'e', 'f'] }) }), now)).toThrow('最多 5')
+  expect(() => normalizeScReservationRequest(liveRequest({ trigger: titleTrigger({ keywords: ['长'.repeat(21)] }) }), now)).toThrow('20 字')
+  // A danmaku needs no tier or amount, but has its own length cap.
+  expect(normalizeScReservationRequest(danmakuRequest(), now)).toMatchObject({ action: 'danmaku', text: '来了来了' })
+  expect(() => normalizeScReservationRequest(danmakuRequest({ text: '字'.repeat(101) }), now)).toThrow('100')
+})
+
+test('a title change fires an SC: push → HTTP recheck → countdown → pays once, without requiring live', async () => {
+  const f = fixture()
+  const created = await f.service.create(liveRequest({ trigger: titleTrigger({ keywords: ['开播'], delaySeconds: 3 }) }))
+  expect(created).toMatchObject({ baselineTitle: '日常杂谈', phase: 'waiting' })
+  // A change without the keyword does nothing.
+  f.watchers[0].status({ roomId: 456, state: 'connected', title: '杂谈第二弹' }); await settle()
+  expect(f.latest()[0].phase).toBe('waiting')
+  f.set({ title: '马上开播！' })
+  f.watchers[0].status({ roomId: 456, state: 'connected', title: '马上开播！' }); await settle()
+  expect(f.latest()[0]).toMatchObject({ phase: 'checking', detectedBy: 'title', message: '已检测到新标题「马上开播！」' })
+  await f.advance(3000)
+  expect(f.latest()[0].phase).toBe('countdown')
+  await f.advance(10_000)
+  expect(f.payments).toHaveLength(1)
+  expect(f.payments[0].requireLive).toBe(false)
+  expect(f.latest()[0].phase).toBe('sent')
+})
+
+test('a title push the HTTP recheck does not confirm goes back to waiting; polling catches the change later', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest({ trigger: titleTrigger() }))
+  f.watchers[0].status({ roomId: 456, state: 'connected', title: '新标题' }); await settle() // HTTP still serves the old title
+  await f.advance(0)
+  expect(f.latest()[0]).toMatchObject({ phase: 'waiting', message: '复核时标题未变化或不含关键词，继续等待' })
+  f.set({ title: '新标题' })
+  await f.advance(15_000)
+  expect(f.latest()[0].phase).toBe('countdown')
+})
+
+test('"开播也算": whichever comes first; a live start requires live at payment; refused while already live', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))
+  f.set({ live: 1 })
+  f.watchers[0].status({ roomId: 456, state: 'connected', liveStatus: 1 }); await settle()
+  expect(f.latest()[0]).toMatchObject({ phase: 'checking', detectedBy: 'live' })
+  await f.advance(10_000)
+  expect(f.payments[0].requireLive).toBe(true)
+  await expect(f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))).rejects.toThrow('开播也算')
+  // Only watching the title is still allowed while live.
+  await expect(f.service.create(liveRequest({ trigger: titleTrigger() }))).resolves.toMatchObject({ phase: 'waiting' })
+})
+
+test('reserved danmaku: checked on creation, sent once when triggered, no countdown', async () => {
+  const f = fixture()
+  f.set({ canSend: false }); await expect(f.service.create(danmakuRequest())).rejects.toThrow('禁言'); f.set({ canSend: true })
+  await expect(f.service.create(danmakuRequest({ text: '字'.repeat(21) }))).rejects.toThrow('太长')
+  const created = await f.service.create(danmakuRequest())
+  expect(created).toMatchObject({ action: 'danmaku', price: 0, totalGold: 0, anchorName: '测试主播' })
+  f.set({ live: 1 })
+  f.watchers[0].status({ roomId: 456, state: 'connected', liveStatus: 1 }); await settle()
+  await f.advance(0)
+  expect(f.danmaku).toEqual(['来了来了'])
+  expect(f.payments).toHaveLength(0)
+  expect(f.latest()[0]).toMatchObject({ phase: 'sent', message: '弹幕已发送' })
+  await f.advance(HOUR)
+  expect(f.danmaku).toHaveLength(1)
+})
+
+test('reserved danmaku waits out the send interval, never re-posts, and reports an unknown result honestly', async () => {
+  const f = fixture()
+  await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
+  f.set({ available: 1200 }) // someone just sent manually
+  await f.advance(60_000)
+  expect(f.danmaku).toHaveLength(0)
+  f.set({ available: 0 })
+  await f.advance(1250)
+  expect(f.danmaku).toEqual(['来了来了'])
+  // A transport failure after the POST left is "unknown", not "not sent", and is never retried.
+  f.set({ available: 0 })
+  f.sending(async (_text, beforePost) => { beforePost(); throw new Error('网络中断') })
+  await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
+  await f.advance(62_000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'unknown', message: '发送结果不确定：网络中断' })
+  expect(f.danmaku).toHaveLength(2)
+  // A refusal before posting is "not sent".
+  f.set({ available: 0 })
+  f.sending(async () => { throw new Error('你已被禁言 [1003]') })
+  await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
+  await f.advance(62_000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：你已被禁言 [1003]' })
+})
+
+test('tasks share one background connection per room; limits are counted per kind', async () => {
+  const f = fixture()
+  const a = await f.service.create(danmakuRequest())
+  await f.service.create(danmakuRequest({ text: '第二条', trigger: titleTrigger() }))
+  await f.service.create(liveRequest())
+  expect(f.watchers).toHaveLength(1)
+  f.service.cancel(a.id)
+  expect(f.watchers[0].stopped).toBe(false)
+  // One push reaches every task of the room: the title task fires, the live one keeps waiting.
+  f.set({ title: '新标题' })
+  f.watchers[0].status({ roomId: 456, state: 'connected', title: '新标题' }); await settle()
+  await f.advance(0)
+  expect(f.danmaku).toEqual(['第二条'])
+  expect(f.service.list().filter((i) => i.phase === 'waiting')).toHaveLength(1)
+  f.service.reset()
+  expect(f.watchers[0].stopped).toBe(true)
+  for (let i = 0; i < 10; i++) await f.service.create(danmakuRequest())
+  await expect(f.service.create(danmakuRequest())).rejects.toThrow('最多同时保留 10 个弹幕预约')
+  await expect(f.service.create(liveRequest())).resolves.toMatchObject({ action: 'superchat' })
 })

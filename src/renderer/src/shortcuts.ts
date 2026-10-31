@@ -6,12 +6,19 @@ export const SHORTCUTS: [keys: string, action: string][] = [
   ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框'],
   ['Alt+R', '重新连接当前直播间'],
   ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
+  ['Alt+F', '聚焦当前直播间（画面在左、弹幕在右），再按一次或 Esc 退出'],
   ['Ctrl+Alt+L', '锁定／解锁置顶弹幕窗（全局，置顶弹幕窗打开时有效）'],
   ['Esc', '关闭面板、对话框或表情框'],
 ]
 
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
-export function useShortcuts(actions: { focusJoin: () => void; closeTop: () => boolean; switchLayout: (index: number) => void }): void {
+export function useShortcuts(actions: {
+  focusJoin: () => void
+  closeTop: () => boolean
+  switchLayout: (index: number) => void
+  /** The room of the column holding keyboard focus, otherwise the first one. */
+  toggleFocus: (roomId: number) => void
+}): void {
   const latest = useRef(actions)
   latest.current = actions
   useEffect(() => {
@@ -34,6 +41,12 @@ export function useShortcuts(actions: { focusJoin: () => void; closeTop: () => b
       if (digit) {
         const field = document.querySelectorAll<HTMLTextAreaElement>('.room-slot:not(.is-leaving) .danmaku-input textarea')[Number(digit[1]) - 1]
         if (field && !field.disabled) { event.preventDefault(); field.focus() }
+        return
+      }
+      if (plainAlt && event.code === 'KeyF') {
+        const slot = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.room-slot') ?? document.querySelector<HTMLElement>('.room-slot.is-focused, .room-slot')
+        const roomId = Number(slot?.dataset.roomId)
+        if (Number.isSafeInteger(roomId) && roomId > 0) { event.preventDefault(); latest.current.toggleFocus(roomId) }
         return
       }
       if (plainAlt && event.code === 'KeyR') {

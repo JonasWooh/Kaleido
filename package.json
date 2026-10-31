@@ -20,6 +20,7 @@
     "test:layouts": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/layouts/preload && electron tests/layouts-ui-smoke.cjs",
     "test:player": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/player/preload && bun build src/main/stream-proxy.ts src/shared/player.ts src/main/popout.ts src/main/overlay-window.ts --target=node --format=cjs --external=electron --outdir=test-results/player && electron tests/player-ui-smoke.cjs",
     "test:overlay": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/overlay/preload && bun build src/main/overlay.ts src/main/overlay-window.ts --target=node --format=cjs --external=electron --outdir=test-results/overlay/main && electron tests/overlay-ui-smoke.cjs",
+    "test:focus": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/focus/preload && electron tests/focus-ui-smoke.cjs",
     "test:performance": "bun run build && electron tests/performance-smoke.cjs",
     "test:motion": "bun run build && electron tests/motion-smoke.cjs",
     "test:modal-dev": "bun run build && electron tests/modal-dev-smoke.cjs",

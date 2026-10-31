@@ -1,0 +1,69 @@
+import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
+import { AppWindow, ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { DanmakuReservationButton } from './DanmakuReservation'
+import { LivePlayer } from './LivePlayer'
+
+const compact = (value: number): string =>
+  value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
+
+/**
+ * The left side of focus mode: a room bar, the picture filling the space, and an action row. The room's own column
+ * (danmaku, SC board, composer) stays mounted to its right, so nothing is reloaded when entering or leaving focus.
+ */
+export function FocusStage({ info, status, title, uid, overlayHere, onRevenue, onOverlay, onRefresh, refreshing, onExit }: {
+  info: RoomInfo
+  status: RoomStatus
+  title: string
+  uid: number
+  overlayHere: boolean
+  onRevenue: (source: RevenueSource) => void
+  onOverlay: () => void
+  onRefresh: () => void
+  refreshing: boolean
+  onExit: () => void
+}) {
+  const live = status.liveStatus === 1
+  const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
+  const [fullscreen, setFullscreen] = useState(false)
+  const fullscreenRef = useRef(false)
+  const toggleFullscreen = (): void => {
+    const next = !fullscreen
+    fullscreenRef.current = next
+    window.api.appWindow.fullscreen(next).then(setFullscreen).catch(() => {})
+  }
+  // Leaving focus also leaves the window full screen, but only one this stage entered (never on a mere remount).
+  useEffect(() => () => { if (fullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {}) }, [])
+
+  return <div className="focus-stage" aria-label={`聚焦：${title}`}>
+    <header className="focus-bar">
+      {info.anchorFace ? <img className="focus-avatar" src={info.anchorFace} alt="" draggable={false}/> : <span className="focus-avatar">{title.slice(0, 1)}</span>}
+      <div className="focus-heading">
+        <a className="focus-name" href={roomUrl} target="_blank" rel="noreferrer" title="在浏览器中打开直播间">{title}</a>
+        <span className="focus-title" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</span>
+      </div>
+      <span className={`chip focus-live${live ? ' is-live' : ''}`}>{live ? '直播中' : status.liveStatus === 2 ? '轮播中' : '未开播'}</span>
+      {status.watched !== undefined && <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden/>{compact(status.watched)}</span>}
+      <span className="focus-spacer"/>
+      <button type="button" className="icon-btn" aria-label="刷新直播间连接" title="重新连接（Alt+R）" disabled={refreshing} onClick={onRefresh}>
+        <RefreshCw size={16} className={refreshing ? 'spin' : undefined}/></button>
+      <a className="icon-btn" href={roomUrl} target="_blank" rel="noreferrer" aria-label="在浏览器中打开" title="在浏览器中打开"><ExternalLink size={16}/></a>
+      <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleFullscreen}>
+        {fullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>
+      <button type="button" className="focus-exit" aria-label="退出聚焦" title="退出聚焦（Esc）" onClick={onExit}><Minimize2 size={15}/>退出聚焦</button>
+    </header>
+
+    <div className="focus-player">
+      <LivePlayer variant="focus" roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title}/>
+    </div>
+
+    <footer className="focus-actions">
+      <button type="button" className="action-gift" disabled={!uid} onClick={() => onRevenue('gold')}><Gift size={14} aria-hidden/>赠送礼物</button>
+      <button type="button" className="action-sc" disabled={!uid} onClick={() => onRevenue('superchat')}><Zap size={14} aria-hidden/>发送 SC</button>
+      <DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={uid}/>
+      <span className="focus-spacer"/>
+      <button type="button" className="overlay-toggle" aria-pressed={overlayHere} onClick={onOverlay}
+        title="在置顶弹幕窗中显示这个直播间（玩游戏或看别的时候用）"><AppWindow size={14} aria-hidden/>置顶弹幕窗</button>
+    </footer>
+  </div>
+}

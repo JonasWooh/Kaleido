@@ -112,13 +112,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   /** Shown by the system media controls. */
   title?: string
   subtitle?: string
-  /** `popout`: fills the always-on-top picture window (no height handle, no 小窗 button). */
-  variant?: 'column' | 'popout'
+  /**
+   * `column`: inside a room column, with a height handle. `focus`: fills focus mode's stage. `popout`: fills the
+   * always-on-top picture window (no 小窗 button there).
+   */
+  variant?: 'column' | 'focus' | 'popout'
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const popout = usePopoutState()
-  // While this room plays in the picture window, the column stops its own stream and resumes when that window closes.
-  const popped = variant === 'column' && !!popout?.open && popout.roomId === roomId
+  // While this room plays in the picture window, the column (or focus stage) stops its own stream and resumes when
+  // that window closes.
+  const popped = variant !== 'popout' && !!popout?.open && popout.roomId === roomId
   const [latency, setLatency] = useState(readLatency)
   const [buffer, setBuffer] = useState<{ ahead: number; target: number }>()
   const [phase, setPhase] = useState<Phase>('loading')
@@ -354,7 +358,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>
-      {variant === 'column' && <button type="button" className="icon-btn" aria-label="小窗播放" title="小窗播放（置顶的独立小窗，这一栏暂停）"
+      {variant !== 'popout' && <button type="button" className="icon-btn" aria-label="小窗播放" title="小窗播放（置顶的独立小窗，这一栏暂停）"
         disabled={!live || popped} onClick={openPopout}><PictureInPicture2 size={15}/></button>}
       <button type="button" className="icon-btn" aria-label="全屏" title="全屏（双击画面也可以）" disabled={!showVideo}
         onClick={fullscreen}><Maximize size={15}/></button>

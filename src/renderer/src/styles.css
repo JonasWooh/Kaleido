@@ -204,6 +204,8 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(16px) saturate(140%);
 }
+/* A menu opened from the topbar (预约, 布局) belongs above the floating panels (z-index 10) while it is open. */
+.topbar:has(.reserve-popover, .layout-popover) { z-index: 11; }
 
 .join-form {
   position: relative;
@@ -1245,6 +1247,12 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .sc-reserve-problem { color: var(--warn); }
 
 .reserve-center { position: relative; }
+.reserve-item.action-danmaku { --sc-body: var(--blue); }
+.sc-reserve-title { margin: 8px 0 0; overflow-wrap: anywhere; }
+.auto-send-toolbar .reserve-danmaku-trigger { background: transparent; border-color: transparent; color: var(--text-2); }
+.auto-send-toolbar .reserve-danmaku-trigger.is-active { background: color-mix(in srgb, var(--blue) 12%, transparent); color: var(--blue); }
+.danmaku-reserve textarea { resize: vertical; }
+.danmaku-reserve .revenue-field small { align-self: flex-end; }
 .reserve-chip { gap: 5px; border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue); }
 .reserve-chip.is-idle { border-color: var(--border-strong); background: transparent; color: var(--text-2); }
 .reserve-chip.is-urgent { border-color: transparent; background: var(--danger); color: #fff; animation: reserve-pulse 1s ease-in-out infinite; }
@@ -1686,6 +1694,36 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11.5px var(--font-num); font-variant-numeric: tabular-nums; }
 .live-player-bar select { flex: none; min-height: 26px; padding: 2px 2px 2px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; }
+/* Focus mode: one room fills the window, picture on the left, its own column (chat) on the right. Other columns and
+   the topbar are hidden, not unmounted, so their connections and state are kept. */
+.app.is-focus .topbar { display: none; }
+.app.is-focus .rooms { gap: 0; padding: 0; overflow: hidden; }
+.app.is-focus .room-slot:not(.is-focused), .app.is-focus .room-placeholder { display: none; }
+.room-slot.is-focused { flex: 1 1 auto; min-width: 0; }
+.room-slot.is-focused .col-resizer { display: none; }
+.room-slot.is-focused .room-column { flex: 0 0 clamp(320px, 27vw, 440px); border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+/* The stage bar shows the room; the column keeps its chips (free gifts, display settings) and drops duplicate actions. */
+.room-slot.is-focused .room-identity, .room-slot.is-focused .room-column .revenue-actions { display: none; }
+.focus-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+.focus-stage { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; background: var(--surface-1); animation: fade-in var(--dur) var(--ease-out); }
+.focus-bar { display: flex; flex: none; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.focus-avatar { display: grid; flex: none; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 50%; background: var(--surface-3);
+  object-fit: cover; font-weight: 600; }
+.focus-heading { display: flex; flex-direction: column; min-width: 0; }
+.focus-name { overflow: hidden; color: var(--text); font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
+.focus-title { overflow: hidden; color: var(--text-2); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.focus-live { flex: none; }
+.focus-live.is-live { border-color: transparent; background: var(--accent); color: var(--accent-fg); }
+.focus-spacer { flex: 1; }
+.focus-exit { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; font-size: 12.5px; }
+.focus-player { display: flex; flex: 1 1 auto; min-height: 0; background: #000; }
+.live-player.variant-focus { display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 0; }
+.live-player.variant-focus .live-player-stage { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
+.focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.focus-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 14px; font-size: 13px; }
+.focus-actions .reserve-danmaku-trigger { border-color: var(--border-strong); }
+.focus-actions .overlay-toggle[aria-pressed='true'] { border-color: var(--accent); }
+
 /* The picture window (`#popout`): the player fills it; a title bar to drag and close shows on hover. */
 html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .popout-page { position: relative; height: 100vh; }

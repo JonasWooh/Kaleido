@@ -1,8 +1,10 @@
 import type { ConnState, RevenueSource } from '@shared/types'
-import { AppWindow, ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, MonitorPlay, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
+import { AppWindow, ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
+import { DanmakuReservationButton } from './DanmakuReservation'
+import { FocusStage } from './FocusStage'
 import { EntryHint } from './EntryHint'
 import { LivePlayer } from './LivePlayer'
 import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -63,9 +65,12 @@ interface Props {
   canReorder: boolean
   onReorderStart: (event: ReactPointerEvent<HTMLElement>) => void
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
+  /** Focus mode: this room fills the window, picture on the left, this column as the chat on the right. */
+  focused: boolean
+  onFocusChange: (focused: boolean) => void
 }
 
-export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey }: Props) {
+export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -399,15 +404,22 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
-    <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`} data-room-id={info.roomId}
-      style={appliedWidth ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
+    <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''} ${focused ? 'is-focused' : ''}`} data-room-id={info.roomId}
+      style={appliedWidth && !focused ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
+    {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
+    {focused && <FocusStage info={info} status={status} title={title} uid={selfUid} overlayHere={overlayHere} onRevenue={openRevenue}
+      onOverlay={toggleOverlay} onRefresh={() => void refresh()} refreshing={refreshing} onExit={() => onFocusChange(false)}/>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } as CSSProperties : undefined} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)
       if(button && Number.isSafeInteger(uid) && uid>0)onUserCard(info.roomId,uid)
     }}>
-      <header className="room-header">
+      <header className="room-header" onDoubleClick={(event) => {
+        // Double-clicking the header's empty space (not a button, link or the drag grip) toggles focus mode.
+        if ((event.target as HTMLElement).closest('button, a, input, select')) return
+        onFocusChange(!focused)
+      }}>
         <div className="room-identity">
           {canReorder && (
             <button type="button" className="icon-btn drag-grip" aria-label="拖动调整直播间顺序"
@@ -426,6 +438,10 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
             <div className="room-sub" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</div>
           </div>
           <div className="room-actions">
+            <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(!focused)}
+              title={focused ? '退出聚焦（Esc）' : '聚焦：画面在左、弹幕在右，占满窗口（Alt+F，或双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
+              {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
             <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => setShowPlayer((v) => !v)}
               title={showPlayer ? '收起直播画面（停止拉流）' : '显示直播画面'} aria-label={showPlayer ? '收起直播画面' : '显示直播画面'}>
               <MonitorPlay size={16} />
@@ -462,7 +478,7 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
-      {showPlayer && !leaving && <LivePlayer roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title} />}
+      {showPlayer && !leaving && !focused && <LivePlayer roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title} />}
       <SuperChatBoard superChats={visibleSuperChats} />
       <details className="room-history">
         <summary><History size={13}/><span>本地记录</span><small>{historyMore?'有更早的记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
@@ -496,7 +512,8 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
       )}
 
       <footer className="composer">
-        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} />
+        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid}
+          extra={<DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={selfUid}/>} />
         {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
         <DanmakuInput key={selfUid} roomId={info.roomId} loggedIn={selfUid !== 0} />
         <div className="revenue-actions">

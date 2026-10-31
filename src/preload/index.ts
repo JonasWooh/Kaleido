@@ -98,6 +98,9 @@ const api: BiliApi = {
   player: {
     info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
   },
+  appWindow: {
+    fullscreen: (on) => invoke(IPC.windowFullscreen, on),
+  },
   popout: {
     state: () => invoke(IPC.popoutState),
     open: (roomId) => invoke(IPC.popoutOpen, roomId),

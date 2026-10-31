@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Play, Repeat2, Square } from 'lucide-react'
 import { autoSendChunks, MAX_AUTO_SEND_SECONDS, MAX_AUTO_SEND_TEXT, MIN_AUTO_SEND_SECONDS, normalizeAutoSendRequest,
   type AutoSendAction, type AutoSendRequest, type AutoSendState } from '@shared/autoSend'
@@ -10,7 +10,8 @@ import { errorMessage } from './toasts'
 const phaseLabel = { running: '运行中', paused: '已暂停', stopped: '已停止', completed: '已完成' }
 const progress = (state: AutoSendState): string => state.totalCount === null ? `已发送 ${state.sentCount} 条` : `${state.sentCount} / ${state.totalCount} 条`
 
-export function AutoSendControl({ roomId, uid }: { roomId: number; uid: number }) {
+/** `extra` is placed at the end of the toolbar row (the room's other composer tools, e.g. 预约弹幕). */
+export function AutoSendControl({ roomId, uid, extra }: { roomId: number; uid: number; extra?: ReactNode }) {
   const [state, setState] = useState<AutoSendState | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -50,6 +51,7 @@ export function AutoSendControl({ roomId, uid }: { roomId: number; uid: number }
           {state.phase === 'running' ? <Pause size={13}/> : <Play size={13}/>}</button>
         <button type="button" aria-label="停止独轮车" disabled={busy} onClick={() => void control('stop')}><Square size={13}/></button>
       </>}
+      {extra}
     </div>
     {(error || state?.error) && <div className="send-feedback error" role="status">{error || state?.error}</div>}
     {open && uid > 0 && <AutoSendDialog roomId={roomId} state={state} onState={accept} onClose={() => setOpen(false)}/>}

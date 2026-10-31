@@ -458,6 +458,10 @@ export interface BiliApi {
     /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
     info(roomId: number, qn: number): Promise<StreamInfo>
   }
+  appWindow: {
+    /** Puts the main window in (or out of) full screen; resolves with the requested state. */
+    fullscreen(on: boolean): Promise<boolean>
+  }
   popout: {
     state(): Promise<PopoutState>
     /** Plays an open room in the always-on-top picture window (or switches it to that room). */

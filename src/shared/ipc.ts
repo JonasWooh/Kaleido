@@ -60,6 +60,7 @@ export const IPC = {
   overlayChanged: 'overlay:changed',
   overlayEvents: 'overlay:events',
   overlayReset: 'overlay:reset',
+  windowFullscreen: 'window:fullscreen',
   popoutState: 'popout:state',
   popoutOpen: 'popout:open',
   popoutClose: 'popout:close',

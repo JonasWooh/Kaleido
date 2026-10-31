@@ -44,11 +44,16 @@ const revenue = new RevenueService(gateway, async () => ({ uid: 123, csrf: 'offl
 // Real reservation scheduler and payment path; only the live push is simulated and timers can be sped up.
 const { ScReservationService } = require(join(built, 'reservations/sc-reservations.js'))
 let timeScale = 1, watchStatus
+const sentDanmaku = []
 const reservations = new ScReservationService({
   uid: () => 123,
   catalog: id => revenue.catalog(id, 'superchat'),
-  roomInfo: async () => ({ roomId: room.roomId, anchorUid: room.anchorUid, liveStatus: room.liveStatus }),
+  roomInfo: async () => ({ roomId: room.roomId, anchorUid: room.anchorUid, liveStatus: room.liveStatus, title: room.title, anchorName: room.anchorName }),
   watch: (_room, status) => { watchStatus = status; return () => { if (watchStatus === status) watchStatus = undefined } },
+  // Reserved danmaku: simulated sends (the real DanmakuSender is covered by its own tests).
+  danmakuConfig: async () => ({ canSend: true, maxLength: 20 }),
+  sendDanmaku: async (_roomId, text, beforePost) => { beforePost(); sentDanmaku.push(text); return {} },
+  availableIn: () => 0,
   pay: async (payment, beforeSubmit) => {
     const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
     return revenue.confirm(quote.id, payment.amountText, fresh => {
@@ -162,7 +167,8 @@ app.whenReady().then(async () => {
     async function reserve() {
       await open(); await click('.sc-tier[data-tier-id="30"]'); await fill('.revenue-modal textarea', '预约测试', 'HTMLTextAreaElement')
       await click('.sc-reserve'); await waitFor('document.querySelector(".sc-reserve-setup")')
-      assert.equal(await evaluate('document.querySelector(".sc-trigger-tabs [aria-pressed=true]").textContent'), '开播时发送')
+      assert.equal(await evaluate('document.querySelector(".sc-trigger-tabs [aria-pressed=true]").textContent'), '开播时')
+      assert.ok(await evaluate('[...document.querySelectorAll(".sc-trigger-tabs button")].some(b => b.textContent === "改标题时")'), 'SC can wait for a title change too')
       await fill('[aria-label="开播后延迟（秒）"]', '0')
       assert.ok(await evaluate('document.querySelector(".sc-reserve-setup .primary").disabled'), 'the amount must be typed')
       await fill('[aria-label="输入金额以确认预约"]', '3')
@@ -220,10 +226,33 @@ app.whenReady().then(async () => {
     await click('.sc-submit'); await waitFor('document.querySelector(".ledger-reminder")')
     assert.ok(await evaluate('document.querySelector(".ledger-reminder").textContent.includes("¥62") && !document.querySelector("[data-payment=true]").disabled'))
     await close(); assert.equal(postCount, ordersBeforeReminder)
+
+    // Reserved danmaku on a title change (the room is live, so the form starts on "改标题时"); keywords filter changes.
+    room.title = '日常杂谈'
+    await click('[aria-label="预约弹幕"]'); await waitFor('document.querySelector(".danmaku-reserve")')
+    assert.equal(await evaluate('document.querySelector(".danmaku-reserve .sc-trigger-tabs [aria-pressed=true]").textContent'), '改标题时')
+    await fill('[aria-label="预约弹幕内容"]', '标题变了', 'HTMLTextAreaElement')
+    await fill('[aria-label="新标题包含"]', '开播，测试')
+    await fill('[aria-label="检测到后延迟（秒）"]', '0')
+    await waitFor('!document.querySelector(".danmaku-reserve .primary").disabled')
+    await screenshot('danmaku-reservation-setup')
+    await click('.danmaku-reserve .primary')
+    await waitFor('!document.querySelector(".danmaku-reserve") && document.querySelector("[aria-label=预约弹幕]").textContent.includes("预约 1")')
+    watchStatus({ roomId: room.roomId, state: 'connected', title: '杂谈第二弹' })
+    await delay(300); assert.deepEqual(sentDanmaku, [], 'a change without a keyword does not send')
+    room.title = '今晚开播测试'
+    watchStatus({ roomId: room.roomId, state: 'connected', title: '今晚开播测试' })
+    await waitFor('[...document.querySelectorAll(".toast")].some(t => t.textContent.includes("预约弹幕（") && t.textContent.includes("弹幕已发送"))')
+    assert.deepEqual(sentDanmaku, ['标题变了'])
+    await click('.reserve-chip'); await waitFor('document.querySelector(".reserve-popover .action-danmaku.phase-sent")')
+    // The list opens above floating panels (the ledger panel is still open here).
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('.reserve-popover').getBoundingClientRect();const top=document.elementFromPoint(p.left+p.width/2,p.top+40);return !!top?.closest('.reserve-popover')})()`), 'popover above floating panels')
+    await screenshot('reservation-list-mixed'); await click('.reserve-chip')
+    assert.equal(postCount, ordersBeforeReminder, 'a danmaku reservation never pays')
     assert.deepEqual(errors, [])
     const report = { usedDisabled: true, regularTierUsable: true, fanReasonPreserved: true, unknownBlocked: true,
       prepareRechecks: true, confirmRechecks: true, postRefresh: true, refreshFailurePreservesPayment: true,
-      serverRestoredEligibility: true, minimumWindow: true, reservationCountdownCancel: true, reservationPaidOnce: true, ledgerRecorded: true, ledgerExport: true, ledgerReminder: true, simulatedOrders: postCount, tierReads, errors, externalNetworkBlocked: true }
+      serverRestoredEligibility: true, minimumWindow: true, reservationCountdownCancel: true, reservationPaidOnce: true, ledgerRecorded: true, ledgerExport: true, ledgerReminder: true, danmakuOnTitle: true, simulatedOrders: postCount, tierReads, errors, externalNetworkBlocked: true }
     writeFileSync(join(results, 'sc-eligibility-ui.json'), JSON.stringify(report, null, 2)); console.log('PASS:', JSON.stringify(report))
     clearTimeout(timeout); win.destroy(); await server.close(); app.exit(0)
   } catch (error) {

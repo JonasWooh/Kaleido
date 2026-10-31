@@ -166,7 +166,7 @@ app.whenReady().then(() => {
     },
     (status) => {
       liveMonitor.status(status)
-      reservations.observe(status.roomId, status.liveStatus)
+      reservations.observe(status.roomId, status.liveStatus, status.title)
       popout.observe(status.roomId, status.liveStatus, status.title)
       send(IPC.roomStatus, status)
     },
@@ -205,8 +205,12 @@ app.whenReady().then(() => {
     uid: () => auth.uid,
     catalog: (roomId) => revenue.catalog(roomId, 'superchat'),
     roomInfo: (roomId) => community.roomInfo(String(roomId), true),
+    danmakuConfig: (roomId) => sender.getConfig(roomId),
+    sendDanmaku: (roomId, text, beforePost) => sender.send(roomId, text, beforePost),
+    availableIn: (roomId) => sender.availableIn(roomId),
     watch: (info, onStatus) => {
-      // A column-less connection: only its status (live start, connection state) is used, never its messages.
+      // A column-less connection, shared by a room's reservations: only its status (live start, ROOM_CHANGE title,
+      // connection state) is used, never its messages.
       const connection: RoomConnection = new RoomConnection({ ...info }, { auth, jar, emit: () => {}, interact: () => {},
         status: (status) => { connection.state = status.state; onStatus(status) } })
       connection.start()
@@ -244,7 +248,7 @@ app.whenReady().then(() => {
     publish: (snapshots) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
-        reservations.observe(snapshot.roomId, snapshot.liveStatus)
+        reservations.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
         popout.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
         if (!rooms.has(snapshot.roomId)) continue
         rooms.patchInfo(snapshot.roomId, { title: snapshot.title, liveStatus: snapshot.liveStatus,
@@ -370,6 +374,11 @@ app.whenReady().then(() => {
   })
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
   handle(IPC.playerInfo, (roomId: unknown, qn: unknown) => streams.info(roomId, qn))
+  handle(IPC.windowFullscreen, (on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)
+    return on
+  })
   handle(IPC.popoutState, () => popout.state())
   handle(IPC.popoutOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined

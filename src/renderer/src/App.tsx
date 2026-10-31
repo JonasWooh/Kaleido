@@ -54,6 +54,8 @@ export default function App() {
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
   })), [])
   const [ledgerId, setLedgerId] = useState<number>()
+  /** Focus mode: one room fills the window; the others stay connected but hidden. */
+  const [focusRoom, setFocusRoom] = useState<number>()
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
@@ -113,13 +115,19 @@ export default function App() {
     return replace(layout.rooms)
   }
 
+  // A focused room that closes (or leaves with a layout switch) ends focus mode.
+  const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
+  useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
+
   const joinInput = useRef<HTMLInputElement>(null)
   useShortcuts({
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
     focusJoin: () => { joinInput.current?.focus(); joinInput.current?.select() },
+    toggleFocus: (roomId) => setFocusRoom((current) => current !== undefined ? undefined : roomId),
     closeTop: () => {
       if (cardOpen) { setCardOpen(false); return true }
       if (communityTab) { setCommunityTab(undefined); return true }
+      if (focused !== undefined) { setFocusRoom(undefined); return true }
       return false
     },
   })
@@ -174,7 +182,9 @@ export default function App() {
       onClose={() => closeRoom(room.info.roomId)}
       onRefresh={() => refresh(room.info.roomId)}
       dragging={reorder.draggingId === room.info.roomId}
-      canReorder={rooms.length > 1}
+      canReorder={rooms.length > 1 && focused === undefined}
+      focused={focused === room.info.roomId}
+      onFocusChange={(on) => setFocusRoom(on ? room.info.roomId : undefined)}
       onReorderStart={(event) => reorder.startDrag(room.info.roomId, event)}
       onReorderKey={(event) => reorder.moveByKey(room.info.roomId, event)}
     />
@@ -182,7 +192,7 @@ export default function App() {
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
-      <div className="app">
+      <div className={`app${focused !== undefined ? ' is-focus' : ''}`}>
         <header className="topbar">
           <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <form className="join-form" onSubmit={onJoin}>
