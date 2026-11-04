@@ -136,4 +136,4 @@ src/shared/        主进程与界面共享的类型、IPC 通道名
 
 0.2.0 更名与发行说明见 [Laplace Chat Nexus 0.2.0](docs/release-0.2.0.md)。
 
-最新发行版本为 [Laplace Chat Nexus 0.2.1](docs/release-0.2.1.md)，包含扩充词库、侧栏播放修复与可配置消息缓存／内存估算。
+最新发行版本为 [Laplace Chat Nexus 0.2.5](docs/release-0.2.5.md)，包含多房间播放与声音控制、聚焦导航、拖动换位优化、更温和的风险过滤和启动加载优化。
