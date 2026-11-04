@@ -3,6 +3,8 @@ import { dirname } from 'node:path'
 import type { AppSettings } from '@shared/types'
 import { DEFAULT_SETTINGS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '../shared/settings'
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
+import { validLiveMessageLimit } from '../shared/messageMemory'
+import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
 
@@ -17,6 +19,9 @@ export class SettingsStore {
       const stored = JSON.parse(await readFile(this.file, 'utf8')) as Partial<AppSettings>
       if (typeof stored.saveDanmaku === 'boolean') this.current.saveDanmaku = stored.saveDanmaku
       if (this.validInterval(stored.saveIntervalSeconds)) this.current.saveIntervalSeconds = stored.saveIntervalSeconds!
+      if (validLiveMessageLimit(stored.liveMessageLimit)) this.current.liveMessageLimit = stored.liveMessageLimit
+      if (validPlaybackMode(stored.playbackMode)) this.current.playbackMode = stored.playbackMode
+      if (validPlaybackLimit(stored.playbackLimit)) this.current.playbackLimit = stored.playbackLimit
       this.current.liveReminders = normalizeLiveReminders(stored.liveReminders)
     } catch {
       // Missing or unreadable: keep defaults.
@@ -32,7 +37,10 @@ export class SettingsStore {
       (patch.saveDanmaku !== undefined && typeof patch.saveDanmaku !== 'boolean') ||
       (patch.saveIntervalSeconds !== undefined && !this.validInterval(patch.saveIntervalSeconds)) ||
       (patch.liveReminders !== undefined && !validLiveReminders(patch.liveReminders)) ||
-      Object.keys(patch).some((key) => !['saveDanmaku', 'saveIntervalSeconds', 'liveReminders'].includes(key))) throw new Error('无效的设置（保存间隔须为 5–300 秒，开播检查间隔须为 30–300 秒的整数）')
+      (patch.liveMessageLimit !== undefined && !validLiveMessageLimit(patch.liveMessageLimit)) ||
+      (patch.playbackMode !== undefined && !validPlaybackMode(patch.playbackMode)) ||
+      (patch.playbackLimit !== undefined && !validPlaybackLimit(patch.playbackLimit)) ||
+      Object.keys(patch).some((key) => !['saveDanmaku', 'saveIntervalSeconds', 'liveReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit'].includes(key))) throw new Error('无效的设置（保存间隔 5–300 秒，开播检查间隔 30–300 秒，实时缓存每房间 100–50000 条，均须为整数）')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}) }
     let next: AppSettings

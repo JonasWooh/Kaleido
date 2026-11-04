@@ -1,4 +1,5 @@
-import { X } from 'lucide-react'
+import { usePlayerPresentation } from './playerPresentation'
+import { X } from '@icons'
 import { type ReactNode, useEffect, useRef } from 'react'
 
 export function CommunityOverlay({ open, title, header, kind = 'drawer', side='right', onClose, children }: {
@@ -8,6 +9,7 @@ export function CommunityOverlay({ open, title, header, kind = 'drawer', side='r
   header?: ReactNode
   kind?: 'drawer' | 'profile'; side?: 'left'|'right'; onClose: () => void; children: ReactNode
 }) {
+  usePlayerPresentation('blur', open)
   const panel = useRef<HTMLElement>(null), close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return

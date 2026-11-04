@@ -1,26 +1,31 @@
-import type { AppSettings, AuthStatus, UserInfo } from '@shared/types'
-import { Database, Heart, LogOut, Medal, Monitor, Moon, Plus, QrCode, ReceiptText, Search, Settings, Sun } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isPaying } from './paymentGuard'
+import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
+import { ClipboardPaste, Database, Heart, LogOut, Medal, Monitor, Moon, PanelLeftOpen, Plus, QrCode, ReceiptText, Search, Settings, Sun } from '@icons'
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
-import { CommunityPanel, type CommunityTab } from './CommunityPanel'
-import { UserCardDialog } from './UserCardDialog'
 import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
 import { AssetsProvider } from './styleAssets'
-import { LoginDialog } from './LoginDialog'
-import { SettingsDialog } from './SettingsDialog'
-import { RoomColumn } from './RoomColumn'
 import { useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, useRooms } from './useRooms'
 import { RoomPlaceholder } from './RoomPlaceholder'
 import { ScReservationCenter } from './ScReservationCenter'
-import { LedgerPanel } from './LedgerPanel'
 import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
 import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { useLiveMonitor } from './useLiveMonitor'
+import { PlaybackMenu } from './PlaybackMenu'
+
+const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
+const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
+const UserCardDialog = lazy(() => import('./UserCardDialog').then(m => ({ default: m.UserCardDialog })))
+const LoginDialog = lazy(() => import('./LoginDialog').then(m => ({ default: m.LoginDialog })))
+const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ default: m.SettingsDialog })))
+const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
+const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -28,6 +33,8 @@ const COLUMN_EXIT_MS = 200
 const THEME_LABEL = { system: '跟随系统', dark: '深色', light: '浅色' } as const
 
 export default function App() {
+  const [storageStatus, setStorageStatus] = useState<SessionStorageStatus>()
+  useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
   const dialogOpens = useRef(0)
@@ -35,15 +42,18 @@ export default function App() {
   const showLogin = useCallback(() => setLoginId(++dialogOpens.current), [])
   const [roomInput, setRoomInput] = useState('')
   const [joining, setJoining] = useState(false)
+  const [pasting, setPasting] = useState(false)
   const [settings, setSettings] = useState<AppSettings>()
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsId, setSettingsId] = useState<number>()
+  const communityOpened = useRef(false)
   const [communityTab, setCommunityTab] = useState<CommunityTab>()
   const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
   const [preferences, setPreferences] = useState(readDisplay)
   const [card, setCard] = useState<{ roomId: number; uid: number }>()
   const [cardOpen, setCardOpen] = useState(false)
-  useEffect(() => saveDisplay(preferences), [preferences])
+  useEffect(() => { saveDisplay(preferences); window.api.overlay.setDisplay(preferences).catch(err => toast(errorMessage(err))) }, [preferences])
+  if (communityTab !== undefined) communityOpened.current = true
   const closeCommunity = useCallback(() => setCommunityTab(undefined), [])
   const loginFromCommunity = useCallback(() => { setCommunityTab(undefined);showLogin() }, [showLogin])
   const closeCard = useCallback(() => setCardOpen(false), [])
@@ -56,6 +66,13 @@ export default function App() {
   const [ledgerId, setLedgerId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
+  const [navigationOpen, setNavigationOpen] = useState(false)
+  const navigationInput = useRef<HTMLInputElement>(null)
+  const navigationTrigger = useRef<HTMLButtonElement>(null)
+  const closeNavigation = () => {
+    setNavigationOpen(false)
+    requestAnimationFrame(() => navigationTrigger.current?.focus())
+  }
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
@@ -66,13 +83,14 @@ export default function App() {
     catch (err) { toast(`切换本地记录失败：${errorMessage(err)}`) }
     finally { setSavingSettings(false) }
   }
-  const { rooms, columns, join, leave, refresh, move, replace } = useRooms()
+  const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit)
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   const openNotifiedRoom = useCallback(async (roomId: number) => {
     const selector = `.room-slot[data-room-id="${roomId}"]`
     if (!document.querySelector(selector)) await join(String(roomId))
+    setFocusRoom(current => current === undefined ? undefined : roomId)
     // A newly joined column is committed by React before the next frame.
     requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest',
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }))
@@ -88,11 +106,13 @@ export default function App() {
   leavingRef.current = leaving
   const closeRoom = (roomId: number): void => {
     if (leavingRef.current.has(roomId)) return
+    if (isPaying(roomId)) { toast('付款正在处理，请等待结果后再关闭直播间'); return }
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
-      void leave(roomId).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`))
-      setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
+      void leave(roomId).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
+        setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
+      })
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
     else setTimeout(finish, COLUMN_EXIT_MS)
@@ -101,7 +121,7 @@ export default function App() {
   useEffect(() => {
     window.api.auth
       .status()
-      .then(setAuth)
+      .then(status => { setAuth(status); if (status.storage) setStorageStatus(status.storage) })
       .catch((err) => {
         setAuth({ loggedIn: false })
         toast(`检查登录状态失败：${errorMessage(err)}`)
@@ -118,23 +138,42 @@ export default function App() {
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
+  useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
 
   const joinInput = useRef<HTMLInputElement>(null)
   useShortcuts({
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
-    focusJoin: () => { joinInput.current?.focus(); joinInput.current?.select() },
+    focusJoin: () => {
+      if (focused !== undefined) {
+        setNavigationOpen(true)
+        navigationInput.current?.focus(); navigationInput.current?.select()
+      } else { joinInput.current?.focus(); joinInput.current?.select() }
+    },
     toggleFocus: (roomId) => setFocusRoom((current) => current !== undefined ? undefined : roomId),
     closeTop: () => {
       if (cardOpen) { setCardOpen(false); return true }
       if (communityTab) { setCommunityTab(undefined); return true }
+      if (navigationOpen) { closeNavigation(); return true }
       if (focused !== undefined) { setFocusRoom(undefined); return true }
       return false
     },
   })
 
+  const pasteRoom = async () => {
+    if (joining || pasting) return
+    setPasting(true)
+    try {
+      const text = (await window.api.clipboard.read()).trim()
+      if (text) setRoomInput(text)
+      else toast('剪贴板中没有可粘贴的文字', 'info')
+      joinInput.current?.focus()
+    } catch (err) { toast(`读取剪贴板失败：${errorMessage(err)}`) }
+    finally { setPasting(false) }
+  }
+
   const onJoin = async (e: FormEvent) => {
     e.preventDefault()
-    if (!roomInput.trim() || joining) return
+    if (!roomInput.trim() || joining || pasting) return
     setJoining(true)
     try {
       await join(roomInput)
@@ -166,11 +205,11 @@ export default function App() {
 
   const fallbackWidth = columnWidths.fallbackWidth(rooms.map((room) => room.info.roomId))
   const renderRoom = (room: RoomView) => (
-    <RoomColumn
-      key={room.info.roomId}
+    <Suspense key={room.info.roomId} fallback={<RoomPlaceholder label={room.info.anchorName || `直播间 ${room.info.roomId}`} width={fallbackWidth}/>}><RoomColumn
       room={room}
       leaving={leaving.has(room.info.roomId)}
       selfUid={auth?.loggedIn ? auth.user.uid : 0}
+      recording={settings?.saveDanmaku}
       selfProfile={auth?.loggedIn ? auth.user : undefined}
       preferences={preferences}
       onUserCard={showCard}
@@ -183,11 +222,13 @@ export default function App() {
       onRefresh={() => refresh(room.info.roomId)}
       dragging={reorder.draggingId === room.info.roomId}
       canReorder={rooms.length > 1 && focused === undefined}
+      inactive={focused !== undefined && focused !== room.info.roomId}
       focused={focused === room.info.roomId}
+      focusNavigation={focused === room.info.roomId ? <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></> : undefined}
       onFocusChange={(on) => setFocusRoom(on ? room.info.roomId : undefined)}
       onReorderStart={(event) => reorder.startDrag(room.info.roomId, event)}
       onReorderKey={(event) => reorder.moveByKey(room.info.roomId, event)}
-    />
+    /></Suspense>
   )
 
   return (
@@ -205,14 +246,16 @@ export default function App() {
               placeholder="直播间号或链接"
               aria-label="直播间号或链接"
             />
-            <button type="submit" className="primary" aria-label={joining ? '正在添加直播间' : '添加直播间'} disabled={joining || !roomInput.trim()}>
+            <button type="button" className="icon-btn join-paste" aria-label="从剪贴板粘贴直播间号或链接" title="从剪贴板粘贴" disabled={joining || pasting} onClick={() => void pasteRoom()}><ClipboardPaste size={16}/></button>
+            <button type="submit" className="primary" aria-label={joining ? '正在添加直播间' : '添加直播间'} disabled={joining || pasting || !roomInput.trim()}>
               <Plus size={16} aria-hidden /><span className="join-submit-label">{joining ? '连接中…' : '添加直播间'}</span>
             </button>
           </form>
 
           <div className="account">
+            <PlaybackMenu/>
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
-              opening={columns.some((column) => column.kind === 'pending') || leaving.size > 0}
+              opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
             <ScReservationCenter />
             <button type="button" className="icon-btn" aria-label="打开消费账本" title="消费账本" aria-expanded={ledgerId !== undefined}
@@ -249,6 +292,7 @@ export default function App() {
           </div>
         </header>
 
+        {storageStatus?.message && <div className="session-storage-warning" role="alert">{storageStatus.message}</div>}
         <main className="rooms" ref={roomsRef}>
           {columns.length === 0 ? (
             <div className="empty-state">
@@ -262,19 +306,33 @@ export default function App() {
             </div>
           ) : (
             columns.map((column) => column.kind === 'pending'
-              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} />
+              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} error={column.pending.error}
+                onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
               : renderRoom(column.room))
           )}
         </main>
 
-        <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} liveRooms={liveRooms} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>
+        {focused !== undefined && <>
+          <div className="focus-navigation-edge" hidden={navigationOpen}>
+            <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
+          </div>
+          {navigationOpen && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
+            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput}
+            onJoin={join} onFocus={id => { setFocusRoom(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
+          /></Suspense>}
+        </>}
+
+        <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
+        {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
+          rooms={contexts} liveRooms={liveRooms} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
-        <Toaster />
+
         {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} onClose={() => setSettingsId(undefined)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
+        </Suspense>
+        <Toaster livePosition={settings?.liveReminders?.position} />
       </div>
     </AssetsProvider>
   )

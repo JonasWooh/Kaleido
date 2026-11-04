@@ -4,6 +4,7 @@ import type { InteractionNotice } from '@shared/community'
 import type { AuthService } from './bili/auth'
 import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
+import { createIdentityTrace } from './bili/identity-trace'
 import { getDanmuConf } from './bili/room'
 
 const FLUSH_INTERVAL_MS = 100
@@ -11,6 +12,7 @@ const FLUSH_INTERVAL_MS = 100
 const WATCHDOG_MS = 75_000
 const MAX_BACKOFF_MS = 30_000
 const SC_DEDUPE_LIMIT = 200
+const traceIdentity = createIdentityTrace()
 
 interface Deps {
   auth: AuthService
@@ -106,6 +108,7 @@ export class RoomConnection {
       if (!isCurrent()) return
       this.feedWatchdog()
       const { event, status, interaction } = parseCommand(roomId, data)
+      traceIdentity(roomId, data, this.deps.auth.uid, event)
       if (status) this.deps.status({ roomId, state: 'connected', ...status })
       if (event && !this.isDuplicate(event)) this.deps.emit(event)
       if (interaction) {
@@ -162,13 +165,15 @@ export class RoomConnection {
 
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
-  info(roomId: number): RoomInfo | undefined { return this.rooms.get(roomId)?.info }
+  info(roomId: number): RoomInfo | undefined { return this.opened.has(roomId) ? this.rooms.get(roomId)?.info : undefined }
   connectionStatus(roomId: number): Pick<RoomStatus, 'state'> { return { state: this.rooms.get(roomId)?.state ?? 'closed' } }
   patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
     const info = this.rooms.get(roomId)?.info
     if (info) Object.assign(info, patch)
   }
   private readonly rooms = new Map<number, RoomConnection>()
+  private readonly opened = new Set<number>()
+  private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent) => void }>>()
   private pending = new Map<number, ChatEvent[]>()
   private pendingInteractions = new Map<number, InteractionNotice[]>()
   private readonly flushTimer: NodeJS.Timeout
@@ -178,35 +183,66 @@ export class RoomManager {
     private readonly jar: CookieJar,
     private readonly sendEvents: (batches: RoomEventBatch[]) => void,
     private readonly sendStatus: (status: RoomStatus) => void,
+    private readonly onEvent?: (event: ChatEvent) => void,
   ) {
     this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS)
   }
 
   has(roomId: number): boolean {
-    return this.rooms.has(roomId)
+    return this.opened.has(roomId)
   }
 
   flushPending(): void { this.flush() }
 
   join(info: RoomInfo): void {
-    if (this.rooms.has(info.roomId)) return
+    if (this.opened.has(info.roomId)) return
+    this.opened.add(info.roomId)
+    const conn = this.connect(info)
+    Object.assign(info, conn.info)
+    info.connectionState = conn.state
+  }
+
+  /** Open columns and background reservations hold references to the same room socket. */
+  watch(info: RoomInfo, status: (s: RoomStatus) => void, event: (e: ChatEvent) => void): () => void {
+    const listeners = this.watchers.get(info.roomId) ?? new Set()
+    const listener = { status, event }
+    this.watchers.set(info.roomId, listeners); listeners.add(listener)
+    const connection = this.connect(info)
+    queueMicrotask(() => { if (listeners.has(listener)) status({ roomId: info.roomId, state: connection.state, liveStatus: connection.info.liveStatus, title: connection.info.title }) })
+    return () => {
+      listeners.delete(listener)
+      if (!listeners.size) this.watchers.delete(info.roomId)
+      if (!listeners.size && !this.opened.has(info.roomId)) { this.rooms.get(info.roomId)?.stop(); this.rooms.delete(info.roomId) }
+    }
+  }
+
+  private connect(info: RoomInfo): RoomConnection {
+    const existing = this.rooms.get(info.roomId)
+    if (existing) return existing
     const conn = new RoomConnection(info, {
       auth: this.auth,
       jar: this.jar,
-      emit: (event) => this.queue(event),
+      emit: (event) => {
+        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event)
+        if (this.opened.has(info.roomId)) this.queue(event)
+      },
       interact: (notice) => {
+        if (!this.opened.has(info.roomId)) return
         const recent = this.pendingInteractions.get(notice.roomId) ?? []
         this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
       },
       status: (status) => {
         conn.state = status.state
+        conn.info.connectionState = status.state
         this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title } : {}),
           ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
-        this.sendStatus(status)
+        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.status(status)
+        if (this.opened.has(info.roomId)) this.sendStatus(status)
       },
     })
     this.rooms.set(info.roomId, conn)
     conn.start()
+    return conn
   }
 
   /** User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. */
@@ -219,6 +255,7 @@ export class RoomManager {
   }
 
   private queue(event: ChatEvent): void {
+    this.onEvent?.(event)
     const list = this.pending.get(event.roomId)
     if (list) list.push(event)
     else this.pending.set(event.roomId, [event])
@@ -226,8 +263,8 @@ export class RoomManager {
 
   leave(roomId: number): void {
     this.flush()
-    this.rooms.get(roomId)?.stop()
-    this.rooms.delete(roomId)
+    this.opened.delete(roomId)
+    if (!this.watchers.has(roomId)) { this.rooms.get(roomId)?.stop(); this.rooms.delete(roomId) }
     this.pending.delete(roomId)
     this.pendingInteractions.delete(roomId)
   }
@@ -241,6 +278,7 @@ export class RoomManager {
     this.flush()
     for (const conn of this.rooms.values()) conn.stop()
     this.rooms.clear()
+    this.opened.clear(); this.watchers.clear()
   }
 
   private flush(): void {

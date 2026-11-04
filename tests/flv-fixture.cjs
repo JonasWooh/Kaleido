@@ -1,5 +1,5 @@
 // A real, decodable live FLV for offline tests. The renderer encodes a few seconds of H.264 video (numbered colour
-// frames) and AAC audio (a 440 Hz tone) with WebCodecs; Node wraps them in FLV tags and replays them as an endless
+// frames) and silent AAC audio with WebCodecs; Node wraps them in FLV tags and replays them as an endless
 // live stream: a new connection gets the current GOP first (like a CDN's GOP cache), then tags in real time.
 
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
@@ -30,7 +30,7 @@ const generate = ({ width = 320, height = 180, bitrate = 400000 } = {}) => `(asy
   aenc.configure({ codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: 96000 })
   for (let n = 0; n * FRAMES < RATE * SECONDS; n++) {
     const pcm = new Float32Array(FRAMES * 2)
-    for (let k = 0; k < FRAMES; k++) { const s = Math.sin(2 * Math.PI * 440 * (n * FRAMES + k) / RATE) * 0.1; pcm[k] = s; pcm[FRAMES + k] = s }
+    // Zero samples retain a real AAC track and audio decoding without disturbing the desktop.
     const data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: FRAMES, numberOfChannels: 2, timestamp: Math.round(n * FRAMES * 1e6 / RATE), data: pcm })
     aenc.encode(data); data.close()
   }

@@ -1,11 +1,12 @@
+import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
-import type { BiliApi, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
+import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { AutoSendState } from '@shared/autoSend'
 import type { ScReservation } from '@shared/scReservation'
-import type { LedgerSnapshot } from '@shared/ledger'
+import type { LedgerSnapshot, LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
-import type { PopoutState } from '@shared/player'
+import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
@@ -22,6 +23,8 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  startup: stage => ipcRenderer.send(IPC.startup, stage),
+  riskDictionary: { get: () => invoke(IPC.riskDictionaryGet), preview: (text, limit, mode) => invoke(IPC.riskDictionaryPreview, text, limit, mode), update: value => invoke(IPC.riskDictionaryUpdate, value), onChanged: listener => subscribe<RiskDictionary>(IPC.riskDictionaryChanged, listener) },
   autoSend: {
     state: (roomId) => invoke(IPC.autoSendState, roomId),
     start: (request) => invoke(IPC.autoSendStart, request),
@@ -52,8 +55,9 @@ const api: BiliApi = {
     clear: (roomId) => invoke(IPC.historyClear, roomId),
     onError: (listener) => subscribe<string>(IPC.archiveError, listener),
   },
-  clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text) },
+  clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text), read: () => invoke(IPC.clipboardRead) },
   auth: {
+    onStorageChanged: listener => subscribe<SessionStorageStatus>(IPC.authStorageChanged, listener),
     status: () => invoke(IPC.authStatus),
     startQr: () => invoke(IPC.authStartQr),
     pollQr: (key) => invoke(IPC.authPollQr, key),
@@ -74,7 +78,7 @@ const api: BiliApi = {
     get: () => invoke(IPC.assetsGet),
   },
   revenue: {
-    catalog: (roomId, source) => invoke(IPC.revenueCatalog, roomId, source),
+    catalog: (roomId, source, fresh) => invoke(IPC.revenueCatalog, roomId, source, fresh),
     prepare: (request) => invoke(IPC.revenuePrepare, request),
     confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
     cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
@@ -87,6 +91,7 @@ const api: BiliApi = {
     onChanged: (listener) => subscribe<ScReservation[]>(IPC.scReservationChanged, listener),
   },
   ledger: {
+    onUpdate: listener => subscribe<LedgerUpdate>(IPC.ledgerUpdate, listener),
     get: () => invoke(IPC.ledgerGet),
     preferences: (patch) => invoke(IPC.ledgerPreferences, patch),
     mark: (id, verdict, note) => invoke(IPC.ledgerMark, id, verdict, note),
@@ -96,6 +101,24 @@ const api: BiliApi = {
     onError: (listener) => subscribe<string>(IPC.ledgerError, listener),
   },
   player: {
+    reportUi: state => invoke(IPC.playerUiReport, state),
+    uiState: roomId => invoke(IPC.playerUiState, roomId),
+    onUiChanged: listener => subscribe<PlayerUiState | undefined>(IPC.playerUiChanged, listener),
+    command: command => invoke(IPC.playerCommand, command),
+    onCommand: listener => subscribe<PlayerCommand>(IPC.playerCommand, listener),
+    forwardKey: key => invoke(IPC.playerKey, key),
+    onShortcut: listener => subscribe<PlayerShortcut>(IPC.playerShortcut, listener),
+    attach: spec => invoke(IPC.playerAttach, spec),
+    detach: id => invoke(IPC.playerDetach, id),
+    viewState: roomId => invoke(IPC.playerViewState, roomId),
+    onViewChanged: listener => subscribe<PlayerViewState>(IPC.playerViewChanged, listener),
+    claim: (owner, roomId) => invoke(IPC.playerClaim, owner, roomId),
+    release: owner => invoke(IPC.playerRelease, owner),
+    onChanged: listener => subscribe<string[]>(IPC.playerChanged, listener),
+    playbackState: () => invoke(IPC.playbackState),
+    setMode: mode => invoke(IPC.playbackMode, mode),
+    setLimit: limit => invoke(IPC.playbackLimit, limit),
+    onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
   },
   appWindow: {
@@ -108,6 +131,7 @@ const api: BiliApi = {
     onChanged: (listener) => subscribe<PopoutState>(IPC.popoutChanged, listener),
   },
   overlay: {
+    setDisplay: value => invoke(IPC.displayUpdate, value),
     state: () => invoke(IPC.overlayState),
     open: (roomId) => invoke(IPC.overlayOpen, roomId),
     close: () => invoke(IPC.overlayClose),

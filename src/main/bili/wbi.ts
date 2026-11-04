@@ -10,6 +10,8 @@ const MIXIN_KEY_ENC_TAB = [
 
 const KEY_TTL_MS = 60 * 60 * 1000
 
+let epoch = 0
+let pending: Promise<string> | undefined
 let cached: { mixinKey: string; fetchedAt: number } | undefined
 
 interface NavWbi {
@@ -19,6 +21,14 @@ interface NavWbi {
 const fileStem = (url: string): string => url.slice(url.lastIndexOf('/') + 1).split('.')[0]
 
 async function getMixinKey(): Promise<string> {
+  if (pending) return pending
+  const generation = epoch
+  const task = readMixinKey(generation).finally(() => { if (pending === task) pending = undefined })
+  pending = task
+  return task
+}
+
+async function readMixinKey(generation: number): Promise<string> {
   if (cached && Date.now() - cached.fetchedAt < KEY_TTL_MS) return cached.mixinKey
   // nav answers with code -101 when logged out but still includes wbi_img, so don't require code 0.
   const res = await biliRequest<NavWbi>('https://api.bilibili.com/x/web-interface/nav', {
@@ -30,12 +40,13 @@ async function getMixinKey(): Promise<string> {
   const mixinKey = MIXIN_KEY_ENC_TAB.map((i) => raw[i])
     .join('')
     .slice(0, 32)
+  if (generation !== epoch) return getMixinKey()
   cached = { mixinKey, fetchedAt: Date.now() }
   return mixinKey
 }
 
 export function invalidateWbiKey(): void {
-  cached = undefined
+  epoch++; pending = undefined; cached = undefined
 }
 
 /** Returns a query string with `wts` and `w_rid` appended. */

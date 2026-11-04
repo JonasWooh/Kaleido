@@ -24,6 +24,7 @@ export type ReservationAction = 'superchat' | 'danmaku'
 
 export type ScReservationTrigger =
   | { kind: 'time'; at: number; requireLive: boolean }
+  | { kind: 'anchor'; delaySeconds: number; pollSeconds: number; validHours: number }
   | { kind: 'live'; delaySeconds: number; pollSeconds: number; validHours: number }
   /**
    * The title differs from the one seen when the reservation was made (and contains one of `keywords`, if any).
@@ -32,7 +33,7 @@ export type ScReservationTrigger =
   | { kind: 'title'; delaySeconds: number; pollSeconds: number; validHours: number; keywords: string[]; orLive: boolean }
 
 /** Triggers that wait for the room to change (background connection + fallback polling). */
-export type WatchTrigger = Extract<ScReservationTrigger, { kind: 'live' | 'title' }>
+export type WatchTrigger = Extract<ScReservationTrigger, { kind: 'live' | 'title' | 'anchor' }>
 export const isWatchTrigger = (trigger: ScReservationTrigger): trigger is WatchTrigger => trigger.kind !== 'time'
 
 export interface ScReservationRequest {
@@ -77,7 +78,7 @@ export interface ScReservation {
   /** Title trigger: the title when the reservation was made; any other title counts as a change. */
   baselineTitle?: string
   /** What fired it (`title` and `orLive` can be either). */
-  detectedBy?: 'live' | 'title'
+  detectedBy?: 'live' | 'title' | 'anchor'
   /** Countdown end (the order is placed then) or, after detection, the end of the chosen delay. */
   fireAt?: number
   message?: string
@@ -130,6 +131,8 @@ export function normalizeScReservationRequest(value: ScReservationRequest, now: 
     }
     if (typeof trigger.requireLive !== 'boolean') throw new Error('无效的定时选项')
     normalized = { kind: 'time', at: trigger.at, requireLive: trigger.requireLive }
+  } else if (trigger.kind === 'anchor') {
+    normalized = { kind: 'anchor', ...watchFields(trigger, '主播发言') }
   } else if (trigger.kind === 'live') {
     normalized = { kind: 'live', ...watchFields(trigger, '开播') }
   } else if (trigger.kind === 'title') {
@@ -151,6 +154,7 @@ export function describeTrigger(trigger: ScReservationTrigger): string {
     return `${at} 发送${trigger.requireLive ? '（仅在直播中）' : ''}`
   }
   const delay = trigger.delaySeconds ? ` ${trigger.delaySeconds} 秒后` : '时'
+  if (trigger.kind === 'anchor') return `主播发送弹幕${delay}发送`
   if (trigger.kind === 'live') return `开播${delay}发送`
   const words = trigger.keywords.length ? `（含「${trigger.keywords.join('」或「')}」）` : ''
   return `改标题${words}${trigger.orLive ? '或开播' : ''}${delay}发送`

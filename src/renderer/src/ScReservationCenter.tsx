@@ -1,5 +1,5 @@
 import { ACTIVE_RESERVATION_PHASES, describeTrigger, isActiveReservation, type ScReservation, type ScReservationPhase } from '@shared/scReservation'
-import { AlarmClock, X } from 'lucide-react'
+import { AlarmClock, X } from '@icons'
 import { useEffect, useRef, useState } from 'react'
 import { useScReservations } from './scReservations'
 import { superChatTierStyle } from './superChats'
@@ -24,10 +24,10 @@ function statusText(item: ScReservation, now: number): string {
   const trigger = item.trigger
   switch (item.phase) {
     case 'waiting': {
-      const what = trigger.kind === 'live' ? '开播' : trigger.kind === 'title' ? `改标题${trigger.orLive ? '或开播' : ''}` : ''
+      const what = trigger.kind === 'anchor' ? '主播发送弹幕' : trigger.kind === 'live' ? '开播' : trigger.kind === 'title' ? `改标题${trigger.orLive ? '或开播' : ''}` : ''
       const base = trigger.kind === 'time'
         ? `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}`
-        : `等待${what} · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'} · 每 ${trigger.pollSeconds} 秒备用检测 · 有效至 ${clock(item.expiresAt)}`
+        : `等待${what} · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'}${trigger.kind === 'anchor' ? ' · 仅实时发言' : ` · 每 ${trigger.pollSeconds} 秒备用检测`} · 有效至 ${clock(item.expiresAt)}`
       return item.message ? `${item.message}。${base}` : base
     }
     case 'checking':

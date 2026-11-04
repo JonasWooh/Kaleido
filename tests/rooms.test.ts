@@ -67,3 +67,21 @@ test('interaction hints deduplicate across commands, batch with a fixed cap and 
     manager.flushPending();expect(batches).toHaveLength(1)
   }finally{manager.dispose()}
 })
+
+test('open columns and reservations reuse one socket and release only their own reference', async () => {
+  const statuses:any[]=[], watched:any[]=[], batches:any[]=[]
+  const manager=new RoomManager({ensureChecked:async()=>{},uid:123} as any,{get:()=>''} as any,b=>batches.push(...b),s=>statuses.push(s))
+  const info={roomId:999,shortId:0,anchorUid:789,anchorName:'test',title:'old',liveStatus:0 as const}
+  const pendingAt=pending.length, socketsAt=sockets.length
+  try {
+    const stop=manager.watch(info,s=>watched.push(s),()=>{})
+    manager.join(info);await Bun.sleep(5)
+    expect(pending.length).toBe(pendingAt+1)
+    pending[pendingAt].resolve({address:'wss://example.invalid',key:'shared'});await Bun.sleep(5)
+    expect(sockets.length).toBe(socketsAt+1)
+    manager.leave(999);const mainCount=statuses.length, watchCount=watched.length
+    sockets.at(-1)!.emit({cmd:'LIVE',data:{}})
+    expect(watched.length).toBeGreaterThan(watchCount);expect(statuses.length).toBe(mainCount);expect(manager.has(999)).toBe(false)
+    stop();const finished=watched.length;sockets.at(-1)!.emit({cmd:'LIVE',data:{}});expect(watched.length).toBe(finished)
+  } finally {manager.dispose()}
+})

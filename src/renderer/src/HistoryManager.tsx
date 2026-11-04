@@ -1,5 +1,5 @@
 import type { ArchivedRoom } from '@shared/types'
-import { Database, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { Database, LoaderCircle, RefreshCw, Trash2 } from '@icons'
 import { useEffect, useRef, useState } from 'react'
 const bytes=(n:number)=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`
 export function HistoryManager() {

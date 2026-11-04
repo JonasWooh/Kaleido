@@ -1,4 +1,4 @@
-import { ChevronDown, History, Zap } from 'lucide-react'
+import { ChevronDown, History, Zap } from '@icons'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { formatCny, SuperChatCard } from './ChatItem'
 import { compareSuperChats, type PinnedSuperChat, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'

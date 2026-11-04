@@ -4,7 +4,7 @@ import {
 } from '@shared/ledger'
 import { parseYuan, yuan } from '@shared/money'
 import type { RevenueSource } from '@shared/types'
-import { Copy, Download, Trash2 } from 'lucide-react'
+import { Copy, Download, Trash2 } from '@icons'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import { superChatTierStyle } from './superChats'

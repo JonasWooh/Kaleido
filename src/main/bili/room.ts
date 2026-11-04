@@ -9,7 +9,8 @@ interface InfoByRoom {
   room_info: { room_id: number; short_id: number; uid: number; title: string; live_status: LiveStatus; area_id?: number; parent_area_id?: number }
   anchor_info?: { base_info?: { uname?: string; face?: string } }
   /** Same item shape as SUPER_CHAT_MESSAGE data. */
-  super_chat_info?: { message_list?: unknown[] | null }
+  super_chat_info?: { message_list?: unknown[] | null; status?: unknown }
+  new_switch_info?: Record<string, unknown>
 }
 
 interface RoomInit {
@@ -29,6 +30,14 @@ export interface DanmuConf {
   key: string
 }
 
+export function superChatCapability(data: Pick<InfoByRoom, 'super_chat_info' | 'new_switch_info'>): RoomInfo['superChatCapability'] {
+  const flag = (value: unknown) => value === 1 || value === '1' || value === true ? 1 : value === 0 || value === '0' || value === false ? 0 : undefined
+  const status = flag(data.super_chat_info?.status), roomSwitch = flag(data.new_switch_info?.['room-super-chat'])
+  if (status === 1 || roomSwitch === 1) return 'enabled'
+  if (status === 0 || roomSwitch === 0) return 'disabled'
+  return 'unknown'
+}
+
 /** Accepts a bare room number or any live.bilibili.com room URL. */
 export function parseRoomInput(input: string): number {
   const text = input.trim()
@@ -45,6 +54,7 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
     const data = await biliData<InfoByRoom>(`${LIVE_API}/xlive/web-room/v1/index/getInfoByRoom?${query}`)
     const room = data.room_info
     return {
+      superChatCapability: superChatCapability(data),
       roomId: room.room_id,
       shortId: room.short_id,
       anchorUid: room.uid,

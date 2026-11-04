@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Worker } from 'node:worker_threads'
 import type { LedgerEntry, LedgerPreferences } from '../shared/ledger'
 import type { LedgerDb } from './ledger'
 
@@ -8,6 +9,26 @@ import type { LedgerDb } from './ledger'
 export class SqliteLedgerDb implements LedgerDb {
   private db?: DatabaseSync
   constructor(private readonly file: string) {}
+  /** The initial full read and JSON decoding run in a short-lived worker; critical pre-POST writes stay synchronous. */
+  loadSnapshot(): Promise<{ entries: LedgerEntry[]; preferences: unknown }> {
+    mkdirSync(dirname(this.file), { recursive: true })
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(`
+        const { parentPort, workerData } = require('node:worker_threads');
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(workerData);
+        db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY, at INTEGER NOT NULL, payload TEXT NOT NULL); CREATE INDEX IF NOT EXISTS entries_at ON entries(at); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+        const entries=[];
+        for(const row of db.prepare('SELECT payload FROM entries ORDER BY at DESC,id').iterate()){try{entries.push(JSON.parse(row.payload))}catch{}}
+        const row=db.prepare("SELECT value FROM meta WHERE key='preferences'").get();
+        let preferences;try{preferences=row?JSON.parse(row.value):undefined}catch{}
+        db.close();parentPort.postMessage({entries,preferences});
+      `, { eval: true, workerData: this.file })
+      worker.once('message', resolve)
+      worker.once('error', reject)
+      worker.once('exit', code => { if (code) reject(new Error(`账本读取进程异常退出 (${code})`)) })
+    })
+  }
 
   private database(): DatabaseSync {
     if (this.db) return this.db

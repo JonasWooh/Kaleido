@@ -2,7 +2,7 @@ import {
   describeTrigger, isActiveReservation, MAX_ACTIVE_DANMAKU_RESERVATIONS, MAX_RESERVED_DANMAKU_LENGTH, normalizeScReservationRequest,
 } from '@shared/scReservation'
 import type { RoomInfo } from '@shared/types'
-import { AlarmClock } from 'lucide-react'
+import { AlarmClock } from '@icons'
 import { useEffect, useId, useRef, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import type { ModalHandle } from './Modal'
@@ -16,7 +16,7 @@ export function DanmakuReservationButton({ room, uid }: { room: RoomInfo; uid: n
   const waiting = useScReservations().filter((item) => item.roomId === room.roomId && item.action === 'danmaku' && isActiveReservation(item)).length
   return <>
     <button type="button" className={`reserve-danmaku-trigger${waiting ? ' is-active' : ''}`} aria-label="预约弹幕" disabled={!uid}
-      title={uid ? '开播、改标题或到点时自动发一条弹幕' : '登录后可预约弹幕'} onClick={() => setOpen((n) => n || Date.now())}>
+      title={uid ? '主播发弹幕、开播、改标题或到点时自动发一条弹幕' : '登录后可预约弹幕'} onClick={() => setOpen((n) => n || Date.now())}>
       <AlarmClock size={13}/><span>预约{waiting ? ` ${waiting}` : ''}</span>
     </button>
     {open > 0 && uid > 0 && <DanmakuReservationPanel key={open} room={room} onClose={() => setOpen(0)}/>}

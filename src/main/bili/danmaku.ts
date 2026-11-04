@@ -1,4 +1,4 @@
-import { DANMAKU_SEND_INTERVAL_MS } from '../../shared/danmaku'
+import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS } from '../../shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
@@ -68,12 +68,13 @@ export class DanmakuSender {
     return Math.max(this.busyRooms.has(roomId) ? MIN_SEND_INTERVAL_MS : 0, (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now(), 0)
   }
 
-  send(roomId: number, rawText: string, beforePost?: () => void): Promise<SendDanmakuResult> {
-    return this.sendMessage(roomId, rawText, undefined, beforePost)
+  send(roomId: number, rawText: string, beforePost?: () => void, customMaxLength?: number): Promise<SendDanmakuResult> {
+    return this.sendMessage(roomId, rawText, undefined, beforePost, customMaxLength)
   }
 
-  private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void): Promise<SendDanmakuResult> {
+  private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void, customMaxLength?: number): Promise<SendDanmakuResult> {
     this.checkRoom(roomId)
+    const override = customMaxLength === undefined ? undefined : customDanmakuLength(customMaxLength)
     if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后再试')
     const generation = this.generation
     const uid = this.auth.uid
@@ -99,7 +100,8 @@ export class DanmakuSender {
 
       const settings = await this.loadSettings(roomId)
       const length = [...text].length
-      if (!unique && length > settings.maxLength) throw new Error(`弹幕太长了（${length}/${settings.maxLength}）`)
+      const maxLength = override ?? settings.maxLength
+      if (!unique && length > maxLength) throw new Error(`弹幕太长了（${length}/${maxLength}）`)
 
       const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)

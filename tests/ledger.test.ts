@@ -227,3 +227,13 @@ describe('RevenueService records payments', () => {
     expect(f.ledger.month(1)!.spentGold).toBe(0)
   })
 })
+
+test('ledger deltas preserve untouched records and ignore old revisions', async () => {
+  const {applyLedgerUpdate}=await import('../src/shared/ledger')
+  const snapshot={revision:1,preferences:normalizeLedgerPreferences(undefined),entries:[entry({id:'a'}),entry({id:'b'})]}
+  const update={revision:2,preferences:snapshot.preferences,entries:[entry({id:'a',state:'unknown'})]}
+  const next=applyLedgerUpdate(snapshot,update)
+  expect(next.entries.find(e=>e.id==='a')?.state).toBe('unknown');expect(next.entries.find(e=>e.id==='b')).toBe(snapshot.entries[1])
+  expect(applyLedgerUpdate(next,{...update,revision:1})).toBe(next)
+  expect(applyLedgerUpdate(next,{...update,revision:3,entries:[],clear:true}).entries).toEqual([])
+})

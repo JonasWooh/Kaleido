@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseGuardIcons, parseWealthConfig } from '../src/main/bili/assets'
 import { cssColor, parseCommand } from '../src/main/bili/parse'
+import { createIdentityTrace } from '../src/main/bili/identity-trace'
 
 // Shapes below mirror DANMU_MSG / SEND_GIFT / SUPER_CHAT_MESSAGE payloads captured from live rooms.
 function danmaku(overrides: { meta?: Record<number, unknown>; info?: Record<number, unknown> } = {}) {
@@ -26,6 +27,40 @@ describe('cssColor', () => {
 })
 
 describe('DANMU_MSG styling fields', () => {
+  test('identity diagnostics are opt-in, self-only, bounded and omit unknown packet fields', () => {
+    const records: any[] = []
+    const write = (record: unknown) => records.push(record)
+    const raw = danmaku({ meta: { 15: { user: { base: { name: '' } }, secret: 'not-logged' } } })
+    const event = parseCommand(1, raw).event
+    createIdentityTrace(false, write)(1, raw, 123, event)
+    expect(records).toHaveLength(0)
+    const trace = createIdentityTrace(true, write)
+    trace(1, raw, 456, event)
+    trace(1, raw, 0, event)
+    expect(records).toHaveLength(0)
+    for (let i = 0; i < 50; i++) trace(1, raw, 123, event)
+    expect(records).toHaveLength(40)
+    expect(records[0]).toMatchObject({ legacy: { uid: 123, name: '测试用户' },
+      modern: { name: '' }, parsed: { uid: 123, name: '测试用户' } })
+    expect(JSON.stringify(records)).not.toContain('not-logged')
+    expect(raw.info[0][15]).toEqual({ user: { base: { name: '' } }, secret: 'not-logged' })
+  })
+
+  test('empty modern names fall back to legacy names without exposing masked identities', () => {
+    for (const name of ['', '   ', null, 0]) {
+      expect(parseCommand(1, danmaku({ meta: { 15: { user: { base: { name } } } } })).event)
+        .toMatchObject({ uid: 123, uname: '测试用户' })
+    }
+    expect(parseCommand(1, danmaku({ meta: { 15: { user: { base: { name: '新版昵称' } } } } })).event)
+      .toMatchObject({ uid: 123, uname: '新版昵称' })
+    expect(parseCommand(1, danmaku({ meta: { 15: { user: { base: { name: '' }, anon: { masked: true } } } } })).event)
+      .toMatchObject({ uid: 0, uname: '' })
+    expect(parseCommand(1, danmaku({ meta: { 15: { user: { base: { name: '神秘观众' }, is_mystery: true } } } })).event)
+      .toMatchObject({ uid: 0, uname: '神秘观众' })
+    expect(parseCommand(1, danmaku({ meta: { 15: { user: { base: { name: '' } } } }, info: { 2: [123, ''] } })).event)
+      .toMatchObject({ uid: 123, uname: '' })
+  })
+
   test('guard danmaku carries v2 medal colors, guard icon, bubble, wealth level and name color', () => {
     const raw = danmaku({
       meta: {

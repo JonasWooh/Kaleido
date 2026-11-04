@@ -5,15 +5,19 @@ import type { DisplayPreferences } from '@shared/community'
 import { HistoryManager } from './HistoryManager'
 import { Modal, type ModalHandle } from './Modal'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, Gift, Layers3, Sparkles } from 'lucide-react'
+import { Bell, Gift, Layers3, Sparkles } from '@icons'
 import { SHORTCUTS } from './shortcuts'
-import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders } from '@shared/live'
+import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
+import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
+import { liveMemorySample } from './useRooms'
 
 export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   settings: AppSettings; preferences: DisplayPreferences; onSave: (patch: Partial<AppSettings>, display: DisplayPreferences) => Promise<void>; onClose: () => void
 }) {
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
+  const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
+  const [memorySample, setMemorySample] = useState(liveMemorySample)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
@@ -28,6 +32,7 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const busyRef = useRef(busy)
   busyRef.current = busy
   const title = useId()
+  const memoryHint = useId()
   // The native dialog restores focus on close; start on 取消 so Enter never saves by accident.
   useEffect(() => { cancel.current?.focus() }, [])
   const close = (): void => modal.current?.close()
@@ -35,11 +40,13 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
-  const valid=validInterval && (!merge||validMerge) && validPoll && (!customBubble || validBubbleColor(bubbleColor))
+  const validMessageLimit = validLiveMessageLimit(Number(messageLimit))
+  const memory = estimateMessageMemory(Number(messageLimit), memorySample)
+  const valid=validInterval && (!merge||validMerge) && validPoll && validMessageLimit && (!customBubble || validBubbleColor(bubbleColor))
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeGifts})); close() }
+    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeGifts})); close() }
     catch (err) { setError(String(err)) }
     finally { setBusy(false) }
   }
@@ -48,9 +55,12 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
       <div className="settings-body">
       <section className="settings-notifications">
         <h3>开播提醒</h3>
-        <label className="entry-setting"><span className="entry-setting-icon"><Bell size={19}/></span><span><strong>接收开播提醒</strong><small>右下角轻提示，约 7 秒后消失，不抢焦点、不播放声音</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
+        <label className="entry-setting"><span className="entry-setting-icon"><Bell size={19}/></span><span><strong>接收开播提醒</strong><small>约 7 秒后消失，不抢焦点、不播放声音</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
         <fieldset className="reminder-options" disabled={busy||!reminders.enabled}>
           <legend>提醒范围与方式</legend>
+          <label className="revenue-field">应用内弹出位置<select aria-label="开播提醒弹出位置" value={reminders.position} onChange={e=>setReminders({...reminders,position:e.target.value as LiveReminderPosition})}>
+            <option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角（默认）</option>
+          </select></label>
           <label className="settings-toggle"><input type="checkbox" aria-label="收藏直播间开播提醒" checked={reminders.favorites} onChange={e=>setReminders({...reminders,favorites:e.target.checked})}/>我的收藏 <small>列表收起后仍检查</small></label>
           <label className="settings-toggle"><input type="checkbox" aria-label="已打开直播间开播提醒" checked={reminders.opened} onChange={e=>setReminders({...reminders,opened:e.target.checked})}/>已打开的直播间 <small>优先使用实时开播消息</small></label>
           <label className="settings-toggle"><input type="checkbox" aria-label="后台系统开播通知" checked={reminders.system} onChange={e=>setReminders({...reminders,system:e.target.checked})}/>应用在后台时，另发静音系统通知</label>
@@ -76,6 +86,21 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
         <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>合并连续重复弹幕</strong><small>显示为「原文 ×数量」</small></span><input type="checkbox" aria-label="合并连续重复弹幕" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
         {merge && <div className="merge-options"><label>时间窗口（秒）<input type="number" aria-label="重复弹幕合并时间（秒）" value={mergeSeconds} min={1} max={30} disabled={busy} onChange={e=>setMergeSeconds(e.target.value)}/></label><label>至少几条<input type="number" aria-label="重复弹幕合并门槛" value={minCount} min={2} max={20} disabled={busy} onChange={e=>setMinCount(e.target.value)}/></label><p className="hint">从第一条开始计时，超时或中间夹了别的消息就重新计数。本地记录仍逐条保存。</p>{!validMerge && <p className="error">时间 1–30 秒，条数 2–20，都要是整数。</p>}</div>}
         <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>合并连击礼物</strong><small>同一人连续送同一礼物时合成一行</small></span><input type="checkbox" aria-label="合并连击礼物" checked={mergeGifts} disabled={busy} onChange={e=>setMergeGifts(e.target.checked)}/></label>
+      </section>
+      <section className="settings-memory">
+        <h3>实时消息缓存</h3>
+        <label className="revenue-field">每个房间保留条数<input type="number" min={MIN_LIVE_MESSAGE_LIMIT} max={MAX_LIVE_MESSAGE_LIMIT} step={1} disabled={busy}
+          aria-label="每房间实时缓存条数" aria-describedby={memoryHint} value={messageLimit} onChange={e => setMessageLimit(e.target.value)}/></label>
+        <div className="memory-presets">{[1000, DEFAULT_LIVE_MESSAGE_LIMIT, 10000, MAX_LIVE_MESSAGE_LIMIT].map(n => <button type="button" key={n} disabled={busy} aria-pressed={Number(messageLimit) === n} onClick={() => setMessageLimit(String(n))}>{n.toLocaleString()} 条{n === DEFAULT_LIVE_MESSAGE_LIMIT ? '（默认）' : ''}</button>)}</div>
+        {!validMessageLimit && <p className="error">请输入 100–50,000 的整数。</p>}
+        <div id={memoryHint} className="memory-estimate" aria-live="polite">
+          {validMessageLimit && <><p>缓存满载后，每个房间约 <strong>{memoryRange(memory.perRoomLow, memory.perRoomHigh)}</strong>。</p>
+            <p>当前打开 {memorySample.roomCount} 个房间，满载合计约 <strong>{memoryRange(memory.allRoomsLow, memory.allRoomsHigh)}</strong>。</p></>}
+          <p>当前实时缓存：{memorySample.currentMessages.toLocaleString()} 条。{memorySample.sampleCount ? `按 ${memorySample.sampleCount} 条实际消息样本估算` : '暂无消息样本，按普通文字消息模型估算'}。<button type="button" disabled={busy} onClick={() => setMemorySample(liveMemorySample())}>刷新样本</button></p>
+        </div>
+        <p className="hint">这是消息缓存的粗略范围，不代表应用总内存；界面、视频、图片、SC 板和历史阅读等还会占用内存。长消息、表情和徽章较多时，估算会升高。</p>
+        <p className="hint">默认每房间 5,000 条，100–50,000 可调。保存后立即生效；调低会移出较旧的实时缓存，调高不会恢复已丢弃的消息。其余缓存可上滑按页读取，不会一次铺开几万行拖慢界面。</p>
+        <p className="hint">缓存条数与磁盘记录分别设置。需要长期回看时，仍需开启下面的“保存收到的消息”。</p>
       </section>
       <section className="settings-recording">
       <h3>本地记录</h3>

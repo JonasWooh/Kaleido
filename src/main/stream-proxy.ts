@@ -1,17 +1,19 @@
 import type { StreamInfo } from '../shared/player'
-import { STREAM_SCHEME } from '../shared/player'
+import { DEFAULT_PLAYING_LIMIT, STREAM_SCHEME } from '../shared/player'
 import type { StreamSource } from './bili/stream'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
-/** Each stream is several Mbit/s; the oldest is cut when more are open (the UI plays one at a time by default). */
-export const MAX_STREAMS = 3
+/** Default only; user-selected limits apply to new rooms without evicting an existing stream. */
+export const MAX_STREAMS = DEFAULT_PLAYING_LIMIT
 const CONNECT_TIMEOUT_MS = 10_000
 const STAGGER_MS = 250
 
 interface Deps {
   playInfo: (roomId: number, qn: number) => Promise<StreamSource>
   fetch: (url: string, init: RequestInit) => Promise<Response>
+  canPlay?: (roomId: number, owner: string) => boolean
+  maxStreams?: () => number | null
   userAgent: string
   now?: () => number
   /** How long to wait for a CDN host's response headers before giving up on it. */
@@ -20,7 +22,7 @@ interface Deps {
   staggerMs?: number
 }
 
-interface Active { roomId: number; abort: AbortController }
+interface Active { owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
 
 /**
  * Serves `laplace-stream://live/<roomId>?qn=<qn>` by fetching the room's HTTP-FLV stream with the headers the CDN
@@ -46,22 +48,29 @@ export class StreamProxy {
   }
 
   async handle(request: Request): Promise<Response> {
-    let roomId: number, qn: number
+    let roomId: number, qn: number, owner: string
     try {
       const url = new URL(request.url)
       if (url.protocol !== `${STREAM_SCHEME}:` || url.hostname !== 'live') throw new Error('bad url')
       roomId = checkRoom(Number(url.pathname.slice(1)))
       qn = checkQn(Number(url.searchParams.get('qn')))
+      owner = url.searchParams.get('owner') || ''
+      if (this.deps.canPlay && !this.deps.canPlay(roomId, owner)) return failure(409, '另一个窗口已接管播放')
     } catch { return failure(400, '无效的直播流地址') }
 
     let source: StreamSource
     try { source = await this.source(roomId, qn, false) }
     catch (err) { return failure(502, err instanceof Error ? err.message : String(err)) }
 
-    const entry: Active = { roomId, abort: new AbortController() }
+    if (this.deps.canPlay && !this.deps.canPlay(roomId, owner!)) return failure(409, '播放已停止')
+    const rooms = new Set(this.active.filter(e => !e.abort.signal.aborted && (!this.deps.canPlay || this.deps.canPlay(e.roomId, e.owner))).map(e => e.roomId))
+    const limit = this.deps.maxStreams ? this.deps.maxStreams() : MAX_STREAMS
+    if (!rooms.has(roomId) && limit !== null && rooms.size >= limit) return failure(429, `已播放 ${rooms.size} 路，请先暂停一个房间或调整播放上限`)
+    for (const previous of this.active.filter(e => e.roomId === roomId)) previous.abort.abort()
+    const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
-    while (this.active.length > MAX_STREAMS) this.active.shift()!.abort.abort()
     const release = (): void => {
+      clearTimeout(entry.stopTimer)
       const index = this.active.indexOf(entry)
       if (index >= 0) this.active.splice(index, 1)
     }
@@ -78,9 +87,20 @@ export class StreamProxy {
     return failure(502, entry.abort.signal.aborted ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
   }
 
+  retainOwners(owners: string[]): void {
+    // Give the renderer's lease notification time to pause/destroy its loader before the safety cutoff.
+    // An immediate proxy abort races the loader's pending read, turning normal disposal into Early-EOF.
+    for (const entry of this.active) if (!owners.includes(entry.owner) && !entry.stopTimer) {
+      entry.stopTimer = setTimeout(() => entry.abort.abort(), 100)
+    }
+  }
+
   /** Stops every stream of a room, e.g. when its column closes. */
-  stop(roomId: number): void {
-    for (const entry of this.active.filter((e) => e.roomId === roomId)) entry.abort.abort()
+  stop(roomId: number, allowDetach = false): void {
+    for (const entry of this.active.filter((e) => e.roomId === roomId)) {
+      if (allowDetach) entry.stopTimer ??= setTimeout(() => entry.abort.abort(), 100)
+      else entry.abort.abort()
+    }
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${roomId}:`)) this.cache.delete(key)
   }
 
@@ -88,7 +108,7 @@ export class StreamProxy {
   reset(): void { this.cache.clear() }
 
   dispose(): void {
-    for (const entry of this.active.splice(0)) entry.abort.abort()
+    for (const entry of this.active.splice(0)) { clearTimeout(entry.stopTimer); entry.abort.abort() }
     this.cache.clear()
   }
 

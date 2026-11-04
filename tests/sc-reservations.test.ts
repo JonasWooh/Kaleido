@@ -469,3 +469,30 @@ test('tasks share one background connection per room; limits are counted per kin
   await expect(f.service.create(danmakuRequest())).rejects.toThrow('最多同时保留 10 个弹幕预约')
   await expect(f.service.create(liveRequest())).resolves.toMatchObject({ action: 'superchat' })
 })
+
+test('host danmaku triggers only from the confirmed UID and live connection; SC keeps countdown/cancellation, danmaku sends once', async () => {
+  const f = fixture(), trigger = { kind: 'anchor' as const, delaySeconds: 0, pollSeconds: 15, validHours: 6 }
+  const sc = await f.service.create(liveRequest({ trigger }))
+  await f.advance(16000); expect(f.roomReads).toHaveLength(0)
+  const event = { kind: 'danmaku' as const, id: 'host', roomId: 456, uid: 789, uname: '主播', text: '来了', ts: f.now() }
+  f.service.observeEvent({ ...event, uid: 999 }); expect(f.service.list()[0].phase).toBe('waiting')
+  f.service.observeEvent(event); f.service.observeEvent(event); await f.advance(0)
+  expect(f.service.list()[0].phase).toBe('countdown'); expect(f.payments).toHaveLength(0)
+  f.service.cancel(sc.id); await f.advance(10000); expect(f.payments).toHaveLength(0)
+  await f.service.create(liveRequest({ action: 'danmaku', trigger }))
+  f.service.observeEvent({ ...event, ts: f.now() }); await f.advance(0)
+  expect(f.danmaku).toEqual(['开播快乐']); expect(f.payments).toHaveLength(0)
+  await f.service.create(liveRequest({ trigger }))
+  f.service.observeEvent({ ...event, ts: f.now() }); await f.advance(10000)
+  expect(f.payments).toHaveLength(1); expect(f.payments[0].requireLive).toBe(false)
+})
+
+test('reservations in one room share one fallback polling clock', async () => {
+  const f=fixture()
+  await f.service.create(liveRequest()); await f.service.create(liveRequest({action:'danmaku'}))
+  const initial=f.roomReads.length
+  await f.advance(15000)
+  expect(f.roomReads.length-initial).toBe(1)
+  expect(f.watchers).toHaveLength(1)
+  f.service.dispose()
+})

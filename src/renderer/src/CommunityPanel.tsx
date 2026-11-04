@@ -1,5 +1,5 @@
 import type { DisplayPreferences, FanMedal, MedalPage } from '@shared/community'
-import { Check, Heart, LoaderCircle, Medal, QrCode, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
+import { Check, Heart, LoaderCircle, Medal, QrCode, RefreshCw, ShieldCheck, Sparkles } from '@icons'
 import { type CSSProperties, memo, useEffect, useRef, useState } from 'react'
 import { CommunityOverlay } from './CommunityOverlay'
 import { normalizeDisplay } from './displayPreferences'

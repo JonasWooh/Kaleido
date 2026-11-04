@@ -9,7 +9,7 @@ afterEach(() => { globalThis.fetch = originalFetch; invalidateWbiKey() })
 
 function capture() {
   const calls: { url: URL; init?: RequestInit }[] = []
-  initHttp({ header: () => '', applySetCookie: () => false } as unknown as CookieJar)
+  initHttp({ get: () => undefined, header: () => '', applySetCookie: () => false } as unknown as CookieJar)
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input))
     calls.push({ url, init })

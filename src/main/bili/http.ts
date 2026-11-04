@@ -35,6 +35,7 @@ export function initHttp(cookieJar: CookieJar): void {
 
 export async function biliRequest<T>(url: string, options: RequestOptions = {}): Promise<BiliResponse<T>> {
   if (!jar) throw new Error('HTTP client not initialised')
+  const requestJar = jar, loginRevision = jar.loginRevision, sessionCookie = jar.get('SESSDATA')
   const referer = options.referer ?? 'https://live.bilibili.com/'
   const headers: Record<string, string> = {
     'User-Agent': USER_AGENT,
@@ -55,7 +56,7 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
     method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
     signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
   })
-  if (jar.applySetCookie(res.headers.getSetCookie())) void jar.save()
+  if (requestJar.loginRevision === loginRevision && requestJar.get('SESSDATA') === sessionCookie && requestJar.applySetCookie(res.headers.getSetCookie())) void requestJar.save()
   if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
   return (await res.json()) as BiliResponse<T>
 }

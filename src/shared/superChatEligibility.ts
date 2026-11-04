@@ -1,6 +1,6 @@
 import type { SuperChatTier } from './types'
 
-export const isDailySuperChatTier = (tier: SuperChatTier): boolean => tier.price === 2 && tier.maxLength === 40 && tier.seconds === 5
+export const isDailySuperChatTier = (tier: SuperChatTier): boolean => tier.price === 2 || /每天|每日|daily/i.test(`${tier.eligibility?.badge ?? ''} ${tier.eligibility?.description ?? ''}`)
 
 /** An absent daily-tier permission is unknown, never proof that today's quota is available. */
 export function superChatBlockedReason(tier: SuperChatTier): string | undefined {

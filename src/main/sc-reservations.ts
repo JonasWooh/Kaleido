@@ -6,7 +6,7 @@ import {
   RESERVATION_LATE_TOLERANCE_MS, type ReservationAction, SC_RESERVATION_COUNTDOWN_MS, type ScReservation, type ScReservationPhase,
   type ScReservationRequest, titleMatches,
 } from '../shared/scReservation'
-import type { RevenueCatalog, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, SendDanmakuResult } from '../shared/types'
+import type { RevenueCatalog, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, ChatEvent, SendDanmakuResult } from '../shared/types'
 
 type Timer = ReturnType<typeof setTimeout>
 /** Failed fallback reads back off up to this interval so an outage never turns into a request storm. */
@@ -47,6 +47,10 @@ interface Watcher {
   stop: () => void
   tasks: Set<Task>
   state: 'connected' | 'connecting'
+  timer?: Timer
+  at?: number
+  polling?: boolean
+  delay?: number
 }
 
 /**
@@ -70,7 +74,7 @@ export class ScReservationService {
     /** A fresh HTTP read of the room, used for fallback polling and every recheck. */
     roomInfo: (roomId: number) => Promise<RoomRead>
     /** Opens a background danmaku connection for live-start / title pushes; returns its stop function. */
-    watch: (room: RoomInfo, onStatus: (status: RoomStatus) => void) => () => void
+    watch: (room: RoomInfo, onStatus: (status: RoomStatus) => void, onEvent: (event: ChatEvent) => void) => () => void
     /** Calls beforeSubmit immediately before the once-only POST. Throws only before submission. */
     pay: (payment: ScReservationPayment, beforeSubmit: () => void) => Promise<RevenueReceipt>
     /** Danmaku: the account's send permission and length limit in the room. */
@@ -183,6 +187,11 @@ export class ScReservationService {
     for (const task of [...this.tasks.values()]) if (task.state.roomId === roomId) this.consider(task, liveStatus, title)
   }
 
+  observeEvent(event: ChatEvent): void {
+    if (event.kind !== 'danmaku' || !event.uid) return
+    for (const task of this.tasks.values()) if (task.state.trigger.kind === 'anchor' && task.state.roomId === event.roomId && task.state.anchorUid === event.uid && event.ts >= Math.floor(task.state.createdAt / 1000) * 1000 && event.ts >= this.now() - 30_000 && event.ts <= this.now() + 10_000) this.detected(task, 'anchor')
+  }
+
   /** Login change, renderer reload: a reservation must never outlive the context it was confirmed in. */
   reset(reason = '登录状态已变化，预约已取消'): void {
     this.generation++
@@ -199,7 +208,7 @@ export class ScReservationService {
   private consider(task: Task, liveStatus: number | undefined, title: string | undefined): void {
     const trigger = task.state.trigger
     if (!this.current(task) || task.state.phase !== 'waiting' || !isWatchTrigger(trigger)) return
-    if ((trigger.kind === 'live' || trigger.orLive) && liveStatus === 1) this.detected(task, 'live')
+    if ((trigger.kind === 'live' || (trigger.kind === 'title' && trigger.orLive)) && liveStatus === 1) this.detected(task, 'live')
     else if (trigger.kind === 'title' && titleMatches(title, task.state.baselineTitle ?? '', trigger.keywords)) this.detected(task, 'title', title)
   }
 
@@ -209,7 +218,7 @@ export class ScReservationService {
     if (!watcher) {
       const entry: Watcher = { stop: () => {}, tasks: new Set(), state: 'connecting' }
       this.watchers.set(roomId, entry)
-      entry.stop = this.deps.watch(task.room, (status) => this.onWatchStatus(roomId, entry, status))
+      entry.stop = this.deps.watch(task.room, (status) => this.onWatchStatus(roomId, entry, status), event => { if (this.watchers.get(roomId) === entry) this.observeEvent(event) })
       watcher = entry
     }
     watcher.tasks.add(task)
@@ -219,8 +228,10 @@ export class ScReservationService {
   private detach(task: Task): void {
     const watcher = this.watchers.get(task.state.roomId)
     task.state.watch = undefined
-    if (!watcher?.tasks.delete(task) || watcher.tasks.size) return
+    if (!watcher?.tasks.delete(task)) return
+    if (watcher.tasks.size) { this.schedulePoll([...watcher.tasks][0]); return }
     this.watchers.delete(task.state.roomId)
+    this.clearTimer(watcher.timer)
     watcher.stop()
   }
 
@@ -249,36 +260,41 @@ export class ScReservationService {
     task.paymentDeadline = undefined
     this.attach(task)
     task.pollDelay = trigger.pollSeconds * 1000
-    this.schedulePoll(task)
+    if (trigger.kind !== 'anchor') this.schedulePoll(task)
   }
 
   private schedulePoll(task: Task): void {
-    this.clearTimer(task.poll)
-    task.poll = this.setTimer(async () => {
-      task.poll = undefined
-      const trigger = task.state.trigger
-      if (!this.current(task) || task.state.phase !== 'waiting' || !isWatchTrigger(trigger)) return
-      const base = trigger.pollSeconds * 1000
+    const roomId = task.state.roomId, watcher = this.watchers.get(roomId)
+    if (!watcher || watcher.polling) return
+    const intervals = [...watcher.tasks].flatMap(t => isWatchTrigger(t.state.trigger) && t.state.trigger.kind !== 'anchor' && t.state.phase === 'waiting' ? [t.state.trigger.pollSeconds * 1000] : [])
+    if (!intervals.length) { this.clearTimer(watcher.timer); watcher.timer = undefined; watcher.at = undefined; return }
+    const base = Math.min(...intervals), delay = Math.max(base, watcher.delay ?? 0)
+    if (watcher.timer !== undefined && (watcher.at ?? Infinity) <= this.now() + delay) return
+    this.clearTimer(watcher.timer)
+    watcher.at = this.now() + delay
+    watcher.timer = this.setTimer(async () => {
+      watcher.timer = undefined; watcher.at = undefined; watcher.polling = true
       try {
-        const info = await this.deps.roomInfo(task.state.roomId)
-        if (!this.current(task) || task.state.phase !== 'waiting') return
-        task.pollDelay = base
-        this.consider(task, info.liveStatus, info.title)
-        if (task.state.phase !== 'waiting') return
+        const info = await this.deps.roomInfo(roomId)
+        if (this.watchers.get(roomId) !== watcher) return
+        watcher.delay = 0
+        for (const waiting of [...watcher.tasks]) this.consider(waiting, info.liveStatus, info.title)
       } catch {
-        task.pollDelay = Math.min(MAX_POLL_BACKOFF_MS, Math.max(base, task.pollDelay * 2))
+        watcher.delay = Math.min(MAX_POLL_BACKOFF_MS, Math.max(base, watcher.delay ?? base) * 2)
+      } finally {
+        watcher.polling = false
+        if (this.watchers.get(roomId) === watcher && watcher.tasks.size) this.schedulePoll([...watcher.tasks][0])
       }
-      if (this.current(task) && task.state.phase === 'waiting') this.schedulePoll(task)
-    }, task.pollDelay)
+    }, delay)
   }
 
-  private detected(task: Task, by: 'live' | 'title', title?: string): void {
+  private detected(task: Task, by: 'live' | 'title' | 'anchor', title?: string): void {
     const trigger = task.state.trigger
     if (!this.current(task) || task.state.phase !== 'waiting' || !isWatchTrigger(trigger)) return
     this.stopDetection(task)
     task.state.phase = 'checking'
     task.state.detectedBy = by
-    task.state.message = by === 'live' ? '已检测到开播' : `已检测到新标题「${title}」`
+    task.state.message = by === 'anchor' ? '已检测到主播弹幕' : by === 'live' ? '已检测到开播' : `已检测到新标题「${title}」`
     task.state.fireAt = this.now() + trigger.delaySeconds * 1000
     this.clearTimer(task.timer)
     task.timer = this.setTimer(() => void this.recheck(task), trigger.delaySeconds * 1000)
@@ -295,7 +311,7 @@ export class ScReservationService {
     if (!this.current(task) || task.state.phase !== 'checking') return
     if (info && info.anchorUid !== task.state.anchorUid) { this.finish(task, 'failed', '直播间主播信息与预约时不一致，未发送'); return }
     const byLive = task.state.detectedBy === 'live'
-    const holds = byLive
+    const holds = trigger.kind === 'anchor' ? !!info : byLive
       ? info?.liveStatus === 1
       : trigger.kind === 'title' && titleMatches(info?.title, task.state.baselineTitle ?? '', trigger.keywords)
     if (holds) { this.proceed(task); return }
@@ -440,6 +456,7 @@ export class ScReservationService {
     this.finish(task, 'expired', trigger.kind === 'time'
       ? '错过了预定时间（电脑可能休眠或应用被挂起），未发送'
       : task.state.phase !== 'waiting' ? '预约已超过有效期，未发送'
+      : trigger.kind === 'anchor' ? '有效期内未检测到主播弹幕，未发送'
       : trigger.kind === 'live' ? '有效期内未检测到开播，未发送'
       : `有效期内未检测到改标题${trigger.orLive ? '或开播' : ''}，未发送`)
   }

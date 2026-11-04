@@ -17,6 +17,9 @@ interface Prepared {
 export class RevenueService {
   private readonly quotes = new Map<string, Prepared>()
   private busy = false
+  private busyRoom?: number
+  private reads = new Map<string, Promise<RevenueCatalog>>()
+  isPaying(roomId: number): boolean { return this.busyRoom === roomId }
   private generation = 0
   private spentGold = 0
   private unsettledGold = 0
@@ -29,14 +32,24 @@ export class RevenueService {
     private readonly recorder?: PaymentRecorder,
   ) {}
 
-  reset(): void { this.generation++; this.quotes.clear() }
+  reset(): void { this.generation++; this.quotes.clear(); this.reads.clear() }
 
   leave(roomId: number): void {
     for (const [id, value] of this.quotes) if (value.quote.room.roomId === roomId) this.quotes.delete(id)
     this.generation++
   }
 
-  async catalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog> {
+  catalog(roomId: number, source: RevenueSource, fresh = false): Promise<RevenueCatalog> {
+    const key = roomId + ':' + source, cached = this.reads.get(key)
+    if (!fresh && cached) return cached
+    const promise = this.readCatalog(roomId, source).finally(() => {
+      if (this.reads.get(key) === promise) this.reads.delete(key)
+    })
+    if (!fresh) this.reads.set(key, promise)
+    return promise
+  }
+
+  private async readCatalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog> {
     integer(roomId, '房间号', 1)
     if (!['gold', 'bag', 'superchat'].includes(source)) throw new Error('无效的赠送类型')
     await this.session()
@@ -82,6 +95,8 @@ export class RevenueService {
       throw new Error('请输入本次人民币合计金额以确认大额支付')
     }
     this.busy = true
+    this.busyRoom = prepared.quote.room.roomId
+    this.reads.clear()
     const generation = this.generation
     try {
       const session = await this.session()
@@ -146,7 +161,7 @@ export class RevenueService {
         })(),
       ])
       return receipt
-    } finally { this.busy = false }
+    } finally { this.busy = false; this.busyRoom = undefined; this.reads.clear() }
   }
 
   private validate(input: RevenueRequest): RevenueRequest {
@@ -163,7 +178,7 @@ export class RevenueService {
   }
 
   private async build(request: RevenueRequest, session: Session): Promise<Prepared> {
-    const catalog = await this.catalog(request.roomId, request.source)
+    const catalog = await this.catalog(request.roomId, request.source, true)
     const { room, wallet } = catalog
     let totalGold: number, unitGold: number, description: string, quantity: number, path: string
     let bagRemaining: number | undefined

@@ -1,10 +1,12 @@
+import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
 import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, type OverlayMode, type OverlayPreferences, type OverlayState } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
-import { AlignJustify, Lock, MoveRight, X } from 'lucide-react'
+import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
 import { superChatTierStyle } from './superChats'
 
 interface Line {
+  event: ChatEvent
   key: string
   kind: 'danmaku' | 'superchat' | 'gift' | 'guard'
   uname: string
@@ -25,10 +27,10 @@ const GUARD = ['', '总督', '提督', '舰长']
 
 function toLine(event: ChatEvent, at: number): Line | undefined {
   switch (event.kind) {
-    case 'danmaku': return { key: event.id, kind: 'danmaku', uname: event.uname, text: event.text, emote: event.emoteUrl, at }
-    case 'superchat': return { key: event.id, kind: 'superchat', uname: event.uname, text: event.text, price: event.price, at }
-    case 'gift': return { key: event.id, kind: 'gift', uname: event.uname, text: `${event.action} ${event.giftName} ×${event.num}`, at }
-    case 'guard': return { key: event.id, kind: 'guard', uname: event.uname, text: `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}`, at }
+    case 'danmaku': return { event, key: event.id, kind: 'danmaku', uname: event.uname, text: event.text, emote: event.emoteUrl, at }
+    case 'superchat': return { event, key: event.id, kind: 'superchat', uname: event.uname, text: event.text, price: event.price, at }
+    case 'gift': return { event, key: event.id, kind: 'gift', uname: event.uname, text: `${event.action} ${event.giftName} ×${event.num}`, at }
+    case 'guard': return { event, key: event.id, kind: 'guard', uname: event.uname, text: `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}`, at }
     default: return undefined
   }
 }
@@ -52,6 +54,7 @@ export function OverlayApp() {
         setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
       }
       locked.current = next.locked
+      setLines(list => list.filter(line => displayFilter(next.display ?? DEFAULT_DISPLAY).event(line.event)))
       setState(next)
     })
     const offReset = window.api.overlay.onReset(() => { setLines([]); lanes.current = [] })
@@ -59,7 +62,9 @@ export function OverlayApp() {
       const p = prefs.current
       if (!p) return
       const now = Date.now()
-      const incoming = events.map((e) => toLine(e, now)).filter((l): l is Line => !!l)
+      const removed = new Set(events.flatMap(event => event.kind === 'superchat-delete' ? event.ids : []))
+      if (removed.size) setLines(list => list.filter(line => line.event.kind !== 'superchat' || !removed.has(line.event.id)))
+      const incoming = events.filter(e => e.kind !== 'superchat' || !removed.has(e.id)).map((e) => toLine(e, now)).filter((l): l is Line => !!l)
       if (!incoming.length) return
       if (p.mode === 'list') { setLines((list) => [...list, ...incoming].slice(-MAX_LIST)); return }
       const lineHeight = p.fontSize * 1.6

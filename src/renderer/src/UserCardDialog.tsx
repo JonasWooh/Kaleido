@@ -1,5 +1,5 @@
 import type { CommunityUser, DisplayPreferences } from '@shared/community'
-import { ArrowUpRight, Check, Copy, LoaderCircle, ShieldOff, UserRound } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, LoaderCircle, ShieldOff, UserRound } from '@icons'
 import { useEffect, useState } from 'react'
 import { CommunityOverlay } from './CommunityOverlay'
 import { FansMedal } from './Badges'

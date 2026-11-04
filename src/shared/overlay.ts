@@ -1,3 +1,4 @@
+import type { DisplayPreferences } from './community'
 /** Always-on-top transparent danmaku window for one open room. */
 export type OverlayMode = 'list' | 'scroll'
 
@@ -21,6 +22,7 @@ export interface OverlayState {
   roomName?: string
   /** Locked: clicks pass through to whatever is underneath, and the toolbar is hidden. */
   locked: boolean
+  display?: DisplayPreferences
   preferences: OverlayPreferences
   /** Global lock/unlock shortcut and whether the system let us register it. */
   shortcut: string

@@ -1,10 +1,12 @@
+import type { DisplayPreferences } from './community'
+import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from './community'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
-import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerVerdict } from './ledger'
-import type { PopoutState, StreamInfo } from './player'
+import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
+import type { PlaybackMode, PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 
 export interface UserInfo {
@@ -13,7 +15,8 @@ export interface UserInfo {
   face: string
 }
 
-export type AuthStatus = { loggedIn: false } | { loggedIn: true; user: UserInfo }
+export interface SessionStorageStatus { mode: 'unknown' | 'encrypted' | 'memory' | 'error'; message?: string }
+export type AuthStatus = ({ loggedIn: false } | { loggedIn: true; user: UserInfo }) & { storage?: SessionStorageStatus }
 
 export interface QrCodeTicket {
   /** Content to encode into the QR code (opened by the Bilibili mobile app). */
@@ -32,6 +35,10 @@ export interface QrPollResult {
 export type LiveStatus = 0 | 1 | 2
 
 export interface RoomInfo {
+  /** An already-connected reservation socket may be reused while opening a column. */
+  connectionState?: ConnState
+  /** Explanatory room switches; account tiers and the payment endpoint remain authoritative. */
+  superChatCapability?: 'enabled' | 'disabled' | 'unknown'
   roomId: number
   shortId: number
   anchorUid: number
@@ -47,7 +54,7 @@ export interface RoomInfo {
   historyBefore?: number
 }
 
-export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings }
+export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null }
 export interface HistoryQuery {
   before?: number
   beforeId?: string
@@ -377,6 +384,8 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  startup(stage: 'shell' | 'paint' | 'ready'): void
+  riskDictionary: { get(): Promise<RiskDictionary>; preview(text: string, limit: number, mode: 'repeat' | 'split'): Promise<TextPlan>; update(value: RiskDictionary): Promise<RiskDictionary>; onChanged(listener: (value: RiskDictionary) => void): () => void }
   autoSend: {
     state(roomId: number): Promise<AutoSendState | null>
     start(request: AutoSendRequest): Promise<AutoSendState>
@@ -407,8 +416,9 @@ export interface BiliApi {
     clear(roomId: number): Promise<void>
     onError(listener: (message: string) => void): () => void
   }
-  clipboard: { copy(text: string): Promise<void> }
+  clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }
   auth: {
+    onStorageChanged(listener: (status: SessionStorageStatus) => void): () => void
     status(): Promise<AuthStatus>
     startQr(): Promise<QrCodeTicket>
     pollQr(key: string): Promise<QrPollResult>
@@ -430,7 +440,7 @@ export interface BiliApi {
     get(): Promise<StyleAssets>
   }
   revenue: {
-    catalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog>
+    catalog(roomId: number, source: RevenueSource, fresh?: boolean): Promise<RevenueCatalog>
     prepare(request: RevenueRequest): Promise<RevenueQuote>
     confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
@@ -443,6 +453,7 @@ export interface BiliApi {
     onChanged(listener: (list: ScReservation[]) => void): () => void
   }
   ledger: {
+    onUpdate(listener: (update: LedgerUpdate) => void): () => void
     get(): Promise<LedgerSnapshot>
     preferences(patch: Partial<LedgerPreferences>): Promise<LedgerSnapshot>
     /** `verdict` undefined keeps it, null removes it; `note` undefined keeps it. */
@@ -455,6 +466,24 @@ export interface BiliApi {
     onError(listener: (message: string) => void): () => void
   }
   player: {
+    reportUi(state: PlayerUiState): Promise<void>
+    uiState(roomId?: number): Promise<PlayerUiState | undefined>
+    onUiChanged(listener: (state: PlayerUiState | undefined) => void): () => void
+    command(command: PlayerCommand): Promise<void>
+    onCommand(listener: (command: PlayerCommand) => void): () => void
+    forwardKey(key: PlayerShortcut): Promise<void>
+    onShortcut(listener: (key: PlayerShortcut) => void): () => void
+    attach(specs: PlayerSurfaceSpec[]): Promise<PlayerSurfaceResult[]>
+    detach(id: string): Promise<void>
+    viewState(roomId?: number): Promise<PlayerViewState>
+    onViewChanged(listener: (state: PlayerViewState) => void): () => void
+    claim(owner: string, roomId: number): Promise<void>
+    release(owner: string): Promise<void>
+    onChanged(listener: (owners: string[]) => void): () => void
+    playbackState(): Promise<PlaybackState>
+    setMode(mode: PlaybackMode): Promise<PlaybackState>
+    setLimit(limit: number | null): Promise<PlaybackState>
+    onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
     /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
     info(roomId: number, qn: number): Promise<StreamInfo>
   }
@@ -470,6 +499,7 @@ export interface BiliApi {
     onChanged(listener: (state: PopoutState) => void): () => void
   }
   overlay: {
+    setDisplay(value: DisplayPreferences): Promise<void>
     state(): Promise<OverlayState>
     /** Opens the always-on-top danmaku window for an open room (or switches it to that room). */
     open(roomId: number): Promise<OverlayState>

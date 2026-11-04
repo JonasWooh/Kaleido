@@ -1,0 +1,118 @@
+import { type CSSProperties, useId, useRef, useState } from 'react'
+import type { PlayerUiState, PlayerVariant, PlayerCommand } from '@shared/player'
+import type { LiveStatus } from '@shared/types'
+import { Ellipsis, FastForward, Headphones, Maximize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { PlayerVolume } from './PlayerVolume'
+import { errorMessage, toast } from './toasts'
+const HEIGHT_KEY = 'player.height.v1', DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
+const LATENCY = { low: { label: '低延迟' }, normal: { label: '标准' }, stable: { label: '稳定' } }
+type LatencyMode = PlayerUiState['latency']
+function readHeight(): number {
+  try {
+    const value = Number(localStorage.getItem(HEIGHT_KEY))
+    return Number.isFinite(value) && value >= MIN_HEIGHT && value <= MAX_HEIGHT ? value : DEFAULT_HEIGHT
+  } catch { return DEFAULT_HEIGHT }
+}
+
+
+/** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
+export function PlayerChrome({ state, variant, liveStatus, roomId }: { state?: PlayerUiState; variant: PlayerVariant; liveStatus?: LiveStatus; roomId: number }) {
+  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false } = state ?? {}
+  const live = liveStatus === 1 || liveStatus === 2
+  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
+  const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
+  const [morePosition, setMorePosition] = useState<CSSProperties>()
+  const start = () => send({action:'play'})
+  const catchUp = () => send({action:'catchup'})
+  const openPopout = () => { void window.api.popout.open(roomId).catch(() => {}) }
+  const setLatency = (value: LatencyMode) => send({action:'latency',value})
+  const setQn = (value: number) => send({action:'quality',value})
+  const stage = useRef<HTMLDivElement>(null)
+  /** Picture height in px, shared by all columns; CSS also caps it at 16:9 of the column width. */
+  const [height, setHeight] = useState(readHeight)
+  const heightRef = useRef(height)
+  heightRef.current = height
+  const drag = useRef<{ y: number; height: number }>(undefined)
+  const resize = (next: number, save: boolean): void => {
+    const value = Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, next)))
+    heightRef.current = value
+    setHeight(value)
+    if (save) try { localStorage.setItem(HEIGHT_KEY, String(value)) } catch { /* optional */ }
+  }
+
+  const showVideo = phase === 'playing' && !audioOnly
+  const overlay = phase === 'loading' ? (message ? `${message}，正在重新连接…` : '正在连接直播流…')
+    : phase === 'offline' ? (message && !message.includes('未开播') ? message : '主播未开播，开播后会自动开始')
+    : phase === 'popped' ? '正在小窗播放'
+    : phase === 'yielded' ? '播放已暂停'
+    : phase === 'paused' ? '已暂停'
+    : phase === 'error' ? message ?? '播放失败'
+    : audioOnly ? '仅播放声音' : undefined
+
+  const fullscreen = (): void => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    else void stage.current?.requestFullscreen().catch(() => {})
+  }
+
+  return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}`} data-room-id={roomId}
+    style={{ '--player-h': `${height}px` } as CSSProperties}>
+    {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
+    <div className="live-player-stage" ref={stage}>
+      <div className="player-hit-area" onDoubleClick={fullscreen}/>
+      {overlay && <div className="live-player-overlay" role="status">
+        <span>{overlay}</span>
+        {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
+          <button type="button" onClick={start}>{phase === 'error' ? <><RotateCw size={14}/>重试</> : <><Play size={14}/>播放</>}</button>}
+        {phase === 'popped' && <button type="button" onClick={() => void window.api.popout.close().catch(() => {})}>
+          <PictureInPicture2 size={14}/>收回到这里</button>}
+      </div>}
+      {liveStatus === 2 && phase === 'playing' && !starting && <span className="live-player-tag">轮播</span>}
+      {starting && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
+    <div className="live-player-bar">
+      {phase === 'playing' || phase === 'loading'
+        ? <button type="button" className="icon-btn" aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
+        : <button type="button" className="icon-btn" aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={15}/></button>}
+      <PlayerVolume roomId={roomId} volume={volume}/>
+      <span className="live-player-spacer"/>
+      {buffer && <span className="live-player-buffer"
+        title={`缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽`}>
+        {buffer.ahead.toFixed(1)}s</span>}
+      <select aria-label="延迟模式" title="低延迟更接近实时，但网络不稳时更容易卡顿" value={latency}
+        onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
+        {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
+      </select>
+      <button type="button" className="icon-btn" aria-label="回到最新画面" title="回到最新（减少延迟）" disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
+      <select aria-label="清晰度" value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
+        onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
+        {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
+        {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
+      </select>
+      {variant !== 'popout' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
+        disabled={!live} onClick={openPopout}><PictureInPicture2 size={15}/></button>}
+      <button type="button" className="icon-btn" aria-label="全屏" title="全屏（双击画面也可以）" disabled={!showVideo}
+        onClick={fullscreen}><Maximize size={15}/></button>
+      <button type="button" ref={moreButton} className="icon-btn" aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
+      <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
+        if (e.newState === 'open' && moreButton.current) { const r = moreButton.current.getBoundingClientRect(); setMorePosition({ left: Math.max(8, Math.min(innerWidth - 176, r.right - 168)), top: Math.max(8, r.top - 58) }) }
+      }}><button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><Headphones size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button></div>
+    </div>
+    </div>
+    {variant === 'column' && <div className="live-player-resize" role="separator" aria-orientation="horizontal" aria-label="调整画面高度" tabIndex={0}
+      aria-valuemin={MIN_HEIGHT} aria-valuemax={MAX_HEIGHT} aria-valuenow={height} title="拖动调整画面高度，双击恢复默认"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        // Start from the drawn height: the stage may be smaller than the saved one in a narrow column.
+        drag.current = { y: event.clientY, height: stage.current?.getBoundingClientRect().height ?? height }
+      }}
+      onPointerMove={(event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.y, false) }}
+      onPointerUp={() => { if (drag.current) { drag.current = undefined; resize(heightRef.current, true) } }}
+      onPointerCancel={() => { drag.current = undefined }}
+      onDoubleClick={() => resize(DEFAULT_HEIGHT, true)}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          resize(heightRef.current + (event.key === 'ArrowUp' ? -20 : 20), true)
+        }
+      }}/>}
+  </div>
+}

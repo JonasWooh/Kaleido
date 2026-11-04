@@ -1,5 +1,5 @@
 import type { ChatEvent } from '@shared/types'
-import { MessageSquareDashed } from 'lucide-react'
+import { MessageSquareDashed } from '@icons'
 import { Fragment, memo, useMemo } from 'react'
 import { ChatItem, type RepeatMessage } from './ChatItem'
 import type { DisplayPreferences } from '@shared/community'
@@ -10,7 +10,7 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newAf
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
   /** After returning to the latest message: the id after which the messages are new to the reader. */
   newAfter?: string
-  selfUid: number; repeat: (message: RepeatMessage) => void; repeating: boolean; preferences: DisplayPreferences
+  selfUid: number; repeat?: (message: RepeatMessage) => void; repeating: boolean; preferences: DisplayPreferences
 }) {
   const oldRows=useMemo(()=>foldRepeated(older,preferences),[older,preferences])
   const liveRows=useMemo(()=>foldRepeated(live,preferences),[live,preferences])

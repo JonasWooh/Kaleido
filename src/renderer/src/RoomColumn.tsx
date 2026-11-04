@@ -1,25 +1,29 @@
+import { useRoomSnapshot } from './useRooms'
+import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { AppWindow, ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trash2, X, Zap } from 'lucide-react'
+import { AppWindow, ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, Hash, History, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trash2, X, Zap } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
-import { FocusStage } from './FocusStage'
+import { ListenButton } from './ListenButton'
 import { EntryHint } from './EntryHint'
-import { LivePlayer } from './LivePlayer'
-import { type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
 import { errorMessage, toast } from './toasts'
 import { useOverlayState } from './useOverlayState'
-import { prependHistory, type ReadingWindow } from './chatWindow'
+import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { DanmakuInput } from './DanmakuInput'
-import { RevenueDialog } from './RevenueDialog'
+import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
+import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { clampColumnWidth as clampWidth, MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
+
+const RoomPlayer = lazy(() => import('./RoomPlayer').then(module => ({ default: module.RoomPlayer })))
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -34,6 +38,7 @@ const STICK_THRESHOLD = 48
 const HISTORY_TRIGGER_PX = 80
 /** Only small arrivals animate row by row; larger bursts appear at once. */
 const MAX_ANIMATED_ARRIVALS = 8
+const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 /** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
 const NEW_DIVIDER_MS = 4000
 /** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
@@ -48,6 +53,7 @@ interface Props {
   leaving: boolean
   /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
   selfUid: number
+  recording?: boolean
   /** Name and avatar for the SC composer preview. */
   selfProfile?: { uname: string; face?: string }
   preferences: DisplayPreferences
@@ -66,11 +72,13 @@ interface Props {
   onReorderStart: (event: ReactPointerEvent<HTMLElement>) => void
   onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
   /** Focus mode: this room fills the window, picture on the left, this column as the chat on the right. */
+  inactive?: boolean
   focused: boolean
   onFocusChange: (focused: boolean) => void
+  focusNavigation?: ReactNode
 }
 
-export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange }: Props) {
+export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -87,15 +95,36 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
       setTimeout(() => setRefreshing(false), Math.max(0, 600 - (Date.now() - started)))
     }
   }
+  const room = useRoomSnapshot(initialRoom.info.roomId, initialRoom, inactive)
   const { info, status, events } = room
   const listRef = useRef<HTMLUListElement>(null)
   const [stuck, setStuck] = useState(true)
   const [unseen, setUnseen] = useState(0)
   const [hideFreeGifts, setHideFreeGifts] = useState(true)
   // Each open is a new dialog instance, so reopening during the previous one's exit transition is never swallowed.
-  const [revenue, setRevenue] = useState<{ source: RevenueSource; id: number }>()
+  const [revenue, setRevenue] = useState<{ source: RevenueSource; id: number; uid: number; read: Promise<CachedCatalog | undefined> }>()
   const revenueOpens = useRef(0)
-  const openRevenue = (source: RevenueSource): void => setRevenue({ source, id: ++revenueOpens.current })
+  const revenuePanel = useRef<RevenuePanelHandle>(null)
+  const [revenueSource, setRevenueSource] = useState<RevenueSource>('gold')
+  const activeRevenue = revenue?.uid === selfUid ? revenueSource : undefined
+  const revenueCache = useMemo(() => new RevenueCatalogCache((source, fresh) => window.api.revenue.catalog(info.roomId, source, fresh)), [info.roomId, selfUid])
+  const warmRevenue = (source: RevenueSource): void => {
+    if (!selfUid || leaving) return
+    preloadRevenuePanel()
+    if (!revenueCache.fresh(source)) void revenueCache.read(source).catch(() => {})
+  }
+  const openRevenue = (source: RevenueSource): void => {
+    if (!selfUid || leaving) return
+    if (revenue?.uid === selfUid) {
+      if (!revenuePanel.current?.canClose()) return
+      if ((revenueSource === 'superchat' ? 'superchat' : 'gold') === source) { revenuePanel.current.close(); return }
+    }
+    preloadRevenuePanel()
+    const read = revenueCache.read(source)
+    void read.catch(() => {}) // The content reports errors, including if its code chunk has not arrived yet.
+    setRevenueSource(source)
+    setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read })
+  }
   const [faceFailed, setFaceFailed] = useState(false)
   // Not remembered across restarts: opening the picture is what starts pulling a stream.
   const [showPlayer, setShowPlayer] = useState(false)
@@ -121,7 +150,12 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
   const clearedBase = useRef(false)
   const emptyAt = useRef<string|undefined>(undefined)
   const earliest = () => eventsRef.current[0]?.id ?? '@empty'
-  const canReadEarlier = () => emptyAt.current!==earliest() && ((!clearedBase.current && info.historyBefore!==1) || Boolean(initialFirst.current && eventsRef.current[0]?.id!==initialFirst.current))
+  // A hidden column or a large first batch can miss the original first id. The monotonic arrival count still
+  // proves messages have left the live buffer, so allow a disk lookup even when the join-time database was empty.
+  const droppedLiveMessages = room.received > events.length
+  const hasBufferedEarlier = events.length > LIVE_RENDER_LIMIT
+  const diskMayHaveEarlier = () => emptyAt.current!==earliest() && ((!clearedBase.current && info.historyBefore!==1) || droppedLiveMessages || Boolean(initialFirst.current && eventsRef.current[0]?.id!==initialFirst.current))
+  const canReadEarlier = () => hasBufferedEarlier || diskMayHaveEarlier()
   const historyBefore = useRef<number | undefined>(undefined)
   const historyLock = useRef(false)
   const historyGeneration = useRef(0)
@@ -146,6 +180,17 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
   }, [info.roomId, selfUid, setRepeatFeedback])
   const slotRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!selfUid || inactive || leaving) return
+    let alive = true
+    const active = () => {
+      const rect = columnRef.current?.getBoundingClientRect()
+      return alive && !document.hidden && !!rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth
+    }
+    const timer = setTimeout(() => { if (active()) { preloadRevenuePanel(); warmCatalogs(revenueCache, active) } }, 800)
+    return () => { alive = false; clearTimeout(timer) }
+  }, [revenueCache, selfUid, inactive, leaving])
+
   // While the slot folds, the column keeps its width and is clipped, so its messages are not re-laid out per frame.
   useLayoutEffect(() => {
     const column = columnRef.current
@@ -220,7 +265,8 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
   }
 
   const appliedWidth = width ?? fallbackWidth
-  const displayed = reading?.events ?? events
+  const latestWindow = useMemo(() => liveWindow(events), [events])
+  const displayed = reading?.events ?? latestWindow
   const filter = useMemo(() => displayFilter(preferences), [preferences])
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
   const historicalCount = reading?.historicalCount ?? 0
@@ -234,16 +280,16 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
   const userScrollUntil = useRef(0)
   // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
   // changes and large bursts do not. Recomputed only when lines arrive, so other renders never cut an animation short.
-  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received: room.received, ids: new Set() })
+  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received: room.received, ids: EMPTY_ARRIVALS })
   if (fresh.current.received !== room.received) {
     const added = room.received - fresh.current.received
     const following = stuckRef.current && !reading
     fresh.current = { received: room.received,
-      ids: following && added > 0 && added <= MAX_ANIMATED_ARRIVALS ? new Set(visible.slice(-added).map((e) => e.id)) : new Set() }
+      ids: following && added > 0 && added <= MAX_ANIMATED_ARRIVALS ? new Set(visible.slice(-added).map((e) => e.id)) : EMPTY_ARRIVALS }
   }
   const holdReading = (): void => {
     if (readingRef.current) return
-    const snapshot = { events: eventsRef.current.slice(), historicalCount: 0 }
+    const snapshot = { events: liveWindow(eventsRef.current).slice(), historicalCount: 0 }
     readingRef.current = snapshot
     setReading(snapshot)
   }
@@ -264,15 +310,17 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
     const generation = historyGeneration.current
     setHistoryLoading(true)
     setHistoryError(undefined)
-    const snapshot=readingRef.current ?? {events:eventsRef.current.slice(),historicalCount:0}
+    const snapshot=readingRef.current ?? {events:liveWindow(eventsRef.current).slice(),historicalCount:0}
     const requestedFirst=earliest()
     try {
       // The first page is located from the window itself (plus anything newer received since it was frozen), so
       // stored messages between the join and the window are not skipped when some of the window was never saved.
-      const page = await window.api.history.page(info.roomId, {
+      const memory = historyBefore.current === undefined ? bufferedPage(snapshot, eventsRef.current) : []
+      const fromMemory = memory.length > 0
+      const page = fromMemory ? { events: memory, before: 0, hasMore: true } : await window.api.history.page(info.roomId, {
         before: historyBefore.current ?? info.historyBefore ?? 1,
         windowIds: historyBefore.current === undefined
-          ? [...new Set([...snapshot.events, ...eventsRef.current].map((e) => e.id))] : undefined,
+          ? historyWindowIds(snapshot, eventsRef.current) : undefined,
       })
       if (generation !== historyGeneration.current) return
       if (!page.events.length) {
@@ -284,14 +332,14 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
       const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
       anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top,
         height: el.scrollHeight, scroll: el.scrollTop }
-      historyBefore.current = page.before
-      const next = prependHistory(snapshot, page.events)
+      if (!fromMemory) historyBefore.current = page.before
+      const next = fromMemory ? prependBuffered(snapshot, page.events) : prependHistory(snapshot, page.events)
       userScrollUntil.current = 0
       stuckRef.current = false
       setStuck(false)
       readingRef.current = next
       setReading(next)
-      setHistoryMore(page.hasMore)
+      setHistoryMore(fromMemory ? bufferedPage(next, eventsRef.current).length > 0 || diskMayHaveEarlier() : page.hasMore)
     } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
     finally { historyLock.current = false; setHistoryLoading(false) }
   }
@@ -343,10 +391,10 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
   }
   const resetHistory = (): void => {
     clearedBase.current=true;initialFirst.current=eventsRef.current[0]?.id;emptyAt.current=earliest()
-    followLatest();setHistoryMore(false);setHistoryError(undefined);setClearAsked(false)
+    followLatest();setHistoryMore(eventsRef.current.length > LIVE_RENDER_LIMIT);setHistoryError(undefined);setClearAsked(false)
   }
   useEffect(() => window.api.history.onCleared(roomId=>{if(roomId===info.roomId)resetHistory()}), [])
-  useEffect(() => { if (!readingRef.current) setHistoryMore(canReadEarlier()) }, [events[0]?.id])
+  useEffect(() => { if (!readingRef.current) setHistoryMore(canReadEarlier()) }, [events[0]?.id, droppedLiveMessages, hasBufferedEarlier])
   useEffect(() => () => { historyGeneration.current++ }, [])
 
   useLayoutEffect(() => {
@@ -407,8 +455,8 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''} ${focused ? 'is-focused' : ''}`} data-room-id={info.roomId}
       style={appliedWidth && !focused ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
     {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
-    {focused && <FocusStage info={info} status={status} title={title} uid={selfUid} overlayHere={overlayHere} onRevenue={openRevenue}
-      onOverlay={toggleOverlay} onRefresh={() => void refresh()} refreshing={refreshing} onExit={() => onFocusChange(false)}/>}
+    {focused && <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, overlayHere, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
+      onOverlay: toggleOverlay, onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(false), navigation: focusNavigation }}/></Suspense>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } as CSSProperties : undefined} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
@@ -466,6 +514,7 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
         <div className="room-meta">
           <span className={`chip conn conn-${status.state}`}><span className="dot" />{CONN_TEXT[status.state]}</span>
           <span className="chip" title="房间号"><Hash size={12} aria-hidden />{info.shortId || info.roomId}</span>
+          {!focused && <ListenButton roomId={info.roomId}/>}
           {status.watched !== undefined && (
             <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden />{compactCount(status.watched)}</span>
           )}
@@ -478,10 +527,11 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
-      {showPlayer && !leaving && !focused && <LivePlayer roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title} />}
+      {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <SuperChatBoard superChats={visibleSuperChats} />
       <details className="room-history">
-        <summary><History size={13}/><span>本地记录</span><small>{historyMore?'有更早的记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
+        <summary><History size={13}/><span>本地记录</span><small>{recording === false ? `保存已暂停 · 内存最多 ${room.limit.toLocaleString()} 条` : historyMore?'有更早的记录':'暂无更早记录'}</small><ChevronDown size={13} className="chevron"/></summary>
+        <p className="hint">{recording === false ? `顶部“本地记录”开关已关闭。每房间最多缓存 ${room.limit.toLocaleString()} 条，可在设置中调整；未保存且已移出缓存的消息无法从本地找回。` : '只记录房间实际收到的消息；软件未连接、电脑休眠或保存关闭期间的弹幕不会自动补齐。'} 上滑先读取内存缓存，再读取已保存的磁盘记录。</p>
         <div className="history-actions">
           <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'加载中…':'加载更早记录'}</button>
           <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空':'清空本房间记录'}</button>
@@ -517,15 +567,15 @@ export function RoomColumn({ room, leaving, selfUid, selfProfile, preferences, o
         {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
         <DanmakuInput key={selfUid} roomId={info.roomId} loggedIn={selfUid !== 0} />
         <div className="revenue-actions">
-          <button type="button" className="action-gift" disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onClick={() => openRevenue('gold')}>
+          <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={() => openRevenue('gold')}>
             <Gift size={14} aria-hidden />赠送礼物
           </button>
-          <button type="button" className="action-sc" disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onClick={() => openRevenue('superchat')}>
+          <button type="button" className="action-sc" aria-expanded={activeRevenue === 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onPointerEnter={() => warmRevenue('superchat')} onFocus={() => warmRevenue('superchat')} onClick={() => openRevenue('superchat')}>
             <Zap size={14} aria-hidden />发送 SC
           </button>
         </div>
       </footer>
-      {revenue && selfUid !== 0 && <RevenueDialog key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} onClose={() => setRevenue(undefined)} />}
+      {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} onClose={() => setRevenue(undefined)} />}
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
       aria-label="调整栏宽" title="拖动调整宽度，双击恢复默认"

@@ -30,6 +30,7 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
 
   const watch = { delaySeconds: Number(delay), pollSeconds: Number(poll), validHours }
   const trigger: ScReservationTrigger = kind === 'live' ? { kind, ...watch }
+    : kind === 'anchor' ? { kind, ...watch }
     : kind === 'title' ? { kind, ...watch, keywords: parseTitleKeywords(keywords), orLive: orLive && !live }
     : { kind, at: new Date(at).getTime(), requireLive }
   const blocked = kind === 'live' && live
@@ -38,6 +39,7 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
     <div className="revenue-tabs sc-trigger-tabs" role="group" aria-label="触发方式">
       <button type="button" aria-pressed={kind === 'live'} disabled={busy || live} onClick={() => setKind('live')}>开播时</button>
       <button type="button" aria-pressed={kind === 'title'} disabled={busy} onClick={() => setKind('title')}>改标题时</button>
+      <button type="button" aria-pressed={kind === 'anchor'} disabled={busy} onClick={() => setKind('anchor')}>主播发弹幕时</button>
       <button type="button" aria-pressed={kind === 'time'} disabled={busy} onClick={() => setKind('time')}>定时</button>
     </div>
     {live && kind !== 'time' && <p className="hint">主播正在直播，「开播时」不可用；改标题仍可检测。</p>}
@@ -62,12 +64,12 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
             {RESERVATION_VALID_HOURS.map((hours) => <option key={hours} value={hours}>{hours} 小时</option>)}
           </select>
         </label>
-        <label className="revenue-field">备用检测间隔（秒）
+        {kind !== 'anchor' && <label className="revenue-field">备用检测间隔（秒）
           <input type="number" aria-label="备用检测间隔（秒）" min={MIN_RESERVATION_POLL_SECONDS} max={MAX_RESERVATION_POLL_SECONDS} step={1}
             value={poll} disabled={busy} onChange={(e) => setPoll(e.target.value)}/>
-        </label>
+        </label>}
       </div>
-      <p className="hint">预约期间在后台保持这个直播间的实时连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒内到达；另按上面的间隔查询一次作为备用。检测到后会再查询一次确认。</p>
+      {kind === 'anchor' ? <p className="hint">仅实时收到主播 UID 对应的普通弹幕时触发一次；历史记录、昵称相同或掉线期间的发言不会补触发。</p> : <p className="hint">预约期间在后台保持这个直播间的实时连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒内到达；另按上面的间隔查询一次作为备用。检测到后会再查询一次确认。</p>}
     </> : <div className="sc-reserve-fields">
       <label className="revenue-field">发送时间
         <input type="datetime-local" aria-label="发送时间" value={at} min={localInput(Date.now() + MIN_RESERVATION_LEAD_MS)} disabled={busy} onChange={(e) => setAt(e.target.value)}/>

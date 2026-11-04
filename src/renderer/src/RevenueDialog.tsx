@@ -1,10 +1,10 @@
-import type { GiftOption, GiftTab, RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
+import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { amountMatches, formatGold, yuan } from '@shared/money'
 import { isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel } from '@shared/superChatEligibility'
-import { AlarmClock } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-import { FloatingPanel } from './FloatingPanel'
-import type { ModalHandle } from './Modal'
+import { AlarmClock } from '@icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { RevenueFrame } from './RevenuePanel'
+import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
 import { beginPayment } from './paymentGuard'
 import { ScReservationSetup } from './ScReservationSetup'
 import { superChatTierStyle as tierStyle } from './superChats'
@@ -14,36 +14,31 @@ const duration = (seconds: number): string => seconds < 60 || seconds % 60 ? `${
   : seconds < 3600 || seconds % 3600 ? `${seconds / 60} 分钟` : `${seconds / 3600} 小时`
 /** Shown before the first gold catalog arrives; replaced by the server's 礼物 / 粉丝团 / 航海 pages. */
 const DEFAULT_GOLD_TABS: GiftTab[] = [{ id: 'gift', name: '礼物', giftIds: [] }]
-const SOURCES: RevenueSource[] = ['gold', 'bag', 'superchat']
 /** A cached tab older than this is shown at once and re-read in the background; payments re-read on the server anyway. */
 const STALE_MS = 30_000
-
-interface CachedCatalog {
-  value: RevenueCatalog
-  at: number
-  /** Set after a payment or an explicit refresh of another tab. */
-  stale?: boolean
-}
 
 interface Props {
   room: RoomInfo
   uid: number
   profile?: { uname: string; face?: string }
   initialSource: RevenueSource
-  onClose: () => void
+  initialRead: Promise<CachedCatalog | undefined>
+  cache: RevenueCatalogCache
+  frame: RevenueFrame
 }
 
-export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Props) {
+export function RevenueDialog({ room, uid, profile, initialSource, initialRead, cache, frame }: Props) {
   const [source, setSource] = useState(initialSource)
-  const [page, setPage] = useState('gift')
-  const [goldTabs, setGoldTabs] = useState(DEFAULT_GOLD_TABS)
-  const [catalogs, setCatalogs] = useState<Partial<Record<RevenueSource, CachedCatalog>>>({})
+  const [page, setPage] = useState(() => cache.snapshot().gold?.value.tabs[0]?.id ?? 'gift')
+  const [goldTabs, setGoldTabs] = useState(() => cache.snapshot().gold?.value.tabs.length ? cache.snapshot().gold!.value.tabs : DEFAULT_GOLD_TABS)
+  const [catalogs, setCatalogs] = useState<Catalogs>(() => cache.snapshot())
   const [pending, setPending] = useState<Partial<Record<RevenueSource, boolean>>>({ [initialSource]: true })
   const [selection, setSelection] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [refreshNotice, setRefreshNotice] = useState<string>()
   const [quote, setQuote] = useState<RevenueQuote>()
   const [receipt, setReceipt] = useState<RevenueReceipt>()
   const [now, setNow] = useState(Date.now())
@@ -55,9 +50,10 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
   const sourceRef = useRef(initialSource)
   const requests = useRef<Record<RevenueSource, number>>({ gold: 0, bag: 0, superchat: 0 })
   const quoteRef = useRef<RevenueQuote | undefined>(undefined)
-  const modal = useRef<ModalHandle>(null)
+  const modal = frame.modal
   const cancelButton = useRef<HTMLButtonElement>(null)
-  const titleId = useId()
+  const title = receipt ? '赠送结果' : quote ? '确认赠送' : reserving ? '预约 SC' : source === 'superchat' ? '发送醒目留言 SC' : '赠送礼物'
+  useLayoutEffect(() => { frame.canClose.current = () => !lock.current; frame.setTitle(title); frame.onSourceChange(source) }, [frame, title, source])
 
   // The native dialog restores focus when it closes; an unconfirmed quote is released on unmount.
   useEffect(() => {
@@ -68,8 +64,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
 
   useEffect(() => { cancelButton.current?.focus() }, [quote, receipt])
 
-  const store = (target: RevenueSource, value: RevenueCatalog) => {
-    setCatalogs((current) => ({ ...current, [target]: { value, at: Date.now() } }))
+  const store = (target: RevenueSource, entry: CachedCatalog) => {
+    const value = entry.value
+    setCatalogs((current) => ({ ...current, [target]: entry }))
     if (value.source === 'gold' && value.tabs.length) {
       setGoldTabs(value.tabs)
       setPage((current) => value.tabs.some((tab) => tab.id === current) ? current : value.tabs[0].id)
@@ -77,34 +74,35 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
   }
 
   /** Only the newest request per tab lands; a quiet read never reports errors (the cached view stays). */
-  const load = async (target: RevenueSource, quiet = false): Promise<boolean> => {
+  const load = async (target: RevenueSource, quiet = false, fresh = false, openingRead?: Promise<CachedCatalog | undefined>): Promise<boolean> => {
     const id = ++requests.current[target]
     const current = () => alive.current && id === requests.current[target]
     setPending((value) => ({ ...value, [target]: true }))
+    if (sourceRef.current === target) setRefreshNotice(undefined)
     try {
-      const value = await window.api.revenue.catalog(room.roomId, target)
-      if (current()) store(target, value)
+      const entry = await (openingRead ?? cache.read(target, fresh))
+      if (current() && entry) store(target, entry)
       return true
     } catch (err) {
       if (current() && !quiet && sourceRef.current === target) setError(message(err))
+      if (current() && quiet && sourceRef.current === target) setRefreshNotice(`后台更新失败，正在显示上次内容：${message(err)}。请刷新后核实。`)
       return false
     } finally {
       if (current()) setPending((value) => ({ ...value, [target]: false }))
     }
   }
 
-  // Load the opening tab first, then the others in the background so switching tabs is instant.
+  // Show the room/account cache on the first render, then revalidate without replacing its content.
   useEffect(() => {
-    void load(initialSource).then((ok) => {
-      if (ok) for (const other of SOURCES) if (other !== initialSource) void load(other, true)
-    })
+    void load(initialSource, !!cache.snapshot()[initialSource], false, initialRead)
   }, [room.roomId])
 
   /** Re-reads the visible tab and marks the others stale (balance and bag may have changed). */
   const refresh = () => {
     setError(undefined)
+    cache.invalidate()
     setCatalogs((current) => Object.fromEntries(Object.entries(current).map(([key, entry]) => [key, { ...entry, stale: true }])))
-    void load(source)
+    void load(source, false, true)
   }
 
   useEffect(() => {
@@ -145,6 +143,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
     setQuantity('1')
   }
   const tier = catalog?.tiers.find((item) => String(item.id) === selection)
+  const receiptTier = receipt?.superChatTiers?.find(item => item.id === tier?.id) ?? tier
+  const receiptHasEligibility = !!receiptTier && (isDailySuperChatTier(receiptTier) || !!receiptTier.eligibility)
   const count = Number(quantity)
   const validCount = Number.isSafeInteger(count) && count > 0 && !!gift && !gift.disabledReason && count <= gift.maxQuantity
   const totalGold = source === 'superchat' ? (tier?.price ?? 0) * 1000 : source === 'gold' ? (gift?.unitGold ?? 0) * count : 0
@@ -195,15 +195,16 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
     const release = beginPayment(room.roomId)
     try {
       const result = await window.api.revenue.confirm(quote.id, amountText)
-      release()
       // A rejection before submission has no receipt-side refresh from the main service.
       if (source === 'superchat' && !result.superChatTiers && !result.superChatEligibilityError && alive.current) {
-        try { result.superChatTiers = (await window.api.revenue.catalog(room.roomId, source)).tiers }
+        try { result.superChatTiers = (await window.api.revenue.catalog(room.roomId, source, true)).tiers }
         catch { result.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准' }
       }
+      cache.paid(result)
       if (alive.current) setReceipt(result)
     } catch (err) {
       // IPC itself may have disconnected after the main process submitted the payment.
+      cache.invalidate()
       setReceipt({ state: 'unknown', message: `${message(err)}。若请求已发出，请先核实 B 站余额和订单，勿直接重复付款` })
     } finally {
       release()
@@ -217,7 +218,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
     if (lock.current) return
     lock.current = true; setBusy(true)
     try {
-      const fresh = await window.api.revenue.catalog(room.roomId, 'superchat')
+      const fresh = await window.api.revenue.catalog(room.roomId, 'superchat', true)
       if (alive.current) setReceipt(current => current && ({ ...current, superChatTiers: fresh.tiers, superChatEligibilityError: undefined }))
     } catch (err) {
       if (alive.current) setReceipt(current => current && ({ ...current, superChatTiers: undefined,
@@ -226,12 +227,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
   }
 
   return (
-    // A floating, non-modal window so the room stays readable; it closes only when nothing is being checked or paid.
-    <FloatingPanel ref={modal} className="revenue-modal" titleId={titleId} storageKey="laplace.revenuePanel.position"
-      title={receipt ? '赠送结果' : quote ? '确认赠送' : reserving ? '预约 SC' : source === 'superchat' ? '发送醒目留言 SC' : '赠送礼物'}
-      subtitle={<span className="revenue-target">{room.anchorName || `主播 UID ${room.anchorUid}`} · 房间 {room.roomId}</span>}
-      canClose={() => !lock.current} onClose={onClose}>
-      <div className="revenue-content" onKeyDown={(event) => {
+      <div className="revenue-content" aria-busy={loading || refreshing || busy} onKeyDown={(event) => {
           // A payment always requires an intentional click (or Space); Enter never pays.
           if (event.key === 'Enter' && (event.target as HTMLElement).dataset.payment === 'true') event.preventDefault()
         }}>
@@ -250,8 +246,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
             {!!receipt.unsettledGold && <p>另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。</p>}
             {receipt.ledger && <p>账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}</p>}
             {receipt.refreshWarning && <p>{receipt.refreshWarning}</p>}
-            {source === 'superchat' && <>
-              <SuperChatEligibility tiers={receipt.superChatTiers}/>
+            {source === 'superchat' && receiptHasEligibility && <>
+              <SuperChatEligibility tiers={receipt.superChatTiers} selectedTier={tier}/>
               {receipt.superChatEligibilityError && <p className="revenue-warning">{receipt.superChatEligibilityError}</p>}
               <button type="button" aria-label="刷新 SC 资格" disabled={busy} onClick={() => void refreshReceiptEligibility()}>刷新 SC 资格</button>
             </>}
@@ -300,7 +296,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
               <button type="button" aria-pressed={source === 'bag'} disabled={busy} onClick={() => selectPage('bag')}>包裹</button>
               <button type="button" className="tab-sc" aria-pressed={source === 'superchat'} disabled={busy} onClick={() => selectPage('superchat')}>醒目留言 SC</button>
             </div>
-            {loading ? <p role="status">加载中…</p> : catalog && (
+            {loading ? <p className="revenue-loading" role="status">加载中…</p> : catalog && (
               <>
                 {source === 'superchat' ? (
                   <>
@@ -310,7 +306,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
                       {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={selection === String(item.id)}
                         disabled={busy} onSelect={() => setSelection(String(item.id))}/>)}
                     </div>
-                    {!catalog.tiers.length && <p className="hint">当前房间没有可用的 SC 档位。</p>}
+                    <div className="sc-availability" role="status">
+                      {catalog.room.superChatCapability === 'disabled' && <p>房间信息提示 SC 未开启；是否能发送仍以本次档位配置和服务器校验为准。</p>}
+                      {!catalog.tiers.length ? <p>本次接口未提供任何 SC 档位。可能与房间能力、账号资格或服务状态有关，可刷新或在网页端核实。</p>
+                        : !catalog.tiers.some(isDailySuperChatTier) ? <p>本次接口未提供每日优惠档位，不能据此判断今日次数是否用完。</p>
+                        : catalog.tiers.filter(isDailySuperChatTier).map(item => <p key={item.id}>每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}</p>)}
+                      {error && <p>本次查询失败，上方可能保留旧配置，请刷新后核实。</p>}
+                    </div>
                     {tier?.eligibility?.description && <p className="sc-tier-note">{tier.eligibility.description}</p>}
                   </>
                 ) : (
@@ -356,6 +358,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
         )}
         {error && <p className="error" role="alert">{error}</p>}
         {busy && <p className="hint" role="status">{receipt ? '正在刷新 SC 资格…' : quote ? '正在核对并提交，请勿关闭或重复付款…' : '正在核对赠送信息…'}</p>}
+        {!quote && !receipt && refreshNotice && <p className="hint" role="status">{refreshNotice}</p>}
         {scEditing && <div className={`sc-wallet${enough ? '' : ' sc-wallet-short'}`}>
           <span>余额 <b>{balance / 100}</b> 电池<small>¥{yuan(balance)}</small></span>
           {tier && <span className="sc-wallet-after">{enough ? <>发送后剩余 <b>{(balance - totalGold) / 100}</b> 电池</> : '余额不足'}</span>}
@@ -383,7 +386,6 @@ export function RevenueDialog({ room, uid, profile, initialSource, onClose }: Pr
           </>)}
         </div>}
       </div>
-    </FloatingPanel>
   )
 }
 
@@ -426,11 +428,16 @@ function SuperChatTierButton({ tier, selected, disabled, onSelect }: { tier: Sup
   </button>
 }
 
-function SuperChatEligibility({ tiers }: { tiers?: SuperChatTier[] }) {
+function SuperChatEligibility({ tiers, selectedTier }: { tiers?: SuperChatTier[]; selectedTier?: SuperChatTier }) {
+  // The order result must never inherit an unrelated tier's daily-quota warning.
+  if (!selectedTier) return null
+  const current = tiers?.find(item => item.id === selectedTier.id)
+  const relevant = current ?? selectedTier
+  if (!isDailySuperChatTier(relevant) && !relevant.eligibility) return null
   if (!tiers) return <p className="hint sc-eligibility-unknown">当前 SC 资格尚未确认，可点击刷新重新查询。</p>
-  const visible = tiers.filter(item => isDailySuperChatTier(item) || item.eligibility)
+  if (!current) return <p className="hint">本次所选的 ¥{selectedTier.price} SC 档位当前未提供，可刷新重新查询。</p>
+  const visible = [current]
   return <div className="sc-eligibility-list">
-    {!tiers.some(isDailySuperChatTier) && <p className="hint">当前房间未提供 ¥2 · 40 字 · 5 秒档位。</p>}
     {visible.map(item => <div key={item.id} className={`sc-eligibility eligibility-${item.eligibility?.status ?? 'unknown'}`} data-tier-id={item.id} role="status">
       <div className="sc-eligibility-heading"><strong>{isDailySuperChatTier(item) ? '¥2 SC 今日资格' : `¥${item.price} SC 资格`}</strong><span>{superChatEligibilityLabel(item)}</span></div>
       {item.eligibility?.badge && <small>{item.eligibility.badge}</small>}

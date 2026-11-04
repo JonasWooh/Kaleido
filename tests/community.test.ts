@@ -109,7 +109,7 @@ test('a medal read started before a successful switch cannot restore the old wea
 
 test('gateway signs reads, uses existing cookie/referrer and sends CSRF forms once after the session check',async()=>{
   const original=globalThis.fetch,requests:{url:URL;init:RequestInit|undefined}[]=[]
-  initHttp({header:()=>'test=fake',applySetCookie:()=>false} as unknown as CookieJar)
+  initHttp({get:()=>undefined,header:()=>'test=fake',applySetCookie:()=>false} as unknown as CookieJar)
   invalidateWbiKey()
   try{
     globalThis.fetch=(async(input,init)=>{

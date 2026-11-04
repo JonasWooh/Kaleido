@@ -1,9 +1,12 @@
+import { settledMap } from '../../shared/concurrency'
+import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
+import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
 /** Per-room cap on events kept in memory; older ones are dropped. */
-const MAX_EVENTS = 1000
+let retentionLimit = DEFAULT_LIVE_MESSAGE_LIMIT
 const STORAGE_KEY = 'openRooms'
 
 export interface RoomView {
@@ -15,6 +18,7 @@ export interface RoomView {
   /** Monotonic counts keep scroll/unread tracking working when the buffer is full. */
   received: number
   receivedPaid: number
+  limit: number
 }
 
 type Action =
@@ -23,6 +27,7 @@ type Action =
   | { type: 'events'; batches: RoomEventBatch[] }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
+  | { type: 'limit'; limit: number }
 
 function reducer(rooms: RoomView[], action: Action): RoomView[] {
   switch (action.type) {
@@ -32,11 +37,12 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         ...rooms,
         {
           info: action.info,
-          status: { roomId: action.info.roomId, state: 'connecting', liveStatus: action.info.liveStatus },
+          status: { roomId: action.info.roomId, state: action.info.connectionState ?? 'connecting', liveStatus: action.info.liveStatus },
           events: [],
           superChats: mergeSuperChats([], action.info.superChats ?? []),
           received: 0,
           receivedPaid: 0,
+          limit: retentionLimit,
         },
       ]
     case 'remove':
@@ -51,7 +57,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         // Deletions only update the SC board; they are not chat lines.
         const lines = incoming.filter((e) => e.kind !== 'superchat-delete')
         const events = lines.length ? r.events.concat(lines) : r.events
-        return { ...r, superChats, events: events.length > MAX_EVENTS ? events.slice(-MAX_EVENTS) : events,
+        return { ...r, superChats, events: events.length > retentionLimit ? events.slice(-retentionLimit) : events,
           received: r.received + lines.length,
           receivedPaid: r.receivedPaid + lines.filter((e) => e.kind !== 'gift' || e.coinType === 'gold').length }
       })
@@ -65,6 +71,8 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           : r,
       )
     }
+    case 'limit':
+      return rooms.map(r => r.limit === action.limit ? r : { ...r, limit: action.limit, events: r.events.length > action.limit ? r.events.slice(-action.limit) : r.events })
     case 'status':
       return rooms.map((r) =>
         r.info.roomId === action.status.roomId
@@ -77,6 +85,26 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           : r,
       )
   }
+}
+
+const liveRooms = new Map<number, RoomView>()
+const subscribers = new Map<number, Set<() => void>>()
+export function liveMemorySample() { return sampleMessageMemory([...liveRooms.values()].map(room => room.events)) }
+function applyLive(action: Action, roomId: number): void {
+  const old = liveRooms.get(roomId)
+  const next = reducer(old ? [old] : [], action)[0]
+  if (next) liveRooms.set(roomId, next)
+  else liveRooms.delete(roomId)
+  if (old !== next) subscribers.get(roomId)?.forEach(notify => notify())
+}
+export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false): RoomView {
+  const subscribe = useCallback((notify: () => void) => {
+    if (inactive) return () => {}
+    const listeners = subscribers.get(roomId) ?? new Set()
+    subscribers.set(roomId, listeners); listeners.add(notify)
+    return () => { listeners.delete(notify); if (!listeners.size) subscribers.delete(roomId) }
+  }, [roomId, inactive])
+  return useSyncExternalStore(subscribe, () => liveRooms.get(roomId) ?? fallback)
 }
 
 function stripUndefined<T extends object>(obj: T): Partial<T> {
@@ -93,10 +121,15 @@ function loadSavedRooms(): number[] {
 }
 
 /** A column shown while a room is being opened: in its saved slot when restoring, at the end when added. */
-export interface PendingRoom { key: string; roomId?: number; label: string }
+export interface PendingRoom { error?: string; key: string; roomId?: number; label: string }
 export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
 
-export function useRooms() {
+export function useRooms(messageLimit?: number) {
+  const limit = liveMessageLimit(messageLimit)
+  useLayoutEffect(() => {
+    retentionLimit = limit
+    for (const roomId of liveRooms.keys()) applyLive({ type: 'limit', limit }, roomId)
+  }, [limit])
   const [rooms, dispatch] = useReducer(reducer, [])
   const restored = useRef(false)
   const [savedOrder, setSavedOrder] = useState(loadSavedRooms)
@@ -113,8 +146,8 @@ export function useRooms() {
   }, [])
 
   useEffect(() => {
-    const offEvents = window.api.rooms.onEvents((batches) => dispatch({ type: 'events', batches }))
-    const offStatus = window.api.rooms.onStatus((status) => dispatch({ type: 'status', status }))
+    const offEvents = window.api.rooms.onEvents(batches => { for (const batch of batches) applyLive({ type: 'events', batches: [batch] }, batch.roomId) })
+    const offStatus = window.api.rooms.onStatus(status => { applyLive({ type: 'status', status }, status.roomId); dispatch({ type: 'status', status }) })
     return () => {
       offEvents()
       offStatus()
@@ -125,26 +158,34 @@ export function useRooms() {
   const join = useCallback(async (input: string, placeholder?: string) => {
     const key = placeholder ?? (openIds.current.includes(Number(input.trim())) ? undefined : `join:${++joinSeq.current}`)
     if (key && !placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
+    let failed = false
+    if (placeholder) setPending(list => list.map(item => item.key === key ? { ...item, error: undefined } : item))
     try {
       const info = await window.api.rooms.join(input)
       if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
+      applyLive({ type: 'add', info }, info.roomId)
       dispatch({ type: 'add', info })
       return info
+    } catch (error) {
+      if (placeholder) { failed = true; setPending(list => list.map(item => item.key === key ? { ...item, error: error instanceof Error ? error.message : String(error) } : item)) }
+      throw error
     } finally {
       // Removed in the same render that adds the room, so the real column takes the placeholder's place.
-      if (key) setPending((list) => list.filter((item) => item.key !== key))
+      if (key && !failed) setPending((list) => list.filter((item) => item.key !== key))
     }
   }, [saveOrder])
 
   const leave = useCallback(async (roomId: number) => {
-    saveOrder(orderRef.current.filter((id) => id !== roomId))
-    dispatch({ type: 'remove', roomId })
+    if (isPaying(roomId)) throw new Error('付款正在处理，请等待结果')
     await window.api.rooms.leave(roomId)
+    saveOrder(orderRef.current.filter((id) => id !== roomId))
+    applyLive({ type: 'remove', roomId }, roomId)
+    dispatch({ type: 'remove', roomId })
   }, [saveOrder])
 
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
-    if (info) dispatch({ type: 'refresh', info })
+    if (info) { applyLive({ type: 'refresh', info }, roomId); dispatch({ type: 'refresh', info }) }
   }, [])
 
   /**
@@ -152,21 +193,22 @@ export function useRooms() {
    * keeps rooms already open connected. Resolves with the rooms that failed to open.
    */
   const replace = useCallback(async (target: readonly { roomId: number; label: string }[]) => {
+    setPending(list => list.filter(item => !item.error))
     const ids = target.map((room) => room.roomId)
     const open = openIds.current
-    saveOrder(ids)
+    if (open.some(roomId => !ids.includes(roomId) && isPaying(roomId))) throw new Error('有直播间正在付款，请等待结果后切换布局')
     for (const roomId of open) {
       if (ids.includes(roomId)) continue
-      dispatch({ type: 'remove', roomId })
-      void window.api.rooms.leave(roomId).catch((err) => console.warn(`leave room ${roomId} failed`, err))
+      await leave(roomId)
     }
+    saveOrder(ids)
     const missing = target.filter((room) => !open.includes(room.roomId))
     const keys = missing.map((room) => `layout:${room.roomId}:${++joinSeq.current}`)
     // Callers only switch when nothing is opening, so no placeholder for these rooms exists yet.
     setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
-    const results = await Promise.allSettled(missing.map((room, i) => join(String(room.roomId), keys[i])))
+    const results = await settledMap(missing, 3, (room, i) => join(String(room.roomId), keys[i]))
     return missing.filter((_, i) => results[i].status === 'rejected')
-  }, [join, saveOrder])
+  }, [join, leave, saveOrder])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
   const ordered = rooms.slice().sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
@@ -187,9 +229,7 @@ export function useRooms() {
     if (restored.current) return
     restored.current = true
     const saved = orderRef.current.slice()
-    void Promise.allSettled(
-      saved.map((id) => join(String(id), `restore:${id}`).catch((err) => console.warn(`restore room ${id} failed`, err))),
-    )
+    void settledMap(saved, 3, id => join(String(id), `restore:${id}`).catch(err => console.warn(`restore room ${id} failed`, err)))
   }, [join])
 
   // Rooms and restore placeholders follow the saved order; rooms being added go last.
@@ -202,5 +242,6 @@ export function useRooms() {
     ...pending.filter((item) => item.roomId === undefined || !openIds.current.includes(item.roomId)).map((item) => ({ kind: 'pending' as const, pending: item })),
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
-  return { rooms: ordered, columns, join, leave, refresh, move, replace }
+  const dismissPending = (key: string, roomId?: number) => { setPending(list => list.filter(item => item.key !== key)); if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId)) }
+  return { rooms: ordered, columns, join, leave, refresh, move, replace, dismissPending }
 }

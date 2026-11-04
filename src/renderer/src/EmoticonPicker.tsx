@@ -1,5 +1,5 @@
 import type { EmoticonCatalog, LiveEmoticon } from '@shared/types'
-import { LockKeyhole, RefreshCw, X } from 'lucide-react'
+import { LockKeyhole, RefreshCw, X } from '@icons'
 import { useEffect, useId, useRef, useState } from 'react'
 
 interface Props {

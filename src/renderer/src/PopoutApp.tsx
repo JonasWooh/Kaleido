@@ -1,6 +1,8 @@
-import { X } from 'lucide-react'
-import { LivePlayer } from './LivePlayer'
+import { X } from '@icons'
+import { PlayerSurface } from './PlayerSurface'
 import { usePopoutState } from './usePopoutState'
+import { PlaybackMenu } from './PlaybackMenu'
+import { ListenButton } from './ListenButton'
 
 /** The always-on-top picture window (`#popout`): the player filling the window, with a title bar shown on hover. */
 export function PopoutApp() {
@@ -9,9 +11,10 @@ export function PopoutApp() {
   return <div className="popout-page">
     <header className="popout-bar">
       <span className="popout-title" title={state.subtitle}>{state.title}</span>
+      <ListenButton roomId={state.roomId}/><PlaybackMenu compact/>
       <button type="button" className="popout-close" aria-label="关闭小窗" title="关闭小窗（回到栏内播放）"
         onClick={() => void window.api.popout.close()}><X size={15}/></button>
     </header>
-    <LivePlayer key={state.roomId} variant="popout" roomId={state.roomId} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle}/>
+    <PlayerSurface key={state.roomId} variant="popout" roomId={state.roomId} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle}/>
   </div>
 }

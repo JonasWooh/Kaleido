@@ -9,10 +9,32 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.hdslb.com; connect-src 'self' laplace-stream:; media-src 'self' blob:; worker-src 'self' blob:"
     />
-    <title>LAPLACE Chat Local</title>
+    <title>Laplace Chat Nexus</title>
+    <style>
+      body { margin: 0; }
+      .startup-shell { --shell-bg: #0d0f14; --shell-surface: #151821; --shell-line: #232834; --shell-text: #a7adbb;
+        position: fixed; inset: 0; background: var(--shell-bg); color: var(--shell-text); font: 13px system-ui, sans-serif; }
+      [data-theme="light"] .startup-shell { --shell-bg: #f5f6f9; --shell-surface: #fff; --shell-line: #e5e7ed; --shell-text: #687083; }
+      .startup-bar { height: 68px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 20px;
+        border-bottom: 1px solid var(--shell-line); background: var(--shell-surface); }
+      .startup-brand { font-size: 15px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
+      .startup-brand i { display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: #ff6699; }
+      .startup-input { width: min(28vw, 320px); height: 32px; border-radius: 9px; background: var(--shell-line); opacity: .55; }
+      .startup-tools { margin-left: auto; display: flex; gap: 12px; }
+      .startup-tools i { width: 26px; height: 26px; border-radius: 8px; background: var(--shell-line); }
+      .startup-status { position: absolute; inset: 68px 0 0; display: grid; place-content: center; animation: startup-breathe 1.6s ease-in-out infinite alternate; }
+      @keyframes startup-breathe { to { opacity: .45; } }
+      @media (prefers-reduced-motion: reduce) { .startup-status { animation: none; } }
+      .startup-error { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px;
+        color: #a7adbb; background: #0d0f14; font: 14px system-ui, sans-serif; }
+      .startup-error button { padding: 8px 16px; border: 1px solid #343947; border-radius: 8px; background: #1c2029; color: #e9ebf1; cursor: pointer; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="startup-shell" hidden>
+      <div class="startup-bar" aria-hidden="true"><span class="startup-brand"><i></i>Laplace Chat Nexus</span><span class="startup-input"></span><span class="startup-tools"><i></i><i></i><i></i></span></div>
+      <div class="startup-status" role="status">正在启动…</div>
+    </div></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

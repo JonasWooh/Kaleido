@@ -108,6 +108,8 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     ? { ...(bubbleId ? { id: bubbleId } : {}), ...(bubbleColor ? { color: bubbleColor } : {}) } : undefined
   const text = String(info[1] ?? '')
   const hidden = privateIdentity(meta[15]?.user)
+  const publicName = typeof meta[15]?.user?.base?.name === 'string' ? meta[15].user.base.name.trim() : ''
+  const legacyName = !hidden && typeof user[1] === 'string' ? user[1].trim() : ''
   const emots = emote ? undefined : inlineEmots(meta[15]?.extra, text)
 
   return {
@@ -116,7 +118,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     roomId,
     ts: typeof meta[4] === 'number' ? meta[4] : Date.now(),
     uid: hidden ? 0 : Number(user[0]) || 0,
-    uname: String(meta[15]?.user?.base?.name ?? user[1] ?? ''),
+    uname: publicName || legacyName,
     text,
     ...(emots ? { emots } : {}),
     medal,

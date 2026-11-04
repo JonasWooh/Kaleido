@@ -1,3 +1,4 @@
+import { usePlayerPresentation } from './playerPresentation'
 import { type ReactNode, type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef } from 'react'
 
 /** Matches the exit transition in styles.css. */
@@ -23,6 +24,7 @@ export function Modal({ ref, className, label, labelledBy, canClose = () => true
   onClose: () => void
   children: ReactNode
 }) {
+  usePlayerPresentation('conceal')
   const dialog = useRef<HTMLDialogElement>(null)
   const closing = useRef(false)
   const latest = useRef({ onClose, canClose })

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { X } from '@icons'
 import { type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ModalHandle } from './Modal'

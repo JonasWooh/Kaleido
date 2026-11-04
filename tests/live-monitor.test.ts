@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test'
 import { LiveMonitor } from '../src/main/live-monitor'
 import { DEFAULT_LIVE_REMINDERS, normalizeLiveReminders, validLiveReminders, type LiveStartedNotice } from '../src/shared/live'
 import type { RoomInfo } from '../src/shared/types'
+import { SettingsStore } from '../src/main/settings'
+import { mkdtemp, writeFile, rm, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const room = (roomId = 456, liveStatus: 0 | 1 | 2 = 0, title = '今天的直播'): RoomInfo =>
   ({ roomId, shortId: 0, anchorUid: roomId + 100, anchorName: `主播 ${roomId}`, title, liveStatus })
@@ -141,11 +145,27 @@ test('new favorite eligibility, scope changes and master switch keep a connected
   monitor.dispose()
 })
 
-test('notification settings migrate safely and reject malformed intervals and favorites', () => {
+test('notification settings migrate safely, persist the chosen corner and reject malformed input', async () => {
   expect(normalizeLiveReminders(undefined)).toEqual(DEFAULT_LIVE_REMINDERS)
   expect(normalizeLiveReminders({ enabled: false, pollSeconds: '30' })).toMatchObject({ enabled: false, pollSeconds: 60 })
   expect(validLiveReminders(DEFAULT_LIVE_REMINDERS)).toBe(true)
   for (const pollSeconds of [0, 29, 301, 60.1, '60']) expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, pollSeconds })).toBe(false)
+  for (const position of ['center', '', null, 1]) {
+    expect(normalizeLiveReminders({ position }).position).toBe('bottom-right')
+    expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, position })).toBe(false)
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'laplace-reminder-position-')), file = join(dir, 'settings.json')
+  try {
+    // Existing installations have no position field. Keep their reminder preferences while adding the default.
+    await writeFile(file, JSON.stringify({ liveReminders: { enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120 } }))
+    const settings = new SettingsStore(file); await settings.load()
+    expect(settings.get().liveReminders).toEqual({ enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120, position: 'bottom-right' })
+    for (const position of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      await settings.update({ liveReminders: { ...settings.get().liveReminders, position } })
+      const reopened = new SettingsStore(file); await reopened.load()
+      expect(reopened.get().liveReminders.position).toBe(position)
+    }
+  } finally { await rm(file, { force: true }); await rmdir(dir) }
   const { monitor } = fixture()
   for (const v of [null, {}, [{ roomId: -1, name: '' }], [{ roomId: 1, name: 123 }]]) expect(() => monitor.setFavorites(v)).toThrow()
   monitor.dispose()
@@ -157,6 +177,8 @@ test('the production scheduler starts with a quiet poll and does not restart for
   monitor.setFavorites([{ roomId: 456, name: '' }])
   await Bun.sleep(20); expect(calls).toBe(1)
   monitor.setFavorites([{ roomId: 456, name: '改名' }])
+  await Bun.sleep(10); expect(calls).toBe(1)
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, position: 'top-left' })
   await Bun.sleep(10); expect(calls).toBe(1)
   monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: false })
   await monitor.poll(); expect(calls).toBe(1)

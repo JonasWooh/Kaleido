@@ -1,0 +1,197 @@
+import { WebContentsView, type WebContents } from 'electron'
+import { uiWindows, type UiWindow } from './layered-window'
+import { IPC } from '../shared/ipc'
+import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
+import type { RoomInfo } from '../shared/types'
+import { PlaybackPolicy } from './playback'
+
+interface Surface extends PlayerSurfaceSpec { window: UiWindow }
+interface Session {
+  roomId: number; value: PlayerViewState; ui?: PlayerUiState; view?: WebContentsView; parent?: UiWindow
+  requested: boolean; detachTimer?: ReturnType<typeof setTimeout>
+  bounds?: { x: number; y: number; width: number; height: number }; visible?: boolean; raised?: boolean
+}
+
+/** One persistent decoder per room, moved between column, focus and picture-window surfaces. */
+export class PlayerViewService {
+  private disposed = false
+  private sessions = new Map<number, Session>()
+  private surfaces = new Map<string, Surface>()
+  private clients = new Set<number>()
+  private policy = new PlaybackPolicy()
+  private revision = 0
+  private recentRoom?: number
+  constructor(private readonly deps: {
+    preload: string; load: (view: WebContentsView) => void; room: (id: number) => RoomInfo | undefined
+    publish: (state: PlayerViewState) => void; publishPlayback?: (state: PlaybackState) => void; offscreen?: boolean
+  }) {}
+  state(roomId = this.recentRoom): PlayerViewState {
+    return { ...(roomId === undefined ? undefined : this.sessions.get(roomId)?.value) ?? { roomId, variant: 'column', revision: this.revision, listening: false } }
+  }
+  uiState(roomId = this.recentRoom): PlayerUiState | undefined { return roomId === undefined ? undefined : this.sessions.get(roomId)?.ui }
+  roomFor(sender: WebContents): number | undefined { return [...this.sessions.values()].find(s => s.view?.webContents === sender)?.roomId }
+  contentsFor(roomId: number) { return this.sessions.get(roomId)?.view?.webContents }
+  get contents() { return this.recentRoom === undefined ? undefined : this.contentsFor(this.recentRoom) }
+  playbackState(): PlaybackState {
+    const policy = this.policy.snapshot()
+    return { mode: policy.mode, limit: this.policy.limit, revision: this.revision, rooms: [...this.sessions.values()].filter(s => s.view).map(s => ({
+      roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
+      playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
+    })) }
+  }
+  setMode(mode: PlaybackMode): PlaybackState { this.policy.setMode(mode); this.applyPolicy(); return this.playbackState() }
+  get limit(): number | null { return this.policy.limit }
+  canStream(roomId: number): boolean { return this.sessions.get(roomId)?.requested === true }
+  // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
+  get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
+  setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }
+  report(sender: WebContents, state: PlayerUiState): void {
+    const session = this.sessions.get(state?.roomId)
+    if (this.disposed || !session || sender !== session.view?.webContents) return
+    session.ui = state
+    for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.playerUiChanged, state)
+  }
+  command(sender: WebContents, command: PlayerCommand): void {
+    const session = this.sessions.get(command?.roomId)
+    if (this.disposed || !session?.view) return
+    // Trusted UI windows share sound controls, including rooms currently playing in another window.
+    if (!uiWindows().some(win => win.webContents === sender)) return
+    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency'].includes(command.action)) return
+    if (command.action === 'volume' && (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)) return
+    if (command.action === 'quality' && !session.ui?.qualities.some(q => q.qn === command.value)) return
+    if (command.action === 'latency' && !['low', 'normal', 'stable'].includes(command.value)) return
+    if (command.action === 'mute') { this.policy.listen(command.roomId); this.applyPolicy(); return }
+    if (command.action === 'play') {
+      const alreadyRequested = session.requested
+      this.policy.open(command.roomId); this.applyPolicy()
+      if (!alreadyRequested) return
+    }
+    if (command.action === 'pause') { this.policy.pause(command.roomId); this.applyPolicy(); return }
+    session.view.webContents.send(IPC.playerCommand, command)
+  }
+  attach(window: UiWindow, specs: PlayerSurfaceSpec[]): PlayerSurfaceResult[] {
+    if (this.disposed) throw new Error('播放器已关闭')
+    if (!Array.isArray(specs)) throw new Error('无效的播放器位置')
+    const clientId = window.id
+    if (!this.clients.has(clientId)) {
+      this.clients.add(clientId)
+      window.on('close', () => this.removeWindow(window))
+      window.once('closed', () => this.clients.delete(clientId))
+      window.on('restore', () => { setImmediate(() => { if (!window.isDestroyed()) this.reconcile() }) })
+      window.webContents.on('did-start-loading', () => this.removeWindow(window))
+    }
+    const affected = new Set<number>(), errors = new Map<string, string>()
+    let created = false
+    for (const spec of specs) {
+      try {
+        if (!spec || typeof spec.id !== 'string' || !/^[\w-]{1,100}$/.test(spec.id) || !['column', 'focus', 'popout'].includes(spec.variant) || !this.deps.room(spec.roomId)) throw new Error('无效的播放器位置')
+        if (spec.effect && !['clear', 'blur', 'conceal'].includes(spec.effect)) throw new Error('无效的播放器显示策略')
+        if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
+        this.surfaces.set(`${window.webContents.id}:${spec.id}`, { ...spec, window })
+        if (!this.sessions.has(spec.roomId) && spec.activate) {
+          this.policy.open(spec.roomId)
+          this.sessions.set(spec.roomId, { roomId: spec.roomId, value: { roomId: spec.roomId, variant: spec.variant, revision: this.revision }, requested: false })
+          created = true
+        }
+        if (spec.activate) this.recentRoom = spec.roomId
+        affected.add(spec.roomId)
+      } catch (error) { errors.set(spec?.id, error instanceof Error ? error.message : String(error)) }
+    }
+    if (created) this.applyPolicy()
+    for (const id of affected) { const session = this.sessions.get(id); if (session) this.place(session) }
+    return specs.map(spec => errors.has(spec?.id) ? { id: spec?.id, error: errors.get(spec?.id) } : { id: spec.id, state: this.state(spec.roomId) })
+  }
+  detach(window: UiWindow, id: string): void { this.surfaces.delete(`${window.webContents.id}:${id}`); this.reconcile() }
+  private removeWindow(window: UiWindow): void {
+    for (const [key, surface] of this.surfaces) if (surface.window === window) this.surfaces.delete(key)
+    for (const session of this.sessions.values()) if (session.parent === window && session.view) {
+      window.contentView.removeChildView(session.view); session.parent = undefined
+    }
+    this.reconcile()
+  }
+  observe(roomId: number): void { if (this.sessions.has(roomId)) { this.reconcile(); this.publishPlayback() } }
+  closeRoom(roomId: number): void {
+    for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
+    this.destroySession(roomId)
+  }
+  private applyPolicy(): void {
+    const { playing, listening } = this.policy.snapshot()
+    // Mute previous sources in the main process before enabling the new source, without waiting for React/IPC.
+    for (const s of this.sessions.values()) if (!listening.includes(s.roomId)) s.view?.webContents.setAudioMuted(true)
+    for (const s of this.sessions.values()) {
+      const requested = playing.includes(s.roomId), audible = listening.includes(s.roomId)
+      s.requested = requested
+      if (audible) s.view?.webContents.setAudioMuted(false)
+      if (s.value.listening !== audible || s.value.requested !== requested) { s.value = { ...s.value, listening: audible, requested }; this.publish(s) }
+    }
+    this.publishPlayback()
+  }
+  private reconcile(): void {
+    if (this.disposed) return
+    for (const s of this.sessions.values()) this.place(s)
+  }
+  private place(s: Session): void {
+    clearTimeout(s.detachTimer)
+    const candidates = [...this.surfaces.values()].filter(p => p.roomId === s.roomId && !p.window.isDestroyed())
+    if (!candidates.length) {
+      if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
+      // Allow the replacement surface to mount before releasing this room's decoder.
+      s.detachTimer = setTimeout(() => this.destroySession(s.roomId), 250)
+      return
+    }
+    const rank = { popout: 3, focus: 2, column: 1 }
+    const surface = candidates.filter(p => p.visible && p.bounds.width > 1 && p.bounds.height > 1).sort((a, b) => rank[b.variant] - rank[a.variant])[0]
+    if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; return }
+    const target = surface ?? candidates[0]
+    if (target.window.isMinimized()) return
+    if (!s.view) {
+      s.view = new WebContentsView({ webPreferences: { preload: this.deps.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, ...(this.deps.offscreen ? { offscreen: true } : {}) } })
+      s.view.setBackgroundColor('#000000')
+      s.view.webContents.setAudioMuted(!s.value.listening)
+      s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      s.view.webContents.on('before-input-event', (event, input) => {
+        if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
+          event.preventDefault()
+          if (input.shift) s.parent?.webContents.reloadIgnoringCache()
+          else s.parent?.webContents.reload()
+        }
+      })
+      this.deps.load(s.view)
+      this.publishPlayback()
+    }
+    if (s.parent !== target.window) {
+      s.parent?.contentView.removeChildView(s.view)
+      target.window.contentView.addChildView(s.view, 0)
+      s.parent = target.window
+      s.bounds = undefined; s.visible = undefined; s.raised = undefined
+    }
+    const [width, height] = target.window.getContentSize(), b = target.bounds
+    const x = Math.round(b.x), y = Math.round(b.y)
+    const bounds = { x, y, width: Math.max(1, Math.min(width - x, Math.round(b.width))), height: Math.max(1, Math.min(height - y, Math.round(b.height))) }
+    if (!s.bounds || Object.entries(bounds).some(([key, value]) => s.bounds![key as keyof typeof bounds] !== value)) { s.view.setBounds(bounds); s.bounds = bounds }
+    const visible = Boolean(surface) && target.effect !== 'conceal'
+    if (visible !== s.visible) { s.view.setVisible(visible); s.visible = visible }
+    if (target.raised && !s.raised) target.window.contentView.addChildView(s.view, Math.max(0, target.window.contentView.children.length - 2))
+    s.raised = target.raised
+    const room = this.deps.room(s.roomId)!
+    const next = { surfaceId: target.id, effect: target.effect ?? 'clear', roomId: room.roomId, title: room.anchorName || `直播间 ${room.roomId}`, subtitle: room.title, liveStatus: room.liveStatus, variant: target.variant }
+    if (Object.entries(next).some(([key, value]) => s.value[key as keyof PlayerViewState] !== value)) { s.value = { ...s.value, ...next }; this.publish(s) }
+  }
+  private publish(s: Session): void {
+    s.value.revision = ++this.revision
+    this.deps.publish({ ...s.value })
+    if (s.view && !s.view.webContents.isDestroyed()) s.view.webContents.send(IPC.playerViewChanged, s.value)
+  }
+  private publishPlayback(): void { this.revision++; this.deps.publishPlayback?.(this.playbackState()) }
+  private destroySession(roomId: number): void {
+    const s = this.sessions.get(roomId)
+    if (!s) return
+    clearTimeout(s.detachTimer)
+    if (s.view) { s.parent?.contentView.removeChildView(s.view); s.view.webContents.close() }
+    this.sessions.delete(roomId); this.policy.pause(roomId)
+    s.view = undefined; s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
+    this.publish(s); this.publishPlayback()
+  }
+  reset(): void { for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
+  dispose(): void { this.disposed = true; this.surfaces.clear(); this.reset() }
+}

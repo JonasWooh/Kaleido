@@ -1,5 +1,5 @@
 import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
-import { Check, Copy, Gift, Info, Timer } from 'lucide-react'
+import { Check, Copy, Gift, Info, Timer } from '@icons'
 import { type CSSProperties, memo, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
 import { useTransient } from './useTransient'
@@ -48,13 +48,13 @@ function useImageReady(url: string | undefined): boolean {
   return status === 'ok'
 }
 
-function useBubble(bubble: DanmakuBubble | undefined, guardLevel: number): { className: string; style?: CSSProperties } {
+function useBubble(bubble: DanmakuBubble | undefined): { className: string; style?: CSSProperties } {
   const { assets } = useAssets()
   const art = bubble?.id ? assets.bubbles[bubble.id] : undefined
   // Warm both variants once. CSS selects the artwork, without rerendering every message on a theme change.
   const darkReady = useImageReady(art?.dark.url)
   const lightReady = useImageReady(art?.light.url)
-  const fallback = bubble?.color ?? (guardLevel ? `var(--guard-${guardLevel})` : 'transparent')
+  const fallback = bubble?.color ?? 'transparent'
   if (art && (darkReady || lightReady)) {
     const variant = (image: BubbleImage, ready: boolean, mode: string): Record<string, string> => ({
       [`--bubble-${mode}-image`]: ready ? `url("${image.url}")` : 'none',
@@ -71,8 +71,7 @@ function useBubble(bubble: DanmakuBubble | undefined, guardLevel: number): { cla
     }
   }
   if (bubble?.color) return { className: 'has-color-bubble', style: { '--bubble': bubble.color } as CSSProperties }
-  // Guard members always get a tinted background in their level's color, like the web.
-  if (guardLevel) return { className: 'has-color-bubble', style: { '--bubble': `var(--guard-${guardLevel})` } as CSSProperties }
+  // Guard status alone does not imply a bubble; only use decoration data carried by the message.
   return { className: '' }
 }
 
@@ -102,8 +101,9 @@ const Avatar = ({ src, size = 22 }: { src?: string; size?: number }) =>
   src ? <img className="ev-avatar" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null
 
 function UserName({ uid, name, color }: { uid: number; name: string; color?: string }) {
-  return uid > 0 ? <button type="button" className="uname user-link" data-user-uid={uid} style={color?{color}:undefined} title={`查看 ${name} 的资料`}>{name || '匿名用户'}</button>
-    : <span className="uname" style={color?{color}:undefined}>{name || '匿名用户'}</span>
+  const displayName = name.trim() || (uid > 0 ? `用户 ${uid}` : '匿名用户')
+  return uid > 0 ? <button type="button" className="uname user-link" data-user-uid={uid} style={color?{color}:undefined} title={`查看 ${displayName} 的资料`}>{displayName}</button>
+    : <span className="uname" style={color?{color}:undefined}>{displayName}</span>
 }
 
 /** What +1 resends: plain text, or a standalone sticker by its unique id. */
@@ -113,7 +113,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
   event: Extract<ChatEvent, { kind: 'danmaku' }>; fresh: boolean; selfUid: number
   onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
 }) {
-  const bubble = useBubble(event.bubble, event.guardLevel)
+  const bubble = useBubble(event.bubble)
   // The check mark and its text clear themselves; a failure stays until the next attempt.
   const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   const self = selfUid !== 0 && event.uid === selfUid
@@ -141,10 +141,10 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
             <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
               void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
             }}>{copyState === '已复制' ? <Check size={13} /> : <Copy size={13} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
-            <button type="button" aria-label="加一发送相同弹幕"
+            {onRepeat && <button type="button" aria-label="加一发送相同弹幕"
               title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
               disabled={!selfUid || repeating || (sticker ? !event.emoteId : !event.text.trim())}
-              onClick={() => onRepeat?.(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>
+              onClick={() => onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>}
           </span>
           <Time ts={event.ts} />
         </span>

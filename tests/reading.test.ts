@@ -3,8 +3,46 @@ import { foldRepeated } from '../src/renderer/src/foldRepeated'
 import { DEFAULT_DISPLAY, normalizeDisplay, readDisplay, saveDisplay } from '../src/renderer/src/displayPreferences'
 import { normalizeFavorites, readFavorites, saveFavorites } from '../src/renderer/src/favorites'
 import type { ChatEvent } from '../src/shared/types'
+import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, sampleMessageMemory, validLiveMessageLimit } from '../src/shared/messageMemory'
+import { bufferedPage, historyWindowIds, liveWindow, MAX_READING_EVENTS, prependBuffered } from '../src/renderer/src/chatWindow'
 const event=(i:number,text='相同弹幕',ts=i*1000):ChatEvent=>({kind:'danmaku',id:`d${i}`,roomId:1,ts,uid:i+1,uname:`观众${i}`,text,guardLevel:0,isAdmin:false})
 const prefs=normalizeDisplay({mergeRepeated:true,mergeWindowSeconds:5,mergeMinCount:3})
+
+test('retention estimates scale with counts, rooms and actual message size while sampling stays bounded', () => {
+  expect(liveMessageLimit(undefined)).toBe(DEFAULT_LIVE_MESSAGE_LIMIT)
+  for (const bad of [0, 99, 50001, 1000.5, NaN, '5000']) expect(validLiveMessageLimit(bad)).toBe(false)
+  expect(validLiveMessageLimit(100)).toBe(true); expect(validLiveMessageLimit(50000)).toBe(true)
+  const empty = sampleMessageMemory([])
+  expect(empty.sampleCount).toBe(0)
+  const fallback = estimateMessageMemory(5000, empty)
+  expect(fallback.perRoomLow).toBeGreaterThan(0); expect(fallback.allRoomsHigh).toBe(0)
+  const small = sampleMessageMemory([Array(50000).fill(event(0)), Array(50000).fill(event(1))])
+  expect(small.sampleCount).toBeLessThanOrEqual(256); expect(small.currentMessages).toBe(100000)
+  const base = estimateMessageMemory(5000, small), doubled = estimateMessageMemory(10000, small)
+  expect(doubled.perRoomHigh).toBe(base.perRoomHigh * 2)
+  expect(base.allRoomsHigh).toBe(base.perRoomHigh * 2)
+  const large = estimateMessageMemory(5000, sampleMessageMemory([[event(0, '长文本'.repeat(1000))]]))
+  expect(large.perRoomLow).toBeGreaterThan(base.perRoomLow)
+  expect(large.perRoomHigh).toBeGreaterThan(large.perRoomLow)
+})
+
+test('a large live cache pages entirely in memory with bounded rendering and preserves disk lookup anchors', () => {
+  const buffer = Array.from({length:50000}, (_, i) => event(i))
+  let view = { events: liveWindow(buffer), historicalCount: 0 }
+  expect(view.events).toHaveLength(1000); expect(view.events[0].id).toBe('d49000')
+  for (let i = 0; i < 490; i++) {
+    const older = bufferedPage(view, buffer)
+    expect(older).toHaveLength(100)
+    view = prependBuffered(view, older)
+    expect(view.events.length).toBeLessThanOrEqual(MAX_READING_EVENTS)
+  }
+  expect(view.events[0].id).toBe('d0'); expect(view.historicalCount).toBe(0)
+  expect(bufferedPage(view, buffer)).toEqual([])
+  expect(buffer).toHaveLength(50000)
+  const ids = historyWindowIds(view, buffer)
+  expect(ids).toHaveLength(50000)
+  expect(ids).toContain('d25000'); expect(ids).toContain('d49999')
+})
 
 test('repeat merging is opt-in and anchors each segment to the first message, including the exact boundary',()=>{
   const source=Array.from({length:12},(_,i)=>event(i))

@@ -1,4 +1,4 @@
-import { LayoutGrid, Pencil, Save, Trash2 } from 'lucide-react'
+import { LayoutGrid, Pencil, Save, Trash2 } from '@icons'
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { isCurrentLayout, type LayoutRoom, layoutPlan, MAX_LAYOUT_NAME, type SavedLayout, useLayouts } from './layouts'
 import { isPaying } from './paymentGuard'

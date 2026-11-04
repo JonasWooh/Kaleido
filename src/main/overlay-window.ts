@@ -1,10 +1,11 @@
+import { createLayeredWindow, type UiWindow } from './layered-window'
 import { BrowserWindow, type Rectangle } from 'electron'
 import { OVERLAY_MIN_SIZE } from '../shared/overlay'
 import { POPOUT_MIN_SIZE } from '../shared/player'
 
 /** The picture window: frameless, always on top, 16:9, out of the taskbar, shown without taking focus. */
-export function createPopoutWindow(bounds: Rectangle, options: { preload: string; load: (win: BrowserWindow) => void; offscreen?: boolean }): BrowserWindow {
-  const win = new BrowserWindow({
+export function createPopoutWindow(bounds: Rectangle, options: { preload: string; load: (win: UiWindow) => void; offscreen?: boolean }): UiWindow {
+  const win = createLayeredWindow({
     ...bounds,
     minWidth: POPOUT_MIN_SIZE.width,
     minHeight: POPOUT_MIN_SIZE.height,
@@ -33,7 +34,7 @@ export function createPopoutWindow(bounds: Rectangle, options: { preload: string
   win.setAlwaysOnTop(true, 'screen-saver')
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
-  if (!options.offscreen) win.once('ready-to-show', () => win.showInactive())
+  if (!options.offscreen) win.webContents.once('did-finish-load', () => win.showInactive())
   options.load(win)
   return win
 }

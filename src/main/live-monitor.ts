@@ -35,7 +35,7 @@ export class LiveMonitor {
   }
   configure(next: LiveReminderSettings): void {
     const reset = ['enabled', 'favorites', 'opened'].some(key => this.settings[key as keyof LiveReminderSettings] !== next[key as keyof LiveReminderSettings])
-    const changed = JSON.stringify(this.settings) !== JSON.stringify(next)
+    const changed = reset || this.settings.pollSeconds !== next.pollSeconds
     this.settings = { ...next }
     if (reset) for (const entry of this.entries.values()) {
       // Connected rooms still receive statuses while reminders are disabled; their baseline stays current.

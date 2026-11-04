@@ -125,7 +125,7 @@ describe('StreamProxy', () => {
     await expect(p.service.info(-1, 1)).rejects.toThrow('无效的房间号')
   })
 
-  test('cancelling the response, closing the room, or opening too many streams ends the upstream request', async () => {
+  test('cancellation and same-room replacement release streams; a fourth room cannot evict an existing room', async () => {
     let cancelled = 0
     const p = proxy({ 'https://a/x': () => endless(() => { cancelled++ }) })
     const first = await p.service.handle(new Request(streamUrl(5, 10000, 1)))
@@ -135,13 +135,14 @@ describe('StreamProxy', () => {
     expect(cancelled).toBe(1)
     expect(p.service.streams).toBe(0)
 
-    const open = await Promise.all(Array.from({ length: MAX_STREAMS + 1 }, (_, i) => p.service.handle(new Request(streamUrl(5, 10000, i)))))
+    const open = await Promise.all(Array.from({ length: MAX_STREAMS }, (_, i) => p.service.handle(new Request(streamUrl(5 + i, 10000, i)))))
     expect(p.service.streams).toBe(MAX_STREAMS)
-    // The oldest one was cut: its body ends (or errors) instead of streaming forever.
-    const oldest = open[0].body!.getReader()
-    const ended = async (): Promise<boolean> => { for (let i = 0; i < 50; i++) { try { if ((await oldest.read()).done) return true } catch { return true } } return false }
-    expect(await ended()).toBe(true)
-    p.service.stop(5)
+    expect((await p.service.handle(new Request(streamUrl(99, 10000, 0)))).status).toBe(429)
+    expect(cancelled).toBe(1)
+    const replacement = await p.service.handle(new Request(streamUrl(5, 10000, 9)))
+    expect(replacement.status).toBe(200); expect(p.service.streams).toBe(MAX_STREAMS)
+    expect((await open[1].body!.getReader().read()).done).toBe(false)
+    for (const id of [5, 6, 7]) p.service.stop(id)
     await new Promise((r) => setTimeout(r, 20))
     expect(p.service.streams).toBe(0)
     expect(cancelled).toBe(1 + MAX_STREAMS + 1)

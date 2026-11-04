@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { RevenueCatalogCache } from '../src/renderer/src/revenueCatalog'
 import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src/shared/types'
 import { RevenueService } from '../src/main/bili/revenue'
 import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
@@ -467,4 +468,55 @@ test('bag gifts refresh their remaining inventory after submission', async () =>
   const receipt = await f.service.confirm(q.id)
   expect(receipt.bagRemaining).toBe(0)
   expect(receipt.sessionSpentGold).toBe(0)
+})
+
+test('catalog opening reads coalesce, explicit refresh and payments re-read; payment room stays busy until its result', async () => {
+  const f = fixture(); let rooms = 0, wallets = 0
+  const originalRoom = f.api.room, originalWallet = f.api.wallet
+  f.api.room = async id => { rooms++; return originalRoom(id) }
+  f.api.wallet = async room => { wallets++; return originalWallet(room) }
+  await Promise.all(Array.from({ length: 6 }, () => f.service.catalog(456, 'superchat')))
+  expect(rooms).toBe(1); expect(wallets).toBe(1)
+  await f.service.catalog(456, 'superchat', true); expect(rooms).toBe(2)
+  const quote = await f.service.prepare(f.sc)
+  let release!: () => void; f.hold(new Promise<void>(resolve => { release = resolve }))
+  const payment = f.service.confirm(quote.id)
+  expect(f.service.isPaying(456)).toBe(true); expect(f.service.isPaying(999)).toBe(false)
+  release(); await payment; expect(f.service.isPaying(456)).toBe(false)
+})
+
+test('daily eligibility does not disappear when server changes character limits or duration', () => {
+  const tiers=parseSuperChatConfig({rate:1000,price_configs:[{id:2,price:2,limit:80,second:10}]})
+  expect(tiers[0].eligibility?.status).toBe('unknown'); expect(superChatBlockedReason(tiers[0])).toContain('无法确认')
+})
+
+test('panel display cache coalesces reads, retains data across failures and rejects payment-stale reads', async () => {
+  const f = fixture()
+  f.tiers([{id:2,price:2,maxLength:40,seconds:5,eligibility:{status:'available'}}])
+  let calls = 0, offline = false
+  let release!: () => void
+  let gate = new Promise<void>(resolve => { release = resolve })
+  const cache = new RevenueCatalogCache(async source => { calls++; if (offline) throw Error('offline'); await gate; return f.service.catalog(456, source) })
+  const first = cache.read('superchat')
+  expect(cache.read('superchat')).toBe(first)
+  release(); await first
+  expect(calls).toBe(1)
+  expect(cache.snapshot().superchat?.value.tiers.length).toBeGreaterThan(0)
+  const saved = cache.snapshot().superchat
+  offline = true; await expect(cache.read('superchat')).rejects.toThrow('offline')
+  expect(cache.snapshot().superchat).toBe(saved)
+  offline = false
+  gate = new Promise<void>(resolve => { release = resolve })
+  const late = cache.read('superchat')
+  cache.paid({state:'accepted',message:'ok',wallet:{gold:1234}})
+  release(); expect(await late).toBeUndefined()
+  expect(cache.snapshot().superchat?.value.wallet.gold).toBe(1234)
+  expect(cache.snapshot().superchat?.stale).toBe(true)
+  expect(cache.snapshot().superchat).not.toBe(saved)
+  expect(cache.snapshot().superchat?.value.tiers.find(tier=>tier.price===2)?.eligibility?.status).toBe('unknown')
+  // A newly scoped room/account starts empty rather than showing the previous owner's wallet or eligibility.
+  const other = new RevenueCatalogCache(async () => { throw Error('offline') })
+  expect(other.snapshot()).toEqual({})
+  await expect(other.read('gold')).rejects.toThrow('offline')
+  expect(cache.snapshot().superchat?.value.wallet.gold).toBe(1234)
 })

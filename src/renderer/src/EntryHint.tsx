@@ -1,5 +1,5 @@
 import type { DisplayPreferences, InteractionNotice } from '@shared/community'
-import { Heart, Sparkles } from 'lucide-react'
+import { Heart, Sparkles } from '@icons'
 import { memo, useEffect, useState } from 'react'
 import { displayFilter } from './displayPreferences'
 

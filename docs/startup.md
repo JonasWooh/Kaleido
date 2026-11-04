@@ -16,7 +16,9 @@
 
 这次最新功能的优化前入口脚本为 721,141 字节；优化后约 262 KB，二维码另拆约 23 KB。主题、消息样式、礼物标签页和付款流程均保留。
 
-## 使用
+当前版本为 [Laplace Chat Nexus 0.2.0](release-0.2.0.md)，以下文件名保留为历史记录。
+
+## 0.1.1 历史交付说明
 
 ```powershell
 bun run package
@@ -28,17 +30,17 @@ bun run package
 
 ## 验证与测量边界
 
-- `bun run test` 检查消息解析、装饰配置、金额和付款请求协议。
-- `bun run test:ui` 检查最新界面及主题、礼物／SC 确认、延迟装饰读取和动态二维码模块。
-- `bun run test:startup` 运行真实主进程，在临时用户目录人为挂起会话文件读取：窗口及 React 必须先加载，登录 IPC 必须保持等待，解除挂起后才返回登录状态。结果保存在 `test-results/startup-smoke.json`。
-- 设置 `LAPLACE_UI_APP_ROOT` 为打包后 `resources/app.asar` 路径，可将同一组检查应用于包内资源。
+- `bun run test` 先做类型检查，再检查消息解析、装饰配置、金额和付款请求协议。
+- `bun run test:integration`：共用一个 Electron／Vite 的后台集成检查，不构建生产资源；不作为开发启动计时基准。
+- 原启动故障注入探针已精简移除。启动阶段耗时用 `bun run dev` 在实际桌面环境观察。
 
 测试使用隔离目录和拦截外部网络，不读取用户登录凭据，不发送真实弹幕、礼物或订单。启动测试是本机探针，不代表重启后的冷启动、杀毒扫描及真实直播间连接耗时；不能把隐藏窗口的 DOM 加载时间称为完整可见首帧时间。
 
-原有 `archive.ts` 与 `settings.ts` 未完成草稿仍阻断全量类型检查。保留草稿；单独检查其余应用源文件，并明确报告这个现有问题。
 
 ## 依据
 
 - [electron-builder portable 启动脚本](https://github.com/electron-userland/electron-builder/blob/master/packages/app-builder-lib/templates/nsis/portable.nsi)
 - [Electron 性能指南](https://www.electronjs.org/docs/latest/tutorial/performance)
 - [electron-vite 配置](https://electron-vite.org/config/)
+
+最新按入口／按需加载、开发缓存与测量结果见 [后续优化记录](runtime-optimization-2026-10-31.md)。旧启动探针仍只作为历史记录。

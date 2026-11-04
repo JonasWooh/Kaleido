@@ -1,5 +1,5 @@
 import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
-import { LoaderCircle, SendHorizontal, Smile } from 'lucide-react'
+import { LoaderCircle, SendHorizontal, Smile } from '@icons'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'

@@ -1,3 +1,5 @@
+import { DEFAULT_DISPLAY, displayFilter, normalizeDisplay } from '../shared/display'
+import type { DisplayPreferences } from '../shared/community'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { BrowserWindow, Rectangle } from 'electron'
@@ -34,7 +36,7 @@ export function overlayEvents(events: readonly ChatEvent[], prefs: OverlayPrefer
     : e.kind === 'superchat' ? prefs.showSuperChat
     : e.kind === 'gift' ? prefs.showGift && e.coinType === 'gold'
     : e.kind === 'guard' ? prefs.showGift
-    : false)
+    : e.kind === 'superchat-delete')
 }
 
 interface Deps {
@@ -47,6 +49,8 @@ interface Deps {
 }
 
 export class OverlayService {
+  private display = DEFAULT_DISPLAY
+  setDisplay(value: DisplayPreferences): void { this.display = normalizeDisplay(value); this.publish() }
   private win?: BrowserWindow
   private roomId?: number
   private roomName?: string
@@ -68,7 +72,7 @@ export class OverlayService {
 
   state(): OverlayState {
     return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, locked: this.locked,
-      preferences: { ...this.prefs }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
+      display: this.display, preferences: { ...this.prefs }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
@@ -140,7 +144,7 @@ export class OverlayService {
   forward(batches: readonly RoomEventBatch[]): void {
     if (!this.win || this.win.isDestroyed() || this.roomId === undefined) return
     const events = overlayEvents(batches.filter((b) => b.roomId === this.roomId).flatMap((b) => b.events), this.prefs)
-    if (events.length) this.win.webContents.send(IPC.overlayEvents, events)
+    if (events.length) this.win.webContents.send(IPC.overlayEvents, events.filter(displayFilter(this.display).event))
   }
 
   /** The column closed in the main window: the overlay has nothing left to show. */

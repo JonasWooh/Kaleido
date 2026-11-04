@@ -1,0 +1,26 @@
+import { useEffect, useState } from 'react'
+import type { PlayerViewState } from '@shared/player'
+import { LivePlayer } from './LivePlayer'
+
+export function PlayerHostApp() {
+  const [state, setState] = useState<PlayerViewState>()
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && document.fullscreenElement)) return
+      if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.shiftKey)) || event.key === 'Escape')) return
+      event.preventDefault()
+      void window.api.player.forwardKey({ key: event.key, code: event.code, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey }).catch(() => {})
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => {
+    let alive = true
+    const accept = (next: PlayerViewState) => { if (alive) setState(old => !old || (next.roomId === old.roomId && next.revision >= old.revision) ? next : old) }
+    const off = window.api.player.onViewChanged(accept)
+    window.api.player.viewState().then(accept).catch(console.error)
+    return () => { alive = false; off() }
+  }, [])
+  if (!state?.roomId) return null
+  return <LivePlayer key={state.roomId} roomId={state.roomId} variant={state.variant} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle} effect={state.effect} listening={state.listening ?? false} requested={state.requested ?? false}/>
+}

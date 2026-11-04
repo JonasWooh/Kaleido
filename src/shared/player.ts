@@ -2,12 +2,70 @@ import type { LiveStatus } from './types'
 
 /** Custom scheme served by the main process; the renderer never sees the signed CDN address. */
 export const STREAM_SCHEME = 'laplace-stream'
-export const streamUrl = (roomId: number, qn: number, nonce: number | string): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}`
+export const streamUrl = (roomId: number, qn: number, nonce: number | string, owner = ''): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}&owner=${encodeURIComponent(owner)}`
 
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
 export const DEFAULT_QN = 10000
 
 export interface StreamQuality { qn: number; name: string }
+export type PlayerVariant = 'column' | 'focus' | 'popout'
+export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
+export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: string }[] = [
+  { value: 'single', label: '单画面', detail: '省资源' },
+  { value: 'multi-single', label: '多画面 · 单声音', detail: '推荐' },
+  { value: 'multi-mix', label: '多画面 · 多声音', detail: '独立收听' },
+]
+export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAYBACK_MODES.some(mode => mode.value === value)
+export const DEFAULT_PLAYING_LIMIT = 3
+export const validPlaybackLimit = (value: unknown): value is number | null => value === null || (Number.isSafeInteger(value) && Number(value) > 0)
+export interface PlaybackState {
+  mode: PlaybackMode
+  limit: number | null
+  rooms: { roomId: number; title: string; playing: boolean; listening: boolean }[]
+  revision: number
+}
+export interface PlayerShortcut { key: string; code: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; roomId?: number }
+export interface PlayerSurfaceSpec {
+  id: string
+  roomId: number
+  variant: PlayerVariant
+  bounds: { x: number; y: number; width: number; height: number }
+  visible: boolean
+  activate?: boolean
+  effect?: 'clear' | 'blur' | 'conceal'
+  raised?: boolean
+}
+export interface PlayerSurfaceResult { id: string; state?: PlayerViewState; error?: string }
+export interface PlayerViewState {
+  surfaceId?: string
+  effect?: 'clear' | 'blur' | 'conceal'
+  roomId?: number
+  title?: string
+  subtitle?: string
+  liveStatus?: LiveStatus
+  variant: PlayerVariant
+  revision: number
+  listening?: boolean
+  requested?: boolean
+}
+
+export interface PlayerUiState {
+  roomId: number
+  phase: 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
+  message?: string
+  qualities: StreamQuality[]
+  current?: number
+  audioOnly: boolean
+  volume: { volume: number; muted: boolean }
+  latency: 'low' | 'normal' | 'stable'
+  buffer?: { ahead: number; target: number }
+  starting: boolean
+}
+export type PlayerCommand = { roomId: number } & (
+  { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' } |
+  { action: 'volume' | 'quality'; value: number } |
+  { action: 'latency'; value: PlayerUiState['latency'] }
+)
 
 /** The always-on-top picture window (our own, replacing Chromium's picture-in-picture). One at a time. */
 export interface PopoutState {

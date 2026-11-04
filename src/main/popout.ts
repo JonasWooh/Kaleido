@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { BrowserWindow, Rectangle } from 'electron'
+import type { Rectangle } from 'electron'
+import type { UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
 import { POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE, type PopoutState } from '../shared/player'
 import type { LiveStatus } from '../shared/types'
@@ -9,7 +10,7 @@ import { fitBounds } from './overlay'
 interface Deps {
   /** Position and size only; the room is not remembered. */
   file: string
-  createWindow: (bounds: Rectangle) => BrowserWindow
+  createWindow: (bounds: Rectangle) => UiWindow
   displays: () => { workAreas: Rectangle[]; primary: Rectangle }
   publish: (state: PopoutState) => void
 }
@@ -19,7 +20,7 @@ interface Deps {
  * seek bar or choose its buttons, and Document Picture-in-Picture is not available in Electron.
  */
 export class PopoutService {
-  private win?: BrowserWindow
+  private win?: UiWindow
   private room?: Omit<PopoutState, 'open'>
   private bounds?: Partial<Rectangle>
   private saveTimer?: ReturnType<typeof setTimeout>

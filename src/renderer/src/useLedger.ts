@@ -1,36 +1,31 @@
-import type { LedgerSnapshot } from '@shared/ledger'
+import { applyLedgerUpdate, type LedgerSnapshot, type LedgerUpdate } from '@shared/ledger'
 import { useEffect, useState } from 'react'
 
-// One subscription for the whole renderer; the main process pushes the full ledger on every change.
 let snapshot: LedgerSnapshot | undefined
 let started = false
-let pushed = false
+let pending: LedgerUpdate[] = []
 const listeners = new Set<(value: LedgerSnapshot | undefined) => void>()
 const emit = (): void => { for (const listener of listeners) listener(snapshot) }
-
+function accept(next: LedgerSnapshot): void {
+  if (snapshot && next.revision !== undefined && (snapshot.revision ?? 0) > next.revision) return
+  snapshot = next
+  for (const update of pending) snapshot = applyLedgerUpdate(snapshot, update)
+  pending = []
+  emit()
+}
 function start(): void {
   if (started) return
   started = true
-  window.api.ledger.onChanged((next) => { pushed = true; snapshot = next; emit() })
-  // A push that arrives first is newer than this read.
-  window.api.ledger.get().then((next) => { if (!pushed) { snapshot = next; emit() } }).catch(() => {})
+  window.api.ledger.onChanged(accept)
+  window.api.ledger.onUpdate(update => {
+    if (!snapshot) { pending.push(update); return }
+    snapshot = applyLedgerUpdate(snapshot, update); emit()
+  })
+  window.api.ledger.get().then(accept).catch(() => {})
 }
-
-/** Undefined until the first read arrives. */
 export function useLedger(): LedgerSnapshot | undefined {
   const [value, setValue] = useState(snapshot)
-  useEffect(() => {
-    start()
-    listeners.add(setValue)
-    setValue(snapshot)
-    return () => { listeners.delete(setValue) }
-  }, [])
+  useEffect(() => { start(); listeners.add(setValue); setValue(snapshot); return () => { listeners.delete(setValue) } }, [])
   return value
 }
-
-/** Lets an action's own result update the store before (or without) a push. */
-export function setLedgerSnapshot(next: LedgerSnapshot): void {
-  pushed = true
-  snapshot = next
-  emit()
-}
+export function setLedgerSnapshot(next: LedgerSnapshot): void { accept(next) }

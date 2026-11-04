@@ -1,8 +1,8 @@
 {
-  "name": "laplace-chat-local",
-  "version": "0.1.1",
+  "name": "laplace-chat-nexus",
+  "version": "0.2.4",
   "private": true,
-  "description": "Local Bilibili live danmaku reader (Electron)",
+  "description": "Laplace Chat Nexus — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -12,38 +12,26 @@
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test && bun run test:archive && bun run test:ledger",
-    "test:ledger": "bun build src/main/ledger-db.ts src/main/ledger.ts --target=node --format=cjs --outdir=test-results/ledger-test && electron tests/ledger-smoke.cjs",
-    "test:archive": "bun build src/main/archive.ts src/main/settings.ts src/main/archive-client.ts src/main/buffered-archive.ts src/main/archive-worker.ts --target=node --format=cjs --outdir=test-results/archive-test && electron tests/archive-smoke.cjs",
-    "test:auto-send": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/auto-send/preload && bun build src/main/auto-send.ts --target=node --format=cjs --outdir=test-results/auto-send/main && electron tests/auto-send-ui-smoke.cjs",
-    "test:sc-eligibility": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/sc-eligibility/preload && bun build src/main/bili/revenue.ts src/main/bili/revenue-api.ts --target=node --format=cjs --outdir=test-results/sc-eligibility/main && bun build src/main/sc-reservations.ts --target=node --format=cjs --outdir=test-results/sc-eligibility/reservations && bun build src/main/ledger.ts src/main/ledger-db.ts src/shared/ledger.ts --target=node --format=cjs --outdir=test-results/sc-eligibility/ledger && electron tests/sc-eligibility-ui-smoke.cjs",
-    "test:layouts": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/layouts/preload && electron tests/layouts-ui-smoke.cjs",
-    "test:player": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/player/preload && bun build src/main/stream-proxy.ts src/shared/player.ts src/main/popout.ts src/main/overlay-window.ts --target=node --format=cjs --external=electron --outdir=test-results/player && electron tests/player-ui-smoke.cjs",
-    "test:overlay": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/overlay/preload && bun build src/main/overlay.ts src/main/overlay-window.ts --target=node --format=cjs --external=electron --outdir=test-results/overlay/main && electron tests/overlay-ui-smoke.cjs",
-    "test:focus": "bun build src/preload/index.ts --target=node --format=cjs --external=electron --outdir=test-results/focus/preload && electron tests/focus-ui-smoke.cjs",
-    "test:performance": "bun run build && electron tests/performance-smoke.cjs",
-    "test:motion": "bun run build && electron tests/motion-smoke.cjs",
-    "test:modal-dev": "bun run build && electron tests/modal-dev-smoke.cjs",
-    "test:live": "bun run build && bun build src/main/live-monitor.ts src/main/settings.ts --target=node --format=cjs --outdir=test-results/live-test && electron tests/live-ui-smoke.cjs",
-    "test:community": "bun run build && electron tests/community-ui-smoke.cjs",
-    "test:reading": "bun run build && bun run test:archive && electron tests/reading-ui-smoke.cjs",
-    "test:ui": "bun run build && electron tests/ui-smoke.cjs && bun run test:archive && electron tests/history-ui-smoke.cjs",
-    "test:startup": "bun run build && electron tests/startup-smoke.cjs"
+    "test": "bun run typecheck && bun test",
+    "test:integration": "node tests/run-integration.cjs",
+    "test:desktop": "node tests/run-integration.cjs --desktop",
+    "test:text": "bun tests/text-corpus.ts"
   },
   "build": {
     "appId": "local.laplace-chat.desktop",
-    "productName": "laplace-chat-local",
+    "productName": "Laplace Chat Nexus",
     "directories": {
       "output": "dist"
     },
     "files": [
       "out/**/*",
+      "third-party/risk-lexicons/**/*",
       "package.json"
     ],
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
     "win": {
-      "executableName": "LaplaceChat",
+      "executableName": "Laplace Chat Nexus",
       "target": [{
         "target": "zip",
         "arch": ["x64"]
@@ -51,15 +39,17 @@
         "target": "nsis",
         "arch": ["x64"]
       }],
-      "artifactName": "LaplaceChat-${version}-win-${arch}.${ext}",
-      "signAndEditExecutable": false
+      "artifactName": "LaplaceChatNexus-${version}-win-${arch}.${ext}",
+      "signAndEditExecutable": true
     },
     "portable": {
-      "artifactName": "LaplaceChat-${version}-win-${arch}-Portable.exe",
+      "artifactName": "LaplaceChatNexus-${version}-win-${arch}-Portable.exe",
       "requestExecutionLevel": "user"
     },
     "nsis": {
-      "artifactName": "LaplaceChat-${version}-win-${arch}-Setup.exe",
+      "artifactName": "LaplaceChatNexus-${version}-win-${arch}-Setup.exe",
+      "shortcutName": "Laplace Chat Nexus",
+      "uninstallDisplayName": "Laplace Chat Nexus",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,

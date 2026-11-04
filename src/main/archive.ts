@@ -2,8 +2,9 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
+import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
-const MAX_WINDOW_IDS = 5000
+const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 
 /** Lazy, indexed local storage. Arrival sequence (not remote timestamps) defines paging. */
 export class ArchiveStore {

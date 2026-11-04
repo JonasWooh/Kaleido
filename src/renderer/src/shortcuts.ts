@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R are left alone: Electron's default menu reloads the window with them. */
 export const SHORTCUTS: [keys: string, action: string][] = [
-  ['Ctrl+L', '定位到「添加直播间」输入框'],
+  ['Ctrl+L', '定位到房间号输入框；聚焦模式下打开左侧直播导航'],
   ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框'],
   ['Alt+R', '重新连接当前直播间'],
   ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
@@ -24,6 +24,8 @@ export function useShortcuts(actions: {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
+      // Native popovers handle Escape first; it must not also exit focus mode behind them.
+      if (event.key === 'Escape' && document.querySelector(':popover-open')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainCtrl && event.code === 'KeyL') {
@@ -59,7 +61,12 @@ export function useShortcuts(actions: {
       // Panels close themselves when focus is inside them; this covers Esc pressed elsewhere.
       if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && latest.current.closeTop()) event.preventDefault()
     }
+    const offPlayer = window.api.player.onShortcut(key => {
+      const slot = key.roomId ? document.querySelector<HTMLElement>(`.room-slot[data-room-id="${key.roomId}"]`) : null
+      slot?.querySelector<HTMLTextAreaElement>('.danmaku-input textarea')?.focus({ preventScroll: true })
+      onKey(new KeyboardEvent('keydown', key))
+    })
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => { offPlayer(); window.removeEventListener('keydown', onKey) }
   }, [])
 }

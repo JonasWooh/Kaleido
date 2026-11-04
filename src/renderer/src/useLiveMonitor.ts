@@ -20,7 +20,7 @@ export function useLiveMonitor(openRoom: (roomId: number) => Promise<void>, open
     const offRooms = window.api.live.onRooms(merge)
     const offStarted = window.api.live.onStarted(notice => {
       toast(`${notice.name} 开播了${notice.title ? ` · ${notice.title}` : ''}`, 'info', {
-        duration: 7000, action: { label: '打开直播间', run: () => void open.current(notice.roomId).catch(e => toast(`打开直播间失败：${errorMessage(e)}`)) },
+        kind: 'live', duration: 7000, action: { label: '打开直播间', run: () => void open.current(notice.roomId).catch(e => toast(`打开直播间失败：${errorMessage(e)}`)) },
       })
     })
     const offOpen = window.api.live.onOpen(roomId => { void open.current(roomId).catch(e => toast(`打开直播间失败：${errorMessage(e)}`)) })

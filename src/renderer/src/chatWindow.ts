@@ -1,5 +1,6 @@
 import type { ChatEvent } from '@shared/types'
-export const MAX_READING_EVENTS = 2000
+import { LIVE_RENDER_LIMIT, MAX_RENDERED_HISTORY_EVENTS, MAX_HISTORY_WINDOW_IDS } from '../../shared/messageMemory'
+export const MAX_READING_EVENTS = MAX_RENDERED_HISTORY_EVENTS
 export interface ReadingWindow { events: ChatEvent[]; historicalCount: number }
 /** Paging shifts a bounded window toward older records. Newer records remain available on disk. */
 export function prependHistory(current: ReadingWindow, incoming: ChatEvent[]): ReadingWindow {
@@ -7,4 +8,23 @@ export function prependHistory(current: ReadingWindow, incoming: ChatEvent[]): R
   const older = incoming.filter((e) => !ids.has(e.id))
   return { events: [...older, ...current.events].slice(0, MAX_READING_EVENTS),
     historicalCount: Math.min(MAX_READING_EVENTS, older.length + current.historicalCount) }
+}
+
+export const liveWindow = (events: ChatEvent[]): ChatEvent[] => events.length > LIVE_RENDER_LIMIT ? events.slice(-LIVE_RENDER_LIMIT) : events
+/** Earlier buffered messages precede disk paging, even if recording is disabled. */
+export function bufferedPage(current: ReadingWindow, buffer: ChatEvent[], size = 100): ChatEvent[] {
+  if (!current.events.length || current.historicalCount) return []
+  const index = buffer.findIndex(event => event.id === current.events[0].id)
+  return index > 0 ? buffer.slice(Math.max(0, index - size), index) : []
+}
+export function prependBuffered(current: ReadingWindow, incoming: ChatEvent[]): ReadingWindow {
+  const next = prependHistory(current, incoming)
+  return { ...next, historicalCount: Math.min(current.historicalCount, next.events.length) }
+}
+/** One first-page lookup only: preserve every possible stored anchor in a bounded cache, including save-off gaps. */
+export function historyWindowIds(snapshot: ReadingWindow, buffer: ChatEvent[]): string[] {
+  const ids = new Set<string>()
+  for (const event of snapshot.events) ids.add(event.id)
+  for (const event of buffer) ids.add(event.id)
+  return [...ids].slice(0, MAX_HISTORY_WINDOW_IDS)
 }

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { RevenueQuote, RevenueReceipt } from '@shared/types'
 import {
-  type LedgerEntry, type LedgerOrigin, type LedgerPreferences, type LedgerSnapshot, type LedgerVerdict,
+  type LedgerEntry, type LedgerOrigin, type LedgerPreferences, type LedgerSnapshot, type LedgerUpdate, type LedgerVerdict,
   MAX_LEDGER_NOTE, monthSpentGold, normalizeLedgerPreferences, validLedgerPreferencesPatch,
 } from '../shared/ledger'
 
 /** Storage for the ledger; `ledger-db.ts` implements it with SQLite. */
 export interface LedgerDb {
   all(): LedgerEntry[]
+  loadSnapshot?(): Promise<{ entries: LedgerEntry[]; preferences: unknown }>
   put(entry: LedgerEntry): void
   clear(): void
   preferences(): unknown
@@ -28,6 +29,7 @@ export interface PaymentRecorder {
 interface Deps {
   db: LedgerDb
   publish: (snapshot: LedgerSnapshot) => void
+  publishUpdate?: (update: LedgerUpdate) => void
   onError?: (error: unknown) => void
   now?: () => number
   id?: () => string
@@ -40,6 +42,17 @@ export class LedgerService implements PaymentRecorder {
   private prefs: LedgerPreferences = normalizeLedgerPreferences(undefined)
   private readonly now: () => number
   private readonly id: () => string
+  private loading?: Promise<void>
+  private revision = 0
+  private cached?: LedgerSnapshot
+
+  ready(): Promise<void> {
+    if (this.entries) return Promise.resolve()
+    if (!this.deps.db.loadSnapshot) { this.load(); return Promise.resolve() }
+    return this.loading ??= this.deps.db.loadSnapshot().then(data => {
+      if (!this.entries) this.install(data.entries, data.preferences)
+    }).catch(error => { this.deps.onError?.(error); this.entries ??= new Map() })
+  }
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now
@@ -51,21 +64,28 @@ export class LedgerService implements PaymentRecorder {
     if (this.entries) return
     const entries = new Map<string, LedgerEntry>()
     try {
-      this.prefs = normalizeLedgerPreferences(this.deps.db.preferences())
-      for (const entry of this.deps.db.all()) {
-        if (entry.state === 'submitting') {
-          Object.assign(entry, { state: 'unknown', message: INTERRUPTED_MESSAGE })
-          this.write(entry)
-        }
-        entries.set(entry.id, entry)
-      }
+      this.install(this.deps.db.all(), this.deps.db.preferences())
+      return
     } catch (error) { this.deps.onError?.(error) }
+    this.entries = entries
+  }
+
+  private install(values: LedgerEntry[], preferences: unknown): void {
+    this.prefs = normalizeLedgerPreferences(preferences)
+    const entries = new Map<string, LedgerEntry>()
+    for (const entry of values) {
+      if (entry.state === 'submitting') {
+        Object.assign(entry, { state: 'unknown', message: INTERRUPTED_MESSAGE })
+        this.write(entry)
+      }
+      entries.set(entry.id, entry)
+    }
     this.entries = entries
   }
 
   snapshot(): LedgerSnapshot {
     this.load()
-    return { preferences: { ...this.prefs }, entries: [...this.entries!.values()].sort((a, b) => b.at - a.at).map((e) => ({ ...e })) }
+    return this.cached ??= { revision: this.revision, preferences: { ...this.prefs }, entries: [...this.entries!.values()].sort((a, b) => b.at - a.at).map((e) => ({ ...e })) }
   }
 
   begin(quote: Readonly<RevenueQuote>, origin: LedgerOrigin): string | undefined {
@@ -80,7 +100,7 @@ export class LedgerService implements PaymentRecorder {
       }
       this.entries!.set(entry.id, entry)
       this.write(entry)
-      this.publish()
+      this.publish([entry])
       return entry.id
     } catch (error) {
       // A ledger failure must never stop or change the payment itself.
@@ -125,7 +145,7 @@ export class LedgerService implements PaymentRecorder {
     }
     this.deps.db.put(next)
     this.entries!.set(id as string, next)
-    this.publish()
+    this.publish([next])
     return this.snapshot()
   }
 
@@ -144,7 +164,7 @@ export class LedgerService implements PaymentRecorder {
     if ([...this.entries!.values()].some((e) => e.state === 'submitting')) throw new Error('有付款正在提交，请等结果出来后再清空')
     this.deps.db.clear()
     this.entries!.clear()
-    this.publish()
+    this.publish([], true)
     return this.snapshot()
   }
 
@@ -158,7 +178,7 @@ export class LedgerService implements PaymentRecorder {
       if (!entry) return
       update(entry)
       this.write(entry)
-      this.publish()
+      this.publish([entry])
     } catch (error) { this.deps.onError?.(error) }
   }
 
@@ -166,7 +186,11 @@ export class LedgerService implements PaymentRecorder {
     try { this.deps.db.put(entry) } catch (error) { this.deps.onError?.(error) }
   }
 
-  private publish(): void {
-    try { this.deps.publish(this.snapshot()) } catch (error) { this.deps.onError?.(error) }
+  private publish(entries: LedgerEntry[] = [], clear = false): void {
+    this.cached = undefined; this.revision++
+    try {
+      if (this.deps.publishUpdate) this.deps.publishUpdate({ revision: this.revision, preferences: { ...this.prefs }, entries: entries.map(e => ({ ...e })), ...(clear ? { clear: true } : {}) })
+      else this.deps.publish(this.snapshot())
+    } catch (error) { this.deps.onError?.(error) }
   }
 }

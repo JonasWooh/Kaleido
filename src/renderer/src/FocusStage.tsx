@@ -1,8 +1,9 @@
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
-import { AppWindow, ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { AppWindow, ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from '@icons'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DanmakuReservationButton } from './DanmakuReservation'
-import { LivePlayer } from './LivePlayer'
+import { PlayerSurface } from './PlayerSurface'
+import { ListenButton } from './ListenButton'
 
 const compact = (value: number): string =>
   value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
@@ -11,17 +12,20 @@ const compact = (value: number): string =>
  * The left side of focus mode: a room bar, the picture filling the space, and an action row. The room's own column
  * (danmaku, SC board, composer) stays mounted to its right, so nothing is reloaded when entering or leaving focus.
  */
-export function FocusStage({ info, status, title, uid, overlayHere, onRevenue, onOverlay, onRefresh, refreshing, onExit }: {
+export function FocusStage({ info, status, title, uid, overlayHere, onRevenue, onRevenueIntent, revenueSource, onOverlay, onRefresh, refreshing, onExit, navigation }: {
   info: RoomInfo
   status: RoomStatus
   title: string
   uid: number
   overlayHere: boolean
   onRevenue: (source: RevenueSource) => void
+  onRevenueIntent: (source: RevenueSource) => void
+  revenueSource?: RevenueSource
   onOverlay: () => void
   onRefresh: () => void
   refreshing: boolean
   onExit: () => void
+  navigation?: ReactNode
 }) {
   const live = status.liveStatus === 1
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
@@ -45,6 +49,8 @@ export function FocusStage({ info, status, title, uid, overlayHere, onRevenue, o
       <span className={`chip focus-live${live ? ' is-live' : ''}`}>{live ? '直播中' : status.liveStatus === 2 ? '轮播中' : '未开播'}</span>
       {status.watched !== undefined && <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden/>{compact(status.watched)}</span>}
       <span className="focus-spacer"/>
+      {navigation}
+      <ListenButton roomId={info.roomId}/>
       <button type="button" className="icon-btn" aria-label="刷新直播间连接" title="重新连接（Alt+R）" disabled={refreshing} onClick={onRefresh}>
         <RefreshCw size={16} className={refreshing ? 'spin' : undefined}/></button>
       <a className="icon-btn" href={roomUrl} target="_blank" rel="noreferrer" aria-label="在浏览器中打开" title="在浏览器中打开"><ExternalLink size={16}/></a>
@@ -54,12 +60,12 @@ export function FocusStage({ info, status, title, uid, overlayHere, onRevenue, o
     </header>
 
     <div className="focus-player">
-      <LivePlayer variant="focus" roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title}/>
+      <PlayerSurface variant="focus" roomId={info.roomId} liveStatus={status.liveStatus ?? info.liveStatus} title={title} subtitle={info.title}/>
     </div>
 
     <footer className="focus-actions">
-      <button type="button" className="action-gift" disabled={!uid} onClick={() => onRevenue('gold')}><Gift size={14} aria-hidden/>赠送礼物</button>
-      <button type="button" className="action-sc" disabled={!uid} onClick={() => onRevenue('superchat')}><Zap size={14} aria-hidden/>发送 SC</button>
+      <button type="button" className="action-gift" aria-expanded={revenueSource !== undefined && revenueSource !== 'superchat'} disabled={!uid} onPointerEnter={() => onRevenueIntent('gold')} onFocus={() => onRevenueIntent('gold')} onClick={() => onRevenue('gold')}><Gift size={14} aria-hidden/>赠送礼物</button>
+      <button type="button" className="action-sc" aria-expanded={revenueSource === 'superchat'} disabled={!uid} onPointerEnter={() => onRevenueIntent('superchat')} onFocus={() => onRevenueIntent('superchat')} onClick={() => onRevenue('superchat')}><Zap size={14} aria-hidden/>发送 SC</button>
       <DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={uid}/>
       <span className="focus-spacer"/>
       <button type="button" className="overlay-toggle" aria-pressed={overlayHere} onClick={onOverlay}

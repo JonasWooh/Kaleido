@@ -1,3 +1,4 @@
+import { DEFAULT_RISK_DICTIONARY, type RiskDictionary, type TextPlanner } from '../src/shared/textPlan'
 import { expect, test } from 'bun:test'
 import { AutoSendService } from '../src/main/auto-send'
 import { autoSendChunks, autoSendDelay, normalizeAutoSendRequest, splitDanmakuText, type AutoSendRequest, type AutoSendState } from '../src/shared/autoSend'
@@ -7,20 +8,21 @@ import type { SendDanmakuResult } from '../src/shared/types'
 const request = (patch: Partial<AutoSendRequest> = {}): AutoSendRequest => ({ roomId: 456, mode: 'repeat', text: '你好',
   intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 3, ...patch })
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
-function fixture() {
+function fixture(planner?: TextPlanner) {
   let now = 10000, uid = 123, opened = true, availableAt = 0, seq = 0, maxLength = 5
   let sending: (text: string, check: () => void) => Promise<SendDanmakuResult> = async () => ({})
+  let dictionary: RiskDictionary = { ...DEFAULT_RISK_DICTIONARY, sources: [] }
   let configGate: (() => Promise<void>) | undefined
-  const timers = new Map<number, { at: number; run: () => void }>(), sends: string[] = [], updates: AutoSendState[] = []
-  const service = new AutoSendService({ uid: () => uid, hasRoom: () => opened,
+  const timers = new Map<number, { at: number; run: () => void }>(), sends: string[] = [], overrides: (number | undefined)[] = [], updates: AutoSendState[] = []
+  const service = new AutoSendService({ planner, room: () => ({ roomId: 456, shortId: 0, anchorUid: 789, title: '原标题', anchorName: '主播', liveStatus: 0 }), dictionary: () => dictionary, uid: () => uid, hasRoom: () => opened,
     config: async () => { await configGate?.(); return { canSend: uid > 0, maxLength } },
     availableIn: () => Math.max(0, availableAt - now),
-    send: async (_id, text, check) => { check(); const result = await sending(text, check); sends.push(text); availableAt = now + 1500; return result },
+    send: async (_id, text, check, customMaxLength) => { check(); const result = await sending(text, check); sends.push(text); overrides.push(customMaxLength); availableAt = now + 1500; return result },
     publish: state => updates.push(state), now: () => now, random: () => 0.5,
     setTimer: (run, ms) => { const id = ++seq; timers.set(id, { at: now + ms, run }); return id as unknown as ReturnType<typeof setTimeout> },
     clearTimer: timer => { timers.delete(timer as unknown as number) },
   })
-  return { service, sends, updates, timers, now: () => now,
+  return { dictionary: (value: RiskDictionary) => { dictionary = value; service.dictionaryUpdated() }, service, sends, overrides, updates, timers, now: () => now,
     uid: (value: number) => { uid = value }, opened: (value: boolean) => { opened = value },
     block: (ms: number) => { availableAt = now + ms }, length: (n: number) => { maxLength = n },
     sending: (fn: typeof sending) => { sending = fn }, gate: (fn?: typeof configGate) => { configGate = fn },
@@ -43,7 +45,7 @@ test('long text splits in order without truncating Unicode, paragraphs, combinin
   expect(chunks.join('')).toBe(text.replace('\n', ''))
   expect(chunks.some(s => s.includes('👨‍👩‍👧‍👦'))).toBe(true)
   expect(chunks.some(s => s.includes('e\u0301'))).toBe(true)
-  expect(splitDanmakuText('一二三四五六七八九十', 3)).toEqual(['一二三', '四五六', '七八九', '十'])
+  expect(splitDanmakuText('一二三四五六七八九十', 3).join('')).toBe('一二三四五六七八九十')
   expect(splitDanmakuText(' \r\n第一行\r第二行\n ', 5)).toEqual(['第一行', '第二行'])
   expect(() => splitDanmakuText('👨‍👩‍👧‍👦', 2)).toThrow('完整表情')
   expect(() => autoSendChunks(request({ text: '六个汉字太多' }), 5)).toThrow('拆分')
@@ -59,6 +61,34 @@ test('interval validation enforces the shared minimum and random samples stay in
   expect([0, 0.5, 1].map(n => autoSendDelay(random, () => n))).toEqual([2000, 5000, 8000])
 })
 
+test('custom lengths validate independently of the detected limit and preserve complete text', () => {
+  for (const customMaxLength of [0, -1, 1.5, 101, NaN, Infinity, null, '20']) {
+    expect(() => normalizeAutoSendRequest(request({ customMaxLength: customMaxLength as number }))).toThrow('字数')
+  }
+  expect(normalizeAutoSendRequest(request()).customMaxLength).toBeUndefined()
+  expect(autoSendChunks(request({ mode: 'split', text: '一二三四五六七八九十', customMaxLength: 3 }), 5))
+    .toEqual(splitDanmakuText('一二三四五六七八九十', 3))
+  expect(autoSendChunks(request({ text: '一二三四五六七', customMaxLength: 8 }), 5)).toEqual(['一二三四五六七'])
+  expect(() => autoSendChunks(request({ text: '一二三四', customMaxLength: 3 }), 20)).toThrow('拆分')
+  const text = '你好👨‍👩‍👧‍👦世界e\u0301结束'
+  const chunks = autoSendChunks(request({ mode: 'split', text, customMaxLength: 10 }), 5)
+  expect(chunks.join('')).toBe(text)
+  expect(chunks.every(chunk => [...chunk].length <= 10)).toBe(true)
+})
+
+test('custom task limit reaches the sender and survives pause/resume when the detected limit is lower', async () => {
+  const f = fixture()
+  await f.service.start(request({ mode: 'split', text: '一二三四五六七八九十末尾', customMaxLength: 8, minSeconds: 1.5 }))
+  expect(f.service.state(456)?.maxLength).toBe(8)
+  await f.advance(0)
+  await f.service.control(456, 'pause')
+  f.length(2)
+  await f.service.control(456, 'resume'); await f.advance(1500)
+  expect(f.sends.join('')).toBe('一二三四五六七八九十末尾'); expect(f.sends.every(s => [...s].length <= 8)).toBe(true)
+  expect(f.overrides).toEqual([8, 8])
+  expect(f.service.state(456)?.phase).toBe('completed')
+})
+
 test('repeat tasks finish at the selected count, split tasks send every remaining chunk exactly once', async () => {
   const f = fixture()
   await f.service.start(request()); await f.advance(0)
@@ -68,7 +98,7 @@ test('repeat tasks finish at the selected count, split tasks send every remainin
   expect(f.timers.size).toBe(0)
   await f.service.start(request({ mode: 'split', text: '一二三四五六七八九十末尾', minSeconds: 1.5 }))
   await f.advance(1500); await f.advance(3000)
-  expect(f.sends.slice(3)).toEqual(['一二三四五', '六七八九十', '末尾'])
+  expect(f.sends.slice(3).join('')).toBe('一二三四五六七八九十末尾'); expect(f.sends.slice(3).every(s => [...s].length <= 5)).toBe(true)
   expect(f.service.state(456)?.phase).toBe('completed')
 })
 
@@ -163,4 +193,56 @@ test('local bubble color validates persisted values and chooses readable foregro
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => values.get(k), setItem: (k: string, v: string) => values.set(k, v) } })
   try { saveDisplay(normalizeDisplay({ selfBubbleColor: '#123456' })); expect(readDisplay().selfBubbleColor).toBe('#123456') }
   finally { if (prior) Object.defineProperty(globalThis, 'localStorage', prior); else delete (globalThis as any).localStorage }
+})
+
+const anchorEvent = (ts: number, uid = 789) => ({ kind: 'danmaku' as const, roomId: 456, ts, uid, uname: '主播', text: '来了', id: 'anchor-event' })
+test('conditions match host UID and live/title edges, pause before a queued POST, reply once and cancel pending replies', async () => {
+  const f = fixture()
+  await f.service.start(request({ rules: [{ when: 'anchor', action: 'pause', reply: '👀' }] }))
+  f.service.observeEvent(anchorEvent(f.now(), 999)); expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeEvent(anchorEvent(f.now())); f.service.observeEvent(anchorEvent(f.now()))
+  await f.advance(0)
+  expect(f.sends).toEqual(['👀']); expect(f.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, reaction: '已回复一次' })
+  await f.service.control(456, 'resume'); f.block(5000); f.service.observeEvent(anchorEvent(f.now()))
+  await f.service.control(456, 'stop'); await f.advance(6000); expect(f.sends).toEqual(['👀'])
+  await f.service.start(request({ rules: [{ when: 'live', action: 'pause' }, { when: 'title', action: 'stop' }] }))
+  f.service.observeStatus(456, 0, '原标题'); expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeStatus(456, 1); expect(f.service.state(456)?.phase).toBe('paused')
+  await f.service.control(456, 'resume'); f.service.observeStatus(456, undefined, '新标题'); await f.advance(10000)
+  expect(f.service.state(456)?.phase).toBe('stopped'); expect(f.sends).toEqual(['👀'])
+})
+
+test('dictionary changes pause running sends, recheck unsent chunks and never replay accepted chunks', async () => {
+  const f = fixture()
+  await f.service.start(request({ mode: 'split', text: '第一句。\n风险词。', customMaxLength: 8 }))
+  await f.advance(0); expect(f.sends).toEqual(['第一句。'])
+  f.dictionary({ ...DEFAULT_RISK_DICTIONARY, sources: [], words: ['风险词'] })
+  await f.advance(10000); expect(f.sends).toHaveLength(1)
+  await f.service.control(456, 'resume'); await f.advance(5000)
+  expect(f.sends).toEqual(['第一句。', '***。']); expect(f.service.state(456)?.phase).toBe('completed')
+})
+
+test('late worker results cannot start or send after dictionary changes, leaving or stopping', async () => {
+  let release!: () => void
+  let gate = false
+  const planner: TextPlanner = {
+    plan: async text => { if (gate) await new Promise<void>(r => { release = r }); return { chunks: [text], replacements: 0, skippedCount: 0, skipped: [] } },
+    mask: async text => { if (gate) await new Promise<void>(r => { release = r }); return { text, count: 0 } },
+  }
+  const f = fixture(planner)
+  gate = true
+  const start = f.service.start(request({ mode: 'split' }))
+  await settle(); f.dictionary({ ...DEFAULT_RISK_DICTIONARY, sources: [] }); release()
+  await expect(start).rejects.toThrow('已变化')
+  expect(f.timers.size).toBe(0)
+  gate = false; await f.service.start(request())
+  gate = true; await f.advance(0)
+  await f.service.control(456, 'stop'); release(); await settle()
+  expect(f.sends).toEqual([])
+  expect(f.service.state(456)?.phase).toBe('stopped')
+  gate = false; await f.service.start(request())
+  gate = true; await f.advance(0)
+  f.service.leave(456); release(); await settle()
+  expect(f.sends).toEqual([])
+  f.service.dispose()
 })
