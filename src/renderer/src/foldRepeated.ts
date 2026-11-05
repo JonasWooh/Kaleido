@@ -18,9 +18,9 @@ export const GIFT_COMBO_GAP_MS = 5000
 const single = (event: ChatEvent): MessageRow => ({ event, count: 1, endTs: event.ts, lastId: event.id })
 
 /**
- * Combo gifts become one row that moves to the latest send, like the web's combo counter: same sender and gift, and
- * either the same `batch_combo_id` or (without one) at most GIFT_COMBO_GAP_MS since the previous send. Messages in
- * between do not break a combo. Hidden senders (uid 0) are never merged, as they cannot be told apart.
+ * Only the account's own gifts reach the list. They become one row that moves to the latest send, like the web's combo
+ * counter: same gift, and either the same `batch_combo_id` or (without one) at most GIFT_COMBO_GAP_MS since the previous
+ * send. Messages in between do not break a combo. Hidden senders (uid 0) are never merged.
  */
 function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
   const rows: (MessageRow | null)[] = []
@@ -53,16 +53,19 @@ function repeatKey(event: Extract<ChatEvent, { kind: 'danmaku' }>): string {
   return JSON.stringify([event.roomId, 'text', event.text, Object.entries(event.emots ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([token, emot]) => [token, image(emot.url)])])
 }
 
-/** Groups remain at their first occurrence; intervening messages retain their order and contents. */
-export function foldRepeated(events: ChatEvent[], preferences: DisplayPreferences): MessageRow[] {
-  const source = preferences.mergeGifts ? mergeGiftCombos(events) : events.map(single)
+/**
+ * Groups remain at their first occurrence; intervening messages retain their order and contents. The account's own
+ * danmaku are never merged: each row is the proof that one message really went out.
+ */
+export function foldRepeated(events: ChatEvent[], preferences: DisplayPreferences, selfUid = 0): MessageRow[] {
+  const source = mergeGiftCombos(events)
   if (!preferences.mergeRepeated) return source
   const positions = new Map(events.map((event, index) => [event.id, index]))
   type Group = { indices: number[]; firstTs: number; endTs: number; position: number }
   const open = new Map<string, Group>(), groups: Group[] = []
   for (let index = 0; index < source.length; index++) {
     const event = source[index].event
-    if (event.kind !== 'danmaku') continue
+    if (event.kind !== 'danmaku' || (selfUid && event.uid === selfUid)) continue
     const key = repeatKey(event), position = positions.get(event.id)!
     let group = open.get(key)
     if (!group || position - group.position - 1 > preferences.mergeMaxGap || event.ts < group.endTs || event.ts - group.firstTs >= preferences.mergeWindowSeconds * 1000) {

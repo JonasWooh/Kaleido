@@ -1,0 +1,107 @@
+import { afterEach, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describeActiveWork } from '../src/main/exit-guard'
+import { readWindowState, restoredBounds } from '../src/main/window-state'
+import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/src/sendEcho'
+import { errorMessage } from '../src/renderer/src/errorText'
+import { anchoredPosition } from '../src/renderer/src/panelPosition'
+import { normalizeLayouts } from '../src/renderer/src/layouts'
+import { normalizeDisplay } from '../src/renderer/src/displayPreferences'
+import type { ScReservation } from '../src/shared/scReservation'
+import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
+
+const reservation = (action: string, phase: string) => ({ action, phase }) as ScReservation
+
+test('leaving is only questioned when something would really be lost, and says what', () => {
+  expect(describeActiveWork({ reservations: [], paying: false })).toEqual([])
+  expect(describeActiveWork({ reservations: [reservation('superchat', 'sent'), reservation('danmaku', 'cancelled')], paying: false })).toEqual([])
+  expect(describeActiveWork({ reservations: [reservation('superchat', 'countdown'), reservation('danmaku', 'waiting'), reservation('danmaku', 'waiting')], paying: true }))
+    .toEqual(['有一笔付款正在提交，结果可能看不到', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])
+})
+
+test('a panel opens next to the button that opened it, growing away from it', () => {
+  // A composer button at the bottom of a column: above the button, keeping that edge fixed while content loads.
+  expect(anchoredPosition({ left: 700, right: 800, top: 900, bottom: 930 }, 460, 1000)).toEqual({ x: 520, bottom: 108 })
+  // A button near the top has more room below.
+  expect(anchoredPosition({ left: 100, right: 200, top: 40, bottom: 70 }, 460, 1000)).toEqual({ x: -80, y: 78 })
+})
+
+test('the window returns to where it was, unless that place no longer exists', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1080 }, min = { width: 720, height: 480 }
+  expect(restoredBounds({ bounds: { x: 100, y: 50, width: 1000, height: 700 } }, [area], area, min)).toEqual({ x: 100, y: 50, width: 1000, height: 700 })
+  expect(restoredBounds({ bounds: { x: 100, y: 50, width: 300, height: 200 } }, [area], area, min)).toEqual({ x: 100, y: 50, width: 720, height: 480 })
+  // A monitor that was unplugged: open normally instead of off screen.
+  expect(restoredBounds({ bounds: { x: 4000, y: 50, width: 1000, height: 700 } }, [area], area, min)).toBeUndefined()
+  expect(restoredBounds({}, [area], area, min)).toBeUndefined()
+  expect(restoredBounds({ bounds: { x: 1.5, y: 50, width: 1000, height: 700 } }, [area], area, min)).toBeUndefined()
+  const dir = mkdtempSync(join(tmpdir(), 'laplace-window-'))
+  try {
+    expect(readWindowState(join(dir, 'missing.json'))).toEqual({})
+    writeFileSync(join(dir, 'bad.json'), 'not json')
+    expect(readWindowState(join(dir, 'bad.json'))).toEqual({})
+    writeFileSync(join(dir, 'ok.json'), JSON.stringify({ bounds: { x: 1, y: 2, width: 3, height: 4 }, maximized: true }))
+    expect(readWindowState(join(dir, 'ok.json')).maximized).toBe(true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const said = (uid: number, text: string, extra: Partial<Extract<ChatEvent, { kind: 'danmaku' }>> = {}): ChatEvent => ({ kind: 'danmaku', id: 'x', roomId: 1, ts: 0, uid, uname: 'u', text, guardLevel: 0, isAdmin: false, ...extra })
+
+test('an echo is the account\'s own copy of what was sent', () => {
+  expect(isEcho(said(5, ' 你好 '), 5, { text: '你好' })).toBe(true)
+  expect(isEcho(said(0, '你好'), 5, { text: '你好' })).toBe(true) // A hidden identity echoes with uid 0.
+  expect(isEcho(said(6, '你好'), 5, { text: '你好' })).toBe(false)
+  expect(isEcho(said(5, '别的'), 5, { text: '你好' })).toBe(false)
+  expect(isEcho(said(5, '笑', { emoteId: 'a' }), 5, { emoteId: 'a' })).toBe(true)
+  expect(isEcho(said(5, '笑', { emoteId: 'b' }), 5, { emoteId: 'a' })).toBe(false)
+  expect(isEcho({ kind: 'system', id: 's', roomId: 1, ts: 0, text: '你好' }, 5, { text: '你好' })).toBe(false)
+})
+
+const realWindow = (globalThis as { window?: unknown }).window
+afterEach(() => { (globalThis as { window?: unknown }).window = realWindow })
+
+test('waiting for an echo ends when it arrives or when time runs out, and leaves no listener behind', async () => {
+  let listener: ((batches: RoomEventBatch[]) => void) | undefined, subscribed = 0
+  ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; subscribed++; return () => { listener = undefined } } } } }
+  const arrived = waitForEcho(1, 5, { text: '你好' }, 1000)
+  listener!([{ roomId: 2, events: [said(5, '你好')] }])
+  listener!([{ roomId: 1, events: [said(6, '你好')] }])
+  listener!([{ roomId: 1, events: [said(5, '你好')] }])
+  expect(await arrived).toBe(true)
+  expect(listener).toBeUndefined()
+  expect(await waitForEcho(1, 5, { text: '没人回' }, 5)).toBe(false)
+  expect(listener).toBeUndefined()
+  expect(subscribed).toBe(2)
+})
+
+test('sent history keeps recent messages per room, without repeats', () => {
+  for (let i = 0; i < 35; i++) rememberSent(77, `第${i}条`)
+  rememberSent(77, '第34条')
+  expect(sentHistory(77)).toHaveLength(30)
+  expect(sentHistory(77).at(-1)).toBe('第34条')
+  rememberSent(77, '第10条')
+  expect(sentHistory(77).filter(item => item === '第10条')).toHaveLength(1)
+  expect(sentHistory(78)).toEqual([])
+})
+
+test('error text is meant for people', () => {
+  expect(errorMessage(new Error('登录已过期'))).toBe('登录已过期')
+  expect(errorMessage('Error: 网络错误')).toBe('网络错误')
+  expect(errorMessage(new Error("Error invoking remote method 'room:join': Error: 房间不存在"))).toBe('房间不存在')
+  expect(errorMessage(new Error('TypeError: x'))).toBe('x')
+  expect(errorMessage('')).toBe('发生了未知错误')
+})
+
+test('layouts remember open pictures only for their own rooms; older layouts stay as they were', () => {
+  const base = { id: 'a', name: 'A', rooms: [{ roomId: 1, label: '一' }, { roomId: 2, label: '二' }], widths: {}, updatedAt: 1 }
+  expect(normalizeLayouts([{ ...base, players: [2, 9] }], () => true)[0].players).toEqual([2])
+  expect('players' in normalizeLayouts([base], () => true)[0]).toBe(false)
+})
+
+test('reading preferences have safe defaults and stay in range', () => {
+  expect(normalizeDisplay({})).toMatchObject({ chatFontSize: 14, chatCompact: false, showMessageTime: true, restorePlayers: false })
+  expect(normalizeDisplay({ chatFontSize: 11 }).chatFontSize).toBe(14)
+  expect(normalizeDisplay({ chatFontSize: 19 }).chatFontSize).toBe(14)
+  expect(normalizeDisplay({ chatFontSize: 18, showMessageTime: false }).showMessageTime).toBe(false)
+})

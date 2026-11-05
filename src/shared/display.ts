@@ -1,7 +1,9 @@
-import type { DisplayPreferences, InteractionNotice } from '@shared/community'
+import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, type DisplayPreferences, type InteractionNotice } from './community'
 import type { ChatEvent } from '@shared/types'
 
-export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0, mergeGifts: true }
+export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
+  giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
+  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, restorePlayers: false }
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -13,17 +15,66 @@ const integer = (value: unknown, min: number, max: number, fallback: number): nu
 export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPreferences {
   return {
     selfBubbleColor: validBubbleColor(value.selfBubbleColor) ? value.selfBubbleColor.toLowerCase() : null,
-    blockedKeywords: [...new Set((Array.isArray(value.blockedKeywords) ? value.blockedKeywords : [])
-      .filter((s): s is string => typeof s === 'string').map(s => s.trim()).filter(Boolean))].slice(0, 100).map(s => s.slice(0, 100)),
-    blockedUsers: [...new Map((Array.isArray(value.blockedUsers) ? value.blockedUsers : [])
-      .filter(u => u && Number.isSafeInteger(u.uid) && u.uid > 0).map(u => [u.uid, { uid: u.uid, name: String(u.name ?? '').slice(0, 80) }])).values()].slice(0, 200),
+    blockedKeywords: normalizedKeywords(value.blockedKeywords),
+    blockedUsers: normalizedUsers(value.blockedUsers),
+    highlightKeywords: normalizedKeywords(value.highlightKeywords),
+    highlightUsers: normalizedUsers(value.highlightUsers),
+    giftTicker: value.giftTicker !== false,
+    giftTickerFree: value.giftTickerFree === true,
+    giftTickerSeconds: integer(value.giftTickerSeconds, GIFT_TICKER_SECONDS.min, GIFT_TICKER_SECONDS.max, GIFT_TICKER_SECONDS.fallback),
+    lotteryIcon: value.lotteryIcon !== false,
+    lotteryPopup: value.lotteryPopup === true,
+    chatFontSize: integer(value.chatFontSize, CHAT_FONT_SIZE.min, CHAT_FONT_SIZE.max, CHAT_FONT_SIZE.fallback),
+    chatCompact: value.chatCompact === true,
+    showMessageTime: value.showMessageTime !== false,
+    restorePlayers: value.restorePlayers === true,
     entryHints: typeof value.entryHints === 'boolean' ? value.entryHints : false,
     mergeRepeated: value.mergeRepeated === true,
     mergeWindowSeconds: integer(value.mergeWindowSeconds, 1, 30, 5),
     mergeMinCount: integer(value.mergeMinCount, 2, 20, 3),
     mergeMaxGap: integer(value.mergeMaxGap, 0, 20, 0),
-    mergeGifts: value.mergeGifts !== false,
   }
+}
+const normalizedKeywords = (value: unknown): string[] => [...new Set((Array.isArray(value) ? value : [])
+  .filter((s): s is string => typeof s === 'string').map(s => s.trim()).filter(Boolean))].slice(0, 100).map(s => s.slice(0, 100))
+const normalizedUsers = (value: unknown): { uid: number; name: string }[] => [...new Map((Array.isArray(value) ? value : [])
+  .filter(u => u && Number.isSafeInteger(u.uid) && u.uid > 0).map(u => [u.uid, { uid: u.uid as number, name: String(u.name ?? '').slice(0, 80) }])).values()].slice(0, 200)
+
+/** Message tints; a row hidden by a block rule never reaches this. */
+export function highlightMatcher(preferences: DisplayPreferences) {
+  const words = preferences.highlightKeywords.map(word => word.toLowerCase()), users = new Set(preferences.highlightUsers.map(user => user.uid))
+  return {
+    words: preferences.highlightKeywords,
+    event(event: ChatEvent): boolean {
+      if (event.kind !== 'danmaku' && event.kind !== 'superchat') return false
+      if (event.uid && users.has(event.uid)) return true
+      const text = event.text.toLowerCase()
+      return words.some(word => text.includes(word))
+    },
+  }
+}
+
+/** Splits text into plain and matching parts, so the words can be marked without any HTML. */
+export function highlightParts(text: string, words: readonly string[]): { text: string; hit: boolean }[] {
+  const needles = words.filter(Boolean).map(word => word.toLowerCase()).sort((a, b) => b.length - a.length)
+  if (!needles.length || !text) return [{ text, hit: false }]
+  const lower = text.toLowerCase(), parts: { text: string; hit: boolean }[] = []
+  // toLowerCase may change lengths for a few rare characters; indexes then would not line up, so leave such text unmarked.
+  if (lower.length !== text.length) return [{ text, hit: false }]
+  let from = 0
+  while (from < text.length) {
+    let at = -1, length = 0
+    for (const needle of needles) {
+      const found = lower.indexOf(needle, from)
+      if (found >= 0 && (at < 0 || found < at)) { at = found; length = needle.length }
+    }
+    if (at < 0) break
+    if (at > from) parts.push({ text: text.slice(from, at), hit: false })
+    parts.push({ text: text.slice(at, at + length), hit: true })
+    from = at + length
+  }
+  if (from < text.length) parts.push({ text: text.slice(from), hit: false })
+  return parts
 }
 export function displayFilter(preferences: DisplayPreferences) {
   const blocked = new Set(preferences.blockedUsers.map(u => u.uid)), words = preferences.blockedKeywords.map(s => s.toLowerCase())

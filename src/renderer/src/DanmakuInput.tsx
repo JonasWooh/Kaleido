@@ -3,16 +3,20 @@ import { LoaderCircle, SendHorizontal, Smile } from '@icons'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
+import { rememberSent, sentHistory, waitForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
 
 interface Props {
   roomId: number
-  loggedIn: boolean
+  /** 0 when logged out. */
+  selfUid: number
 }
 
-type Feedback = { tone: 'error' | 'warn' | 'ok'; text: string }
+type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
+const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
 
-export function DanmakuInput({ roomId, loggedIn }: Props) {
+export function DanmakuInput({ roomId, selfUid }: Props) {
+  const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -25,6 +29,20 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
   const form = useRef<HTMLFormElement>(null)
   const sendLock = useRef(false)
   const alive = useRef(true)
+  /** Only the latest send reports its echo. */
+  const sendSeq = useRef(0)
+  /** Position while walking through earlier messages with ↑ / ↓; the unsent draft waits in `draft`. */
+  const recall = useRef<{ index: number; draft: string } | undefined>(undefined)
+  const watchEcho = (echoed: Promise<boolean>, success: string, seq: number): void => {
+    setFeedback({ tone: 'pending', text: '已发送，等待回显…' }, true)
+    void echoed.then(seen => {
+      if (!alive.current || seq !== sendSeq.current) return
+      setFeedback(seen ? { tone: 'ok', text: success } : { tone: 'warn', text: NO_ECHO }, !seen)
+    })
+  }
+  const animateRecall = (): void => {
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) input.current?.animate([{ opacity: 0.35, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: 'ease-out' })
+  }
   const fitInput = useCallback(() => {
     const field = input.current
     if (!field) return
@@ -52,7 +70,7 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     window.addEventListener('resize', schedule)
     return () => { observer.disconnect(); cancelAnimationFrame(frame); window.removeEventListener('resize', schedule) }
   }, [fitInput])
-  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false; sendSeq.current++ } }, [])
   useEffect(() => {
     if (!pickerOpen) return
     const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node)) setPickerOpen(false) }
@@ -85,14 +103,20 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     e?.preventDefault()
     if (!canSend || sendLock.current) return
     sendLock.current = true
+    const seq = ++sendSeq.current
     setSending(true)
     setFeedback(undefined)
     try {
+      // Listen before sending: the copy can arrive while the send request is still returning.
+      const echoed = waitForEcho(roomId, selfUid, { text })
       const result = await window.api.rooms.sendDanmaku(roomId, text)
       markSent(roomId)
+      rememberSent(roomId, text.trim())
+      recall.current = undefined
       if (!alive.current) return
       setText('')
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
+      else watchEcho(echoed, '已出现在直播间', seq)
     } catch (err) {
       setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
     } finally {
@@ -117,16 +141,18 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
     }
     if (cooling) return
     sendLock.current = true
+    const seq = ++sendSeq.current
     setSending(true)
     setFeedback(undefined)
     setPickerOpen(false)
     pickerButton.current?.focus()
     try {
+      const echoed = waitForEcho(roomId, selfUid, { emoteId: emoticon.id })
       const result = await window.api.rooms.sendEmoticon(roomId, emoticon.id)
       markSent(roomId)
       if (alive.current) {
         if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
-        else setFeedback({ tone: 'ok', text: `已发送表情：${emoticon.name}` })
+        else watchEcho(echoed, `表情「${emoticon.name}」已出现在直播间`, seq)
       }
     } catch (err) {
       if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
@@ -135,7 +161,27 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while an IME candidate window is open confirms the candidate, not the message.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) void submit(e)
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (e.key === 'Enter' && !e.shiftKey) { void submit(e); return }
+    // ↑ / ↓ walk through what was sent here, but only from the edge of the text, so normal cursor movement still works.
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.ctrlKey) return
+    const field = e.currentTarget, history = sentHistory(roomId), walking = recall.current
+    const atEdge = e.key === 'ArrowUp' ? field.selectionStart === 0 && field.selectionEnd === 0 || !text : field.selectionStart === text.length
+    if (!atEdge && !walking) return
+    if (e.key === 'ArrowUp') {
+      if (!history.length) return
+      const index = walking ? Math.max(0, walking.index - 1) : history.length - 1
+      recall.current = { index, draft: walking?.draft ?? text }
+      setText(history[index])
+    } else {
+      if (!walking) return
+      const index = walking.index + 1
+      if (index >= history.length) { recall.current = undefined; setText(walking.draft) }
+      else { recall.current = { ...walking, index }; setText(history[index]) }
+    }
+    e.preventDefault()
+    animateRecall()
+    requestAnimationFrame(() => { const end = field.value.length; field.setSelectionRange(end, end) })
   }
 
   const disabled = !config?.canSend
@@ -155,13 +201,14 @@ export function DanmakuInput({ roomId, loggedIn }: Props) {
           value={text}
           onChange={(e) => {
             setText(e.target.value)
-            if (feedback) setFeedback(undefined)
+            recall.current = undefined
+            if (feedback && feedback.tone !== 'pending') setFeedback(undefined)
           }}
           onKeyDown={onKeyDown}
           disabled={disabled}
           placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
           aria-label="弹幕内容"
-          title="回车发送，Shift+回车换行"
+          title="回车发送，Shift+回车换行，↑ 调出刚发过的内容"
         />
         {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"

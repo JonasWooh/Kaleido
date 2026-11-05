@@ -1,0 +1,196 @@
+import type { ChatEvent } from './types'
+
+export type HistoryKind = 'danmaku' | 'superchat' | 'gift' | 'guard'
+export const HISTORY_KINDS: readonly HistoryKind[] = ['danmaku', 'superchat', 'gift', 'guard']
+
+export interface HistorySearchQuery {
+  text: string
+  roomId?: number
+  uid?: number
+  kinds?: HistoryKind[]
+  from?: number
+  to?: number
+  /** Continue below this sequence number. */
+  before?: number
+}
+export interface HistorySearchHit { seq: number; roomId: number; roomName: string; event: ChatEvent }
+export interface HistorySearchResult {
+  hits: HistorySearchHit[]
+  before?: number
+  hasMore: boolean
+  /** Older records are still being indexed, so results may be incomplete for now. */
+  indexing: boolean
+}
+export interface HistoryContext { events: ChatEvent[]; hitId: string }
+
+export type ExportFormat = 'csv' | 'jsonl' | 'txt'
+export interface HistoryExportOptions { roomId: number; format: ExportFormat; kinds: HistoryKind[]; from?: number; to?: number; includeUid: boolean }
+
+export interface HistoryStatsPayer { name: string; uid: number; gold: number }
+export interface HistorySession {
+  startedAt: number
+  endedAt: number
+  danmaku: number
+  superChats: number
+  gifts: number
+  guards: number
+  senders: number
+  giftGold: number
+  superChatGold: number
+  guardGold: number
+  /** Messages per bucket, at most MAX_SESSION_POINTS. */
+  curve: number[]
+  bucketMinutes: number
+  payers: HistoryStatsPayer[]
+  words: { word: string; count: number }[]
+}
+
+export const MAX_SESSIONS = 30
+export const MAX_SESSION_POINTS = 120
+/** Silence this long starts a new session even when no live-start message was saved. */
+export const SESSION_GAP_MS = 30 * 60_000
+const MAX_TRACKED_WORDS = 20_000
+const MAX_TRACKED_PEOPLE = 20_000
+const TOP_PAYERS = 10
+const TOP_WORDS = 20
+
+const CJK = /[぀-ヿ㐀-鿿豈-﫿가-힯]/
+/** CJK characters become single tokens, so a phrase query finds words of any length, even one character. */
+export function indexText(text: string): string {
+  let out = ''
+  for (const char of text.normalize('NFKC').toLowerCase()) {
+    if (CJK.test(char)) out += ` ${char} `
+    else if (/[\p{L}\p{N}]/u.test(char)) out += char
+    else out += ' '
+  }
+  return out.replace(/\s+/g, ' ').trim()
+}
+
+/** Every space-separated term must match. Each is a quoted phrase, so user input cannot form query syntax. */
+export function ftsQuery(input: string): string {
+  const terms = input.trim().split(/\s+/).map(indexText).filter(Boolean).slice(0, 8)
+  if (!terms.length) throw new Error('请输入要搜索的文字')
+  return terms.map(term => `"${term}"${/[a-z0-9]$/.test(term) ? '*' : ''}`).join(' ')
+}
+
+export const indexedFields = (event: ChatEvent): { text: string; name: string } | undefined =>
+  event.kind === 'danmaku' || event.kind === 'superchat' ? { text: indexText(event.text), name: indexText(event.uname) } : undefined
+
+export const historyKind = (event: ChatEvent): HistoryKind | undefined =>
+  (HISTORY_KINDS as readonly string[]).includes(event.kind) ? event.kind as HistoryKind : undefined
+
+function exportFields(event: ChatEvent) {
+  switch (event.kind) {
+    case 'danmaku': return { text: event.text, cny: 0 }
+    case 'superchat': return { text: event.text, cny: event.price }
+    case 'gift': return { text: `${event.giftName} ×${event.num}`, cny: (event.paidGold ?? (event.coinType === 'gold' ? event.totalCoin : 0)) / 1000 }
+    case 'guard': return { text: `大航海 ×${event.num}${event.unit}`, cny: event.price / 1000 }
+    default: return undefined
+  }
+}
+const localTime = (ts: number): string => {
+  const d = new Date(ts), two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+}
+/** Leading characters spreadsheets treat as formulas get a quote, as in the ledger export. */
+const csvCell = (value: string): string => {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
+}
+export function exportHeader(options: Pick<HistoryExportOptions, 'format' | 'includeUid'>): string {
+  // The BOM lets Excel read the file as UTF-8.
+  return options.format === 'csv' ? `﻿${['时间', '类型', ...(options.includeUid ? ['UID'] : []), '昵称', '内容', '金额（元）'].join(',')}\r\n` : ''
+}
+const KIND_LABEL: Record<HistoryKind, string> = { danmaku: '弹幕', superchat: 'SC', gift: '礼物', guard: '大航海' }
+export function exportLine(event: ChatEvent, options: Pick<HistoryExportOptions, 'format' | 'includeUid'>): string | undefined {
+  const kind = historyKind(event), fields = exportFields(event)
+  if (!kind || !fields || !('uname' in event)) return undefined
+  const uid = options.includeUid ? event.uid : undefined
+  if (options.format === 'jsonl') return `${JSON.stringify({ time: new Date(event.ts).toISOString(), kind, ...(uid === undefined ? {} : { uid }), name: event.uname, text: fields.text, ...(fields.cny ? { cny: fields.cny } : {}) })}\n`
+  if (options.format === 'txt') return `[${localTime(event.ts)}] ${KIND_LABEL[kind]} ${event.uname}${uid ? `(${uid})` : ''}：${fields.text}${fields.cny ? ` ¥${fields.cny}` : ''}\n`
+  return `${[localTime(event.ts), KIND_LABEL[kind], ...(options.includeUid ? [String(event.uid)] : []), csvCell(event.uname), csvCell(fields.text), fields.cny ? String(fields.cny) : ''].join(',')}\r\n`
+}
+
+export function validExportOptions(value: unknown): value is HistoryExportOptions {
+  const v = value as HistoryExportOptions
+  return !!v && Number.isSafeInteger(v.roomId) && v.roomId > 0 && ['csv', 'jsonl', 'txt'].includes(v.format) && typeof v.includeUid === 'boolean' &&
+    Array.isArray(v.kinds) && v.kinds.length > 0 && v.kinds.every(kind => HISTORY_KINDS.includes(kind)) &&
+    (v.from === undefined || Number.isFinite(v.from)) && (v.to === undefined || Number.isFinite(v.to))
+}
+
+interface Building {
+  startedAt: number; endedAt: number; danmaku: number; superChats: number; gifts: number; guards: number
+  giftGold: number; superChatGold: number; guardGold: number
+  senders: Set<string>; minutes: Map<number, number>; payers: Map<string, HistoryStatsPayer>; words: Map<string, number>
+}
+const STOP_WORDS = new Set(['这个', '那个', '什么', '就是', '不是', '可以', '一个', '我们', '你们', '他们', '没有', '还是', '真的', '怎么', '这么', '那么', '但是', '因为', '所以', '如果'])
+
+/** Splits a room's records into sessions while reading them once, in order, keeping only summaries in memory. */
+export class SessionBuilder {
+  readonly sessions: HistorySession[] = []
+  private current?: Building
+  private segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
+
+  add(event: ChatEvent): void {
+    if (event.kind === 'system') { if (event.text === '直播开始了') this.close(); return }
+    if (event.kind === 'superchat-delete' || !Number.isFinite(event.ts)) return
+    if (this.current && event.ts - this.current.endedAt >= SESSION_GAP_MS) this.close()
+    const s = this.current ??= { startedAt: event.ts, endedAt: event.ts, danmaku: 0, superChats: 0, gifts: 0, guards: 0, giftGold: 0, superChatGold: 0, guardGold: 0,
+      senders: new Set(), minutes: new Map(), payers: new Map(), words: new Map() }
+    s.endedAt = Math.max(s.endedAt, event.ts)
+    const minute = Math.floor(event.ts / 60_000)
+    if (s.senders.size < MAX_TRACKED_PEOPLE) s.senders.add(event.uid > 0 ? `u${event.uid}` : `n${event.uname}`)
+    if (event.kind === 'danmaku') {
+      s.danmaku++
+      s.minutes.set(minute, (s.minutes.get(minute) ?? 0) + 1)
+      if (!event.emoteUrl) this.words(s, event.text)
+    } else if (event.kind === 'superchat') {
+      s.superChats++
+      const gold = Math.round(event.price * 1000)
+      s.superChatGold += gold; this.pay(s, event.uid, event.uname, gold)
+    } else if (event.kind === 'gift') {
+      s.gifts++
+      const gold = event.paidGold ?? (event.coinType === 'gold' ? event.totalCoin : 0)
+      s.giftGold += gold; this.pay(s, event.uid, event.uname, gold)
+    } else {
+      s.guards++
+      s.guardGold += event.price; this.pay(s, event.uid, event.uname, event.price)
+    }
+  }
+  finish(): HistorySession[] { this.close(); return this.sessions.slice(-MAX_SESSIONS).reverse() }
+
+  private pay(s: Building, uid: number, name: string, gold: number): void {
+    if (!(gold > 0)) return
+    const key = uid > 0 ? `u${uid}` : `n${name}`
+    const payer = s.payers.get(key)
+    if (payer) { payer.gold += gold; return }
+    if (s.payers.size < MAX_TRACKED_PEOPLE) s.payers.set(key, { name: name || '匿名观众', uid: Math.max(0, uid), gold })
+  }
+  private words(s: Building, text: string): void {
+    for (const part of this.segmenter.segment(text.slice(0, 200))) {
+      const word = part.segment.toLowerCase()
+      if (!part.isWordLike || [...word].length < 2 || /^\d+$/.test(word) || STOP_WORDS.has(word)) continue
+      const known = s.words.get(word)
+      if (known !== undefined) s.words.set(word, known + 1)
+      else if (s.words.size < MAX_TRACKED_WORDS) s.words.set(word, 1)
+    }
+  }
+  private close(): void {
+    const s = this.current
+    this.current = undefined
+    // Sessions with nothing in them only come from markers; they are not worth listing.
+    if (!s || s.danmaku + s.superChats + s.gifts + s.guards === 0) return
+    const span = Math.max(1, Math.ceil((s.endedAt - s.startedAt) / 60_000))
+    const bucketMinutes = Math.max(1, Math.ceil(span / MAX_SESSION_POINTS))
+    const firstMinute = Math.floor(s.startedAt / 60_000)
+    const curve = new Array<number>(Math.ceil((span + 1) / bucketMinutes)).fill(0)
+    for (const [minute, count] of s.minutes) {
+      const at = Math.floor((minute - firstMinute) / bucketMinutes)
+      if (at >= 0 && at < curve.length) curve[at] += count
+    }
+    this.sessions.push({ startedAt: s.startedAt, endedAt: s.endedAt, danmaku: s.danmaku, superChats: s.superChats, gifts: s.gifts, guards: s.guards, senders: s.senders.size,
+      giftGold: s.giftGold, superChatGold: s.superChatGold, guardGold: s.guardGold, curve, bucketMinutes,
+      payers: [...s.payers.values()].sort((a, b) => b.gold - a.gold).slice(0, TOP_PAYERS),
+      words: [...s.words].sort((a, b) => b[1] - a[1]).slice(0, TOP_WORDS).map(([word, count]) => ({ word, count })) })
+  }
+}

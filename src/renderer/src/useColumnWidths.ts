@@ -12,8 +12,9 @@ export const validColumnWidth = (width: number): boolean => width >= MIN_COLUMN_
 function readWidths(): Widths {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Widths
+    // Older versions could save fractional widths; a layout saved from one would carry it along.
     return Object.fromEntries(Object.entries(saved).filter(([, value]) =>
-      Number.isFinite(value) && value >= MIN_COLUMN_WIDTH && value <= MAX_COLUMN_WIDTH))
+      Number.isFinite(value) && value >= MIN_COLUMN_WIDTH && value <= MAX_COLUMN_WIDTH).map(([id, value]) => [id, clampColumnWidth(value)]))
   } catch { return {} }
 }
 

@@ -5,6 +5,8 @@ import type { LiveEmoticon } from './types'
 export const MAX_AUTO_SEND_TEXT = 50_000
 export const MIN_AUTO_SEND_SECONDS = DANMAKU_SEND_INTERVAL_MS / 1000
 export const MAX_AUTO_SEND_SECONDS = 3600
+/** This many filtered sentences in a row looks like the account or room being restricted, not a word in the text. */
+export const MAX_BLOCKED_STREAK = 5
 
 export interface AutoSendRule { when: 'anchor' | 'title' | 'live'; action: 'pause' | 'stop'; reply?: string }
 
@@ -21,6 +23,8 @@ export interface AutoSendRequest {
   /** Absent: use the detected account limit. Present: the user's explicit limit for this task. */
   customMaxLength?: number
   rules?: AutoSendRule[]
+  /** Long-text mode only: a sentence B 站 filtered does not pause the task. Repeating one blocked sentence would be pointless. */
+  skipBlocked?: boolean
 }
 
 export interface AutoSendState {
@@ -46,6 +50,9 @@ export interface AutoSendState {
   replacements?: number
   skippedCount?: number
   skipped?: { text: string; reason: string }[]
+  /** Sentences B 站 filtered while `skipBlocked` was on; the list keeps the first few only. */
+  blockedCount?: number
+  blocked?: string[]
 }
 
 export type AutoSendAction = 'pause' | 'resume' | 'stop'
@@ -68,6 +75,7 @@ export function normalizeAutoSendRequest(value: AutoSendRequest): AutoSendReques
   return { rules: rules.map(r => ({ when: r.when, action: r.action, reply: r.reply?.trim() })), roomId: value.roomId, mode: value.mode, text: value.text.trim(), intervalMode: value.intervalMode,
     minSeconds: value.minSeconds, maxSeconds: value.intervalMode === 'fixed' ? value.minSeconds : value.maxSeconds,
     repeatCount: value.mode === 'split' ? 1 : value.repeatCount,
+    ...(value.mode === 'split' && value.skipBlocked === true ? { skipBlocked: true } : {}),
     ...(value.mode === 'emoticon' ? { emoticonId: value.emoticonId } : value.customMaxLength === undefined ? {} : { customMaxLength: customDanmakuLength(value.customMaxLength) }) }
 }
 

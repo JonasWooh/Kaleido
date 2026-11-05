@@ -3,6 +3,7 @@ import { MessageSquareDashed } from '@icons'
 import { Fragment, memo, useMemo } from 'react'
 import { ChatItem, type RepeatMessage } from './ChatItem'
 import type { DisplayPreferences } from '@shared/community'
+import { highlightMatcher } from './displayPreferences'
 import { foldRepeated, type MessageRow } from './foldRepeated'
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
@@ -12,14 +13,16 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newAf
   newAfter?: string
   selfUid: number; repeat?: (message: RepeatMessage) => void; repeating: boolean; preferences: DisplayPreferences
 }) {
-  const oldRows=useMemo(()=>foldRepeated(older,preferences),[older,preferences])
-  const liveRows=useMemo(()=>foldRepeated(live,preferences),[live,preferences])
+  const oldRows=useMemo(()=>foldRepeated(older,preferences,selfUid),[older,preferences,selfUid])
+  const liveRows=useMemo(()=>foldRepeated(live,preferences,selfUid),[live,preferences,selfUid])
+  const matcher=useMemo(()=>highlightMatcher(preferences),[preferences])
   // A combo that grows moves to the bottom and bumps its count instead of replaying the row's entrance.
   const row = (item: MessageRow, live: boolean) => {
     const combo = Boolean(item.gift && item.gift.sends > 1)
     const arrived = live && fresh.has(item.lastId)
     return <ChatItem key={item.event.id} event={item.event} fresh={arrived && !combo} bump={arrived && combo} gift={item.gift}
-      selfUid={selfUid} onRepeat={repeat} repeating={repeating} mergedCount={item.count} mergedEndTs={item.endTs} />
+      selfUid={selfUid} onRepeat={repeat} repeating={repeating} mergedCount={item.count} mergedEndTs={item.endTs}
+      highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
   }
   return <>
     {oldRows.map((item) => row(item, false))}

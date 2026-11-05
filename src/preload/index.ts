@@ -6,6 +6,7 @@ import type { AutoSendState } from '@shared/autoSend'
 import type { ScReservation } from '@shared/scReservation'
 import type { LedgerSnapshot, LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
+import type { LotteryState } from '@shared/lottery'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -27,6 +28,7 @@ const api: BiliApi = {
   riskDictionary: { get: () => invoke(IPC.riskDictionaryGet), preview: (text, limit, mode) => invoke(IPC.riskDictionaryPreview, text, limit, mode), update: value => invoke(IPC.riskDictionaryUpdate, value), onChanged: listener => subscribe<RiskDictionary>(IPC.riskDictionaryChanged, listener) },
   autoSend: {
     state: (roomId) => invoke(IPC.autoSendState, roomId),
+    list: () => invoke(IPC.autoSendList),
     start: (request) => invoke(IPC.autoSendStart, request),
     control: (roomId, action) => invoke(IPC.autoSendControl, roomId, action),
     onChanged: (listener) => subscribe<AutoSendState>(IPC.autoSendChanged, listener),
@@ -43,16 +45,32 @@ const api: BiliApi = {
     user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
     medals: (roomId, page, refresh) => invoke(IPC.communityMedals, roomId, page, refresh),
     wear: (roomId, medalId) => invoke(IPC.communityWear, roomId, medalId),
+    rank: (roomId, kind, refresh) => invoke(IPC.communityRank, roomId, kind, refresh),
+    sessionRank: (roomId) => invoke(IPC.sessionRank, roomId),
+  },
+  lottery: {
+    state: (roomId) => invoke(IPC.lotteryState, roomId),
+    onChanged: (listener) => subscribe<LotteryState>(IPC.lotteryChanged, listener),
   },
   settings: {
     get: () => invoke(IPC.settingsGet),
     update: (patch) => invoke(IPC.settingsUpdate, patch),
+  },
+  preferences: {
+    exportFile: file => invoke(IPC.preferencesExport, file),
+    importFile: () => invoke(IPC.preferencesImport),
+    backup: file => invoke(IPC.preferencesBackup, file),
+    readBackup: () => invoke(IPC.preferencesReadBackup),
   },
   history: {
     rooms: () => invoke(IPC.historyRooms),
     onCleared: (callback) => subscribe(IPC.historyCleared, callback),
     page: (roomId, query) => invoke(IPC.historyPage, roomId, query),
     clear: (roomId) => invoke(IPC.historyClear, roomId),
+    search: (query) => invoke(IPC.historySearch, query),
+    context: (roomId, seq) => invoke(IPC.historyContext, roomId, seq),
+    sessions: (roomId) => invoke(IPC.historySessions, roomId),
+    exportFile: (options) => invoke(IPC.historyExport, options),
     onError: (listener) => subscribe<string>(IPC.archiveError, listener),
   },
   clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text), read: () => invoke(IPC.clipboardRead) },
@@ -123,6 +141,9 @@ const api: BiliApi = {
   },
   appWindow: {
     fullscreen: (on) => invoke(IPC.windowFullscreen, on),
+    openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
+    info: () => invoke(IPC.appInfo),
+    openDataFolder: () => invoke(IPC.openDataFolder),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

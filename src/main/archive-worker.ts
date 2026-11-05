@@ -2,6 +2,20 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { ArchiveStore } from './archive'
 
 const store = new ArchiveStore(workerData.file)
+const BACKFILL_DELAY_MS = 5000
+const BACKFILL_PAUSE_MS = 50
+let backfillTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Older records are indexed in small steps, so saving and paging never wait long behind it. */
+function scheduleBackfill(delay: number): void {
+  backfillTimer = setTimeout(() => {
+    try { if (store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
+    catch (error) { console.error('[archive] search index failed', error) } // Saving and paging do not depend on it.
+  }, delay)
+  backfillTimer.unref?.()
+}
+scheduleBackfill(BACKFILL_DELAY_MS)
+
 parentPort!.on('message', ({ id, method, args }) => {
   try {
     let data: unknown
@@ -12,7 +26,11 @@ parentPort!.on('message', ({ id, method, args }) => {
       case 'clear': data = store.clear(args[0]); break
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
-      case 'close': data = store.close(); break
+      case 'search': data = store.search(args[0]); break
+      case 'context': data = store.context(args[0], args[1]); break
+      case 'sessions': data = store.sessions(args[0]); break
+      case 'exportFile': data = store.exportFile(args[0], args[1]); break
+      case 'close': clearTimeout(backfillTimer); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

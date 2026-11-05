@@ -105,8 +105,6 @@ export class DanmakuSender {
 
       const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
-      this.lastSent.set(roomId, Date.now())
-
       let res: Awaited<ReturnType<typeof biliRequest>>
       try {
         res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession)
@@ -133,8 +131,11 @@ export class DanmakuSender {
   }
 
   private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void) {
+    // Rooms send independently. A stale account, task or room is caught here, right before anything is submitted.
+    checkSession()
     const query = await signWbi({ web_location: '444.8' })
     checkSession()
+    this.lastSent.set(roomId, Date.now())
     return biliRequest<unknown>(`${LIVE_API}/msg/send?${query}`, {
       referer: `https://live.bilibili.com/${roomId}`,
       form: {

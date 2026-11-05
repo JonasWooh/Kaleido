@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { ArchivedRoom, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
+import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from '@shared/history'
 import type { AsyncArchive } from './buffered-archive'
 
 /** SQLite and JSON encoding run off Electron's main thread, including reads and shutdown writes. */
@@ -42,6 +43,10 @@ export class ArchiveClient implements AsyncArchive {
   clear(roomId: number): Promise<void> { return this.rpc('clear', [roomId]) }
   rooms(): Promise<ArchivedRoom[]> { return this.rpc('rooms', []) }
   remember(roomId: number, name: string): Promise<void> { return this.rpc('remember', [roomId, name]) }
+  search(query: HistorySearchQuery): Promise<HistorySearchResult> { return this.rpc('search', [query]) }
+  context(roomId: number, seq: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq]) }
+  sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
+  exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
   async close(): Promise<void> {
     if (!this.worker) return
     try { await this.rpc('close', []) }

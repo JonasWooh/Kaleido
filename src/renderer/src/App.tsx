@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ClipboardPaste, Database, Heart, LogOut, Medal, Monitor, Moon, PanelLeftOpen, Plus, QrCode, ReceiptText, Search, Settings, Sun } from '@icons'
-import { type FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ClipboardPaste, Database, Heart, History, LogOut, Medal, Monitor, Moon, PanelLeftOpen, Plus, QrCode, ReceiptText, Search, Settings, Sun, Wrench } from '@icons'
+import { type FormEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
 import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
@@ -18,6 +18,14 @@ import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { useLiveMonitor } from './useLiveMonitor'
 import { PlaybackMenu } from './PlaybackMenu'
+import { AutoSendCenter } from './AutoSendCenter'
+import { closeTopPanel } from './FloatingPanel'
+import { assignPlayers, setPlayerOpen } from './playerOpen'
+import { PopMenu } from './PopMenu'
+import { RoomStrip } from './RoomStrip'
+import type { SettingsSection } from './SettingsDialog'
+import { spotlightRoom } from './spotlight'
+import { TitleTooltip } from './TitleTooltip'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -25,6 +33,7 @@ const UserCardDialog = lazy(() => import('./UserCardDialog').then(m => ({ defaul
 const LoginDialog = lazy(() => import('./LoginDialog').then(m => ({ default: m.LoginDialog })))
 const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ default: m.SettingsDialog })))
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
+const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
 
 /** Matches the column-out animation in styles.css. */
@@ -46,6 +55,8 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>()
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsId, setSettingsId] = useState<number>()
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>()
+  const openSettings = useCallback((section?: SettingsSection) => { setSettingsSection(section); setSettingsId(++dialogOpens.current) }, [])
   const communityOpened = useRef(false)
   const [communityTab, setCommunityTab] = useState<CommunityTab>()
   const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
@@ -58,12 +69,13 @@ export default function App() {
   const loginFromCommunity = useCallback(() => { setCommunityTab(undefined);showLogin() }, [showLogin])
   const closeCard = useCallback(() => setCardOpen(false), [])
   const showCard = useCallback((roomId: number, uid: number) => { setCard({roomId,uid});setCardOpen(true) }, [])
-  const openFilters = useCallback(() => {setCommunitySide('right');setCommunityTab('filters')}, [])
-  const updateDisplay = useCallback((next: DisplayPreferences) => setPreferences(normalizeDisplay(next)), [])
+  const openFilters = useCallback(() => openSettings('filters'), [openSettings])
+  const updateDisplay = useCallback((next: SetStateAction<DisplayPreferences>) => setPreferences(current => normalizeDisplay(typeof next === 'function' ? next(current) : next)), [])
   const toggleBlock = useCallback((uid: number, name: string) => setPreferences(current => normalizeDisplay({ ...current,
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
   })), [])
   const [ledgerId, setLedgerId] = useState<number>()
+  const [historyToolsId, setHistoryToolsId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
   const [navigationOpen, setNavigationOpen] = useState(false)
@@ -83,7 +95,7 @@ export default function App() {
     catch (err) { toast(`切换本地记录失败：${errorMessage(err)}`) }
     finally { setSavingSettings(false) }
   }
-  const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit)
+  const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
@@ -92,14 +104,13 @@ export default function App() {
     if (!document.querySelector(selector)) await join(String(roomId))
     setFocusRoom(current => current === undefined ? undefined : roomId)
     // A newly joined column is committed by React before the next frame.
-    requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest',
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }))
+    requestAnimationFrame(() => spotlightRoom(roomId))
   }, [join])
   const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
   const roomsRef = useRef<HTMLElement>(null)
   const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
-  const { preference, cycle } = useTheme()
+  const { preference, cycle, choose } = useTheme()
   // A closing column folds away first; then it is removed and its connection closed.
   const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set())
   const leavingRef = useRef(leaving)
@@ -110,6 +121,7 @@ export default function App() {
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
+      setPlayerOpen(roomId, false)
       void leave(roomId).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
         setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
       })
@@ -117,6 +129,10 @@ export default function App() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
     else setTimeout(finish, COLUMN_EXIT_MS)
   }
+  // Stable, so the memoized directory is not re-rendered with every parent update.
+  const closeRoomRef = useRef(closeRoom)
+  closeRoomRef.current = closeRoom
+  const closeFollowedRoom = useCallback((roomId: number) => closeRoomRef.current(roomId), [])
 
   useEffect(() => {
     window.api.auth
@@ -132,6 +148,8 @@ export default function App() {
   const applyLayout = async (layout: SavedLayout) => {
     reorder.capturePositions()
     columnWidths.assign(layout.rooms.map((room) => room.roomId), layout.widths)
+    // Layouts saved by older versions say nothing about pictures, so those stay as they are.
+    if (layout.players) assignPlayers(layout.rooms.map((room) => room.roomId), layout.players)
     return replace(layout.rooms)
   }
 
@@ -150,9 +168,20 @@ export default function App() {
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
     toggleFocus: (roomId) => setFocusRoom((current) => current !== undefined ? undefined : roomId),
+    cycleRoom: (step) => {
+      const ids = rooms.map((room) => room.info.roomId)
+      if (ids.length < 2) return
+      const here = focused ?? Number((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
+      const next = ids[(ids.indexOf(here) + step + ids.length) % ids.length]
+      if (focused !== undefined) setFocusRoom(next)
+      else spotlightRoom(next, { focusInput: true })
+    },
+    openSettings: () => { if (settings) openSettings() },
+    // Topmost first: whatever Esc closes should be what is on top, wherever keyboard focus happens to be.
     closeTop: () => {
       if (cardOpen) { setCardOpen(false); return true }
       if (communityTab) { setCommunityTab(undefined); return true }
+      if (closeTopPanel()) return true
       if (navigationOpen) { closeNavigation(); return true }
       if (focused !== undefined) { setFocusRoom(undefined); return true }
       return false
@@ -176,8 +205,11 @@ export default function App() {
     if (!roomInput.trim() || joining || pasting) return
     setJoining(true)
     try {
-      await join(roomInput)
+      const known = new Set(rooms.map((room) => room.info.roomId))
+      const info = await join(roomInput)
       setRoomInput('')
+      // Asking for a room that is already open means "show it to me".
+      if (known.has(info.roomId)) spotlightRoom(info.roomId)
     } catch (err) {
       toast(`打开直播间失败：${errorMessage(err)}`)
     } finally {
@@ -212,6 +244,7 @@ export default function App() {
       recording={settings?.saveDanmaku}
       selfProfile={auth?.loggedIn ? auth.user : undefined}
       preferences={preferences}
+      onDisplayChange={updateDisplay}
       onUserCard={showCard}
       onFilters={openFilters}
       width={columnWidths.widths[room.info.roomId]}
@@ -258,15 +291,17 @@ export default function App() {
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
             <ScReservationCenter />
-            <button type="button" className="icon-btn" aria-label="打开消费账本" title="消费账本" aria-expanded={ledgerId !== undefined}
-              onClick={() => setLedgerId((current) => current ?? ++dialogOpens.current)}><ReceiptText size={17}/></button>
-            <button type="button" className="icon-btn" aria-label="管理粉丝牌" title="粉丝牌" onClick={()=>{setCommunitySide('right');setCommunityTab('medals')}}><Medal size={18}/></button>
-            <button type="button" className="icon-btn" aria-label="打开设置" title="设置" disabled={!settings} onClick={() => setSettingsId(++dialogOpens.current)}><Settings size={17} /></button>
-            <button type="button" className="chip chip-toggle history-setting" disabled={!settings || savingSettings}
-              aria-pressed={settings?.saveDanmaku ?? false} onClick={() => void toggleHistory()}
-              title={settings?.saveDanmaku ? '正在把收到的消息保存到本机，点击暂停' : '已暂停保存，点击继续（已有记录不受影响）'} aria-label="切换本地弹幕记录">
-              <Database size={13}/><span className="history-setting-label">{settings?.saveDanmaku ? '本地记录：开' : '本地记录：关'}</span>
-            </button>
+            <AutoSendCenter names={(roomId) => contexts.find((room) => room.roomId === roomId)?.name ?? `直播间 ${roomId}`} onGoTo={(roomId) => {
+              if (focused !== undefined) setFocusRoom(roomId)
+              else spotlightRoom(roomId)
+            }}/>
+            <PopMenu className={`icon-btn tools-trigger${settings?.saveDanmaku ? ' is-recording' : ''}`} label="工具" title={settings?.saveDanmaku ? '工具（正在保存本地记录）' : '工具'} items={[
+              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={15}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
+              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={15}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
+              { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
+              { label: '保存本地记录', ariaLabel: '切换本地弹幕记录', note: settings?.saveDanmaku ? '正在把收到的消息保存到本机' : '已暂停，已有记录不受影响', icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+            ]}><Wrench size={17} aria-hidden/></PopMenu>
+            <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
               <ThemeIcon size={17} />
@@ -293,6 +328,7 @@ export default function App() {
         </header>
 
         {storageStatus?.message && <div className="session-storage-warning" role="alert">{storageStatus.message}</div>}
+        {focused === undefined && <RoomStrip rooms={rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {columns.length === 0 ? (
             <div className="empty-state">
@@ -303,6 +339,15 @@ export default function App() {
               </div>
               <h1>还没有打开直播间</h1>
               <p>在上方输入房间号或粘贴直播间链接，可以同时打开多个。</p>
+              <div className="empty-actions">
+                <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={15} aria-hidden/>打开直播列表</button>
+                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={15} aria-hidden/>扫码登录</button>}
+              </div>
+              <ul className="empty-tips">
+                <li><kbd>Ctrl+L</kbd> 定位到房间号输入框</li>
+                <li>{auth && !auth.loggedIn ? '登录后才能发弹幕、送礼物和看到完整昵称' : '在弹幕上点右键，可以复制、+1、屏蔽或高亮'}</li>
+                <li>顶栏的「布局」可以把一组直播间存成方案</li>
+              </ul>
             </div>
           ) : (
             columns.map((column) => column.kind === 'pending'
@@ -324,15 +369,17 @@ export default function App() {
 
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} liveRooms={liveRooms} side={communitySide} preferences={preferences} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onSave={updateDisplay}/>}
+          rooms={contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeFollowedRoom}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
 
         {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} onClose={() => setSettingsId(undefined)} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
+        {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system') }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
         </Suspense>
         <Toaster livePosition={settings?.liveReminders?.position} />
+        <TitleTooltip />
       </div>
     </AssetsProvider>
   )

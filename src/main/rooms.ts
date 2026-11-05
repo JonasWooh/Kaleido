@@ -1,6 +1,7 @@
 import { LiveWS } from '@laplace.live/ws'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
+import type { LotteryUpdate } from '@shared/lottery'
 import type { AuthService } from './bili/auth'
 import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
@@ -12,6 +13,7 @@ const FLUSH_INTERVAL_MS = 100
 const WATCHDOG_MS = 75_000
 const MAX_BACKOFF_MS = 30_000
 const SC_DEDUPE_LIMIT = 200
+const GIFT_DEDUPE_LIMIT = 500
 const traceIdentity = createIdentityTrace()
 
 interface Deps {
@@ -20,6 +22,7 @@ interface Deps {
   emit: (event: ChatEvent) => void
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
+  lottery: (update: LotteryUpdate) => void
 }
 
 /** Also used on its own (without a column) to watch a reserved SC's room for live-start pushes. */
@@ -32,6 +35,7 @@ export class RoomConnection {
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
   private readonly seenSuperChats = new Set<string>()
+  private readonly seenGifts = new Set<string>()
   private readonly seenInteractions = new Map<string, number>()
 
   constructor(
@@ -107,10 +111,11 @@ export class RoomConnection {
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
       this.feedWatchdog()
-      const { event, status, interaction } = parseCommand(roomId, data)
+      const { event, events, status, interaction, lottery } = parseCommand(roomId, data)
       traceIdentity(roomId, data, this.deps.auth.uid, event)
       if (status) this.deps.status({ roomId, state: 'connected', ...status })
-      if (event && !this.isDuplicate(event)) this.deps.emit(event)
+      for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
+      if (lottery) this.deps.lottery(lottery)
       if (interaction) {
         const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
         if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
@@ -132,6 +137,12 @@ export class RoomConnection {
   }
 
   private isDuplicate(event: ChatEvent): boolean {
+    if (event.kind === 'gift' && event.tid) {
+      if (this.seenGifts.has(event.tid)) return true
+      this.seenGifts.add(event.tid)
+      if (this.seenGifts.size > GIFT_DEDUPE_LIMIT) this.seenGifts.delete(this.seenGifts.values().next().value as string)
+      return false
+    }
     if (event.kind !== 'superchat') return false
     if (this.seenSuperChats.has(event.id)) return true
     this.seenSuperChats.add(event.id)
@@ -184,6 +195,7 @@ export class RoomManager {
     private readonly sendEvents: (batches: RoomEventBatch[]) => void,
     private readonly sendStatus: (status: RoomStatus) => void,
     private readonly onEvent?: (event: ChatEvent) => void,
+    private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
   ) {
     this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS)
   }
@@ -231,6 +243,7 @@ export class RoomManager {
         const recent = this.pendingInteractions.get(notice.roomId) ?? []
         this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
       },
+      lottery: (update) => { if (this.opened.has(info.roomId)) this.onLottery?.(info.roomId, update) },
       status: (status) => {
         conn.state = status.state
         conn.info.connectionState = status.state

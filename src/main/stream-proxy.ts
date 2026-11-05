@@ -1,6 +1,7 @@
 import type { StreamInfo } from '../shared/player'
 import { DEFAULT_PLAYING_LIMIT, STREAM_SCHEME } from '../shared/player'
 import type { StreamSource } from './bili/stream'
+import { withFlvPrefix } from './stream-readiness'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
@@ -8,6 +9,8 @@ const CACHE_MS = 60_000
 export const MAX_STREAMS = DEFAULT_PLAYING_LIMIT
 const CONNECT_TIMEOUT_MS = 10_000
 const STAGGER_MS = 250
+/** Slow hosts are waited for, but not forever: past this the request fails and the player's normal retries take over. */
+const READY_TIMEOUT_MS = 30_000
 
 interface Deps {
   playInfo: (roomId: number, qn: number) => Promise<StreamSource>
@@ -20,6 +23,10 @@ interface Deps {
   connectTimeoutMs?: number
   /** How long a host may stay silent before the next one is tried in parallel. */
   staggerMs?: number
+  /** How long a whole request may go without any host delivering a valid start of the stream. */
+  readyTimeoutMs?: number
+  /** Internal comparison hook; production selects a host only after a valid FLV prefix. */
+  readiness?: 'headers' | 'flv-prefix'
 }
 
 interface Active { owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
@@ -35,11 +42,13 @@ export class StreamProxy {
   private readonly now: () => number
   private readonly connectTimeoutMs: number
   private readonly staggerMs: number
+  private readonly readyTimeoutMs: number
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now
     this.connectTimeoutMs = deps.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.staggerMs = deps.staggerMs ?? STAGGER_MS
+    this.readyTimeoutMs = deps.readyTimeoutMs ?? READY_TIMEOUT_MS
   }
 
   async info(roomId: unknown, qn: unknown): Promise<StreamInfo> {
@@ -57,11 +66,13 @@ export class StreamProxy {
       owner = url.searchParams.get('owner') || ''
       if (this.deps.canPlay && !this.deps.canPlay(roomId, owner)) return failure(409, '另一个窗口已接管播放')
     } catch { return failure(400, '无效的直播流地址') }
+    if (request.signal.aborted) return failure(502, '直播流已停止')
 
     let source: StreamSource
     try { source = await this.source(roomId, qn, false) }
     catch (err) { return failure(502, err instanceof Error ? err.message : String(err)) }
 
+    if (request.signal.aborted) return failure(502, '直播流已停止')
     if (this.deps.canPlay && !this.deps.canPlay(roomId, owner!)) return failure(409, '播放已停止')
     const rooms = new Set(this.active.filter(e => !e.abort.signal.aborted && (!this.deps.canPlay || this.deps.canPlay(e.roomId, e.owner))).map(e => e.roomId))
     const limit = this.deps.maxStreams ? this.deps.maxStreams() : MAX_STREAMS
@@ -69,12 +80,14 @@ export class StreamProxy {
     for (const previous of this.active.filter(e => e.roomId === roomId)) previous.abort.abort()
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
+    const onRequestAbort = (): void => entry.abort.abort()
     const release = (): void => {
       clearTimeout(entry.stopTimer)
+      request.signal.removeEventListener('abort', onRequestAbort)
       const index = this.active.indexOf(entry)
       if (index >= 0) this.active.splice(index, 1)
     }
-    request.signal?.addEventListener('abort', () => entry.abort.abort(), { once: true })
+    request.signal.addEventListener('abort', onRequestAbort, { once: true })
 
     const res = await this.race(source.urls, entry.abort.signal)
     if (res?.body) {
@@ -83,7 +96,7 @@ export class StreamProxy {
     }
     release()
     // Every host failed: the address may have expired, so the next attempt asks Bilibili again.
-    this.cache.delete(`${roomId}:${qn}`)
+    if (!entry.abort.signal.aborted) this.cache.delete(`${roomId}:${qn}`)
     return failure(502, entry.abort.signal.aborted ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
   }
 
@@ -116,7 +129,7 @@ export class StreamProxy {
 
   /**
    * Staggered race over the CDN hosts ("happy eyeballs"): the next host starts when the current one fails or has not
-   * answered within `staggerMs`, and the first to deliver headers wins; the rest are cancelled. A slow first host then
+   * delivered a valid FLV prefix within `staggerMs`, and the first ready host wins; the rest are cancelled. A slow first host then
    * costs ~staggerMs at start-up instead of the whole connect timeout.
    *
    * Each attempt has its own connect timeout, cleared once headers arrive: the fetch signal also governs the body, so a
@@ -129,10 +142,12 @@ export class StreamProxy {
       let pending = 0
       let done = false
       let stagger: ReturnType<typeof setTimeout> | undefined
+      let deadline: ReturnType<typeof setTimeout> | undefined
       const finish = (res: Response | undefined, winner?: AbortController): void => {
         if (done) return
         done = true
         clearTimeout(stagger)
+        clearTimeout(deadline)
         stopped.removeEventListener('abort', onStop)
         for (const attempt of attempts) if (attempt !== winner) attempt.abort()
         // The winner's connection still ends with the stream: passThrough cancels its body on `stopped`.
@@ -157,14 +172,17 @@ export class StreamProxy {
         const connect = setTimeout(() => attempt.abort(), this.connectTimeoutMs)
         this.deps.fetch(url, { signal: attempt.signal, headers: {
           'User-Agent': this.deps.userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*' } })
-          .then((res) => {
+          .then(async (res) => {
             clearTimeout(connect)
             if (done || !res.ok || !res.body) { void res.body?.cancel().catch(() => {}); failed(); return }
-            finish(res, attempt)
-          }, () => { clearTimeout(connect); failed() })
+            const ready = this.deps.readiness === 'headers' ? res : await withFlvPrefix(res, attempt.signal)
+            if (done) { void ready.body?.cancel().catch(() => {}); failed(); return }
+            finish(ready, attempt)
+          }).catch(() => { clearTimeout(connect); attempt.abort(); failed() })
       }
       if (stopped.aborted) { resolve(undefined); return }
       stopped.addEventListener('abort', onStop, { once: true })
+      deadline = setTimeout(() => finish(undefined), this.readyTimeoutMs)
       launch()
     })
   }

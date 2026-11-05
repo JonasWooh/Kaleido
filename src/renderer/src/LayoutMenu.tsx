@@ -2,12 +2,11 @@ import { LayoutGrid, Pencil, Save, Trash2 } from '@icons'
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { isCurrentLayout, type LayoutRoom, layoutPlan, MAX_LAYOUT_NAME, type SavedLayout, useLayouts } from './layouts'
 import { isPaying } from './paymentGuard'
+import { isPlayerOpen } from './playerOpen'
 import { errorMessage, toast } from './toasts'
 import { validColumnWidth } from './useColumnWidths'
 
 export interface LayoutMenuHandle { switchTo(index: number): void }
-
-interface PendingSwitch { layout: SavedLayout; closing: string[]; sending: string[] }
 
 const summary = (layout: SavedLayout): string => {
   const names = layout.rooms.slice(0, 3).map((room) => room.label).join('、')
@@ -16,7 +15,7 @@ const summary = (layout: SavedLayout): string => {
 
 /**
  * Saved sets of rooms. Switching closes rooms outside the set and opens missing ones; open rooms keep their connection.
- * It refuses while a room being closed is paying, and asks first when one runs 独轮车 (closing a room stops it).
+ * It refuses while a room being closed is paying. A closed room's 独轮车 stops without asking.
  */
 export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   ref?: Ref<LayoutMenuHandle>
@@ -32,14 +31,13 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string }>()
   const [deleting, setDeleting] = useState<string>()
-  const [pending, setPending] = useState<PendingSwitch>()
   const [busy, setBusy] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const openIds = openRooms.map((room) => room.roomId)
   const current = layouts.find((layout) => isCurrentLayout(openIds, layout))
 
   useEffect(() => {
-    if (!open) { setPending(undefined); setEditing(undefined); setDeleting(undefined); return }
+    if (!open) { setEditing(undefined); setDeleting(undefined); return }
     const outside = (event: PointerEvent): void => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -49,7 +47,6 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     setBusy(true)
     try {
       const failed = await apply(layout)
-      setPending(undefined)
       setOpen(false)
       if (failed.length) toast(`已切换到「${layout.name}」，但这些直播间没能打开：${failed.map((room) => room.label).join('、')}`)
       else toast(`已切换到「${layout.name}」`, 'ok')
@@ -65,18 +62,6 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     const label = (id: number): string => openRooms.find((room) => room.roomId === id)?.label ?? `直播间 ${id}`
     const paying = plan.close.filter(isPaying)
     if (paying.length) { toast(`${paying.map(label).join('、')} 有付款正在提交，等结果出来后再切换`); return }
-    setBusy(true)
-    let sending: number[]
-    try {
-      const states = await Promise.all(plan.close.map((id) => window.api.autoSend.state(id).catch(() => null)))
-      sending = plan.close.filter((_, i) => states[i]?.phase === 'running' || states[i]?.phase === 'paused')
-    } finally { setBusy(false) }
-    if (sending.length) {
-      // Shown inside the menu, so a shortcut opens it too.
-      setOpen(true)
-      setPending({ layout, closing: plan.close.map(label), sending: sending.map(label) })
-      return
-    }
     await run(layout)
   }
 
@@ -105,15 +90,6 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     {open && <div className="layout-popover" role="dialog" aria-label="布局方案">
       <div className="reserve-popover-head"><strong>布局方案</strong><span>切换时关闭方案外的房间，打开缺少的房间</span></div>
 
-      {pending && <div className="layout-confirm" role="alert">
-        <p>切换到「{pending.layout.name}」会关闭 {pending.closing.join('、')}。
-          其中 <b>{pending.sending.join('、')}</b> 的独轮车正在运行，关闭后会停止。</p>
-        <div>
-          <button type="button" onClick={() => setPending(undefined)}>取消</button>
-          <button type="button" className="primary" disabled={busy} onClick={() => void run(pending.layout)}>继续切换</button>
-        </div>
-      </div>}
-
       {layouts.length ? <ul className="layout-list">
         {layouts.map((layout, index) => {
           const active = layout === current
@@ -141,7 +117,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
                 </>
                 : <>
                   <button type="button" className="icon-btn" aria-label={`用当前布局覆盖「${layout.name}」`} title="用当前打开的房间覆盖"
-                    disabled={!openRooms.length || active} onClick={() => attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds)), `已更新「${layout.name}」`)}>
+                    disabled={!openRooms.length || active} onClick={() => attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)), `已更新「${layout.name}」`)}>
                     <Save size={14}/></button>
                   <button type="button" className="icon-btn" aria-label={`重命名「${layout.name}」`} title="重命名"
                     onClick={() => setEditing({ id: layout.id, name: layout.name })}><Pencil size={14}/></button>
@@ -155,13 +131,13 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
 
       <form className="layout-save" onSubmit={(event) => {
         event.preventDefault()
-        attempt(() => { const saved = save(name, openRooms, pick(widths, openIds)); setName(''); toast(`已保存「${saved.name}」`, 'ok') })
+        attempt(() => { const saved = save(name, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)); setName(''); toast(`已保存「${saved.name}」`, 'ok') })
       }}>
         <input value={name} maxLength={MAX_LAYOUT_NAME} placeholder={openRooms.length ? '新方案名称' : '先打开直播间'} aria-label="新方案名称"
           disabled={!openRooms.length} onChange={(event) => setName(event.target.value)}/>
         <button type="submit" className="primary" disabled={!openRooms.length || !name.trim()}>保存当前布局</button>
       </form>
-      <p className="hint">只保存房间和栏宽，在本机。正在进行的预约 SC 不受切换影响。</p>
+      <p className="hint">保存房间、栏宽和打开的直播画面，只在本机。正在进行的预约 SC 不受切换影响。</p>
     </div>}
   </div>
 }

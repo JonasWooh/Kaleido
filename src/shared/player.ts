@@ -8,7 +8,7 @@ export const streamUrl = (roomId: number, qn: number, nonce: number | string, ow
 export const DEFAULT_QN = 10000
 
 export interface StreamQuality { qn: number; name: string }
-export type PlayerVariant = 'column' | 'focus' | 'popout'
+export type PlayerVariant = 'column' | 'focus' | 'popout' | 'overlay'
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
 export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: string }[] = [
   { value: 'single', label: '单画面', detail: '省资源' },

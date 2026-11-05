@@ -2,10 +2,12 @@ import type { InteractionNotice } from '@shared/community'
 
 // Fields follow the live page's generated InteractWord/UserInfo/Base protobuf decoders.
 // Decode only the public display fields. Unknown fields (including encrypted identity data) are skipped.
-type Fields = Map<number, bigint | Uint8Array>
-function fields(bytes: Uint8Array): Fields {
+export type Fields = Map<number, bigint | Uint8Array>
+export type FieldEntry = [number, bigint | Uint8Array]
+/** Every field in wire order, so repeated fields such as a gift list stay separate. */
+export function protoEntries(bytes: Uint8Array): FieldEntry[] {
   let offset = 0, count = 0
-  const result: Fields = new Map()
+  const result: FieldEntry[] = []
   const varint = (): bigint => {
     let value = 0n
     for (let shift = 0n; shift < 70n; shift += 7n) {
@@ -22,11 +24,11 @@ function fields(bytes: Uint8Array): Fields {
     if (!Number.isSafeInteger(tag) || tag > 0xffffffff) throw Error('invalid protobuf tag')
     const number = tag >>> 3, wire = tag & 7
     if (!number) throw Error('invalid protobuf tag')
-    if (wire === 0) result.set(number, varint())
+    if (wire === 0) result.push([number, varint()])
     else if (wire === 2) {
       const length = Number(varint())
       if (!Number.isSafeInteger(length) || length < 0 || offset + length > bytes.length) throw Error('invalid protobuf length')
-      result.set(number, bytes.subarray(offset, offset + length)); offset += length
+      result.push([number, bytes.subarray(offset, offset + length)]); offset += length
     } else if (wire === 1 || wire === 5) {
       offset += wire === 1 ? 8 : 4
       if (offset > bytes.length) throw Error('truncated protobuf field')
@@ -34,12 +36,13 @@ function fields(bytes: Uint8Array): Fields {
   }
   return result
 }
-const numeric = (value: unknown): number => {
+export const fields = (bytes: Uint8Array): Fields => new Map(protoEntries(bytes))
+export const numeric = (value: unknown): number => {
   const number = Number(value)
   return Number.isSafeInteger(number) && number > 0 ? number : 0
 }
-const string = (value: unknown): string => value instanceof Uint8Array ? Buffer.from(value).toString('utf8') : typeof value === 'string' ? value : ''
-const nested = (value: unknown): Fields => value instanceof Uint8Array ? fields(value) : new Map()
+export const string = (value: unknown): string => value instanceof Uint8Array ? Buffer.from(value).toString('utf8') : typeof value === 'string' ? value : ''
+export const nested = (value: unknown): Fields => value instanceof Uint8Array ? fields(value) : new Map()
 
 function decode(encoded: string) {
   if (encoded.length > 65_536 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw Error('invalid interaction packet')

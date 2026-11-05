@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { LiveStatus } from '@shared/types'
 import type { PlayerVariant, PlayerViewState, PlayerUiState } from '@shared/player'
 import { usePopoutState } from './usePopoutState'
+import { useOverlayState } from './useOverlayState'
 import { errorMessage } from './toasts'
 import { PlayerChrome } from './PlayerChrome'
 import { presentation } from './playerPresentation'
@@ -13,7 +14,9 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
   const [id] = useState(() => crypto.randomUUID()), [state, setState] = useState<PlayerViewState>()
   const [ui, setUi] = useState<PlayerUiState>(), [error, setError] = useState('')
   const revision = useRef(-1)
-  const popout = usePopoutState(), popped = variant !== 'popout' && popout?.open && popout.roomId === roomId
+  const popout = usePopoutState(), overlay = useOverlayState()
+  const inOverlay = variant !== 'overlay' && Boolean(overlay?.open && overlay.preferences.showVideo && overlay.roomId === roomId)
+  const popped = inOverlay || (variant !== 'popout' && variant !== 'overlay' && popout?.open && popout.roomId === roomId)
   const active = state?.surfaceId === id && state.roomId === roomId && !popped
   const current = useRef({ popped, active }); current.current = { popped, active }
   const accept = useCallback((next: PlayerViewState) => {
@@ -63,7 +66,8 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
   }, [id, roomId, variant, accept])
   useLayoutEffect(schedulePlayerLayout, [popped, active, state?.effect])
   return <div ref={slot} className={`player-surface variant-${variant}${active ? ' is-active' : ''}`} data-room-id={roomId}>
-    {popped ? <div className="player-placeholder">正在小窗播放 <button onClick={() => void window.api.popout.close()}>收回到这里</button></div> : !state?.surfaceId ? <div className="player-placeholder" role="status">{error || '画面未播放'} <button onClick={() => activate.current()}>播放</button></div> : <>
+    {inOverlay ? <div className="player-placeholder">正在置顶弹幕窗播放 <button onClick={() => void window.api.overlay.update({ showVideo: false })}>收回到这里</button></div>
+      : popped ? <div className="player-placeholder">正在小窗播放 <button onClick={() => void window.api.popout.close()}>收回到这里</button></div> : !state?.surfaceId ? <div className="player-placeholder" role="status">{error || '画面未播放'} <button onClick={() => activate.current()}>播放</button></div> : <>
       {state.effect === 'conceal' && <span className="player-concealed" role="status">已暂时隐藏画面，播放保持连接</span>}
       <PlayerChrome roomId={roomId} variant={variant} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined}/>
     </>}

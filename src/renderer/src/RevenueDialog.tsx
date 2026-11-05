@@ -1,7 +1,7 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { amountMatches, formatGold, yuan } from '@shared/money'
 import { isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel } from '@shared/superChatEligibility'
-import { AlarmClock } from '@icons'
+import { AlarmClock, ExternalLink } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RevenueFrame } from './RevenuePanel'
 import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
@@ -39,6 +39,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [refreshNotice, setRefreshNotice] = useState<string>()
+  const [guardNotice, setGuardNotice] = useState<string>()
   const [quote, setQuote] = useState<RevenueQuote>()
   const [receipt, setReceipt] = useState<RevenueReceipt>()
   const [now, setNow] = useState(Date.now())
@@ -127,8 +128,15 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     const byId = new Map(catalog.gifts.map((item) => [item.id, item]))
     return tab.giftIds.flatMap((id) => byId.get(id) ?? [])
   })()
+  const openGuardPage = (roomId: number) => {
+    setError(undefined)
+    window.api.appWindow.openRoomPage(roomId)
+      .then(() => { if (alive.current) { setSelection(''); setGuardNotice('已在浏览器打开这个直播间，可在那里的礼物栏开通大航海。') } })
+      .catch((err) => { if (alive.current) { setGuardNotice(undefined); setError(`无法打开浏览器：${message(err)}`) } })
+  }
   const selectPage = (nextSource: RevenueSource, nextPage = page) => {
     if (busy) return
+    setGuardNotice(undefined)
     if (nextSource !== source) {
       setSource(nextSource)
       sourceRef.current = nextSource
@@ -257,7 +265,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
           <>
             <dl className="revenue-summary">
               <dt>付款账号 UID</dt><dd>{quote.uid}</dd>
-              <dt>收件主播</dt><dd>{quote.room.anchorName || '主播'}（UID {quote.room.anchorUid}）</dd>
+              <dt>收件主播</dt><dd><b className="revenue-payee">{quote.room.anchorName || '主播'}</b>（UID {quote.room.anchorUid}）</dd>
               <dt>直播间</dt><dd>{quote.room.roomId}</dd>
               <dt>赠送内容</dt><dd>{quote.description} ×{quote.quantity}</dd>
               <dt>单价</dt><dd>{quote.source === 'bag' ? '使用背包礼物' : formatGold(quote.unitGold)}</dd>
@@ -321,19 +329,28 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                       <button type="button" disabled={busy || refreshing} aria-label="刷新余额" onClick={refresh}>{refreshing ? '刷新中…' : '刷新'}</button>
                     </div>
                     <div className="gift-grid" role="group" aria-label={source === 'bag' ? '包裹' : goldTabs.find((tab) => tab.id === page)?.name ?? '礼物'}>
-                      {visibleGifts.map((item) => <button type="button"
-                        className={`gift-card ${item.guardDescription ? 'gift-guard' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
-                        key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={selection === `${item.id}:${item.bagId ?? 0}`}
-                        disabled={busy || !!item.disabledReason} title={item.disabledReason ?? item.warning ?? item.name}
-                        onClick={() => { setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1') }}>
-                        {item.corner && <span className="gift-corner">{item.corner}</span>}
-                        {item.image ? <img src={item.image} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
-                        <span className="gift-name">{item.name}</span>
-                        <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
-                        {(item.disabledReason ?? item.warning) && <small className="gift-reason">{item.disabledReason ?? item.warning}</small>}
-                      </button>)}
+                      {visibleGifts.map((item) => {
+                        // 大航海 is never paid here: the card stays grey and clicking it hands over to the official page.
+                        const guard = !!item.guardDescription
+                        return <button type="button"
+                          className={`gift-card ${guard ? 'gift-guard' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
+                          key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={guard ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
+                          disabled={busy || (!guard && !!item.disabledReason)} title={guard ? `${item.guardDescription}。点击到 B 站开通` : item.disabledReason ?? item.warning ?? item.name}
+                          onClick={() => {
+                            if (guard) { openGuardPage(catalog.room.roomId); return }
+                            setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1')
+                          }}>
+                          {item.corner && <span className="gift-corner">{item.corner}</span>}
+                          {item.image ? <img src={item.image} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
+                          <span className="gift-name">{item.name}</span>
+                          <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
+                          {guard ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>去 B 站开通</small>
+                            : (item.disabledReason ?? item.warning) && <small className="gift-reason">{item.disabledReason ?? item.warning}</small>}
+                        </button>
+                      })}
                     </div>
                     {!visibleGifts.length && <p className="hint">{source === 'bag' ? '包裹里暂无可赠送的礼物。' : '这一页暂无礼物。'}</p>}
+                    {guardNotice && <p className="hint guard-notice" role="status">{guardNotice}</p>}
                     {gift && <div className="gift-detail">
                       {gift.image && <img src={gift.image} alt="" />}
                       <span>{gift.name}{gift.expiresAt ? ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` : ''}</span>

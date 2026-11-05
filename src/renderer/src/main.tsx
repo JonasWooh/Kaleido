@@ -25,16 +25,28 @@ if (main) {
 async function mount(): Promise<void> {
   try { await import('./mount').then(module => module.mount()) }
   catch (error) {
-    console.error('[startup] 界面加载失败', error)
+    const recovery = error instanceof Error && error.name === 'PreferenceRecoveryError' ? error as Error & { retriable: boolean; discard: () => void } : undefined
+    // A failed import recovery is an expected state with its own page, not a loading bug.
+    if (recovery) console.warn('[startup] 设置导入恢复未完成', recovery.message)
+    else console.error('[startup] 界面加载失败', error)
     const root = document.getElementById('root')!
     root.replaceChildren()
     const message = document.createElement('div')
     message.className = 'startup-error'
-    message.textContent = '界面加载失败'
-    const retry = document.createElement('button')
-    retry.textContent = '重新加载'
-    retry.addEventListener('click', () => location.reload())
-    message.append(retry)
+    const text = document.createElement('p')
+    text.textContent = recovery ? recovery.message : '界面加载失败'
+    const actions = document.createElement('div')
+    const action = (label: string, run: () => void): void => {
+      const button = document.createElement('button')
+      button.textContent = label
+      button.addEventListener('click', () => { run(); location.reload() })
+      actions.append(button)
+    }
+    // A damaged record cannot be retried; an interrupted import must never keep the whole app from opening.
+    if (!recovery) action('重新加载', () => {})
+    else if (recovery.retriable) action('重试恢复', () => {})
+    if (recovery) action('放弃恢复并进入', recovery.discard)
+    message.append(text, actions)
     root.append(message)
   }
 }

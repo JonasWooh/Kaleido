@@ -1,5 +1,5 @@
 import { createLayeredWindow, type UiWindow } from './layered-window'
-import { BrowserWindow, type Rectangle } from 'electron'
+import type { Rectangle } from 'electron'
 import { OVERLAY_MIN_SIZE } from '../shared/overlay'
 import { POPOUT_MIN_SIZE } from '../shared/player'
 
@@ -41,10 +41,11 @@ export function createPopoutWindow(bounds: Rectangle, options: { preload: string
 
 /**
  * Transparent, frameless, always on top and kept out of the taskbar; it never steals focus when it appears.
- * `load` puts the renderer's `#overlay` page in it. `offscreen` is for tests only.
+ * `load` puts the renderer's `#overlay` page in it. `offscreen` is for tests only. Layered like the other windows, so
+ * the room's picture can sit under the messages: a child of a BrowserWindow's own view would cover its page instead.
  */
-export function createOverlayWindow(bounds: Rectangle, options: { preload: string; load: (win: BrowserWindow) => void; offscreen?: boolean }): BrowserWindow {
-  const win = new BrowserWindow({
+export function createOverlayWindow(bounds: Rectangle, options: { preload: string; load: (win: UiWindow) => void; offscreen?: boolean }): UiWindow {
+  const win = createLayeredWindow({
     ...bounds,
     minWidth: OVERLAY_MIN_SIZE.width,
     minHeight: OVERLAY_MIN_SIZE.height,
@@ -77,7 +78,7 @@ export function createOverlayWindow(bounds: Rectangle, options: { preload: strin
   win.setAlwaysOnTop(true, 'screen-saver')
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
-  if (!options.offscreen) win.once('ready-to-show', () => win.showInactive())
+  if (!options.offscreen) win.webContents.once('did-finish-load', () => win.showInactive())
   options.load(win)
   return win
 }

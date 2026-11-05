@@ -1,0 +1,90 @@
+// Native picker selection is simulated; React, preload, file IO and settings persistence are real.
+const { readFile, writeFile, mkdir } = require('node:fs/promises')
+const { join, resolve } = require('node:path')
+const assert = require('node:assert/strict')
+module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath, chooseFile, holdBackup, settingsStore }) => {
+  const incomingPath = join(dir, 'incoming-settings.json')
+  const open = async () => { await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")'); await ui.click('[data-settings-tab=transfer]'); await ui.wait('document.querySelector(".settings-transfer")') }
+  const pick = () => ui.button('.settings-transfer', '选择设置文件…')
+  await ui.evaluate(`localStorage.setItem('SESSDATA','private-ui-credential');localStorage.setItem('autoSendDraft.v1:unrelated','private-ui-draft');void 0`)
+  await open()
+  const columns = await ui.evaluate('document.querySelectorAll(".room-column").length')
+  await ui.button('.settings-transfer', '导出到文件…')
+  await ui.wait('!document.querySelector("[data-settings-tab=transfer]").disabled')
+  const exported = JSON.parse(await readFile(preferenceExportPath, 'utf8'))
+  assert.equal(exported.format, 'lapchat-nexus-preferences')
+  assert.equal(exported.version, 1)
+  assert.equal(Object.keys(exported.groups).length, 6)
+  assert.ok(!JSON.stringify(exported).includes('private-ui-'))
+
+  chooseFile(null)
+  await pick(); await ui.wait('!document.querySelector("[data-settings-tab=transfer]").disabled')
+  assert.equal(await ui.evaluate('!!document.querySelector(".transfer-preview")'), false, 'cancelled picker changes no preferences')
+  await writeFile(incomingPath, JSON.stringify({ ...exported, version: 99 }))
+  chooseFile(incomingPath)
+  await pick(); await ui.wait('document.querySelector(".settings-transfer .error")?.textContent.includes("版本")')
+  assert.equal(await ui.evaluate('!!document.querySelector(".transfer-preview")'), false)
+
+  const file = { ...exported, groups: { display: { theme: 'light', preferences: { chatFontSize: 16, chatCompact: true } },
+    favorites: [{ roomId: 987654, name: '搬运收藏' }], layouts: [{ id: 'import-layout', name: '搬运布局', rooms: [{ roomId: 987654, label: '搬运收藏' }], widths: { '987654': 400 }, players: [987654], updatedAt: Date.now() }] } }
+  await writeFile(incomingPath, JSON.stringify(file))
+  await pick(); await ui.wait('document.querySelector(".transfer-preview") && !document.querySelector("[data-settings-tab=transfer]").disabled')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".transfer-preview input[type=checkbox]:checked").length'), 3)
+  const beforeTheme = await ui.evaluate('localStorage.getItem("themePreference")')
+  assert.notEqual(beforeTheme, 'light', 'preview has not applied the imported theme')
+  await ui.evaluate(`(()=>{const labels=[...document.querySelectorAll('.transfer-mode label')];labels.find(v=>v.textContent.includes('替换')).querySelector('input').click()})()`)
+  // An existing rule may merge after an import; layout import must refresh the mounted menu, not switch rooms.
+  const screenshotDir = resolve('test-results/ui'); await mkdir(screenshotDir, { recursive: true })
+  await writeFile(join(screenshotDir, 'settings-transfer.png'), (await win.webContents.capturePage()).toPNG())
+  const finishBackup = holdBackup()
+  await ui.button('.transfer-preview', '应用导入并关闭设置')
+  await ui.wait('document.querySelector(".settings-layout").getAttribute("aria-busy")==="true"')
+  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:true,bubbles:true}));void 0')
+  assert.equal(await ui.evaluate('document.querySelector(".settings-layout").getAttribute("aria-busy")'), 'true', 'shortcut cannot reopen the dialog during an import')
+  assert.equal(await ui.evaluate('document.querySelector("[data-settings-tab=appearance]").disabled'), true)
+  finishBackup()
+  await ui.wait('!document.querySelector(".settings-modal") && document.documentElement.dataset.theme==="light"')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).chatFontSize'), 16)
+  assert.equal(await ui.evaluate('document.querySelectorAll(".room-column").length'), columns)
+  assert.equal(await ui.evaluate('localStorage.getItem("SESSDATA")'), 'private-ui-credential')
+  assert.equal(await ui.evaluate('localStorage.getItem("autoSendDraft.v1:unrelated")'), 'private-ui-draft')
+  assert.equal(await ui.evaluate('localStorage.getItem("settingsTransfer.pending.v1")'), null)
+  const backup = JSON.parse(await readFile(preferenceBackupPath, 'utf8'))
+  assert.equal(backup.groups.display.theme, beforeTheme)
+  assert.ok(!JSON.stringify(backup).includes('private-ui-'))
+  // The always-mounted layout hook must see the committed import rather than overwrite it with its old state.
+  await ui.evaluate('new Promise(resolve=>setTimeout(resolve,100))')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1")).some(v=>v.id==="import-layout")'), true)
+  await ui.click('.follow-trigger'); await ui.wait('document.querySelector(".following-card")?.textContent.includes("搬运收藏")')
+  await ui.click('.community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
+
+  // Restore a prior backup through the same preview flow. Only the checked groups should change.
+  await open(); await ui.button('.settings-transfer', '读取导入前备份')
+  await ui.wait('document.querySelector(".transfer-preview") && !document.querySelector("[data-settings-tab=transfer]").disabled')
+  await ui.evaluate(`document.querySelectorAll('.transfer-preview input[type=checkbox]').forEach(el=>{if(el.getAttribute('aria-label')!=='导入外观与弹幕显示'&&el.checked)el.click()})`)
+  await ui.button('.transfer-preview', '应用导入并关闭设置')
+  await ui.wait('!document.querySelector(".settings-modal") && document.documentElement.dataset.theme==="dark"')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))[0].roomId'), 987654)
+  assert.equal(await ui.evaluate('document.querySelectorAll(".room-column").length'), columns)
+
+  // Interrupt a persisted import and reload: recovery runs before normal hooks can write old state back.
+  const oldInterval = settingsStore.get().saveIntervalSeconds
+  const journal = { version: 1, before: { themePreference: 'dark' }, settings: { saveIntervalSeconds: oldInterval } }
+  await settingsStore.update({ saveIntervalSeconds: 100 })
+  await ui.evaluate(`localStorage.setItem('settingsTransfer.pending.v1',${JSON.stringify(JSON.stringify(journal))});localStorage.setItem('themePreference','light');void 0`)
+  await win.webContents.reload()
+  await ui.wait('document.querySelector(".account-name") && document.documentElement.dataset.theme==="dark" && !localStorage.getItem("settingsTransfer.pending.v1")')
+  assert.equal(settingsStore.get().saveIntervalSeconds, oldInterval)
+  assert.equal(await ui.evaluate('localStorage.getItem("SESSDATA")'), 'private-ui-credential')
+
+  // A damaged recovery record must not lock the user out: the app stays unmounted until they choose to continue.
+  await ui.evaluate(`localStorage.setItem('settingsTransfer.pending.v1','not json');void 0`)
+  await win.webContents.reload()
+  await ui.wait('document.querySelector(".startup-error")?.textContent.includes("损坏")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".startup-error button").length'), 1, 'retrying cannot fix a damaged record')
+  assert.equal(await ui.evaluate('!!document.querySelector(".account-name")'), false)
+  await ui.click('.startup-error button')
+  await ui.wait('document.querySelector(".account-name") && !localStorage.getItem("settingsTransfer.pending.v1")')
+  assert.equal(await ui.evaluate('!!document.querySelector(".startup-error")'), false)
+  console.log('PASS: preferences export/preview/cancel/validation, apply, backup restore, live list refresh, interrupted-import recovery and giving up on a damaged record.')
+}

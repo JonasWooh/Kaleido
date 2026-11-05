@@ -1,4 +1,4 @@
-import type { CommunityUser, FollowingList, MedalPage } from '@shared/community'
+import type { CommunityUser, FollowingList, MedalPage, RankEntry, RankKind, RoomRank } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import { biliData } from './http'
 import { signWbi } from './wbi'
@@ -63,6 +63,28 @@ export function parseCommunityUser(raw: unknown, uid: number): CommunityUser {
   return { uid, name: text(data.uname) || `用户 ${uid}`, face: image(data.face), description: text(data.desc, 1000), mystery: false,
     followers: count(data.follow_num), following: count(data.attention_num), wealthLevel: count(obj(data.wealth_info).level),
     guardLevel: count(data.privilege_type), medal: name ? { name, level: count(medal.level ?? medal.medal_level) ?? 0 } : undefined }
+}
+
+const RANK_QUERY: Record<RankKind, { type: string; switch: string }> = {
+  online: { type: 'online_rank', switch: 'contribution_rank' },
+  today: { type: 'daily_rank', switch: 'today_rank' },
+}
+const RANK_PAGE_SIZE = 100
+
+export function parseRank(raw: unknown, kind: RankKind, now = Date.now()): RoomRank {
+  const data = obj(raw)
+  const items = Array.isArray(data.item) ? data.item : []
+  const entries = items.slice(0, RANK_PAGE_SIZE).flatMap((value: unknown): RankEntry[] => {
+    const item = obj(value), info = obj(item.uinfo), base = obj(info.base)
+    const hidden = Boolean(item.is_mystery || base.is_mystery || obj(info.anon).masked)
+    const score = count(item.score), name = text(base.name) || text(item.name)
+    if (score === undefined || !name) return []
+    return [{ uid: hidden ? 0 : id(item.uid), name, face: image(item.face ?? base.face), rank: count(item.rank) ?? 0, score,
+      ...(count(item.guard_level) ? { guardLevel: count(item.guard_level) } : {}) }]
+  })
+  const own = obj(data.own_info), ownRank = Number(own.rank), ownScore = count(own.score)
+  return { kind, count: count(data.count) ?? entries.length, entries, fetchedAt: now,
+    ...(ownRank > 0 && ownScore !== undefined ? { own: { rank: ownRank, score: ownScore, name: text(obj(obj(own.uinfo).base).name) || text(own.name) } } : {}) }
 }
 
 export interface CommunityGateway {
@@ -150,6 +172,18 @@ export class CommunityService {
       const data = await this.deps.gateway.get('/xlive/app-ucenter/v2/card/user', { uid, ruid: room.anchorUid, ignore_card_switch: 'true' })
       session.check(); this.room(roomId)
       return parseCommunityUser(data, uid)
+    })
+  }
+  /** Read only when the panel is open; the score lives on Bilibili's side, so it survives restarts here. */
+  async rank(roomId: number, kind: RankKind, refresh = false): Promise<RoomRank> {
+    const query = RANK_QUERY[kind]
+    if (!query) throw new Error('无效的榜单类型')
+    const session = await this.session(false), room = this.room(roomId)
+    return this.cached(`rank:${session.uid}:${roomId}:${kind}`, 30_000, refresh, async () => {
+      const raw = await this.deps.gateway.get('/xlive/general-interface/v1/rank/queryContributionRank',
+        { ruid: room.anchorUid, room_id: roomId, page: 1, page_size: RANK_PAGE_SIZE, type: query.type, switch: query.switch, platform: 'web' })
+      session.check(); this.room(roomId)
+      return parseRank(raw, kind, this.now())
     })
   }
   async medals(roomId: number, page = 1, refresh = false): Promise<MedalPage> {

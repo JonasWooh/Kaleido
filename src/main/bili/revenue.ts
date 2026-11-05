@@ -19,6 +19,7 @@ export class RevenueService {
   private busy = false
   private busyRoom?: number
   private reads = new Map<string, Promise<RevenueCatalog>>()
+  isAnyPaying(): boolean { return this.busy }
   isPaying(roomId: number): boolean { return this.busyRoom === roomId }
   private generation = 0
   private spentGold = 0

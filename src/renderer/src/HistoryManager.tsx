@@ -1,6 +1,7 @@
 import type { ArchivedRoom } from '@shared/types'
 import { Database, LoaderCircle, RefreshCw, Trash2 } from '@icons'
 import { useEffect, useRef, useState } from 'react'
+import { errorMessage } from './toasts'
 const bytes=(n:number)=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`
 export function HistoryManager() {
   const [rooms,setRooms]=useState<ArchivedRoom[]>(),[error,setError]=useState(''),[revision,setRevision]=useState(0)
@@ -11,7 +12,7 @@ export function HistoryManager() {
   useEffect(()=>{
     const current=++generation.current;setLoading(true);setError('')
     window.api.history.rooms().then(value=>{if(current===generation.current)setRooms(value)})
-      .catch(e=>{if(current===generation.current)setError(String(e))}).finally(()=>{if(current===generation.current)setLoading(false)})
+      .catch(e=>{if(current===generation.current)setError(errorMessage(e))}).finally(()=>{if(current===generation.current)setLoading(false)})
     return()=>{generation.current++}
   },[revision])
   const clear=async(roomId:number)=>{
@@ -22,7 +23,7 @@ export function HistoryManager() {
     try{
       await window.api.history.clear(roomId)
       if(current===generation.current){setConfirm(undefined);refresh()}
-    }catch(e){if(current===generation.current)setError(String(e))}
+    }catch(e){if(current===generation.current)setError(errorMessage(e))}
     finally{lock.current=false;setDeleting(undefined)}
   }
   const visible=rooms?.filter(r=>`${r.name} ${r.roomId}`.toLowerCase().includes(query.toLowerCase()))??[]

@@ -2,9 +2,11 @@ import { type CSSProperties, useId, useRef, useState } from 'react'
 import type { PlayerUiState, PlayerVariant, PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import { Ellipsis, FastForward, Headphones, Maximize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { LotteryBadges } from './LotteryBadges'
 import { PlayerVolume } from './PlayerVolume'
 import { errorMessage, toast } from './toasts'
-const HEIGHT_KEY = 'player.height.v1', DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
+import { STORAGE_KEYS } from '../../shared/storageKeys'
+const HEIGHT_KEY = STORAGE_KEYS.playerHeight, DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
 const LATENCY = { low: { label: '低延迟' }, normal: { label: '标准' }, stable: { label: '稳定' } }
 type LatencyMode = PlayerUiState['latency']
 function readHeight(): number {
@@ -58,7 +60,7 @@ export function PlayerChrome({ state, variant, liveStatus, roomId }: { state?: P
     style={{ '--player-h': `${height}px` } as CSSProperties}>
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
     <div className="live-player-stage" ref={stage}>
-      <div className="player-hit-area" onDoubleClick={fullscreen}/>
+      <div className="player-hit-area" onDoubleClick={variant === 'overlay' ? undefined : fullscreen}/>
       {overlay && <div className="live-player-overlay" role="status">
         <span>{overlay}</span>
         {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
@@ -68,6 +70,7 @@ export function PlayerChrome({ state, variant, liveStatus, roomId }: { state?: P
       </div>}
       {liveStatus === 2 && phase === 'playing' && !starting && <span className="live-player-tag">轮播</span>}
       {starting && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
+      <LotteryBadges roomId={roomId} placement="picture"/>
     <div className="live-player-bar">
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className="icon-btn" aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
@@ -87,10 +90,10 @@ export function PlayerChrome({ state, variant, liveStatus, roomId }: { state?: P
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>
-      {variant !== 'popout' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
+      {variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
         disabled={!live} onClick={openPopout}><PictureInPicture2 size={15}/></button>}
-      <button type="button" className="icon-btn" aria-label="全屏" title="全屏（双击画面也可以）" disabled={!showVideo}
-        onClick={fullscreen}><Maximize size={15}/></button>
+      {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="全屏" title="全屏（双击画面也可以）" disabled={!showVideo}
+        onClick={fullscreen}><Maximize size={15}/></button>}
       <button type="button" ref={moreButton} className="icon-btn" aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
         if (e.newState === 'open' && moreButton.current) { const r = moreButton.current.getBoundingClientRect(); setMorePosition({ left: Math.max(8, Math.min(innerWidth - 176, r.right - 168)), top: Math.max(8, r.top - 58) }) }

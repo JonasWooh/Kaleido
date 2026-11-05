@@ -2,6 +2,7 @@ import { X } from '@icons'
 import { type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ModalHandle } from './Modal'
+import { anchoredPosition, type PanelPosition as Position, type SavedPosition } from './panelPosition'
 
 /** Matches the exit transition in styles.css. */
 const EXIT_MS = 160
@@ -12,16 +13,23 @@ const MIN_VISIBLE = 120
 const CASCADE = 28
 let openPanels = 0
 
-interface Position { x: number; y: number }
+/** Open panels, topmost last, so Esc pressed with focus elsewhere still closes the right one first. */
+const panelStack: { host: HTMLElement; close: () => void }[] = []
+export function closeTopPanel(): boolean {
+  const top = panelStack.at(-1)
+  if (!top) return false
+  top.close()
+  return true
+}
 
-function readPosition(key: string): Position | undefined {
+function readPosition(key: string): SavedPosition | undefined {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Position> | null
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<SavedPosition> | null
     return value && Number.isFinite(value.x) && Number.isFinite(value.y) ? { x: value.x!, y: value.y! } : undefined
   } catch { return undefined }
 }
 
-function savePosition(key: string, position: Position): void {
+function savePosition(key: string, position: SavedPosition): void {
   try { localStorage.setItem(key, JSON.stringify(position)) } catch { /* Position memory is a convenience only. */ }
 }
 
@@ -29,7 +37,7 @@ function savePosition(key: string, position: Position): void {
  * A non-modal window inside the app: the page behind stays usable, the title bar drags it, and it closes from its
  * close button (or Esc while focus is inside). It shares `ModalHandle` so content can close it the same way as a Modal.
  */
-export function FloatingPanel({ ref, className, title, subtitle, titleId, storageKey, canClose = () => true, onClose, children }: {
+export function FloatingPanel({ ref, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, onClose, children }: {
   ref?: Ref<ModalHandle>
   /** Classes of the scrolling body (for example `revenue-modal`). */
   className: string
@@ -38,6 +46,8 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
   titleId: string
   /** Remembers where the user last dropped this kind of panel. */
   storageKey: string
+  /** The button that opened it; used until the user has dropped this panel somewhere. Without it the panel centers. */
+  anchor?: DOMRect
   /** For example `false` while a payment is in flight. */
   canClose?: () => boolean
   onClose: () => void
@@ -47,10 +57,11 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
   const [host] = useState(() => document.createElement('div'))
   const panel = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<Position>()
+  const [origin, setOrigin] = useState<string>()
   const positionRef = useRef<Position | undefined>(undefined)
   const [closing, setClosing] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const drag = useRef<{ dx: number; dy: number } | undefined>(undefined)
+  const drag = useRef<{ dx: number; dy: number; moved: boolean } | undefined>(undefined)
   const closingRef = useRef(false)
   const mounted = useRef(true)
   const opener = useRef<Element | null>(null)
@@ -59,10 +70,10 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
 
   const clamp = useCallback((value: Position): Position => {
     const width = panel.current?.offsetWidth ?? 0
-    return {
-      x: Math.round(Math.min(Math.max(MARGIN, value.x), Math.max(MARGIN, innerWidth - width - MARGIN))),
-      y: Math.round(Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, innerHeight - MIN_VISIBLE))),
-    }
+    const x = Math.round(Math.min(Math.max(MARGIN, value.x), Math.max(MARGIN, innerWidth - width - MARGIN)))
+    return 'y' in value
+      ? { x, y: Math.round(Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, innerHeight - MIN_VISIBLE))) }
+      : { x, bottom: Math.round(Math.min(Math.max(MARGIN, value.bottom), Math.max(MARGIN, innerHeight - MIN_VISIBLE))) }
   }, [])
   const place = useCallback((value: Position) => {
     positionRef.current = value
@@ -77,10 +88,15 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
     const width = panel.current?.offsetWidth ?? 0
     const step = CASCADE * openPanels++
     const saved = readPosition(storageKey)
-    place(clamp(saved
-      ? { x: saved.x + step, y: saved.y + step }
-      : { x: (innerWidth - width) / 2 + step, y: Math.max(MARGIN, innerHeight * 0.1) + step }))
+    if (saved) place(clamp({ x: saved.x + step, y: saved.y + step }))
+    else if (anchor) {
+      const next = clamp(anchoredPosition(anchor, width, innerHeight))
+      place(next)
+      // The entrance animation grows out of the button.
+      setOrigin(`${Math.round((anchor.left + anchor.right) / 2 - next.x)}px ${'y' in next ? '0' : '100%'}`)
+    } else place(clamp({ x: (innerWidth - width) / 2 + step, y: Math.max(MARGIN, innerHeight * 0.1) + step }))
     return () => { mounted.current = false; openPanels--; host.remove() }
+    // `anchor` only decides the first placement of this instance, so it is not a dependency.
   }, [host, storageKey, clamp, place])
 
   useEffect(() => {
@@ -103,31 +119,46 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
   }, [])
   useImperativeHandle(ref, () => ({ close }), [close])
 
-  const raise = (): void => { if (host.nextSibling) document.body.appendChild(host) }
-  const requestClose = (): void => { if (latest.current.canClose()) close() }
+  const requestClose = useCallback((): void => { if (latest.current.canClose()) close() }, [close])
+  useEffect(() => {
+    const entry = { host, close: requestClose }
+    panelStack.push(entry)
+    return () => { panelStack.splice(panelStack.indexOf(entry), 1) }
+  }, [host, requestClose])
+  const raise = (): void => {
+    if (host.nextSibling) document.body.appendChild(host)
+    const at = panelStack.findIndex(entry => entry.host === host)
+    if (at >= 0 && at < panelStack.length - 1) panelStack.push(...panelStack.splice(at, 1))
+  }
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>): void => {
     if (event.button !== 0 || (event.target as Element).closest('button') || !panel.current) return
     const rect = panel.current.getBoundingClientRect()
-    drag.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top }
+    drag.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, moved: false }
     event.currentTarget.setPointerCapture(event.pointerId)
     setDragging(true)
   }
   const moveDrag = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (drag.current) place(clamp({ x: event.clientX - drag.current.dx, y: event.clientY - drag.current.dy }))
+    if (!drag.current) return
+    drag.current.moved = true
+    place(clamp({ x: event.clientX - drag.current.dx, y: event.clientY - drag.current.dy }))
   }
   const endDrag = (): void => {
     if (!drag.current) return
+    const { moved } = drag.current
     drag.current = undefined
     setDragging(false)
-    if (positionRef.current) savePosition(storageKey, positionRef.current)
+    // A click on the title bar is not a choice of position: the panel keeps following its button.
+    if (moved && positionRef.current && 'y' in positionRef.current) savePosition(storageKey, positionRef.current)
   }
 
+  const vertical = position && 'bottom' in position
+    ? { top: 'auto', bottom: position.bottom, maxHeight: `calc(100vh - ${position.bottom + MARGIN}px)` }
+    : { top: position?.y ?? 0, maxHeight: `calc(100vh - ${(position?.y ?? 0) + MARGIN}px)` }
   return createPortal(
     <div ref={panel} role="dialog" aria-modal="false" aria-labelledby={titleId}
       className={`floating-panel${closing ? ' closing' : ''}${dragging ? ' dragging' : ''}`}
-      style={{ left: position?.x ?? 0, top: position?.y ?? 0, visibility: position ? undefined : 'hidden',
-        maxHeight: `calc(100vh - ${(position?.y ?? 0) + MARGIN}px)` }}
+      style={{ left: position?.x ?? 0, visibility: position ? undefined : 'hidden', transformOrigin: origin, ...vertical }}
       onPointerDownCapture={raise} onFocusCapture={raise}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); requestClose() } }}>
       <header className="floating-head" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>

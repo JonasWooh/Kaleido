@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type Theme = 'light' | 'dark'
 
-const STORAGE_KEY = 'themePreference'
+const STORAGE_KEY = STORAGE_KEYS.theme
 const ORDER: ThemePreference[] = ['system', 'dark', 'light']
 
 function readPreference(): ThemePreference {
@@ -69,17 +70,15 @@ export function useTheme() {
     }
   }, [theme])
 
-  const cycle = useCallback(() => {
-    setPreference((current) => {
-      const next = ORDER[(ORDER.indexOf(current) + 1) % ORDER.length]
-      try {
-        localStorage.setItem(STORAGE_KEY, next)
-      } catch {
-        // Theme persistence is a convenience only.
-      }
-      return next
-    })
+  const choose = useCallback((next: ThemePreference) => {
+    setPreference(next)
+    try {
+      localStorage.setItem(STORAGE_KEY, next)
+    } catch {
+      // Theme persistence is a convenience only.
+    }
   }, [])
+  const cycle = useCallback(() => choose(ORDER[(ORDER.indexOf(readPreference()) + 1) % ORDER.length]), [choose])
 
-  return { theme, preference, cycle }
+  return { theme, preference, cycle, choose }
 }

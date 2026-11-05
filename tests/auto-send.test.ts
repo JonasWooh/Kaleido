@@ -145,6 +145,53 @@ test('failed or filtered sends pause without retry; a filtered accepted chunk is
   expect(f.service.state(456)).toMatchObject({ phase: 'completed', sentCount: 3 })
 })
 
+test('with skipBlocked a filtered sentence is passed over; other failures and repeat tasks still pause', async () => {
+  const split = fixture(); split.length(4)
+  const long = '一二三。四五六。七八九。'
+  split.sending(async text => text.startsWith('四') ? { warning: '弹幕可能含屏蔽词' } : {})
+  await split.service.start(request({ mode: 'split', text: long, skipBlocked: true })); await split.advance(30000)
+  expect(split.sends).toEqual(['一二三。', '四五六。', '七八九。'])
+  expect(split.service.state(456)).toMatchObject({ phase: 'completed', sentCount: 3, blockedCount: 1, blocked: ['四五六。'] })
+
+  // Off by default: the same response still stops the task for a look.
+  const off = fixture(); off.length(4)
+  off.sending(async text => text.startsWith('四') ? { warning: '弹幕可能含屏蔽词' } : {})
+  await off.service.start(request({ mode: 'split', text: long })); await off.advance(30000)
+  expect(off.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 2 })
+  expect(off.service.state(456)?.blockedCount).toBeUndefined()
+
+  // A rejected request is not "filtered": nothing says skipping it is right.
+  const rejected = fixture(); rejected.length(4)
+  rejected.sending(async () => { throw Error('账号被禁言') })
+  await rejected.service.start(request({ mode: 'split', text: long, skipBlocked: true })); await rejected.advance(30000)
+  expect(rejected.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, retryCurrent: true })
+
+  // Repeating one blocked sentence forever would only ever send that sentence, so the option does not apply.
+  expect(normalizeAutoSendRequest(request({ skipBlocked: true })).skipBlocked).toBeUndefined()
+  expect(normalizeAutoSendRequest(request({ mode: 'split', text: long, skipBlocked: true })).skipBlocked).toBe(true)
+})
+
+test('five blocked sentences in a row pause the task; one that gets through resets the count', async () => {
+  const f = fixture(); f.length(2)
+  const text = '甲。乙。丙。丁。戊。己。庚。'
+  const passed = new Set(['丙。'])
+  f.sending(async sentence => passed.has(sentence) ? {} : { warning: '弹幕可能含屏蔽词' })
+  await f.service.start(request({ mode: 'split', text, skipBlocked: true }))
+  // 甲乙 blocked, 丙 passes, 丁戊己庚 blocked: never five in a row.
+  await f.advance(60000)
+  expect(f.service.state(456)).toMatchObject({ phase: 'completed', blockedCount: 6, sentCount: 7 })
+
+  const stuck = fixture(); stuck.length(2)
+  stuck.sending(async () => ({ warning: '弹幕可能含屏蔽词' }))
+  await stuck.service.start(request({ mode: 'split', text, skipBlocked: true })); await stuck.advance(60000)
+  expect(stuck.service.state(456)).toMatchObject({ phase: 'paused', blockedCount: 5, sentCount: 5, retryCurrent: false })
+  expect(stuck.service.state(456)?.error).toContain('连续 5 句')
+  expect(stuck.timers.size).toBe(0)
+  // Continuing is the user's call, and starts counting again.
+  await stuck.service.control(456, 'resume'); await stuck.advance(60000)
+  expect(stuck.service.state(456)).toMatchObject({ phase: 'completed', sentCount: 7, blockedCount: 7 })
+})
+
 test('stopping while signing cancels before POST; a POST already in flight is counted without scheduling another', async () => {
   const f = fixture()
   let release!: () => void

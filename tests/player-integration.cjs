@@ -9,7 +9,8 @@ module.exports = async ({ built, dir, url, desktop }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
-  const { PopoutService } = load('popout'), { createPopoutWindow } = load('overlay-window')
+  const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
+  const { OverlayService } = load('overlay')
   const room = { roomId: 201, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: 1, historyBefore: 1 }
   const rooms = new Map([201, 202, 203, 204, 205, 206].map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
   let joins = 0
@@ -21,7 +22,7 @@ module.exports = async ({ built, dir, url, desktop }) => {
     connections++; active++; response.once('close', () => active--)
     response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
   })
-  let win, views, popout, serve, port, connections = 0, active = 0
+  let win, views, popout, overlay, overlayWindow, serve, port, connections = 0, active = 0
   const playback = new PlaybackCoordinator(leases => { const owners = leases.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
   const proxy = new StreamProxy({ userAgent: 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
@@ -40,7 +41,10 @@ module.exports = async ({ built, dir, url, desktop }) => {
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
-    'overlay:state': () => ({ open: false }), 'sc-reservation:list': () => [], 'auto-send:state': () => null,
+    'overlay:state': () => overlay ? overlay.state() : ({ open: false }), 'sc-reservation:list': () => [], 'auto-send:state': () => null,
+    'overlay:update': (_event, patch) => overlay.update(patch), 'overlay:lock': (_event, locked) => overlay.setLocked(locked),
+    'overlay:close': () => overlay.close(), 'overlay:open': (_event, id) => overlay.open(id, rooms.get(id).anchorName, 1),
+    'lottery:state': (_event, id) => ({ roomId: id, lotteries: [], icon: true, popup: false }), 'auto-send:list': () => [],
     'room:join': (_event, input) => {
       const id = Number(/(?:^|\/)(\d+)\/?$/.exec(input)?.[1])
       if (!rooms.has(id)) throw Error('请输入有效的直播间号或链接')
@@ -76,6 +80,11 @@ module.exports = async ({ built, dir, url, desktop }) => {
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
       createWindow: bounds => createPopoutWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
       publish: state => broadcast('popout:changed', state) })
+    overlay = new OverlayService({ file: join(dir, 'player-overlay.json'),
+      displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
+      shortcuts: { register: () => true, unregister: () => {} },
+      createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
+      publish: state => broadcast('overlay:changed', state) })
     win = createLayeredWindow({ show: false, width: 1100, height: 820, webPreferences: {
       preload, contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false,
     } })
@@ -195,6 +204,30 @@ module.exports = async ({ built, dir, url, desktop }) => {
     await same('popout'); assert.equal(await host.evaluate('document.querySelector("video").volume'), 0.25)
     await ui.evaluate('window.api.popout.close()'); await until(() => views.state().variant === 'column', 'return'); await same('return')
     await until(() => host.evaluate(`document.querySelector("video").currentTime>${startTime + 0.1}`), 'video advances across moves')
+
+    // The always-on-top window can host the same decoder under its messages, as an option.
+    overlay.open(201, '测试主播 201', 1)
+    const overlayPage = page(overlayWindow.webContents)
+    await overlayPage.wait('document.querySelector(".overlay-video-toggle")')
+    assert.equal(await overlayPage.evaluate('document.querySelector(".overlay-video-toggle").getAttribute("aria-pressed")'), 'false', 'off by default')
+    assert.equal(views.state().variant, 'column')
+    await overlayPage.click('.overlay-video-toggle')
+    await until(() => views.state().variant === 'overlay', 'picture moves under the overlay'); await same('overlay')
+    assert.ok(overlayWindow.contentView.children.indexOf(views.contentsView(201)) < overlayWindow.contentView.children.length - 1, 'picture stays below the messages')
+    await ui.wait('document.querySelector(".player-placeholder")?.textContent.includes("置顶弹幕窗")')
+    await overlayPage.wait('document.querySelector(".overlay.has-video .live-player.variant-overlay")')
+    assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
+    await overlayPage.evaluate('window.api.overlay.setLocked(true)')
+    await overlayPage.wait('getComputedStyle(document.querySelector(".overlay")).display!=="" && document.querySelector(".overlay.is-locked")')
+    await overlayPage.evaluate('window.api.overlay.setLocked(false)')
+    await ui.click('.player-placeholder button')
+    await until(() => views.state().variant === 'column', 'picture returns'); await same('overlay return')
+    assert.equal(overlay.state().preferences.showVideo, false)
+    // Closing the window while it holds the picture also gives it back.
+    overlay.update({ showVideo: true })
+    await until(() => views.state().variant === 'overlay', 'second move'); await same('overlay again')
+    overlay.update({ showVideo: false }); overlay.close()
+    await until(() => views.state().variant === 'column', 'overlay closed'); await same('overlay closed')
 
     // Multiple real decoders, two transparent holes, independent volume and centralized sound selection.
     const second = '.room-slot[data-room-id="202"]'
@@ -347,7 +380,7 @@ module.exports = async ({ built, dir, url, desktop }) => {
     for (const check of checks) check()
   } catch (error) { console.error('Player scenario failed:', error); throw error }
   finally {
-    views?.dispose(); popout?.dispose(); proxy.dispose()
+    views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
     protocol.unhandle('laplace-stream')
     upstream.closeAllConnections()

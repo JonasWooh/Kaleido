@@ -1,6 +1,8 @@
 import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
-import type { CommunityUser, FollowingList, InteractionNotice, MedalPage } from './community'
+import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
+import type { LotteryState } from './lottery'
+import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
@@ -8,6 +10,9 @@ import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
 import type { PlaybackMode, PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
+
+/** For the About page. */
+export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
 
 export interface UserInfo {
   uid: number
@@ -158,6 +163,12 @@ export interface GiftEvent extends EventBase {
   /** Paid gifts are 'gold' (金瓜子, 1000 = 1 CNY); free gifts are 'silver'. */
   coinType: 'gold' | 'silver'
   totalCoin: number
+  /** The broadcast's unique id; the same gift may arrive in both the old and the new format. */
+  tid?: string
+  /** Sent from a backpack: it has a face value but costs nothing when sent. */
+  bag?: boolean
+  /** 金瓜子 actually paid for this send (0 for free and backpack gifts). Absent on records saved by older versions. */
+  paidGold?: number
   giftImage?: string
   face?: string
   medal?: Medal
@@ -388,6 +399,7 @@ export interface BiliApi {
   riskDictionary: { get(): Promise<RiskDictionary>; preview(text: string, limit: number, mode: 'repeat' | 'split'): Promise<TextPlan>; update(value: RiskDictionary): Promise<RiskDictionary>; onChanged(listener: (value: RiskDictionary) => void): () => void }
   autoSend: {
     state(roomId: number): Promise<AutoSendState | null>
+    list(): Promise<AutoSendState[]>
     start(request: AutoSendRequest): Promise<AutoSendState>
     control(roomId: number, action: AutoSendAction): Promise<AutoSendState>
     onChanged(listener: (state: AutoSendState) => void): () => void
@@ -404,16 +416,33 @@ export interface BiliApi {
     user(roomId: number, uid: number): Promise<CommunityUser>
     medals(roomId: number, page?: number, refresh?: boolean): Promise<MedalPage>
     wear(roomId: number, medalId: number | null): Promise<MedalPage>
+    rank(roomId: number, kind: RankKind, refresh?: boolean): Promise<RoomRank>
+    sessionRank(roomId: number): Promise<SessionRank>
+  }
+  lottery: {
+    state(roomId: number): Promise<LotteryState>
+    onChanged(listener: (state: LotteryState) => void): () => void
   }
   settings: {
     get(): Promise<AppSettings>
     update(patch: Partial<AppSettings>): Promise<AppSettings>
+  }
+  preferences: {
+    exportFile(file: import('./preferences').PreferenceFile): Promise<string | null>
+    importFile(): Promise<import('./preferences').PreferenceFile | null>
+    backup(file: import('./preferences').PreferenceFile): Promise<void>
+    readBackup(): Promise<import('./preferences').PreferenceFile>
   }
   history: {
     rooms(): Promise<ArchivedRoom[]>
     onCleared(callback: (roomId: number) => void): () => void
     page(roomId: number, query: HistoryQuery): Promise<HistoryPage>
     clear(roomId: number): Promise<void>
+    search(query: HistorySearchQuery): Promise<HistorySearchResult>
+    context(roomId: number, seq: number): Promise<HistoryContext>
+    sessions(roomId: number): Promise<HistorySession[]>
+    /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
+    exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
     onError(listener: (message: string) => void): () => void
   }
   clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }
@@ -490,6 +519,10 @@ export interface BiliApi {
   appWindow: {
     /** Puts the main window in (or out of) full screen; resolves with the requested state. */
     fullscreen(on: boolean): Promise<boolean>
+    /** Bilibili's own page for the room, in the system browser. */
+    openRoomPage(roomId: number): Promise<void>
+    info(): Promise<AppInfo>
+    openDataFolder(): Promise<void>
   }
   popout: {
     state(): Promise<PopoutState>

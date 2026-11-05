@@ -3,7 +3,7 @@ import { RiskDictionaryEditor } from './RiskDictionaryEditor'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Play, Repeat2, Smile, Square } from '@icons'
 import { EmoticonPicker } from './EmoticonPicker'
-import { autoSendMaxLength, MAX_AUTO_SEND_SECONDS, MAX_AUTO_SEND_TEXT, MIN_AUTO_SEND_SECONDS, normalizeAutoSendRequest,
+import { autoSendMaxLength, MAX_AUTO_SEND_SECONDS, MAX_AUTO_SEND_TEXT, MAX_BLOCKED_STREAK, MIN_AUTO_SEND_SECONDS, normalizeAutoSendRequest,
   type AutoSendAction, type AutoSendRequest, type AutoSendState } from '@shared/autoSend'
 import { MAX_CUSTOM_DANMAKU_LENGTH } from '@shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig } from '@shared/types'
@@ -12,7 +12,7 @@ import { markSent } from './sendCooldown'
 import { errorMessage } from './toasts'
 
 const phaseLabel = { running: '运行中', paused: '已暂停', stopped: '已停止', completed: '已完成' }
-const progress = (state: AutoSendState): string => state.totalCount === null ? `已发送 ${state.sentCount} 条` : `${state.sentCount} / ${state.totalCount} 条`
+const progress = (state: AutoSendState): string => `${state.totalCount === null ? `已发送 ${state.sentCount} 条` : `${state.sentCount} / ${state.totalCount} 条`}${state.blockedCount ? ` · 被屏蔽 ${state.blockedCount}` : ''}`
 
 /** `extra` is placed at the end of the toolbar row (the room's other composer tools, e.g. 预约弹幕). */
 export function AutoSendControl({ roomId, uid, extra }: { roomId: number; uid: number; extra?: ReactNode }) {
@@ -72,6 +72,7 @@ function readDraft(roomId: number): AutoSendRequest {
       minSeconds: typeof saved.minSeconds === 'number' ? saved.minSeconds : initial.minSeconds,
       maxSeconds: typeof saved.maxSeconds === 'number' ? saved.maxSeconds : initial.maxSeconds,
       rules: Array.isArray(saved.rules) ? saved.rules : [],
+      skipBlocked: saved.skipBlocked === true,
       repeatCount: typeof saved.repeatCount === 'number' ? saved.repeatCount : initial.repeatCount,
       ...(Number.isSafeInteger(saved.customMaxLength) && saved.customMaxLength >= 1 && saved.customMaxLength <= MAX_CUSTOM_DANMAKU_LENGTH
         ? { customMaxLength: saved.customMaxLength } : {}) }
@@ -205,6 +206,8 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
           <label className="revenue-field">{draft.intervalMode === 'fixed' ? '间隔（秒）' : '最短间隔（秒）'}<input type="number" aria-label="独轮车最短间隔" min={MIN_AUTO_SEND_SECONDS} max={MAX_AUTO_SEND_SECONDS} step="0.1" value={Number.isNaN(draft.minSeconds) ? '' : draft.minSeconds} onChange={e => update({ minSeconds: e.target.value === '' ? Number.NaN : Number(e.target.value) })}/></label>
           {draft.intervalMode === 'random' && <label className="revenue-field">最长间隔（秒）<input type="number" aria-label="独轮车最长间隔" min={MIN_AUTO_SEND_SECONDS} max={MAX_AUTO_SEND_SECONDS} step="0.1" value={Number.isNaN(draft.maxSeconds) ? '' : draft.maxSeconds} onChange={e => update({ maxSeconds: e.target.value === '' ? Number.NaN : Number(e.target.value) })}/></label>}
         </div>
+        {draft.mode === 'split' && <label className="auto-send-skip"><input type="checkbox" aria-label="句子被屏蔽时自动跳过" checked={draft.skipBlocked === true} onChange={e => update({ skipBlocked: e.target.checked })}/>
+          <span>句子被屏蔽时自动跳过并继续<small>B 站提示含屏蔽词（只有你自己能看到）时不暂停，直接发下一句。连续 {MAX_BLOCKED_STREAK} 句都被屏蔽仍会暂停；其他发送失败也照常暂停。</small></span></label>}
         <p className="hint">条件动作（启动或手动继续后重新监听；每次触发一次）：</p>
         {(['anchor', 'title', 'live'] as const).map(when => {
           const rule = draft.rules?.find(r => r.when === when)
@@ -226,6 +229,7 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
         </li>)}</ul>
       </details>}
       {!!skippedCount && <details className="auto-send-skipped" open><summary>已跳过 {skippedCount} 句：无法在当前上限内安全拆分</summary><p className="hint">这些句子不会发送；可提高字数上限或修改草稿后重新创建任务。仅展示前 12 句。</p><ul>{skipped?.map((item, i) => <li key={i}>{item.text}<small> · {item.reason}</small></li>)}</ul></details>}
+      {!!state?.blockedCount && <details className="auto-send-skipped"><summary>有 {state.blockedCount} 句被 B 站屏蔽，已跳过</summary><p className="hint">这些句子已提交，但只有你自己能看到；仅展示前 12 句。</p><ul>{state.blocked?.map((text, i) => <li key={i}>{text}</li>)}</ul></details>}
       {active && state.preview?.length ? <details className="auto-send-preview"><summary>当前任务后续预览</summary><ol>{state.preview.map((text, i) => <li key={i}>{text}</li>)}</ol></details> : null}
       {!active && (draft.text.trim() || emoticonMode) && validation && <p className="error" role="alert">{validation}</p>}
       {!active && chunks.length > 0 && <details className="auto-send-preview" open>

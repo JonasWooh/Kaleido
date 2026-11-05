@@ -64,7 +64,7 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
     {render(busy)}
 
     <dl className="revenue-summary">
-      <dt>收件主播</dt><dd>{room.anchorName || '主播'}（UID {room.anchorUid}）</dd>
+      <dt>收件主播</dt><dd><b className="revenue-payee">{room.anchorName || '主播'}</b>（UID {room.anchorUid}）</dd>
       <dt>直播间</dt><dd>{room.roomId}</dd>
       <dt>预约金额</dt><dd className="revenue-amount">{formatGold(totalGold)}</dd>
       <dt>当前余额</dt><dd>{formatGold(balance)}</dd>

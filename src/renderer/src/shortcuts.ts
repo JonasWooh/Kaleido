@@ -1,14 +1,17 @@
 import { useEffect, useRef } from 'react'
 
-/** Shown in Settings. Ctrl+R / Ctrl+Shift+R are left alone: Electron's default menu reloads the window with them. */
+/** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
 export const SHORTCUTS: [keys: string, action: string][] = [
   ['Ctrl+L', '定位到房间号输入框；聚焦模式下打开左侧直播导航'],
+  ['Ctrl+Tab', '转到下一个直播间（Ctrl+Shift+Tab 转到上一个）；聚焦模式下切换聚焦的房间'],
   ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框'],
+  ['↑ / ↓', '在弹幕输入框里调出刚发过的内容'],
+  ['Ctrl+,', '打开设置'],
   ['Alt+R', '重新连接当前直播间'],
   ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
   ['Alt+F', '聚焦当前直播间（画面在左、弹幕在右），再按一次或 Esc 退出'],
   ['Ctrl+Alt+L', '锁定／解锁置顶弹幕窗（全局，置顶弹幕窗打开时有效）'],
-  ['Esc', '关闭面板、对话框或表情框'],
+  ['Esc', '关闭最上层的面板、对话框或表情框'],
 ]
 
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
@@ -18,12 +21,16 @@ export function useShortcuts(actions: {
   switchLayout: (index: number) => void
   /** The room of the column holding keyboard focus, otherwise the first one. */
   toggleFocus: (roomId: number) => void
+  cycleRoom: (step: 1 | -1) => void
+  openSettings: () => void
 }): void {
   const latest = useRef(actions)
   latest.current = actions
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
+      // A settings write/import owns its dialog until persistence and recovery have finished.
+      if (document.querySelector('.settings-layout[aria-busy="true"]')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them.
       if (event.key === 'Escape' && document.querySelector(':popover-open')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
@@ -31,6 +38,16 @@ export function useShortcuts(actions: {
       if (plainCtrl && event.code === 'KeyL') {
         event.preventDefault()
         latest.current.focusJoin()
+        return
+      }
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'Tab') {
+        event.preventDefault()
+        latest.current.cycleRoom(event.shiftKey ? -1 : 1)
+        return
+      }
+      if (plainCtrl && event.code === 'Comma') {
+        event.preventDefault()
+        latest.current.openSettings()
         return
       }
       const layoutDigit = event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey ? /^Digit([1-9])$/.exec(event.code) : null

@@ -1,0 +1,76 @@
+import type { RankKind, RoomRank, SessionRank } from '@shared/community'
+import { yuan } from '@shared/money'
+import { RefreshCw } from '@icons'
+import { type CSSProperties, memo, useCallback, useEffect, useState } from 'react'
+import { errorMessage } from './toasts'
+
+type Tab = RankKind | 'local'
+const TABS: { id: Tab; label: string }[] = [{ id: 'online', label: '在线榜' }, { id: 'today', label: '今日' }, { id: 'local', label: '本机累计' }]
+const OFFICIAL_REFRESH_MS = 60_000
+const LOCAL_REFRESH_MS = 5000
+const time = (ts: number): string => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value: string; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
+  return <li className={`rank-row${self ? ' is-self' : ''}`} title={detail} style={{ '--n': index } as CSSProperties}>
+    <span className={`rank-place place-${rank}`}>{rank || '—'}</span>
+    {uid > 0 ? <button type="button" className="rank-name" onClick={() => onUserCard(uid)}>{name}</button> : <span className="rank-name">{name}</span>}
+    <span className="rank-value">{value}</span>
+  </li>
+}
+
+/** Only mounted while its fold is open, so a collapsed column reads nothing. */
+export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid, inactive, onUserCard }: { roomId: number; selfUid: number; inactive?: boolean; onUserCard: (uid: number) => void }) {
+  const [tab, setTab] = useState<Tab>('online')
+  const [official, setOfficial] = useState<Partial<Record<RankKind, RoomRank>>>({})
+  const [local, setLocal] = useState<SessionRank>()
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  const readOfficial = useCallback(async (kind: RankKind, refresh: boolean, isCurrent: () => boolean = () => true) => {
+    setBusy(true)
+    try {
+      const next = await window.api.community.rank(roomId, kind, refresh)
+      if (isCurrent()) { setOfficial(current => ({ ...current, [kind]: next })); setError(undefined) }
+    } catch (err) { if (isCurrent()) setError(errorMessage(err)) } // Keeps the last list on screen.
+    finally { if (isCurrent()) setBusy(false) }
+  }, [roomId])
+
+  useEffect(() => {
+    if (inactive) return
+    let alive = true
+    const current = () => alive
+    if (tab === 'local') {
+      const read = () => window.api.community.sessionRank(roomId).then(next => { if (alive) { setLocal(next); setError(undefined) } }).catch(err => { if (alive) setError(errorMessage(err)) })
+      void read()
+      const timer = setInterval(read, LOCAL_REFRESH_MS)
+      return () => { alive = false; clearInterval(timer) }
+    }
+    void readOfficial(tab, false, current)
+    const timer = setInterval(() => void readOfficial(tab, true, current), OFFICIAL_REFRESH_MS)
+    return () => { alive = false; clearInterval(timer) }
+  }, [inactive, tab, roomId, readOfficial])
+
+  const list = tab === 'local' ? undefined : official[tab]
+  const ownListed = list?.entries.some(entry => selfUid && entry.uid === selfUid)
+  return <div className="session-rank">
+    <div className="rank-tabs" role="tablist" aria-label="排行榜">
+      {TABS.map(item => <button type="button" role="tab" key={item.id} aria-selected={tab === item.id} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      {tab !== 'local' && <button type="button" className="icon-btn rank-refresh" aria-label="刷新榜单" title="刷新" disabled={busy} onClick={() => void readOfficial(tab, true)}><RefreshCw size={12}/></button>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {tab === 'local'
+      ? <>
+        <p className="hint">{local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计收到的付费礼物、SC 和大航海，背包礼物不计；打开房间之前和重启之前的不会算入，仅供参考，以官方榜为准。</p>
+        <ol className="rank-list">{local?.entries.map((entry, index) => <Row key={entry.key} rank={index + 1} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard}
+          value={`¥${yuan(entry.paidGold)}`} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
+        {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}
+      </>
+      : <>
+        <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}。` : 'B 站当日贡献榜。'}数值是贡献值，送礼和发弹幕都会增加，不等于金额。</p>
+        <ol className="rank-list">{list?.entries.map((entry, index) => <Row key={`${entry.rank}:${entry.uid}:${entry.name}`} rank={entry.rank} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard} value={entry.score.toLocaleString('zh-CN')}/>)}</ol>
+        {list && !list.entries.length && <p className="hint">B 站没有返回这份榜单的内容。</p>}
+        {list && list.entries.length > 0 && list.entries.length < list.count && <p className="hint">B 站只返回了前 {list.entries.length} 名。</p>}
+        {list?.own && !ownListed && <p className="rank-own">我的名次：第 {list.own.rank} 名 · {list.own.score.toLocaleString('zh-CN')}</p>}
+      </>}
+  </div>
+})

@@ -1,14 +1,15 @@
 import { CircleAlert, CircleCheck, Info, X } from '@icons'
-import { useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 import { DEFAULT_LIVE_REMINDERS, type LiveReminderPosition } from '@shared/live'
 
 export type ToastTone = 'error' | 'info' | 'ok'
 interface ToastAction { label: string; run: () => void }
-interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction; kind?: 'live' }
+interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction; kind?: 'live'; duration: number }
 
 /** At most this many at once; the oldest goes first. */
 const MAX_TOASTS = 3
 const AUTO_DISMISS_MS = 3200
+const ERROR_DISMISS_MS = 12_000
 /** Matches the toast-out animation in styles.css. */
 const EXIT_MS = 160
 
@@ -18,16 +19,22 @@ const listeners = new Set<(list: Toast[]) => void>()
 const emit = (): void => { for (const listener of listeners) listener(toasts) }
 
 /**
- * App-wide notices. Errors stay until closed; other tones fade on their own. Messages that belong to
+ * App-wide notices. Errors stay longer than the rest, and hovering holds any of them. Messages that belong to
  * one column (a failed send, a refresh error) stay in that column instead.
  */
 export function toast(text: string, tone: ToastTone = 'error', options: { duration?: number; action?: ToastAction; kind?: 'live' } = {}): void {
   const id = ++sequence
   // The same message again replaces the old one instead of stacking.
-  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action, kind: options.kind }].slice(-MAX_TOASTS)
+  const duration = options.duration ?? (tone === 'error' ? ERROR_DISMISS_MS : AUTO_DISMISS_MS)
+  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action, kind: options.kind, duration }].slice(-MAX_TOASTS)
   emit()
-  if (tone !== 'error') setTimeout(() => dismissToast(id), options.duration ?? AUTO_DISMISS_MS)
+  startTimer(id, duration)
 }
+
+// Hovering holds a notice, so there is time to read a long error; the bar shows how long it stays.
+const timers = new Map<number, ReturnType<typeof setTimeout>>()
+const startTimer = (id: number, duration: number): void => { clearTimeout(timers.get(id)); timers.set(id, setTimeout(() => { timers.delete(id); dismissToast(id) }, duration)) }
+const holdToast = (id: number): void => { clearTimeout(timers.get(id)); timers.delete(id) }
 
 export function dismissToast(id: number): void {
   if (!toasts.some((item) => item.id === id && !item.leaving)) return
@@ -38,7 +45,7 @@ export function dismissToast(id: number): void {
   else setTimeout(remove, EXIT_MS)
 }
 
-export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
+export { errorMessage } from './errorText'
 
 const ICONS = { error: CircleAlert, info: Info, ok: CircleCheck }
 
@@ -54,7 +61,10 @@ export function Toaster({ livePosition = DEFAULT_LIVE_REMINDERS.position }: { li
       {items.map((item) => {
         const Icon = ICONS[item.tone]
         return (
-          <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}>
+          <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}
+            style={{ '--toast-life': `${item.duration}ms` } as CSSProperties}
+            onPointerEnter={() => holdToast(item.id)} onPointerLeave={() => startTimer(item.id, Math.min(item.duration, 3000))}>
+            <i className="toast-life" aria-hidden/>
             <Icon size={16} aria-hidden />
             <span>{item.text}{item.action && <button type="button" className="toast-action" onClick={() => { item.action?.run(); dismissToast(item.id) }}>{item.action.label}</button>}</span>
             <button type="button" className="icon-btn" aria-label="关闭通知" onClick={() => dismissToast(item.id)}><X size={14} /></button>

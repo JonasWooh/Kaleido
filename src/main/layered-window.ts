@@ -1,7 +1,16 @@
-import { BaseWindow, BrowserWindow, Menu, WebContentsView, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
+import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
 
 /** A native container with the video below a transparent, independently interactive UI. */
 export type UiWindow = BaseWindow & Pick<BrowserWindow, 'webContents' | 'loadURL' | 'loadFile'>
+
+const reloadGuards = new WeakMap<BaseWindow, () => Promise<boolean>>()
+/** Asked before a keyboard reload, which would end work that only lives in this run of the app. */
+export function setReloadGuard(win: BaseWindow, guard: () => Promise<boolean>): void { reloadGuards.set(win, guard) }
+export async function reloadWindow(win: UiWindow, ignoreCache: boolean): Promise<void> {
+  if (!(await reloadGuards.get(win)?.() ?? true) || win.isDestroyed()) return
+  if (ignoreCache) win.webContents.reloadIgnoringCache()
+  else win.webContents.reload()
+}
 
 export function createLayeredWindow(options: BaseWindowConstructorOptions & { webPreferences: WebPreferences }, trace?: (stage: string) => void): UiWindow {
   const { webPreferences, ...native } = options
@@ -14,9 +23,10 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
   ui.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
       event.preventDefault()
-      if (input.shift) ui.webContents.reloadIgnoringCache()
-      else ui.webContents.reload()
+      void reloadWindow(win, input.shift)
     }
+    // The application menu is removed, so developer tools need their own key while developing.
+    if (input.type === 'keyDown' && input.code === 'F12' && !app.isPackaged) ui.webContents.toggleDevTools()
   })
   Object.defineProperties(win, {
     webContents: { value: ui.webContents },
@@ -25,7 +35,11 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
   })
   const contents = ui.webContents
   contents.on('context-menu', (_event, params) => {
-    if (!params.isEditable) return
+    if (!params.isEditable) {
+      // Messages have their own menu; everywhere else, selected text can at least be copied.
+      if (params.selectionText.trim()) Menu.buildFromTemplate([{ id: 'copy', label: '复制', click: () => contents.copy() }]).popup({ window: win, frame: params.frame ?? undefined, sourceType: params.menuSourceType })
+      return
+    }
     const flags = params.editFlags
     Menu.buildFromTemplate([
       { id: 'undo', label: '撤销', enabled: flags.canUndo, click: () => contents.undo() },

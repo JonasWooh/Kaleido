@@ -1,0 +1,13 @@
+/** localStorage names shared between the code that uses a preference and the settings transfer that carries it. */
+export const STORAGE_KEYS = {
+  display: 'displayPreferences.v2',
+  legacyDisplay: 'displayPreferences.v1',
+  theme: 'themePreference',
+  favorites: 'favoriteRooms.v1',
+  layouts: 'layouts.v1',
+  playerLatency: 'player.latency.v1',
+  playerVolume: 'player.volume.v1',
+  playerQuality: 'player.qn.v1',
+  playerHeight: 'player.height.v1',
+  transferJournal: 'settingsTransfer.pending.v1',
+} as const

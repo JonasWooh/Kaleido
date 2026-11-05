@@ -1,4 +1,4 @@
-import { DEFAULT_QN, type StreamQuality, type PlayerCommand, streamUrl } from '@shared/player'
+import { DEFAULT_QN, type StreamQuality, type PlayerCommand, type PlayerVariant, streamUrl } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
 import { useEffect, useRef, useState } from 'react'
@@ -6,11 +6,12 @@ import {
   createLatencyState, decide, effectiveTarget, holdAtStart, type LatencyState, type LatencyTargets, recordStall, START_BUFFER,
 } from './latencyController'
 import { errorMessage } from './toasts'
+import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
-const VOLUME_KEY = 'player.volume.v1'
-const QN_KEY = 'player.qn.v1'
+const VOLUME_KEY = STORAGE_KEYS.playerVolume
+const QN_KEY = STORAGE_KEYS.playerQuality
 /** Automatic reconnects after a stream error, before the player waits for a click. A success starts the count again. */
 const RETRY_DELAYS = [1000, 3000, 10_000]
 
@@ -65,7 +66,7 @@ export const LATENCY: Record<LatencyMode, LatencyTargets & { label: string }> = 
   normal: { label: '标准', target: 1, sync: 1.8, chase: 4 },
   stable: { label: '稳定', target: 2.5, sync: 4, chase: 8 },
 }
-const LATENCY_KEY = 'player.latency.v1'
+const LATENCY_KEY = STORAGE_KEYS.playerLatency
 /** Troubleshooting switch: `localStorage['player.worker.v1'] = 'off'` plays on the main thread (read at each connect). */
 const WORKER_KEY = 'player.worker.v1'
 function workerEnabled(): boolean {
@@ -97,7 +98,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
    * `column`: inside a room column, with a height handle. `focus`: fills focus mode's stage. `popout`: fills the
    * always-on-top picture window (no 小窗 button there).
    */
-  variant?: 'column' | 'focus' | 'popout'
+  variant?: PlayerVariant
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const [latency, setLatency] = useState(readLatency)
@@ -123,7 +124,6 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (!requested) setPhase('paused')
   }, [requested])
   useEffect(() => {
-    try { localStorage.setItem(`${VOLUME_KEY}.${roomId}`, String(level)) } catch { /* optional */ }
     if (video.current) { video.current.volume = volume.volume; video.current.muted = volume.muted }
   }, [roomId, level, listening])
 
@@ -278,7 +278,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     switch (command.action) {
       case 'play': start(); break
       case 'pause': setWanted(false); setPhase('paused'); break
-      case 'volume': setLevel(command.value); break
+      // Saved only when the user changes it: a player left open must not write its old level over an imported one.
+      case 'volume':
+        setLevel(command.value)
+        try { localStorage.setItem(`${VOLUME_KEY}.${roomId}`, String(command.value)) } catch { /* optional */ }
+        break
       case 'audio': setAudioOnly(v => !v); break
       case 'catchup': catchUp(); break
       case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break

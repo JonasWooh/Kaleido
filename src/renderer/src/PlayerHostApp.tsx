@@ -7,7 +7,7 @@ export function PlayerHostApp() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && document.fullscreenElement)) return
-      if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.shiftKey)) || event.key === 'Escape')) return
+      if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.code === 'Tab' || event.code === 'Comma' || event.shiftKey)) || event.key === 'Escape')) return
       event.preventDefault()
       void window.api.player.forwardKey({ key: event.key, code: event.code, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey }).catch(() => {})
     }

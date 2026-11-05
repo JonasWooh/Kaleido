@@ -15,11 +15,18 @@ export interface RoomView {
   events: ChatEvent[]
   /** Every SC seen this session (pinned and expired); not trimmed with `events`. */
   superChats: PinnedSuperChat[]
-  /** Monotonic counts keep scroll/unread tracking working when the buffer is full. */
+  /** Monotonic count keeps scroll/unread tracking working when the buffer is full. */
   received: number
-  receivedPaid: number
   limit: number
 }
+
+/**
+ * Other viewers' gifts only pass through the floating hint: in a busy room they would otherwise push danmaku out of the
+ * buffer. They are still saved to history. The account's own gifts stay as rows, confirming that they went out.
+ */
+let selfUid = 0
+export const isListedEvent = (event: ChatEvent, uid = selfUid): boolean =>
+  event.kind !== 'superchat-delete' && (event.kind !== 'gift' || (uid !== 0 && event.uid === uid))
 
 type Action =
   | { type: 'add'; info: RoomInfo }
@@ -41,7 +48,6 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           events: [],
           superChats: mergeSuperChats([], action.info.superChats ?? []),
           received: 0,
-          receivedPaid: 0,
           limit: retentionLimit,
         },
       ]
@@ -55,11 +61,11 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         if (!incoming?.length) return r
         const superChats = mergeSuperChats(r.superChats, incoming)
         // Deletions only update the SC board; they are not chat lines.
-        const lines = incoming.filter((e) => e.kind !== 'superchat-delete')
+        const lines = incoming.filter((e) => isListedEvent(e))
+        if (!lines.length && superChats === r.superChats) return r
         const events = lines.length ? r.events.concat(lines) : r.events
         return { ...r, superChats, events: events.length > retentionLimit ? events.slice(-retentionLimit) : events,
-          received: r.received + lines.length,
-          receivedPaid: r.receivedPaid + lines.filter((e) => e.kind !== 'gift' || e.coinType === 'gold').length }
+          received: r.received + lines.length }
       })
     }
     case 'refresh': {
@@ -124,7 +130,8 @@ function loadSavedRooms(): number[] {
 export interface PendingRoom { error?: string; key: string; roomId?: number; label: string }
 export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
 
-export function useRooms(messageLimit?: number) {
+export function useRooms(messageLimit?: number, accountUid = 0) {
+  selfUid = accountUid
   const limit = liveMessageLimit(messageLimit)
   useLayoutEffect(() => {
     retentionLimit = limit

@@ -1,10 +1,15 @@
-import { mkdirSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
+import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
 import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
 const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
+const SEARCH_PAGE = 50
+/** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
+const SEARCH_SCAN_LIMIT = 20_000
+const EXPORT_CHUNK = 2000
 
 /** Lazy, indexed local storage. Arrival sequence (not remote timestamps) defines paging. */
 export class ArchiveStore {
@@ -20,9 +25,111 @@ export class ArchiveStore {
         seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,
         UNIQUE(room, id));
       CREATE INDEX IF NOT EXISTS events_room_seq ON events(room, seq);
-      CREATE TABLE IF NOT EXISTS room_names (room INTEGER PRIMARY KEY, name TEXT NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS room_names (room INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(body, sender, content='', contentless_delete=1, tokenize='unicode61');
+      CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);`)
+    // Records from before the index existed are indexed newest first, in the background; new ones as they are saved.
+    db.exec('INSERT OR IGNORE INTO fts_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
     this.db = db
     return db
+  }
+
+  /** Indexes one batch of older records. Returns false when nothing is left. */
+  backfill(limit = 2000): boolean {
+    const db = this.database()
+    const cursor = Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0)
+    if (cursor <= 0) return false
+    const rows = db.prepare('SELECT seq, payload FROM events WHERE seq <= ? ORDER BY seq DESC LIMIT ?').all(cursor, limit)
+    const insert = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
+    db.exec('BEGIN')
+    try {
+      for (const row of rows) {
+        let fields
+        try { fields = indexedFields(JSON.parse(String(row.payload)) as ChatEvent) } catch { continue } // Damaged record: skip it.
+        if (fields) insert.run(Number(row.seq), fields.text, fields.name)
+      }
+      const next = rows.length ? Number(rows.at(-1)!.seq) - 1 : 0
+      db.prepare('UPDATE fts_backfill SET cursor = ? WHERE id = 1').run(next)
+      db.exec('COMMIT')
+      return next > 0
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+  }
+
+  search(query: HistorySearchQuery): HistorySearchResult {
+    if (!query || typeof query.text !== 'string' || query.text.length > 200) throw new Error('无效的搜索内容')
+    const match = ftsQuery(query.text), db = this.database()
+    const before = Number.isSafeInteger(query.before) && query.before! > 0 ? query.before! : Number.MAX_SAFE_INTEGER
+    const kinds = query.kinds?.length ? new Set<string>(query.kinds) : undefined
+    const row = db.prepare('SELECT e.room, e.payload, n.name FROM events e LEFT JOIN room_names n ON n.room = e.room WHERE e.seq = ?')
+    const hits: HistorySearchHit[] = []
+    let scanned = 0, last = before, stopped = false
+    for (const found of db.prepare('SELECT rowid AS seq FROM events_fts WHERE events_fts MATCH ? AND rowid < ? ORDER BY rowid DESC').iterate(match, before)) {
+      const seq = Number(found.seq)
+      last = seq
+      if (hits.length >= SEARCH_PAGE || ++scanned > SEARCH_SCAN_LIMIT) { stopped = true; break }
+      const record = row.get(seq)
+      if (!record || (query.roomId && Number(record.room) !== query.roomId)) continue
+      let event: ChatEvent
+      try { event = JSON.parse(String(record.payload)) as ChatEvent } catch { continue }
+      if (kinds && !kinds.has(event.kind)) continue
+      if (query.uid && !('uid' in event && event.uid === query.uid)) continue
+      if ((query.from !== undefined && event.ts < query.from) || (query.to !== undefined && event.ts > query.to)) continue
+      hits.push({ seq, roomId: Number(record.room), roomName: String(record.name ?? ''), event })
+    }
+    return { hits, hasMore: stopped, ...(stopped ? { before: last + 1 } : {}),
+      indexing: Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0) > 0 }
+  }
+
+  /** The messages around a search hit. */
+  context(roomId: number, seq: number, around = 8): HistoryContext {
+    this.checkRoom(roomId)
+    if (!Number.isSafeInteger(seq) || seq < 1) throw new Error('无效的记录位置')
+    const db = this.database()
+    const read = (rows: Record<string, unknown>[]) => rows.map(r => JSON.parse(String(r.payload)) as ChatEvent)
+    const older = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq <= ? ORDER BY seq DESC LIMIT ?').all(roomId, seq, around + 1)).reverse()
+    const newer = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq > ? ORDER BY seq LIMIT ?').all(roomId, seq, around))
+    return { events: [...older, ...newer], hitId: older.at(-1)?.id ?? '' }
+  }
+
+  /** Read in one pass, so a large room costs time in this worker but not memory. */
+  sessions(roomId: number): HistorySession[] {
+    this.checkRoom(roomId)
+    const builder = new SessionBuilder()
+    for (const row of this.database().prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
+      try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
+    }
+    return builder.finish()
+  }
+
+  /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
+  exportFile(options: HistoryExportOptions, path: string): number {
+    this.checkRoom(options.roomId)
+    const temporary = `${path}.part`, kinds = new Set<string>(options.kinds)
+    const fd = openSync(temporary, 'w')
+    let count = 0, closed = false
+    try {
+      let chunk = exportHeader(options), inChunk = 0
+      for (const row of this.database().prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
+        let event: ChatEvent
+        try { event = JSON.parse(String(row.payload)) as ChatEvent } catch { continue }
+        const kind = historyKind(event)
+        if (!kind || !kinds.has(kind)) continue
+        if ((options.from !== undefined && event.ts < options.from) || (options.to !== undefined && event.ts > options.to)) continue
+        const line = exportLine(event, options)
+        if (!line) continue
+        chunk += line; count++
+        if (++inChunk >= EXPORT_CHUNK) { writeSync(fd, chunk); chunk = ''; inChunk = 0 }
+      }
+      if (chunk) writeSync(fd, chunk)
+      closeSync(fd); closed = true
+      if (!count) throw new Error('没有符合条件的记录')
+      renameSync(temporary, path)
+      return count
+    } catch (error) {
+      if (!closed) closeSync(fd)
+      rmSync(temporary, { force: true })
+      throw error
+    }
   }
 
   boundary(roomId: number): number {
@@ -52,10 +159,14 @@ export class ArchiveStore {
     if (!batches.some((b) => b.events.some((e) => e.kind !== 'superchat-delete'))) return
     const db = this.database()
     const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
+    const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
     db.exec('BEGIN')
     try {
       for (const { roomId, events } of batches) for (const event of events) {
-        if (event.kind !== 'superchat-delete') insert.run(roomId, event.id, JSON.stringify(event))
+        if (event.kind === 'superchat-delete') continue
+        const saved = insert.run(roomId, event.id, JSON.stringify(event))
+        const fields = saved.changes ? indexedFields(event) : undefined
+        if (fields) index.run(Number(saved.lastInsertRowid), fields.text, fields.name)
       }
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
@@ -87,7 +198,13 @@ export class ArchiveStore {
 
   clear(roomId: number): void {
     this.checkRoom(roomId)
-    this.database().prepare('DELETE FROM events WHERE room = ?').run(roomId)
+    const db = this.database()
+    db.exec('BEGIN')
+    try {
+      db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE room = ?)').run(roomId)
+      db.prepare('DELETE FROM events WHERE room = ?').run(roomId)
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
   }
 
   close(): void { this.db?.close(); this.db = undefined }

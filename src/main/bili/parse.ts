@@ -1,9 +1,15 @@
 import type { ChatEvent, DanmakuBubble, InlineEmot, LiveStatus, Medal, MedalColors, RoomStatus, SuperChatEvent } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
+import type { LotteryUpdate } from '@shared/lottery'
 import { parseInteraction } from './interactions'
+import { giftPaidGold, parseGiftV2 } from './gifts'
+import { parseLotteryCommand } from './lottery'
 
 export interface ParsedCommand {
   event?: ChatEvent
+  /** A broadcast that expands to several events (one `SEND_GIFT_V2` may list several gifts). */
+  events?: ChatEvent[]
+  lottery?: LotteryUpdate
   status?: Partial<RoomStatus>
   interaction?: InteractionNotice
 }
@@ -177,11 +183,21 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
   }
 
   switch (cmd) {
-    case 'SEND_GIFT':
+    case 'SEND_GIFT_V2':
+      return { events: parseGiftV2(roomId, data?.pb, raw.send_time, () => nextId(roomId)) }
+
+    // Older broadcast format. Both paths share `tid`, so the connection drops a gift delivered in both.
+    case 'SEND_GIFT': {
+      const tid = typeof data?.tid === 'string' && data.tid && data.tid.length <= 64 ? data.tid : undefined
+      const coinType = data?.coin_type === 'gold' ? 'gold' as const : 'silver' as const
+      const num = Number(data?.num) || 1, totalCoin = Number(data?.total_coin) || 0, bag = Boolean(data?.bag_gift)
       return {
         event: {
           kind: 'gift',
-          id: nextId(roomId),
+          id: tid ? `gift-${tid}` : nextId(roomId),
+          ...(tid ? { tid } : {}),
+          ...(bag ? { bag: true } : {}),
+          paidGold: giftPaidGold({ coinType, bag, totalCoin, num, blindPrice: Number(data?.blind_gift?.original_gift_price) || undefined }),
           roomId,
           ts: Number(raw.send_time) || Date.now(),
           uid: privateIdentity(data?.sender_uinfo ?? data?.uinfo) || data?.is_mystery ? 0 : Number(data?.uid) || 0,
@@ -191,15 +207,25 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           ...(Number(data?.giftId) > 0 ? { giftId: Number(data.giftId) } : {}),
           ...(typeof data?.batch_combo_id === 'string' && data.batch_combo_id && data.batch_combo_id.length <= 128
             ? { comboId: data.batch_combo_id } : {}),
-          num: Number(data?.num) || 1,
-          coinType: data?.coin_type === 'gold' ? 'gold' : 'silver',
-          totalCoin: Number(data?.total_coin) || 0,
+          num,
+          coinType,
+          totalCoin,
           giftImage: https(data?.gift_info?.webp) ?? https(data?.gift_info?.img_basic),
           face: https(data?.face),
           medal: fansMedalItem(data?.medal_info),
           guardLevel: guardLevel(data?.guard_level),
         },
       }
+    }
+
+    case 'ANCHOR_LOT_START':
+    case 'ANCHOR_LOT_CHECKSTATUS':
+    case 'ANCHOR_LOT_END':
+    case 'ANCHOR_LOT_AWARD':
+    case 'POPULARITY_RED_POCKET_V2_START':
+    case 'POPULARITY_RED_POCKET_V2_NEW':
+    case 'POPULARITY_RED_POCKET_V2_WINNER_LIST':
+      return { lottery: parseLotteryCommand(roomId, cmd, data) }
 
     case 'SUPER_CHAT_MESSAGE':
       return { event: parseSuperChat(roomId, data, Number(raw.send_time) || undefined) }

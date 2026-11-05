@@ -5,6 +5,7 @@ import { useAssets } from './styleAssets'
 import { useTransient } from './useTransient'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
+import { highlightParts } from './displayPreferences'
 
 const formatTime = (ts: number): string =>
   new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -77,9 +78,13 @@ function useBubble(bubble: DanmakuBubble | undefined): { className: string; styl
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const Marked = ({ text, words }: { text: string; words?: readonly string[] }) => words?.length
+  ? <>{highlightParts(text, words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</>
+  : <>{text}</>
+
 /** Text with `[token]` emoticons replaced by their images, as on the web. */
-function RichText({ text, emots }: { text: string; emots?: Record<string, InlineEmot> }) {
-  if (!emots) return <span className="text">{text}</span>
+function RichText({ text, emots, words }: { text: string; emots?: Record<string, InlineEmot>; words?: readonly string[] }) {
+  if (!emots) return <span className="text"><Marked text={text} words={words}/></span>
   const tokens = Object.keys(emots).sort((a, b) => b.length - a.length)
   const parts = text.split(new RegExp(`(${tokens.map(escapeRegExp).join('|')})`))
   return (
@@ -89,7 +94,7 @@ function RichText({ text, emots }: { text: string; emots?: Record<string, Inline
         return emot
           ? <img key={i} className="inline-emot" src={emot.url} alt={part} title={part} draggable={false}
               style={{ aspectRatio: `${emot.width} / ${emot.height}` }} />
-          : part
+          : <Marked key={i} text={part} words={words}/>
       })}
     </span>
   )
@@ -109,9 +114,10 @@ function UserName({ uid, name, color }: { uid: number; name: string; color?: str
 /** What +1 resends: plain text, or a standalone sticker by its unique id. */
 export interface RepeatMessage { text: string; emoteId?: string }
 
-function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1, mergedEndTs }: {
+function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1, mergedEndTs, highlighted, highlightWords }: {
   event: Extract<ChatEvent, { kind: 'danmaku' }>; fresh: boolean; selfUid: number
   onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+  highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   const bubble = useBubble(event.bubble)
   // The check mark and its text clear themselves; a failure stays until the next attempt.
@@ -121,7 +127,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
   const sticker = Boolean(event.emoteUrl)
   return (
     <li
-      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''}`}
+      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${highlighted ? 'ev-highlight' : ''}`}
       style={bubble.style}
       data-event-id={event.id}
     >
@@ -134,7 +140,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
         <span className="sep">：</span>
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
-          : <RichText text={event.text} emots={event.emots} />}
+          : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}
         {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
         <span className="message-end">
           <span className="message-actions">
@@ -197,7 +203,8 @@ type SuperChatMode = 'inline' | 'pinned' | 'history'
  * SC card in the official colors. The send time is always shown (like the web); pinned cards add the remaining
  * time and a draining bar, history cards say whether the SC ended or was deleted.
  */
-export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false }: {
+export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false, highlighted = false }: {
+  highlighted?: boolean
   event: SuperChatEvent
   mode?: SuperChatMode
   now?: number
@@ -212,7 +219,7 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
   const remaining = Math.max(0, superChatEndsAt(event) - now)
   const ratio = superChatRemaining(event, now)
   return (
-    <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''} ${fresh ? 'ev-new' : ''}`}
+    <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''} ${fresh ? 'ev-new' : ''} ${highlighted ? 'ev-highlight' : ''}`}
       style={style}>
       <div className="sc-head">
         <Avatar src={event.face} size={32} />
@@ -260,13 +267,14 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = false, gift, selfUid, onRepeat, repeating, mergedCount, mergedEndTs }: {
+export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = false, gift, selfUid, onRepeat, repeating, mergedCount, mergedEndTs, highlighted, highlightWords }: {
   event: ChatEvent; fresh?: boolean; bump?: boolean; gift?: GiftTotals; selfUid: number; onRepeat?: (message: RepeatMessage) => void; repeating?: boolean; mergedCount?: number; mergedEndTs?: number
+  highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   switch (event.kind) {
-    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} />
+    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} repeating={repeating} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
     case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} />
-    case 'superchat': return <SuperChatCard event={event} fresh={fresh} />
+    case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />
     case 'superchat-delete': return null

@@ -1,0 +1,63 @@
+import type { AppInfo } from '@shared/types'
+import { Copy, ExternalLink, FolderOpen } from '@icons'
+import { useEffect, useState } from 'react'
+import logo from './assets/logo.svg'
+import { errorMessage, toast } from './toasts'
+import { useTransient } from './useTransient'
+
+const REPOSITORY = 'https://github.com/JonasWooh/LaplaceChatNexus'
+/** Name, license and project page of what the app ships with. */
+const THIRD_PARTY: [string, string, string][] = [
+  ['Electron', 'MIT', 'https://www.electronjs.org/'],
+  ['React', 'MIT', 'https://react.dev/'],
+  ['@laplace.live/ws', 'MIT', 'https://github.com/laplace-live/ws'],
+  ['mpegts.js', 'Apache-2.0', 'https://github.com/xqq/mpegts.js'],
+  ['Lucide', 'ISC', 'https://lucide.dev/'],
+  ['node-qrcode', 'MIT', 'https://github.com/soldair/node-qrcode'],
+  ['houbb/sensitive-word-data', 'Apache-2.0', 'https://github.com/houbb/sensitive-word-data'],
+  ['konsheng/Sensitive-lexicon', 'MIT', 'https://github.com/konsheng/Sensitive-lexicon'],
+]
+
+export function SettingsAbout() {
+  const [info, setInfo] = useState<AppInfo>()
+  const [error, setError] = useState<string>()
+  const [copied, setCopied] = useTransient<'已复制' | '复制失败'>(1500)
+  useEffect(() => { window.api.appWindow.info().then(setInfo).catch(err => setError(errorMessage(err))) }, [])
+  const details = info ? [`LapChat Nexus ${info.version}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `系统 ${info.system}`].join('\n') : ''
+  return <div className="settings-about">
+    <header className="about-head">
+      <img className="about-mark" src={logo} alt="" draggable={false}/>
+      <div>
+        <h3>LapChat Nexus</h3>
+        <p>本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}</p>
+      </div>
+    </header>
+    {error && <p className="error" role="alert">{error}</p>}
+    {info && <dl className="about-facts">
+      <div><dt>Electron</dt><dd>{info.electron}</dd></div>
+      <div><dt>Chromium</dt><dd>{info.chrome}</dd></div>
+      <div><dt>Node.js</dt><dd>{info.node}</dd></div>
+      <div><dt>系统</dt><dd>{info.system}</dd></div>
+      <div><dt>数据目录</dt><dd className="about-path" title={info.dataPath}>{info.dataPath}</dd></div>
+    </dl>}
+    <div className="about-actions">
+      <button type="button" disabled={!info} onClick={() => void window.api.clipboard.copy(details).then(() => setCopied('已复制')).catch(() => setCopied('复制失败', true))}><Copy size={14} aria-hidden/>{copied ?? '复制版本信息'}</button>
+      <button type="button" disabled={!info} onClick={() => void window.api.appWindow.openDataFolder().catch(err => toast(`打开数据目录失败：${errorMessage(err)}`))}><FolderOpen size={14} aria-hidden/>打开数据目录</button>
+      <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>
+    </div>
+    <section>
+      <h3>说明</h3>
+      <ul className="about-notes">
+        <li>本软件是非官方工具，与哔哩哔哩没有关联。使用的是网页内部接口，B 站调整后部分功能可能失效。</li>
+        <li>登录信息、弹幕记录和消费账本只保存在本机，不会上传到其他地方。消费和订单以 B 站记录为准。</li>
+        <li>当前没有自动更新，发行包也没有代码签名，Windows 可能提示未知发布者。</li>
+      </ul>
+    </section>
+    <section>
+      <h3>开源组件</h3>
+      <ul className="about-licenses">
+        {THIRD_PARTY.map(([name, license, url]) => <li key={name}><a href={url} target="_blank" rel="noreferrer">{name}</a><span>{license}</span></li>)}
+      </ul>
+    </section>
+  </div>
+}

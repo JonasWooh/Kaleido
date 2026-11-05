@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { atomicWrite } from './atomic-file'
 import type { AppSettings } from '@shared/types'
 import { DEFAULT_SETTINGS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '../shared/settings'
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
@@ -48,8 +48,7 @@ export class SettingsStore {
       .catch(() => {})
       .then(async () => {
         next = { ...this.current, ...patch }
-        await mkdir(dirname(this.file), { recursive: true })
-        await writeFile(this.file, JSON.stringify(next, null, 2), 'utf8')
+        await atomicWrite(this.file, JSON.stringify(next, null, 2))
         this.current = next
       })
     this.writeQueue = write

@@ -1,0 +1,120 @@
+import { afterEach, expect, test } from 'bun:test'
+import { DanmakuSender } from '../src/main/bili/danmaku'
+import { initHttp } from '../src/main/bili/http'
+import { invalidateWbiKey } from '../src/main/bili/wbi'
+import type { AuthService } from '../src/main/bili/auth'
+import type { CookieJar } from '../src/main/bili/cookies'
+
+const originalFetch = globalThis.fetch
+const originalNow = Date.now
+afterEach(() => { globalThis.fetch = originalFetch; Date.now = originalNow; invalidateWbiKey() })
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+type Reply = { code: number; message: string }
+function setup() {
+  const auth = { uid: 123, ensureChecked: async () => {} }
+  const cookies = new Map([['bili_jct', 'mock-csrf']])
+  const jar = { get: (name: string) => cookies.get(name), header: () => '', applySetCookie: () => false, loginRevision: 0 }
+  initHttp(jar as unknown as CookieJar)
+  invalidateWbiKey()
+  let active = 0, peak = 0
+  const posts: { room: number; text: string; at: number }[] = []
+  let submit = async (_text: string): Promise<Reply> => ({ code: 0, message: 'OK' })
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input))
+    if (url.pathname.endsWith('/nav')) return Response.json({ code: 0, data: { wbi_img: {
+      img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
+    } } })
+    if (url.pathname.endsWith('/getInfoByUser')) return Response.json({ code: 0, data: { property: { danmu: { length: 100 } } } })
+    if (!url.pathname.endsWith('/msg/send')) throw new Error('Unexpected mocked endpoint: ' + url.pathname)
+    expect(init?.method).toBe('POST')
+    const form = new URLSearchParams(String(init?.body))
+    posts.push({ room: Number(form.get('roomid')), text: form.get('msg')!, at: Date.now() })
+    active++; peak = Math.max(peak, active)
+    try { return Response.json({ ...await submit(form.get('msg')!), data: {} }) } finally { active-- }
+  }) as typeof fetch
+  return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts,
+    peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler } }
+}
+
+test('different rooms send at the same time: a slow POST holds up no other room, and each room keeps its own cooldown', async () => {
+  let now = 10_000
+  Date.now = () => now
+  const s = setup(), started = deferred<void>(), unblock = deferred<Reply>()
+  s.onSubmit(async text => { if (text !== 'slow') return { code: 0, message: 'OK' }; started.resolve(); return unblock.promise })
+  const slow = s.sender.send(101, 'slow')
+  await started.promise
+  now += 5000
+  await s.sender.send(102, 'fast') // Finishes while the first room's request is still open.
+  expect(s.peak()).toBe(2)
+  expect(s.posts.map(post => [post.text, post.at])).toEqual([['slow', 10_000], ['fast', 15_000]])
+  expect(s.sender.availableIn(102)).toBe(1500)
+  await expect(s.sender.send(102, 'too soon')).rejects.toThrow('发送太快')
+  await s.sender.send(103, 'third room is unaffected')
+  unblock.resolve({ code: 0, message: 'OK' }); await slow
+  expect(s.posts).toHaveLength(3)
+})
+
+test('same-room concurrent sends still fail immediately rather than becoming duplicate sends', async () => {
+  const s = setup(), started = deferred<void>(), unblock = deferred<Reply>()
+  s.onSubmit(async () => { started.resolve(); return unblock.promise })
+  const first = s.sender.send(101, 'first')
+  await started.promise
+  await expect(s.sender.send(101, 'duplicate')).rejects.toThrow('正在发送')
+  unblock.resolve({ code: 0, message: 'OK' }); await first
+  expect(s.posts).toHaveLength(1)
+})
+
+test('account changes stop a send that has not submitted yet, without repeating one already in flight', async () => {
+  const s = setup(), started = deferred<void>(), unblock = deferred<Reply>()
+  s.onSubmit(async () => { started.resolve(); return unblock.promise })
+  const first = s.sender.send(101, 'in-flight')
+  await started.promise
+  const second = s.sender.send(102, 'stale')
+  s.auth.uid = 456; s.cookies.set('bili_jct', 'new-csrf'); s.sender.reset()
+  const results = Promise.allSettled([first, second])
+  unblock.resolve({ code: 0, message: 'OK' })
+  const settled = await results
+  expect(settled[0].status).toBe('fulfilled')
+  expect(settled[1].status).toBe('rejected')
+  expect((settled[1] as PromiseRejectedResult).reason.message).toContain('账号已变化')
+  expect(s.posts.map(post => post.text)).toEqual(['in-flight'])
+  await s.sender.send(103, 'new account')
+  expect(s.posts.map(post => post.text)).toEqual(['in-flight', 'new account'])
+})
+
+test('a paused task or closed room is rejected before it submits, even if that happens while signing; other rooms still send', async () => {
+  const s = setup()
+  let checks = 0
+  const beforeSigning = s.sender.send(102, 'cancelled early', () => { throw new Error('task stopped') })
+  const afterSigning = s.sender.send(104, 'cancelled while signing', () => { if (++checks === 2) throw new Error('task stopped') })
+  const following = s.sender.send(103, 'following')
+  const settled = await Promise.allSettled([beforeSigning, afterSigning, following])
+  expect(settled.map(item => item.status)).toEqual(['rejected', 'rejected', 'fulfilled'])
+  expect(s.posts.map(post => post.text)).toEqual(['following'])
+  // Nothing was submitted, so neither room is left waiting out a cooldown.
+  expect(s.sender.availableIn(102)).toBe(0)
+  expect(s.sender.availableIn(104)).toBe(0)
+})
+
+test('HTTP failures free the room and are never retried automatically', async () => {
+  const s = setup()
+  s.onSubmit(async text => { if (text === 'failed') throw new Error('network failed'); return { code: 0, message: 'OK' } })
+  const results = await Promise.allSettled([s.sender.send(101, 'failed'), s.sender.send(102, 'following')])
+  expect(results.map(item => item.status)).toEqual(['rejected', 'fulfilled'])
+  expect(s.posts.map(post => post.text).sort()).toEqual(['failed', 'following'])
+  expect(s.sender.availableIn(101)).toBe(0)
+})
+
+test('API failures release room cooldown; accepted filtered sends keep their warning', async () => {
+  const s = setup()
+  s.onSubmit(async () => ({ code: -1, message: 'rejected' }))
+  await expect(s.sender.send(101, 'rejected')).rejects.toThrow('rejected')
+  expect(s.sender.availableIn(101)).toBe(0)
+  s.onSubmit(async () => ({ code: 0, message: 'f' }))
+  expect(await s.sender.send(101, 'filtered')).toEqual({ warning: '弹幕可能含屏蔽词，只有你自己能看到' })
+  expect(s.sender.availableIn(101)).toBeGreaterThan(0)
+})

@@ -1,8 +1,8 @@
 {
-  "name": "laplace-chat-nexus",
+  "name": "lapchat-nexus",
   "version": "0.2.5",
   "private": true,
-  "description": "Laplace Chat Nexus — Bilibili live chat, playback and interaction desktop app",
+  "description": "LapChat Nexus — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "local.laplace-chat.desktop",
-    "productName": "Laplace Chat Nexus",
+    "productName": "LapChat Nexus",
     "directories": {
       "output": "dist"
     },
@@ -31,7 +31,7 @@
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
     "win": {
-      "executableName": "Laplace Chat Nexus",
+      "executableName": "LapChat Nexus",
       "target": [{
         "target": "zip",
         "arch": ["x64"]
@@ -39,17 +39,17 @@
         "target": "nsis",
         "arch": ["x64"]
       }],
-      "artifactName": "LaplaceChatNexus-${version}-win-${arch}.${ext}",
+      "artifactName": "LapChatNexus-${version}-win-${arch}.${ext}",
       "signAndEditExecutable": true
     },
     "portable": {
-      "artifactName": "LaplaceChatNexus-${version}-win-${arch}-Portable.exe",
+      "artifactName": "LapChatNexus-${version}-win-${arch}-Portable.exe",
       "requestExecutionLevel": "user"
     },
     "nsis": {
-      "artifactName": "LaplaceChatNexus-${version}-win-${arch}-Setup.exe",
-      "shortcutName": "Laplace Chat Nexus",
-      "uninstallDisplayName": "Laplace Chat Nexus",
+      "artifactName": "LapChatNexus-${version}-win-${arch}-Setup.exe",
+      "shortcutName": "LapChat Nexus",
+      "uninstallDisplayName": "LapChat Nexus",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,

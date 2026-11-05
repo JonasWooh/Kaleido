@@ -13,18 +13,19 @@ import { errorMessage, toast } from './toasts'
 /** Composer-row button: opens the danmaku reservation panel and shows how many are waiting for this room. */
 export function DanmakuReservationButton({ room, uid }: { room: RoomInfo; uid: number }) {
   const [open, setOpen] = useState(0)
+  const anchor = useRef<DOMRect>(undefined)
   const waiting = useScReservations().filter((item) => item.roomId === room.roomId && item.action === 'danmaku' && isActiveReservation(item)).length
   return <>
     <button type="button" className={`reserve-danmaku-trigger${waiting ? ' is-active' : ''}`} aria-label="预约弹幕" disabled={!uid}
-      title={uid ? '主播发弹幕、开播、改标题或到点时自动发一条弹幕' : '登录后可预约弹幕'} onClick={() => setOpen((n) => n || Date.now())}>
+      title={uid ? '主播发弹幕、开播、改标题或到点时自动发一条弹幕' : '登录后可预约弹幕'} onClick={(event) => { anchor.current = event.currentTarget.getBoundingClientRect(); setOpen((n) => n || Date.now()) }}>
       <AlarmClock size={13}/><span>预约{waiting ? ` ${waiting}` : ''}</span>
     </button>
-    {open > 0 && uid > 0 && <DanmakuReservationPanel key={open} room={room} onClose={() => setOpen(0)}/>}
+    {open > 0 && uid > 0 && <DanmakuReservationPanel key={open} room={room} anchor={anchor.current} onClose={() => setOpen(0)}/>}
   </>
 }
 
 /** Sets up a reserved danmaku: one message, sent once when the trigger fires (no countdown: it costs nothing). */
-function DanmakuReservationPanel({ room, onClose }: { room: RoomInfo; onClose: () => void }) {
+function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; anchor?: DOMRect; onClose: () => void }) {
   const titleId = useId()
   const modal = useRef<ModalHandle>(null)
   const live = room.liveStatus === 1
@@ -60,7 +61,7 @@ function DanmakuReservationPanel({ room, onClose }: { room: RoomInfo; onClose: (
     }
   }
 
-  return <FloatingPanel ref={modal} className="revenue-modal danmaku-reserve" titleId={titleId} storageKey="laplace.danmakuReservation.position"
+  return <FloatingPanel ref={modal} className="revenue-modal danmaku-reserve" titleId={titleId} storageKey={`danmakuReservation.position:${room.roomId}`} anchor={anchor}
     title="预约弹幕" subtitle={<span className="revenue-target">{room.anchorName || `直播间 ${room.roomId}`} · 房间 {room.roomId}</span>}
     canClose={() => !busy} onClose={onClose}>
     <label className="revenue-field">弹幕内容

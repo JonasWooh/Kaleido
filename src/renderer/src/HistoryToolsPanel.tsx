@@ -1,0 +1,200 @@
+import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
+import { yuan } from '@shared/money'
+import type { ArchivedRoom, ChatEvent } from '@shared/types'
+import { Download, LoaderCircle, Search } from '@icons'
+import { type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { FloatingPanel } from './FloatingPanel'
+import { highlightParts } from './displayPreferences'
+import { errorMessage, toast } from './toasts'
+
+type Tab = 'search' | 'stats' | 'export'
+const KIND_LABEL: Record<HistoryKind, string> = { danmaku: '弹幕', superchat: 'SC', gift: '礼物', guard: '大航海' }
+const fullTime = (ts: number): string => new Date(ts).toLocaleString('zh-CN', { hour12: false })
+const dayTime = (ts: number): string => new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const duration = (ms: number): string => {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟` : `${minutes} 分钟`
+}
+/** `datetime-local` value (local time, no zone) to a timestamp. */
+const timeValue = (value: string): number | undefined => {
+  const parsed = value ? new Date(value).getTime() : NaN
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function eventText(event: ChatEvent): string {
+  switch (event.kind) {
+    case 'danmaku': case 'superchat': return event.text
+    case 'gift': return `赠送了 ${event.giftName} ×${event.num}`
+    case 'guard': return `开通大航海 ×${event.num}${event.unit}`
+    case 'system': return event.text
+    default: return ''
+  }
+}
+const eventName = (event: ChatEvent): string => 'uname' in event ? event.uname : ''
+
+function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
+  return <label className="revenue-field">直播间
+    <select aria-label="选择直播间" value={value} onChange={event => onChange(Number(event.target.value))}>
+      {allowAll && <option value={0}>全部直播间</option>}
+      {rooms.map(room => <option key={room.roomId} value={room.roomId}>{room.name || `直播间 ${room.roomId}`} · {room.count.toLocaleString('zh-CN')} 条</option>)}
+    </select>
+  </label>
+}
+
+function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
+  const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
+  const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
+  const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery }>()
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
+  const [context, setContext] = useState<HistoryContext & { seq: number }>()
+  const generation = useRef(0)
+  const reset = () => {
+    generation.current++
+    setResult(undefined); setContext(undefined); setError(undefined); setBusy(false)
+  }
+  useEffect(() => () => { generation.current++ }, [])
+  const run = async (more: boolean) => {
+    const query: HistorySearchQuery = more ? result!.query : { text: text.trim(), ...(roomId ? { roomId } : {}), ...(kinds === 'all' ? {} : { kinds: [kinds] }) }
+    if (!query.text || busy) return
+    const request = ++generation.current
+    setBusy(true); setError(undefined)
+    if (!more) { setContext(undefined); setResult(undefined) }
+    try {
+      const next = await window.api.history.search({ ...query, ...(more ? { before: result!.before } : {}) })
+      if (request === generation.current) setResult({ ...next, query, hits: more ? [...result!.hits, ...next.hits] : next.hits })
+    } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
+    finally { if (request === generation.current) setBusy(false) }
+  }
+  const showContext = async (hitRoom: number, seq: number) => {
+    if (context?.seq === seq) { setContext(undefined); return }
+    const request = generation.current
+    try {
+      const next = await window.api.history.context(hitRoom, seq)
+      if (request === generation.current) setContext({ ...next, seq })
+    } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
+  }
+  const words = useMemo(() => result?.query.text.split(/\s+/).filter(Boolean) ?? [], [result?.query.text])
+  return <>
+    <form className="history-search" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}>
+      <input aria-label="搜索内容" value={text} maxLength={200} placeholder="搜索弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
+      <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索</button>
+    </form>
+    <div className="history-filters">
+      <RoomSelect rooms={rooms} value={roomId} onChange={value => { reset(); setRoomId(value) }} allowAll/>
+      <label className="revenue-field">类型<select aria-label="消息类型" value={kinds} onChange={event => { reset(); setKinds(event.target.value as typeof kinds) }}>
+        <option value="all">全部</option><option value="danmaku">弹幕</option><option value="superchat">SC</option>
+      </select></label>
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {result?.indexing && <p className="hint">较早的记录还在后台建立索引，结果可能暂时不全。</p>}
+    {result && !result.hits.length && <p className="hint">没有找到“{result.query.text}”。</p>}
+    <ul className="history-hits">
+      {result?.hits.map(hit => <li key={hit.seq}>
+        <button type="button" className="history-hit" aria-expanded={context?.seq === hit.seq} onClick={() => void showContext(hit.roomId, hit.seq)}>
+          <small>{fullTime(hit.event.ts)} · {hit.roomName || `直播间 ${hit.roomId}`}</small>
+          <span><b>{eventName(hit.event)}</b>：{highlightParts(eventText(hit.event), words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</span>
+        </button>
+        {context?.seq === hit.seq && <ol className="history-context">{context.events.map(event => <li key={event.id} className={event.id === context.hitId ? 'is-hit' : undefined}>
+          <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
+        </li>)}</ol>}
+      </li>)}
+    </ul>
+    {result?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={() => void run(true)}>{busy ? '加载中…' : '加载更多'}</button>}
+  </>
+}
+
+function Curve({ session }: { session: HistorySession }) {
+  const peak = Math.max(1, ...session.curve), last = Math.max(1, session.curve.length - 1)
+  const points = session.curve.map((value, index) => `${(index / last) * 300},${60 - (value / peak) * 56}`).join(' ')
+  return <figure className="stats-curve">
+    <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}><polyline key={session.startedAt} points={points} pathLength={1} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
+    <figcaption>弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条</figcaption>
+  </figure>
+}
+
+function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
+  const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0)
+  const [sessions, setSessions] = useState<HistorySession[]>(), [index, setIndex] = useState(0)
+  const [error, setError] = useState<string>()
+  useEffect(() => {
+    if (!roomId) return
+    let alive = true
+    setSessions(undefined); setError(undefined); setIndex(0)
+    window.api.history.sessions(roomId).then(next => { if (alive) setSessions(next) }).catch(err => { if (alive) setError(errorMessage(err)) })
+    return () => { alive = false }
+  }, [roomId])
+  const session = sessions?.[index]
+  return <>
+    <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
+    {error && <p className="error" role="alert">{error}</p>}
+    {!sessions && !error && <p className="hint" role="status"><LoaderCircle size={14} className="spin"/> 正在统计，记录多时需要一会儿…</p>}
+    {sessions && !sessions.length && <p className="hint">这个直播间没有可统计的记录。</p>}
+    {sessions && sessions.length > 0 && <label className="revenue-field">场次<select aria-label="选择场次" value={index} onChange={event => setIndex(Number(event.target.value))}>
+      {sessions.map((item, i) => <option key={item.startedAt} value={i}>{dayTime(item.startedAt)} · {duration(item.endedAt - item.startedAt)}</option>)}
+    </select></label>}
+    {session && <>
+      <dl className="stats-grid">
+        <div><dt>弹幕</dt><dd>{session.danmaku.toLocaleString('zh-CN')}</dd></div>
+        <div><dt>发言人数</dt><dd>{session.senders.toLocaleString('zh-CN')}</dd></div>
+        <div><dt>礼物</dt><dd>¥{yuan(session.giftGold)}<small>{session.gifts} 次</small></dd></div>
+        <div><dt>SC</dt><dd>¥{yuan(session.superChatGold)}<small>{session.superChats} 条</small></dd></div>
+        <div><dt>大航海</dt><dd>¥{yuan(session.guardGold)}<small>{session.guards} 次</small></dd></div>
+      </dl>
+      {session.curve.length > 1 && <Curve session={session}/>}
+      {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
+        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name">{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
+      </li>)}</ol></section>}
+      {session.words.length > 0 && <section className="stats-section"><h3>热词</h3><p className="stats-words">{session.words.map(item => <span key={item.word}>{item.word}<small>{item.count}</small></span>)}</p></section>}
+      <p className="hint">只统计本应用连接期间收到并保存的消息，断线或暂停保存的时段不在内。旧版本保存的记录没有新格式的礼物，礼物金额会偏低。</p>
+    </>}
+  </>
+}
+
+function ExportTab({ rooms }: { rooms: ArchivedRoom[] }) {
+  const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0), [format, setFormat] = useState<ExportFormat>('csv')
+  const [kinds, setKinds] = useState<HistoryKind[]>(['danmaku', 'superchat'])
+  const [from, setFrom] = useState(''), [to, setTo] = useState(''), [includeUid, setIncludeUid] = useState(true)
+  const [busy, setBusy] = useState(false), [done, setDone] = useState<string>()
+  const run = async () => {
+    setBusy(true); setDone(undefined)
+    try {
+      const saved = await window.api.history.exportFile({ roomId, format, kinds, includeUid, ...(timeValue(from) !== undefined ? { from: timeValue(from) } : {}), ...(timeValue(to) !== undefined ? { to: timeValue(to) } : {}) })
+      if (saved) setDone(`已导出 ${saved.count.toLocaleString('zh-CN')} 条：${saved.path}`)
+    } catch (err) { toast(`导出失败：${errorMessage(err)}`) }
+    finally { setBusy(false) }
+  }
+  return <>
+    <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
+    <label className="revenue-field">格式<select aria-label="导出格式" value={format} onChange={event => setFormat(event.target.value as ExportFormat)}>
+      <option value="csv">CSV（可用 Excel 打开）</option><option value="txt">TXT（纯文本）</option><option value="jsonl">JSONL（每行一条 JSON）</option>
+    </select></label>
+    <fieldset className="history-kinds"><legend>内容</legend>{HISTORY_KINDS.map(kind => <label key={kind} className="settings-toggle"><input type="checkbox" aria-label={`导出${KIND_LABEL[kind]}`} checked={kinds.includes(kind)}
+      onChange={event => setKinds(event.target.checked ? [...kinds, kind] : kinds.filter(item => item !== kind))}/>{KIND_LABEL[kind]}</label>)}</fieldset>
+    <div className="history-filters">
+      <label className="revenue-field">开始时间<input type="datetime-local" aria-label="开始时间" value={from} onChange={event => setFrom(event.target.value)}/></label>
+      <label className="revenue-field">结束时间<input type="datetime-local" aria-label="结束时间" value={to} onChange={event => setTo(event.target.value)}/></label>
+    </div>
+    <label className="settings-toggle"><input type="checkbox" aria-label="导出包含 UID" checked={includeUid} onChange={event => setIncludeUid(event.target.checked)}/>包含用户 UID</label>
+    <p className="hint">导出文件包含其他观众的昵称和发言，分享前请留意。</p>
+    <div className="modal-actions"><button type="button" className="primary" disabled={busy || !roomId || !kinds.length} onClick={() => void run()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Download size={14}/>}{busy ? '导出中…' : '选择位置并导出'}</button></div>
+    {done && <p className="hint" role="status">{done}</p>}
+  </>
+}
+
+/** Everything here reads the local history only and asks nothing of Bilibili. */
+export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
+  const titleId = useId()
+  const [tab, setTab] = useState<Tab>('search')
+  const [rooms, setRooms] = useState<ArchivedRoom[]>()
+  const [error, setError] = useState<string>()
+  useEffect(() => { window.api.history.rooms().then(setRooms).catch(err => setError(errorMessage(err))) }, [])
+  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计和导出本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
+    <div className="revenue-tabs" role="tablist" aria-label="工具">
+      {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {!rooms && !error && <p className="hint" role="status">读取中…</p>}
+    {rooms && !rooms.length && <p className="hint">还没有本地记录。打开直播间并开启「本地记录」后，这里才有内容。</p>}
+    {rooms && rooms.length > 0 && (tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : <ExportTab rooms={rooms}/>)}
+  </FloatingPanel>
+}

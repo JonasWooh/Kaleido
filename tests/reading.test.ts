@@ -80,7 +80,6 @@ test('combo merging stops at a gap, a different combo id, another sender, a hidd
   expect(foldRepeated([gift(0,0,{comboId:'a'}),gift(1,9000,{comboId:'a'})],DEFAULT_DISPLAY)).toHaveLength(1)
   expect(foldRepeated([gift(0,0),gift(1,500,{uid:8})],DEFAULT_DISPLAY)).toHaveLength(2)
   expect(foldRepeated([gift(0,0,{uid:0}),gift(1,500,{uid:0})],DEFAULT_DISPLAY)).toHaveLength(2)
-  expect(foldRepeated([gift(0,0),gift(1,500)],normalizeDisplay({mergeGifts:false}))).toHaveLength(2)
 })
 test('new defaults and one-time migration turn hints off without discarding block rules; explicit choices persist',()=>{
   const prior=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),values=new Map<string,string>()

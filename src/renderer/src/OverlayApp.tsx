@@ -3,6 +3,7 @@ import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, type OverlayMode, type OverlayP
 import type { ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
+import { PlayerSurface } from './PlayerSurface'
 import { superChatTierStyle } from './superChats'
 
 interface Line {
@@ -112,7 +113,9 @@ export function OverlayApp() {
   const update = (patch: Partial<OverlayPreferences>): void => { void window.api.overlay.update(patch).catch(() => {}) }
   const style = { '--ov-font': `${p.fontSize}px`, '--ov-bg': String(p.background), '--ov-fade': `${p.fadeSeconds}s` } as CSSProperties
 
-  return <div className={`overlay mode-${p.mode}${state.locked ? ' is-locked' : ' is-editing'}`} style={style}>
+  const video = p.showVideo && state.roomId !== undefined
+  return <div className={`overlay mode-${p.mode}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}`} style={style}>
+    {video && <div className="overlay-video"><PlayerSurface key={state.roomId} variant="overlay" roomId={state.roomId!} liveStatus={state.liveStatus} title={state.roomName}/></div>}
     {!state.locked && <header className="overlay-bar">
       <span className="overlay-title" title={state.roomName}>{state.roomName ?? '置顶弹幕'}</span>
       <div className="overlay-tools">
@@ -123,6 +126,7 @@ export function OverlayApp() {
           onChange={(event) => update({ background: Number(event.target.value) })}/>
         {([['showDanmaku', '弹幕'], ['showSuperChat', 'SC'], ['showGift', '礼物']] as const).map(([key, label]) =>
           <button key={key} type="button" aria-pressed={p[key]} title={`显示${label}`} onClick={() => update({ [key]: !p[key] })}>{label}</button>)}
+        <button type="button" className="overlay-video-toggle" aria-pressed={p.showVideo} title="把这个直播间的画面移到这里，弹幕叠在画面上" onClick={() => update({ showVideo: !p.showVideo })}>画面</button>
         <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
           onClick={() => void window.api.overlay.setLocked(true)}><Lock size={13}/>锁定</button>
       </div>

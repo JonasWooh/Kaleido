@@ -1,4 +1,5 @@
 import type { DisplayPreferences } from './community'
+import type { LiveStatus } from './types'
 /** Always-on-top transparent danmaku window for one open room. */
 export type OverlayMode = 'list' | 'scroll'
 
@@ -14,12 +15,15 @@ export interface OverlayPreferences {
   showSuperChat: boolean
   /** Paid (battery) gifts and 大航海 only; free gifts would flood the window. */
   showGift: boolean
+  /** Moves the room's picture into this window, under the messages. Off by default. */
+  showVideo: boolean
 }
 
 export interface OverlayState {
   open: boolean
   roomId?: number
   roomName?: string
+  liveStatus?: LiveStatus
   /** Locked: clicks pass through to whatever is underneath, and the toolbar is hidden. */
   locked: boolean
   display?: DisplayPreferences
@@ -34,7 +38,7 @@ export const OVERLAY_SHORTCUT_LABEL = 'Ctrl+Alt+L'
 export const OVERLAY_MIN_SIZE = { width: 240, height: 120 }
 
 export const DEFAULT_OVERLAY_PREFERENCES: OverlayPreferences = {
-  mode: 'list', fontSize: 18, background: 0.25, fadeSeconds: 20, showDanmaku: true, showSuperChat: true, showGift: true,
+  mode: 'list', fontSize: 18, background: 0.25, fadeSeconds: 20, showDanmaku: true, showSuperChat: true, showGift: true, showVideo: false,
 }
 const LIMITS = { fontSize: [12, 40], background: [0, 0.9], fadeSeconds: [5, 120] } as const
 
@@ -52,6 +56,7 @@ export function normalizeOverlayPreferences(value: unknown): OverlayPreferences 
     showDanmaku: typeof v.showDanmaku === 'boolean' ? v.showDanmaku : d.showDanmaku,
     showSuperChat: typeof v.showSuperChat === 'boolean' ? v.showSuperChat : d.showSuperChat,
     showGift: typeof v.showGift === 'boolean' ? v.showGift : d.showGift,
+    showVideo: typeof v.showVideo === 'boolean' ? v.showVideo : d.showVideo,
   }
 }
 
@@ -63,7 +68,7 @@ export function validOverlayPatch(value: unknown): value is Partial<OverlayPrefe
     (v.fontSize === undefined || inRange(v.fontSize, LIMITS.fontSize)) &&
     (v.background === undefined || inRange(v.background, LIMITS.background)) &&
     (v.fadeSeconds === undefined || inRange(v.fadeSeconds, LIMITS.fadeSeconds)) &&
-    ['showDanmaku', 'showSuperChat', 'showGift'].every((key) => v[key] === undefined || typeof v[key] === 'boolean')
+    ['showDanmaku', 'showSuperChat', 'showGift', 'showVideo'].every((key) => v[key] === undefined || typeof v[key] === 'boolean')
 }
 
 export const OVERLAY_LIMITS = LIMITS

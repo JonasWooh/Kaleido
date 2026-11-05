@@ -2,12 +2,13 @@ import { DEFAULT_DISPLAY, displayFilter, normalizeDisplay } from '../shared/disp
 import type { DisplayPreferences } from '../shared/community'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { BrowserWindow, Rectangle } from 'electron'
+import type { Rectangle } from 'electron'
+import type { UiWindow } from './layered-window'
 import {
   normalizeOverlayPreferences, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, validOverlayPatch,
 } from '../shared/overlay'
 import { IPC } from '../shared/ipc'
-import type { ChatEvent, RoomEventBatch } from '../shared/types'
+import type { ChatEvent, LiveStatus, RoomEventBatch } from '../shared/types'
 
 /** How much of a saved window must still be on some display, otherwise it is placed again. */
 const MIN_VISIBLE = 80
@@ -42,7 +43,7 @@ export function overlayEvents(events: readonly ChatEvent[], prefs: OverlayPrefer
 interface Deps {
   /** Settings file (position, size, style); the room itself is not remembered. */
   file: string
-  createWindow: (bounds: Rectangle) => BrowserWindow
+  createWindow: (bounds: Rectangle) => UiWindow
   displays: () => { workAreas: Rectangle[]; primary: Rectangle }
   shortcuts: { register: (accelerator: string, run: () => void) => boolean; unregister: (accelerator: string) => void }
   publish: (state: OverlayState) => void
@@ -51,9 +52,10 @@ interface Deps {
 export class OverlayService {
   private display = DEFAULT_DISPLAY
   setDisplay(value: DisplayPreferences): void { this.display = normalizeDisplay(value); this.publish() }
-  private win?: BrowserWindow
+  private win?: UiWindow
   private roomId?: number
   private roomName?: string
+  private liveStatus?: LiveStatus
   private locked = false
   private shortcutRegistered = false
   private prefs: OverlayPreferences = normalizeOverlayPreferences(undefined)
@@ -71,14 +73,15 @@ export class OverlayService {
   }
 
   state(): OverlayState {
-    return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, locked: this.locked,
+    return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, locked: this.locked,
       display: this.display, preferences: { ...this.prefs }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
-  open(roomId: number, roomName: string): OverlayState {
+  open(roomId: number, roomName: string, liveStatus?: LiveStatus): OverlayState {
     this.roomId = roomId
     this.roomName = roomName
+    this.liveStatus = liveStatus
     if (!this.win) {
       const { workAreas, primary } = this.deps.displays()
       const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary))
@@ -97,6 +100,7 @@ export class OverlayService {
         this.win = undefined
         this.roomId = undefined
         this.roomName = undefined
+        this.liveStatus = undefined
         this.unregister()
         this.publish()
       })
@@ -145,6 +149,13 @@ export class OverlayService {
     if (!this.win || this.win.isDestroyed() || this.roomId === undefined) return
     const events = overlayEvents(batches.filter((b) => b.roomId === this.roomId).flatMap((b) => b.events), this.prefs)
     if (events.length) this.win.webContents.send(IPC.overlayEvents, events.filter(displayFilter(this.display).event))
+  }
+
+  /** Pushes for the shown room, for the picture's "starts when the stream starts" state. */
+  observe(roomId: number, liveStatus?: LiveStatus): void {
+    if (!this.win || roomId !== this.roomId || liveStatus === undefined || liveStatus === this.liveStatus) return
+    this.liveStatus = liveStatus
+    this.publish()
   }
 
   /** The column closed in the main window: the overlay has nothing left to show. */

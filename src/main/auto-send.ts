@@ -1,4 +1,4 @@
-import { autoSendChunks, autoSendDelay, autoSendMaxLength, normalizeAutoSendRequest, type AutoSendAction, type AutoSendRequest, type AutoSendState } from '../shared/autoSend'
+import { autoSendChunks, autoSendDelay, autoSendMaxLength, MAX_BLOCKED_STREAK, normalizeAutoSendRequest, type AutoSendAction, type AutoSendRequest, type AutoSendState } from '../shared/autoSend'
 import type { EmoticonCatalog, LiveEmoticon, RoomSendConfig, SendDanmakuResult } from '../shared/types'
 import type { ChatEvent, RoomInfo } from '../shared/types'
 import { DEFAULT_RISK_DICTIONARY, loadRiskLexicons, maskRiskWords, planText, type RiskDictionary, type TextPlanner, type TextPlan } from '../shared/textPlan'
@@ -15,6 +15,7 @@ interface Task {
   reactionTimer?: ReturnType<typeof setTimeout>
   reactionSending?: boolean
   dictionaryChanged?: boolean
+  blockedStreak: number
 }
 class Cancelled extends Error {}
 
@@ -60,6 +61,7 @@ export class AutoSendService {
     return state
   }
   state(roomId: number): AutoSendState | null { const task = this.tasks.get(roomId); return task ? { ...task.state } : null }
+  list(): AutoSendState[] { return [...this.tasks.values()].map(task => ({ ...task.state })) }
 
   private check(task: Task): void {
     if (this.disposed || this.tasks.get(task.request.roomId) !== task || task.state.phase !== 'running') throw new Cancelled()
@@ -88,7 +90,7 @@ export class AutoSendService {
       for (const rule of request.rules ?? []) if (rule.reply && [...(await this.mask(rule.reply, dictionary)).text].length > maxLength) throw new Error('条件回复超过本次字数上限')
       if (this.disposed || generation !== this.generation || this.starting.get(roomId) !== attempt || uid !== this.deps.uid() || !this.deps.hasRoom(roomId) || dictionaryRevision !== this.dictionaryRevision) throw new Error('账号、直播间或词典已变化，未开始发送')
       if (!chunks.length) throw new Error('所有句子均无法在字数上限内安全拆分，已跳过；请提高上限或修改内容')
-      const task: Task = { request, chunks, uid, armedAt: this.now(), baseline: this.deps.room?.(roomId) ? { ...this.deps.room(roomId)! } : undefined, state: { roomId, revision: 0, mode: request.mode, emoticon, phase: 'running', replacements: plan?.replacements ?? repeated?.count, skippedCount: plan?.skippedCount ?? 0, skipped: plan?.skipped ?? [],
+      const task: Task = { request, chunks, uid, blockedStreak: 0, armedAt: this.now(), baseline: this.deps.room?.(roomId) ? { ...this.deps.room(roomId)! } : undefined, state: { roomId, revision: 0, mode: request.mode, emoticon, phase: 'running', replacements: plan?.replacements ?? repeated?.count, skippedCount: plan?.skippedCount ?? 0, skipped: plan?.skipped ?? [],
         sentCount: 0, totalCount: request.mode === 'split' ? chunks.length : request.repeatCount || null,
         chunkCount: chunks.length, maxLength: autoSendMaxLength(request, config.maxLength), nextIndex: 0, nextText: chunks[0], sending: false } }
       this.tasks.set(roomId, task)
@@ -112,6 +114,7 @@ export class AutoSendService {
       task.state.sending = true
       task.state.nextAt = undefined
       this.publish(task)
+      const sentence = task.state.nextText
       let result: SendDanmakuResult
       if (task.request.mode === 'emoticon') {
         if (task.state.emoticon!.kind === 'standalone') {
@@ -135,7 +138,17 @@ export class AutoSendService {
         if (task.state.phase === 'running') task.state.phase = 'completed'
         task.state.nextText = ''
       }
-      if (result.warning && task.state.phase !== 'stopped') {
+      if (!result.warning) task.blockedStreak = 0
+      else if (task.request.skipBlocked && task.state.phase !== 'stopped') {
+        task.blockedStreak++
+        task.state.blockedCount = (task.state.blockedCount ?? 0) + 1
+        task.state.blocked = [...(task.state.blocked ?? []), sentence].slice(0, 12)
+        if (task.blockedStreak >= MAX_BLOCKED_STREAK && task.state.phase === 'running') {
+          task.state.phase = 'paused'
+          task.state.retryCurrent = false
+          task.state.error = `连续 ${task.blockedStreak} 句都被屏蔽，可能不是词语的问题（例如账号或房间受限），已暂停，请核实后再继续。`
+        }
+      } else if (task.state.phase !== 'stopped') {
         task.state.phase = 'paused'
         task.state.retryCurrent = false
         task.state.error = `${result.warning}，已暂停，请核实后再继续。`
@@ -180,6 +193,7 @@ export class AutoSendService {
         return this.publish(task)
       }
       task.armedAt = this.now()
+      task.blockedStreak = 0
       task.state.phase = 'running'; task.state.error = undefined; task.state.reason = undefined; task.state.retryCurrent = false
       this.cancelReaction(task)
       task.baseline = this.deps.room?.(roomId) ? { ...this.deps.room(roomId)! } : undefined

@@ -25,9 +25,43 @@ export interface DisplayPreferences {
   mergeMinCount: number
   /** Maximum intervening visible messages between identical occurrences; zero requires adjacency. */
   mergeMaxGap: number
-  /** Combo gifts (same sender and gift in quick succession) show as one row with a running total. */
-  mergeGifts: boolean
+  /** Other viewers' gifts float briefly above the chat instead of becoming rows. */
+  giftTicker: boolean
+  giftTickerFree: boolean
+  /** Seconds a gift line stays before fading. */
+  giftTickerSeconds: number
+  /** Lottery icon and countdown at the corner of the picture. */
+  lotteryIcon: boolean
+  /** A short text next to the icon when a new lottery appears. */
+  lotteryPopup: boolean
+  /** Literal, case-insensitive; only tints the row and marks the words. */
+  highlightKeywords: string[]
+  highlightUsers: { uid: number; name: string }[]
+  /** Danmaku text size in px. */
+  chatFontSize: number
+  /** Tighter rows and a shorter column header, for more messages on screen. */
+  chatCompact: boolean
+  showMessageTime: boolean
+  /** Reopen pictures that were open when the app last closed. Off by default: each one pulls a stream at startup. */
+  restorePlayers: boolean
 }
+export const CHAT_FONT_SIZE = { min: 12, max: 18, fallback: 14 } as const
+export const GIFT_TICKER_SECONDS = { min: 2, max: 30, fallback: 5 } as const
+/** One of Bilibili's official contribution lists. The score also grows from danmaku, so it is not money. */
+export interface RankEntry { uid: number; name: string; face?: string; rank: number; score: number; guardLevel?: number }
+export type RankKind = 'online' | 'today'
+export interface RoomRank {
+  kind: RankKind
+  /** People on the list; the server may return only part of it. */
+  count: number
+  entries: RankEntry[]
+  /** The logged-in account's own place, when the server reports it. */
+  own?: { rank: number; score: number; name: string }
+  fetchedAt: number
+}
+export interface SessionRankEntry { key: string; uid: number; name: string; paidGold: number; giftGold: number; superChatGold: number; guardGold: number }
+/** Counted locally from what this connection received; a rough view, the official list is authoritative. */
+export interface SessionRank { roomId: number; startedAt: number; interrupted: boolean; totalGold: number; entries: SessionRankEntry[] }
 export interface FavoriteRoom { roomId: number; name: string }
 export interface InteractionNotice {
   id: string; roomId: number; ts: number; uid: number; name: string

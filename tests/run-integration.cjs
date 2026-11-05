@@ -14,7 +14,7 @@ function run(command, args) {
   if (result.status !== 0) throw Error(`${command} exited with ${result.status ?? result.signal}`)
 }
 const modules = ['archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
-  'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'bili/revenue',
+  'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'playback', 'stream-proxy', 'popout']
 const start = performance.now()
 run('bun', ['build', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`),
@@ -22,6 +22,6 @@ run('bun', ['build', 'src/preload/index.ts', ...modules.map(name => `src/main/${
 const dir = resolve(mkdtempSync(join(tmpdir(), 'laplace-integration-')))
 assert.equal(dirname(dir), resolve(tmpdir()))
 process.env.LAPLACE_TEST_DIR = dir
-try { run(require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs'), ...(desktop ? ['--desktop'] : [])]) }
+try { run(process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs'), ...(desktop ? ['--desktop'] : [])]) }
 finally { rmSync(dir, { recursive: true, force: true }) } // Child exited; Chromium/SQLite handles are closed.
 console.log(`PASS: ${desktop ? 'desktop' : 'background integration'} total ${((performance.now() - start) / 1000).toFixed(2)}s`)
