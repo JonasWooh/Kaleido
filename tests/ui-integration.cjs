@@ -14,6 +14,12 @@ module.exports = async ({ dir, built, url }) => {
   const { createLayeredWindow } = load('layered-window')
   const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
   const channels = [], sends = [], shortcuts = new Map()
+  const stickerSends = []
+  const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
+  const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
+  const inline = { ...sticker, id: 'inline:[笑]', name: '笑', kind: 'inline', text: '[笑]' }
+  const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],
+    emoticons: [sticker, inline, { ...sticker, id: 'locked', name: '未解锁', allowed: false, unlockText: '需要舰长' }] })) }
   let win, picture, opened = false, qualification = 'unknown', postCount = 0, releasePost, postGate, releaseMount
   let dictionary = { enabled: true, words: [], disabled: [], allow: [], sources: [] }
   const send = (channel, value) => win.webContents.send(channel, value)
@@ -21,6 +27,7 @@ module.exports = async ({ dir, built, url }) => {
   const scheduler = new AutoSendService({ planner, dictionary: () => dictionary, uid: () => 123, hasRoom: () => opened,
     room: () => room, config: async () => ({ canSend: true, maxLength: 20 }), availableIn: () => 0,
     send: async (_id, text, check) => { check(); sends.push(text); return {} },
+    emoticons: async () => catalog, sendEmoticon: async (_id, id, check) => { check(); stickerSends.push(id); return {} },
     publish: state => send('auto-send:changed', state) })
   const ledger = new LedgerService({ db: new SqliteLedgerDb(join(dir, 'ui-ledger.sqlite')),
     publish: () => {}, publishUpdate: update => send('ledger:update', update), onError: error => { throw error } })
@@ -59,6 +66,8 @@ module.exports = async ({ dir, built, url }) => {
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
     'settings:get': () => ({ saveDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
+    'settings:update': value => value,
+    'room:emoticons': () => catalog,
     'live:watch': () => [], 'history:rooms': () => [], 'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
@@ -138,6 +147,57 @@ module.exports = async ({ dir, built, url }) => {
     assert.equal(scheduler.state(456), null)
     assert.deepEqual(sends, ['美国 assistant ***'])
     assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("autoSendDraft.v1:456")).text'), '美国 assistant 刷单返利')
+
+    // Native wheel input scrolls pack covers horizontally; selecting a scheduled emote never sends it early.
+    await ui.click('[aria-label=打开直播表情]')
+    await ui.wait('document.querySelectorAll(".emoticon-picker:not([hidden]) [role=tab]").length===18')
+    const wheelAt = async () => {
+      const point = await ui.evaluate('(()=>{const el=document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs");el.scrollIntoView({block:"nearest"});const r=el.getBoundingClientRect();return{x:Math.round(r.left+20),y:Math.round(r.top+20)}})()')
+      win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -120, canScroll: true })
+      await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs").scrollLeft>0')
+    }
+    await wheelAt()
+    assert.equal(await ui.evaluate('(()=>{const el=document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs");el.scrollLeft=el.scrollWidth;const event=new WheelEvent("wheel",{deltaY:120,cancelable:true,bubbles:true});el.dispatchEvent(event);return event.defaultPrevented})()'), false, 'wheel at edge can reach parent')
+    await ui.click('[aria-label=关闭表情面板]')
+    await ui.click('[aria-label=打开独轮车]')
+    await ui.fill('[aria-label=独轮车发送方式]', 'emoticon', 'HTMLSelectElement')
+    await ui.click('[aria-label=选择独轮车表情]')
+    await ui.wait('document.querySelector(".auto-send-emoticon .emoticon-grid [aria-label=房间表情]")')
+    assert.equal(await ui.evaluate('document.querySelector(".auto-send-emoticon [aria-label=未解锁]").disabled'), true)
+    await wheelAt()
+    await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
+    assert.deepEqual(stickerSends, [], 'selection is not a send')
+    await ui.fill('[aria-label=独轮车发送次数]', '1')
+    await ui.button('.auto-send-modal', '开始发送')
+    await until(() => stickerSends.length === 1, 'one scheduled sticker')
+    await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已完成")')
+    assert.deepEqual(stickerSends, ['room-sticker'])
+    await ui.click('[aria-label=选择独轮车表情]')
+    await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=笑]')
+    await ui.button('.auto-send-modal', '开始发送')
+    await until(() => sends.at(-1) === '[笑]', 'inline emoticon uses text sender')
+    await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已完成")')
+    await ui.button('.auto-send-modal', '关闭面板')
+    await ui.click('[aria-label=打开独轮车]')
+    await ui.wait('document.querySelector(".auto-send-emoticon-select")?.textContent.includes("笑")')
+    assert.equal(await ui.evaluate('document.querySelector("[aria-label=独轮车发送方式]").value'), 'emoticon', 'draft retains mode and selected emote')
+    await ui.button('.auto-send-modal', '关闭面板')
+
+    // Save gap settings through the real dialog, then fold image and text groups without losing interleaving chat.
+    await ui.click('[aria-label=打开设置]')
+    await ui.wait('document.querySelector(".settings-modal")')
+    await ui.click('[aria-label=合并重复弹幕与表情]')
+    await ui.fill('[aria-label=重复弹幕允许间隔条数]', '1')
+    await ui.button('.settings-modal .modal-actions', '保存')
+    await ui.wait('!document.querySelector(".settings-modal")')
+    assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).mergeMaxGap'), 1)
+    const burst = Array.from({ length: 10 }, (_, i) => ({ roomId: 456, id: 'fold-' + i, ts: Date.now() + i * 10, kind: 'danmaku', uid: i + 10, uname: '观众', guardLevel: 0, isAdmin: false,
+      ...(i < 5 ? i % 2 ? { text: '保留聊天' + i } : { text: '表情' + i, emoteId: 'same-sticker', emoteUrl: image + '#' + i } : i % 2 ? { text: '重复文字' } : { text: '保留聊天' + i }) }))
+    send('room:events', [{ roomId: 456, events: burst }])
+    await ui.wait('document.querySelectorAll(".repeat-count").length===2')
+    assert.equal(await ui.evaluate('document.querySelector("[data-event-id=fold-0] .repeat-count").textContent'), '×3')
+    assert.equal(await ui.evaluate('document.querySelector("[data-event-id=fold-5] .repeat-count").textContent'), '×3')
+    assert.equal(await ui.evaluate('[1,3,6,8].every(i=>document.querySelector(`[data-event-id="fold-${i}"]`))'), true)
 
     // Real quotation/confirmation/SQLite ledger, with a held simulated POST.
     await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]")')

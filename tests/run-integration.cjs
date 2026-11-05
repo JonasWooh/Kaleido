@@ -8,7 +8,8 @@ const root = join(__dirname, '..')
 const desktop = process.argv.includes('--desktop')
 if (process.argv.slice(2).some(arg => arg !== '--desktop')) throw Error('Use --desktop for native window checks')
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' })
+  // Explicit env: Bun's spawnSync does not inherit runtime process.env changes such as LAPLACE_TEST_DIR.
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', env: process.env })
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(`${command} exited with ${result.status ?? result.signal}`)
 }

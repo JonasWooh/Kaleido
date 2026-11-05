@@ -46,27 +46,37 @@ function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
   return rows.filter((row): row is MessageRow => row !== null)
 }
 
-/** Consecutive, exact danmaku matches only. Each segment is anchored to its first message, never extended by arrivals. */
+/** Stable sticker ids survive CDN URL changes; inline images keep distinct artwork apart. */
+function repeatKey(event: Extract<ChatEvent, { kind: 'danmaku' }>): string {
+  const image = (url: string) => url.split(/[?#]/, 1)[0]
+  if (event.emoteId || event.emoteUrl) return JSON.stringify([event.roomId, 'sticker', event.emoteId || image(event.emoteUrl!)])
+  return JSON.stringify([event.roomId, 'text', event.text, Object.entries(event.emots ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([token, emot]) => [token, image(emot.url)])])
+}
+
+/** Groups remain at their first occurrence; intervening messages retain their order and contents. */
 export function foldRepeated(events: ChatEvent[], preferences: DisplayPreferences): MessageRow[] {
   const source = preferences.mergeGifts ? mergeGiftCombos(events) : events.map(single)
-  const rows: MessageRow[]=[]
-  let run: MessageRow[]=[]
-  let runEmots=''
-  const flush=() => {
-    if(!run.length)return
-    if(run.length>=preferences.mergeMinCount) rows.push({event:run[0].event,count:run.length,endTs:run.at(-1)!.endTs,lastId:run.at(-1)!.lastId})
-    else rows.push(...run)
-    run=[]
+  if (!preferences.mergeRepeated) return source
+  const positions = new Map(events.map((event, index) => [event.id, index]))
+  type Group = { indices: number[]; firstTs: number; endTs: number; position: number }
+  const open = new Map<string, Group>(), groups: Group[] = []
+  for (let index = 0; index < source.length; index++) {
+    const event = source[index].event
+    if (event.kind !== 'danmaku') continue
+    const key = repeatKey(event), position = positions.get(event.id)!
+    let group = open.get(key)
+    if (!group || position - group.position - 1 > preferences.mergeMaxGap || event.ts < group.endTs || event.ts - group.firstTs >= preferences.mergeWindowSeconds * 1000) {
+      group = { indices: [], firstTs: event.ts, endTs: event.ts, position }
+      open.set(key, group); groups.push(group)
+    }
+    group.indices.push(index); group.position = position; group.endTs = event.ts
   }
-  for(const row of source){
-    const event=row.event
-    if(!preferences.mergeRepeated || event.kind!=='danmaku'){flush();rows.push(row);continue}
-    const first=run[0]?.event
-    const emots=event.emots?JSON.stringify(Object.entries(event.emots).sort(([a],[b])=>a.localeCompare(b))):''
-    if(first && (first.kind!=='danmaku' || event.text!==first.text || event.emoteUrl!==first.emoteUrl || emots!==runEmots || event.roomId!==first.roomId || event.ts<first.ts || event.ts-first.ts>=preferences.mergeWindowSeconds*1000))flush()
-    if(!run.length)runEmots=emots
-    run.push(row)
+  const removed = new Set<number>()
+  for (const group of groups) {
+    if (group.indices.length < preferences.mergeMinCount) continue
+    const [first, ...rest] = group.indices, last = source[group.indices.at(-1)!]
+    source[first] = { ...source[first], count: group.indices.length, endTs: group.endTs, lastId: last.lastId }
+    for (const index of rest) removed.add(index)
   }
-  flush()
-  return rows
+  return source.filter((_row, index) => !removed.has(index))
 }

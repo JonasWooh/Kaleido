@@ -102,6 +102,9 @@ module.exports = async ({ built, dir, url, desktop }) => {
     }
     const visible = () => win.contentView.children.find(view => view.webContents?.id === id)?.getVisible() === true
     const startTime = await host.evaluate('document.querySelector("video").currentTime')
+    // Native decoding can lead the React chrome and column entrance. Sample pixels after the UI has painted it.
+    await ui.wait('document.querySelector(".player-surface.is-active .live-player.phase-playing") && !document.querySelector(".room-column").getAnimations().some(a=>a.playState==="running")')
+    await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const center = await ui.evaluate('(()=>{const r=document.querySelector(".live-player-stage").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()')
     assert.equal((await win.webContents.capturePage(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus'); await same('focus')

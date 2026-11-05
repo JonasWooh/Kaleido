@@ -283,6 +283,7 @@ app.whenReady().then(() => {
     room: roomId => rooms.info(roomId), dictionary: () => dictionary.get(),
     uid: () => auth.uid, hasRoom: (roomId) => rooms.has(roomId), config: (roomId) => sender.getConfig(roomId),
     availableIn: (roomId) => sender.availableIn(roomId), send: (roomId, text, check, customMaxLength) => sender.send(roomId, text, check, customMaxLength),
+    emoticons: roomId => sender.getEmoticons(roomId), sendEmoticon: (roomId, id, check) => sender.sendEmoticon(roomId, id, check),
     publish: (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.autoSendChanged, state)
     },

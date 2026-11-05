@@ -926,6 +926,10 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .auto-send-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
 .auto-send-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .auto-send-fields:disabled { opacity: .6; }
+.auto-send-emoticon-select { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 80px; padding: 12px 16px; text-align: left; }
+.auto-send-emoticon-select small { display: block; margin-top: 4px; color: var(--text-3); }
+.auto-send-emoticon-image { width: 56px; height: 56px; object-fit: contain; }
+.auto-send-emoticon .emoticon-picker { position: relative; inset: auto; width: 100%; margin-top: 8px; box-shadow: none; transform-origin: top center; }
 .auto-send-fields .revenue-field:first-child { margin-top: 0; }
 .auto-send-intervals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .auto-send-intervals .revenue-field:first-child { margin-top: 14px; }
@@ -1581,7 +1585,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .settings-reading .entry-setting { margin-top: 10px; }
 .settings-reading .entry-setting small { font-size: 10px; line-height: 1.5; }
 .settings-modal > .modal-actions { flex: none; justify-content: flex-end; padding-top: 14px; margin-top: 0; }
-.merge-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
+.merge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
 .merge-options label { display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--text-2); }
 .merge-options input, .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
 .merge-options p { grid-column: 1 / -1; margin: 0; }

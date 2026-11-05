@@ -1,7 +1,7 @@
 import type { DisplayPreferences, InteractionNotice } from '@shared/community'
 import type { ChatEvent } from '@shared/types'
 
-export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeGifts: true }
+export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0, mergeGifts: true }
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -21,6 +21,7 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     mergeRepeated: value.mergeRepeated === true,
     mergeWindowSeconds: integer(value.mergeWindowSeconds, 1, 30, 5),
     mergeMinCount: integer(value.mergeMinCount, 2, 20, 3),
+    mergeMaxGap: integer(value.mergeMaxGap, 0, 20, 0),
     mergeGifts: value.mergeGifts !== false,
   }
 }

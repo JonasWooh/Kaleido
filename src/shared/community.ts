@@ -23,6 +23,8 @@ export interface DisplayPreferences {
   mergeRepeated: boolean
   mergeWindowSeconds: number
   mergeMinCount: number
+  /** Maximum intervening visible messages between identical occurrences; zero requires adjacency. */
+  mergeMaxGap: number
   /** Combo gifts (same sender and gift in quick succession) show as one row with a running total. */
   mergeGifts: boolean
 }

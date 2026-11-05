@@ -22,6 +22,7 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const [error, setError] = useState<string>()
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
   const [mergeSeconds,setMergeSeconds]=useState(String(preferences.mergeWindowSeconds)),[minCount,setMinCount]=useState(String(preferences.mergeMinCount))
+  const [maxGap,setMaxGap]=useState(String(preferences.mergeMaxGap))
   const [mergeGifts,setMergeGifts]=useState(preferences.mergeGifts)
   const [customBubble, setCustomBubble] = useState(Boolean(preferences.selfBubbleColor))
   const [bubbleColor, setBubbleColor] = useState(preferences.selfBubbleColor || '#264a60')
@@ -38,7 +39,7 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const close = (): void => modal.current?.close()
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
-  const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20
+  const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20 && Number.isInteger(Number(maxGap)) && Number(maxGap)>=0 && Number(maxGap)<=20
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
   const validMessageLimit = validLiveMessageLimit(Number(messageLimit))
   const memory = estimateMessageMemory(Number(messageLimit), memorySample)
@@ -46,7 +47,7 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeGifts})); close() }
+    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),mergeGifts})); close() }
     catch (err) { setError(String(err)) }
     finally { setBusy(false) }
   }
@@ -83,8 +84,8 @@ export function SettingsDialog({ settings, preferences, onSave, onClose }: {
           <p className="hint">只改变本机自己消息的背景色，适用于所有房间和本地历史；文字自动使用深色或白色。</p>
         </div>
         <label className="entry-setting"><span className="entry-setting-icon"><Sparkles size={19}/></span><span><strong>进场和关注提示</strong><small>在弹幕区上方显示</small></span><input type="checkbox" aria-label="设置进场与关注提示" checked={hints} disabled={busy} onChange={e=>setHints(e.target.checked)}/></label>
-        <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>合并连续重复弹幕</strong><small>显示为「原文 ×数量」</small></span><input type="checkbox" aria-label="合并连续重复弹幕" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
-        {merge && <div className="merge-options"><label>时间窗口（秒）<input type="number" aria-label="重复弹幕合并时间（秒）" value={mergeSeconds} min={1} max={30} disabled={busy} onChange={e=>setMergeSeconds(e.target.value)}/></label><label>至少几条<input type="number" aria-label="重复弹幕合并门槛" value={minCount} min={2} max={20} disabled={busy} onChange={e=>setMinCount(e.target.value)}/></label><p className="hint">从第一条开始计时，超时或中间夹了别的消息就重新计数。本地记录仍逐条保存。</p>{!validMerge && <p className="error">时间 1–30 秒，条数 2–20，都要是整数。</p>}</div>}
+        <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>合并重复弹幕与表情</strong><small>相同内容显示为「原文／表情 ×数量」</small></span><input type="checkbox" aria-label="合并重复弹幕与表情" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
+        {merge && <div className="merge-options"><label>时间窗口（秒）<input type="number" aria-label="重复弹幕合并时间（秒）" value={mergeSeconds} min={1} max={30} disabled={busy} onChange={e=>setMergeSeconds(e.target.value)}/></label><label>至少几条<input type="number" aria-label="重复弹幕合并门槛" value={minCount} min={2} max={20} disabled={busy} onChange={e=>setMinCount(e.target.value)}/></label><label>允许间隔条数<input type="number" aria-label="重复弹幕允许间隔条数" value={maxGap} min={0} max={20} disabled={busy} onChange={e=>setMaxGap(e.target.value)}/></label><p className="hint">0 表示必须相邻；例如 2 表示两次相同内容之间可夹 2 条消息。时间从第一条算起，其他消息保留，本地记录仍逐条保存。</p>{!validMerge && <p className="error">时间 1–30 秒，门槛 2–20 条，间隔 0–20 条，均为整数。</p>}</div>}
         <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>合并连击礼物</strong><small>同一人连续送同一礼物时合成一行</small></span><input type="checkbox" aria-label="合并连击礼物" checked={mergeGifts} disabled={busy} onChange={e=>setMergeGifts(e.target.checked)}/></label>
       </section>
       <section className="settings-memory">

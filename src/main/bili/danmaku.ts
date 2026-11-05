@@ -52,9 +52,9 @@ export class DanmakuSender {
     return { roomId, uid, packs: parseEmoticonPacks(data) }
   }
 
-  sendEmoticon(roomId: number, unique: string): Promise<SendDanmakuResult> {
+  sendEmoticon(roomId: number, unique: string, beforePost?: () => void): Promise<SendDanmakuResult> {
     if (typeof unique !== 'string' || !unique || unique.length > 256) return Promise.reject(new Error('无效的表情标识'))
-    return this.sendMessage(roomId, '', unique)
+    return this.sendMessage(roomId, '', unique, beforePost)
   }
 
   async getConfig(roomId: number): Promise<RoomSendConfig> {

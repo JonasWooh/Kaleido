@@ -8,6 +8,8 @@ interface Props {
   busy: boolean
   /** During the send interval stickers wait; inline emoticons only edit the draft and stay usable. */
   cooling?: boolean
+  selection?: boolean
+  onCatalog?: (catalog: EmoticonCatalog) => void
   onSelect: (emoticon: LiveEmoticon) => void
   onClose: () => void
 }
@@ -15,7 +17,7 @@ interface Props {
 /** Follows the web's pack covers, recent row, locked items and two different selection actions. */
 const CACHE_TTL = 5 * 60_000
 
-export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, onClose }: Props) {
+export function EmoticonPicker({ roomId, open, busy, cooling = false, selection = false, onCatalog, onSelect, onClose }: Props) {
   const [catalog, setCatalog] = useState<EmoticonCatalog>()
   const [activeId, setActiveId] = useState('')
   const [revision, setRevision] = useState(0)
@@ -33,13 +35,28 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
       if (cancelled) return
       fetchedAt.current = Date.now()
       setCatalog(value)
+      onCatalog?.(value)
       let saved: string | null = null
       try { saved = localStorage.getItem(`emoticonPack:${value.uid}`) } catch { /* optional preference */ }
       setActiveId((current) => value.packs.find((p) => p.id === current)?.id ?? value.packs.find((p) => p.id === saved)?.id ?? value.packs[0]?.id ?? '')
     }).catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : String(err)) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [roomId, revision])
+  }, [roomId, revision, onCatalog])
+  useEffect(() => {
+    const strip = tabs.current
+    if (!strip || !open) return
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return
+      const delta = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? strip.clientWidth : 1)
+      const next = Math.max(0, Math.min(strip.scrollWidth - strip.clientWidth, strip.scrollLeft + delta))
+      if (next === strip.scrollLeft) return
+      event.preventDefault()
+      strip.scrollLeft = next
+    }
+    strip.addEventListener('wheel', wheel, { passive: false })
+    return () => strip.removeEventListener('wheel', wheel)
+  }, [open, Boolean(catalog)])
   // The account-scoped composer keeps this picker mounted. Reopening uses its catalog and images immediately.
   // Only a stale reopen refreshes in the background; the sender still verifies permissions on every send.
   useEffect(() => {
@@ -55,7 +72,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
   const renderItem = (emoticon: LiveEmoticon, prefix: string) => (
     <button type="button" key={`${prefix}-${emoticon.id}`} className={`emoticon-item ${!emoticon.allowed ? 'locked' : ''}`}
       disabled={busy || !emoticon.allowed || (cooling && emoticon.kind === 'standalone')} aria-label={emoticon.name}
-      title={emoticon.allowed ? `${emoticon.name} · ${emoticon.kind === 'inline' ? '插入到输入框' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
+      title={emoticon.allowed ? `${emoticon.name} · ${selection ? '选用此表情' : emoticon.kind === 'inline' ? '插入到输入框' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
       onClick={() => onSelect(emoticon)}>
       <img src={emoticon.image} alt="" loading="lazy" draggable={false} />
       {!emoticon.allowed && <span className="emoticon-lock"><LockKeyhole size={11} />{emoticon.unlockText}</span>}
@@ -95,7 +112,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, onSelect, 
           <div className={`emoticon-grid ${pack?.emoticons[0]?.kind === 'inline' ? 'inline-pack' : ''}`}>{pack?.emoticons.map((e) => renderItem(e, 'all'))}</div>
           {!pack?.emoticons.length && <p className="emoticon-status">这一组是空的。</p>}
         </div>
-        <footer className="emoticon-hint">{pack?.emoticons[0]?.kind === 'inline' ? '点击插入到输入框' : '点击直接发送；带锁的需要先解锁'}</footer>
+        <footer className="emoticon-hint">{selection ? '点击选择，不会立即发送' : pack?.emoticons[0]?.kind === 'inline' ? '点击插入到输入框' : '点击直接发送；带锁的需要先解锁'}</footer>
       </>}
     </section>
   )

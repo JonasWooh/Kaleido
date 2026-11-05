@@ -123,3 +123,11 @@ test('an account switch during lookup invalidates the request before any send', 
   await expect(b.sender.sendEmoticon(456, unique)).rejects.toThrow('登录账号已变化')
   expect(b.posts).toHaveLength(0)
 })
+
+
+test('scheduled sticker cancellation is checked after catalog and signing, before POST', async () => {
+  const b = backend()
+  await expect(b.sender.sendEmoticon(456, unique, () => { throw new Error('task stopped') })).rejects.toThrow('task stopped')
+  expect(b.posts).toHaveLength(0)
+  expect(b.sender.availableIn(456)).toBe(0)
+})

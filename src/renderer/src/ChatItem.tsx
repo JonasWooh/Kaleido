@@ -135,7 +135,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, repeating, mergedCount=1
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
           : <RichText text={event.text} emots={event.emots} />}
-        {mergedCount>1 && <span className="repeat-count" title={`连续 ${mergedCount} 条相同弹幕（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
+        {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
         <span className="message-end">
           <span className="message-actions">
             <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {

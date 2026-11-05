@@ -97,3 +97,27 @@ test('new defaults and one-time migration turn hints off without discarding bloc
   expect(normalizeFavorites([{roomId:1,name:'old'},{roomId:1,name:'new'},{roomId:-1},{roomId:'bad'}])).toEqual([{roomId:1,name:'new'}])
   expect(normalizeDisplay({mergeWindowSeconds:0,mergeMinCount:1})).toMatchObject({mergeWindowSeconds:5,mergeMinCount:3})
 })
+
+
+test('repeat groups tolerate the configured raw-message gap without hiding intervening messages', () => {
+  const options = normalizeDisplay({ ...prefs, mergeMaxGap: 1, mergeWindowSeconds: 10 })
+  const source = [event(0), event(1, '中间一句'), event(2), event(3, '另一句'), event(4)]
+  expect(foldRepeated(source, options).map(r => [r.event.id, r.count])).toEqual([['d0', 3], ['d1', 1], ['d3', 1]])
+  expect(source).toHaveLength(5)
+  expect(foldRepeated(source, prefs)).toHaveLength(5)
+  expect(foldRepeated([event(0), event(1,'a'), event(2,'b'), event(3), event(4)], options)).toHaveLength(5)
+  expect(foldRepeated(source, { ...options, mergeWindowSeconds: 4 })).toHaveLength(5)
+})
+
+test('sticker ids merge changing CDN urls and labels, while different stickers and inline art stay separate', () => {
+  const sticker = (i: number) => ({ ...event(i, '表情' + i), emoteId: 'same', emoteUrl: 'https://i0.hdslb.com/' + i + '.png' })
+  const source = [sticker(0), event(1, '聊天'), sticker(2), event(3, '聊天2'), sticker(4)]
+  const options = normalizeDisplay({ ...prefs, mergeMaxGap: 1 })
+  expect(foldRepeated(source, options).map(r => [r.event.id, r.count])).toEqual([['d0', 3], ['d1', 1], ['d3', 1]])
+  expect(foldRepeated([sticker(0), { ...sticker(1), emoteId: 'other' }, sticker(2)], prefs)).toHaveLength(3)
+  const inline = (i: number) => ({ ...event(i, '[笑]'), emots: { '[笑]': { url: 'https://i0.hdslb.com/a.png?t=' + i, width: 20 + i, height: 20 } } })
+  expect(foldRepeated([inline(0), inline(1), inline(2)], prefs)[0].count).toBe(3)
+  expect(normalizeDisplay({ mergeMaxGap: 21 }).mergeMaxGap).toBe(0)
+  expect(normalizeDisplay({ mergeMaxGap: -1 }).mergeMaxGap).toBe(0)
+  expect(normalizeDisplay({ mergeMaxGap: 2 }).mergeMaxGap).toBe(2)
+})

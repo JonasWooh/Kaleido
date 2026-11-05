@@ -1,5 +1,6 @@
 import { naturalChunks } from './textPlan'
 import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS } from './danmaku'
+import type { LiveEmoticon } from './types'
 
 export const MAX_AUTO_SEND_TEXT = 50_000
 export const MIN_AUTO_SEND_SECONDS = DANMAKU_SEND_INTERVAL_MS / 1000
@@ -9,12 +10,13 @@ export interface AutoSendRule { when: 'anchor' | 'title' | 'live'; action: 'paus
 
 export interface AutoSendRequest {
   roomId: number
-  mode: 'repeat' | 'split'
+  mode: 'repeat' | 'split' | 'emoticon'
+  emoticonId?: string
   text: string
   intervalMode: 'fixed' | 'random'
   minSeconds: number
   maxSeconds: number
-  /** Repeat mode only: zero means run until manually stopped. */
+  /** Text/emoticon repeat modes: zero means run until manually stopped. */
   repeatCount: number
   /** Absent: use the detected account limit. Present: the user's explicit limit for this task. */
   customMaxLength?: number
@@ -26,6 +28,7 @@ export interface AutoSendState {
   revision: number
   phase: 'running' | 'paused' | 'stopped' | 'completed'
   mode: AutoSendRequest['mode']
+  emoticon?: LiveEmoticon
   sentCount: number
   totalCount: number | null
   chunkCount: number
@@ -49,8 +52,9 @@ export type AutoSendAction = 'pause' | 'resume' | 'stop'
 
 export function normalizeAutoSendRequest(value: AutoSendRequest): AutoSendRequest {
   if (!value || !Number.isSafeInteger(value.roomId) || value.roomId <= 0) throw new Error('无效的直播间号')
-  if (value.mode !== 'repeat' && value.mode !== 'split') throw new Error('请选择重复发送或长文本拆分')
-  if (typeof value.text !== 'string' || !value.text.trim()) throw new Error('请输入发送内容')
+  if (!['repeat', 'split', 'emoticon'].includes(value.mode)) throw new Error('请选择发送方式')
+  if (value.mode === 'emoticon' && (typeof value.emoticonId !== 'string' || !value.emoticonId || value.emoticonId.length > 256)) throw new Error('请选择表情')
+  if (typeof value.text !== 'string' || (value.mode !== 'emoticon' && !value.text.trim())) throw new Error('请输入发送内容')
   if (value.text.length > MAX_AUTO_SEND_TEXT) throw new Error(`内容最多 ${MAX_AUTO_SEND_TEXT} 个字符`)
   if (value.intervalMode !== 'fixed' && value.intervalMode !== 'random') throw new Error('无效的间隔模式')
   const validSeconds = (n: number): boolean => typeof n === 'number' && Number.isFinite(n) && n >= MIN_AUTO_SEND_SECONDS && n <= MAX_AUTO_SEND_SECONDS
@@ -64,7 +68,7 @@ export function normalizeAutoSendRequest(value: AutoSendRequest): AutoSendReques
   return { rules: rules.map(r => ({ when: r.when, action: r.action, reply: r.reply?.trim() })), roomId: value.roomId, mode: value.mode, text: value.text.trim(), intervalMode: value.intervalMode,
     minSeconds: value.minSeconds, maxSeconds: value.intervalMode === 'fixed' ? value.minSeconds : value.maxSeconds,
     repeatCount: value.mode === 'split' ? 1 : value.repeatCount,
-    ...(value.customMaxLength === undefined ? {} : { customMaxLength: customDanmakuLength(value.customMaxLength) }) }
+    ...(value.mode === 'emoticon' ? { emoticonId: value.emoticonId } : value.customMaxLength === undefined ? {} : { customMaxLength: customDanmakuLength(value.customMaxLength) }) }
 }
 
 /** Sentence/word aware partitioning with intact Unicode graphemes. */
