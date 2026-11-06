@@ -1,0 +1,225 @@
+/* ============================================================
+   Chat list
+   ============================================================ */
+.event-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 6px 12px;
+  list-style: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.ev {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 1px 0;
+  padding: 5px 10px;
+  border-radius: 10px;
+  word-break: break-word;
+  transition: background-color var(--dur-fast);
+}
+/* Only rows that just arrived while following the chat animate; history, restores and bursts appear at once. */
+.ev-new { animation: ev-in var(--dur) var(--ease-out) both; }
+.event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
+.ev:hover { background: var(--surface-hover); }
+.ev-line { flex: 1; min-width: 0; line-height: 22px; }
+.ev-line > * { vertical-align: middle; }
+/* Time and actions participate in layout, after the message's final text line. */
+.ev-time {
+  flex-shrink: 0;
+  align-self: flex-end;
+  color: color-mix(in srgb, var(--text-3) 55%, transparent);
+  font-size: 10.5px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color var(--dur-fast);
+}
+.ev:hover .ev-time, .ev:focus-within .ev-time { color: var(--text-2); }
+.message-end { float: right; display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+.ev-danmaku .ev-line::after { content: ''; display: block; clear: both; }
+.message-actions { display: inline-flex; align-items: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+.ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
+.message-actions button { display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
+.message-actions button:hover { color: var(--text); background: var(--surface-hover); }
+.copy-result { font-size: 11px; }
+.message-actions button.is-done { color: var(--ok); }
+/* Shown at the top of the list while the next history page loads. */
+.history-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; }
+.history-skeleton > span, .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+.history-skeleton > span:nth-child(1) { width: 72%; }
+.history-skeleton > span:nth-child(2) { width: 48%; }
+.history-skeleton > span:nth-child(3) { width: 61%; }
+/* Local records and rankings share one row and one panel below it. */
+.room-folds { flex: none; margin: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-3); font-size: 11px; }
+.room-fold-bar { display: flex; gap: 2px; padding: 2px 0; }
+.room-fold-toggle { flex: 1 1 0; display: flex; justify-content: flex-start; align-items: center; gap: 5px; min-width: 0; min-height: 26px; padding: 2px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
+.room-fold-toggle:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-2); border-color: transparent; }
+.room-fold-toggle:active:not(:disabled) { transform: none; }
+.room-fold-toggle[aria-expanded='true'], .room-fold-toggle[aria-expanded='true']:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.room-fold-toggle[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+.room-fold-toggle > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+.room-fold-toggle .chevron { flex: none; margin-left: auto; transition: transform var(--dur-fast) var(--ease-out); }
+.room-fold-toggle[aria-expanded='false'] > .chevron { transform: none; }
+.room-fold-flag { flex: none; color: var(--text-3); font-size: 11px; font-weight: 400; }
+.room-fold-drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms var(--ease-out); }
+.room-fold-drawer[data-open] { grid-template-rows: 1fr; }
+.room-fold-clip { min-height: 0; overflow: hidden; }
+.room-fold-panel { padding: 2px 2px 6px; font-size: 11px; animation: fade-up 180ms var(--ease-out); }
+.room-fold-panel .hint { margin: 4px 0; font-size: 11px; }
+.memory-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.memory-presets button, .memory-estimate button { padding: 3px 8px; min-height: 26px; font-size: 11px; }
+.memory-presets button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.memory-estimate { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; }
+.history-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 3px 0 10px; animation: fade-up 140ms var(--ease-out); }
+.history-actions button { padding: 4px 8px; min-height: 25px; gap: 4px; font-size: 11px; }
+.history-actions .history-clear { color: var(--danger); }
+.history-actions > small, .history-actions > .error { flex-basis: 100%; line-height: 1.7; }
+.repeat-count { display: inline-flex; align-items: center; margin: 0 4px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); border-radius: 6px; background: var(--accent-soft); color: var(--accent); font: 650 11px/1.6 var(--font-num); white-space: nowrap; vertical-align: 1px; }
+/* Marks where unread messages begin after returning to the latest one; fades out on its own. */
+.new-divider { display: flex; align-items: center; gap: 10px; padding: 6px 8px; color: var(--accent); font-size: 11px; animation: new-divider 4s linear forwards; }
+.new-divider::before, .new-divider::after { content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+@keyframes new-divider { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.history-boundary { display: flex; align-items: center; gap: 10px; padding: 12px 8px; color: var(--text-3); font-size: 11px; }
+.history-boundary::before, .history-boundary::after { content: ''; flex: 1; border-top: 1px dashed var(--border); }
+.history-setting { white-space: nowrap; }
+.settings-modal h3 { margin: 12px 0; font-size: 14px; }
+.settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+@media (max-width: 980px) {
+  .topbar { gap: 10px; padding-inline: 12px; }
+  .account-hint { display: none; }
+  .account-name { max-width: 70px; }
+  .account { gap: 6px; }
+  .join-form { min-width: 160px; }
+}
+.ev-avatar { flex-shrink: 0; border-radius: 50%; object-fit: cover; background: var(--surface-3); }
+
+.uname { color: var(--text-2); font-weight: 600; cursor: default; }
+.sep { color: var(--text-3); margin-right: 1px; }
+.text { color: var(--text); }
+.emote { max-height: 56px; max-width: 120px; vertical-align: middle; border-radius: 6px; }
+.inline-emot { height: 22px; width: auto; margin: 0 1px; vertical-align: -6px; }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.tag-admin { background: color-mix(in srgb, var(--gold) 22%, transparent); color: var(--gold); }
+
+/* Guard-level accents (the official bubble art, when present, sits behind the whole message). */
+.ev-danmaku.guard-3 .uname { color: var(--guard-3); }
+.ev-danmaku.guard-2 .uname { color: var(--guard-2); }
+.ev-danmaku.guard-1 .uname { color: var(--guard-1); }
+.ev-danmaku.has-bubble,
+.ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 7px 12px; }
+.ev-danmaku.has-bubble { border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--bubble-dark-image); border-image-slice: var(--bubble-dark-slice); border-image-width: var(--bubble-dark-width); background: var(--bubble-dark-background); }
+:root[data-theme='light'] .ev-danmaku.has-bubble { border-image-source: var(--bubble-light-image); border-image-slice: var(--bubble-light-slice); border-image-width: var(--bubble-light-width); background: var(--bubble-light-background); }
+.ev-danmaku.has-bubble:hover { background: transparent; filter: brightness(1.04); }
+.ev-danmaku.has-color-bubble {
+  background: color-mix(in srgb, var(--bubble) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bubble) 30%, transparent);
+}
+.ev-danmaku.has-color-bubble:hover { background: color-mix(in srgb, var(--bubble) 30%, transparent); }
+:root[data-theme='light'] .ev-danmaku.has-bubble .text { color: #18191c; }
+.ev-danmaku.self { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
+.ev-danmaku.self .uname { color: var(--accent); }
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self {
+  background: var(--self-bubble-bg);
+  color: var(--self-bubble-fg);
+  border-image: none;
+  border-radius: 10px;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
+  filter: none;
+}
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .text,
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .sep { color: var(--self-bubble-fg); }
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .uname { color: var(--self-bubble-fg) !important; }
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .ev-time,
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .message-actions button { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
+
+/* 荣耀等级 */
+.badge-wealth { width: 36px; height: 16px; margin-right: 4px; vertical-align: middle; }
+.badge-wealth-text {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 16px;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: #fff;
+  font: 700 10.5px/1 var(--font-num);
+  background: linear-gradient(90deg, #8c9ab8, #6f7d99);
+}
+.badge-wealth-text.tier-2 { background: linear-gradient(90deg, #6fb2ff, #4b8cf0); }
+.badge-wealth-text.tier-3 { background: linear-gradient(90deg, #7d7bff, #5c58e6); }
+.badge-wealth-text.tier-4 { background: linear-gradient(90deg, #b16dff, #8d45f0); }
+.badge-wealth-text.tier-5 { background: linear-gradient(90deg, #ff74b4, #f0468f); }
+.badge-wealth-text.tier-6 { background: linear-gradient(90deg, #ff9a52, #f06a2a); }
+.badge-wealth-text.tier-7, .badge-wealth-text.tier-8 { background: linear-gradient(90deg, #ffcf4d, #f29c11); color: #4a2a00; }
+
+/* 榜1–3 */
+.badge-rank { display: inline-flex; align-items: center; height: 16px; margin-right: 4px; vertical-align: middle; }
+.badge-rank-img { height: 16px; width: auto; }
+.badge-rank-img + .badge-rank-text { display: none; }
+.badge-rank-text { display: inline-grid; place-items: center; height: 16px; padding: 0 5px; border-radius: 8px; color: #fff; font-size: 10.5px; font-weight: 700; }
+.rank-1 .badge-rank-text { background: linear-gradient(90deg, #ff8d4f, #ff5b43); }
+.rank-2 .badge-rank-text { background: linear-gradient(90deg, #ffb24f, #ff8a3a); }
+.rank-3 .badge-rank-text { background: linear-gradient(90deg, #ffcd5a, #f7a832); }
+
+/* 粉丝牌 — colors come from Bilibili per medal (see Badges.tsx). */
+.fans-medal {
+  --medal-start: #8a92a6;
+  --medal-end: #8a92a6;
+  --medal-border: #8a92a6;
+  --medal-level: #6f7689;
+  --medal-text: #fff;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-right: 5px;
+  padding-left: 6px;
+  border: 1px solid var(--medal-border);
+  border-radius: 9px;
+  background: linear-gradient(90deg, var(--medal-start), var(--medal-end));
+  color: var(--medal-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.fans-medal.has-guard { margin-left: 8px; padding-left: 14px; }
+.fans-medal-guard { position: absolute; left: -9px; top: 50%; width: 22px; height: 22px; transform: translateY(-50%); }
+.fans-medal-name { max-width: 6em; overflow: hidden; text-overflow: ellipsis; }
+.fans-medal-level {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 100%;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 0 8px 8px 0;
+  background: var(--medal-level);
+  font: 700 11px/1 var(--font-num);
+}
+.fans-medal.unlit { filter: saturate(0.2); opacity: 0.75; }
+

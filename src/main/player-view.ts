@@ -4,6 +4,7 @@ import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
 import { PlaybackPolicy } from './playback'
+import { canEnhancePlayer } from '../shared/player'
 
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
@@ -57,7 +58,8 @@ export class PlayerViewService {
     if (this.disposed || !session?.view) return
     // Trusted UI windows share sound controls, including rooms currently playing in another window.
     if (!uiWindows().some(win => win.webContents === sender)) return
-    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency'].includes(command.action)) return
+    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement'].includes(command.action)) return
+    if (command.action === 'enhancement' && (!['off', 'clarity', 'anime'].includes(command.value) || (command.value !== 'off' && (!canEnhancePlayer(session.value.variant, session.value.fullscreen) || !session.value.visible || session.value.effect !== 'clear')))) return
     if (command.action === 'volume' && (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)) return
     if (command.action === 'quality' && !session.ui?.qualities.some(q => q.qn === command.value)) return
     if (command.action === 'latency' && !['low', 'normal', 'stable'].includes(command.value)) return
@@ -78,7 +80,8 @@ export class PlayerViewService {
       this.clients.add(clientId)
       window.on('close', () => this.removeWindow(window))
       window.once('closed', () => this.clients.delete(clientId))
-      window.on('restore', () => { setImmediate(() => { if (!window.isDestroyed()) this.reconcile() }) })
+      const reconcile = () => { setImmediate(() => { if (!window.isDestroyed()) this.reconcile() }) }
+      window.on('minimize', reconcile); window.on('restore', reconcile); window.on('hide', reconcile); window.on('show', reconcile)
       window.webContents.on('did-start-loading', () => this.removeWindow(window))
     }
     const affected = new Set<number>(), errors = new Map<string, string>()
@@ -87,6 +90,7 @@ export class PlayerViewService {
       try {
         if (!spec || typeof spec.id !== 'string' || !/^[\w-]{1,100}$/.test(spec.id) || !['column', 'focus', 'popout', 'overlay'].includes(spec.variant) || !this.deps.room(spec.roomId)) throw new Error('无效的播放器位置')
         if (spec.effect && !['clear', 'blur', 'conceal'].includes(spec.effect)) throw new Error('无效的播放器显示策略')
+        if (spec.fullscreen !== undefined && typeof spec.fullscreen !== 'boolean') throw new Error('无效的播放器全屏状态')
         if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
         this.surfaces.set(`${window.webContents.id}:${spec.id}`, { ...spec, window })
         if (!this.sessions.has(spec.roomId) && spec.activate) {
@@ -115,6 +119,11 @@ export class PlayerViewService {
     for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
     this.destroySession(roomId)
   }
+  /** Reconnect only an already requested player, preserving its view, quality, sound and paused state. */
+  refresh(roomId: number): void {
+    const session = this.sessions.get(roomId)
+    if (session?.requested && session.view && !session.view.webContents.isDestroyed()) session.view.webContents.send(IPC.playerCommand, { roomId, action: 'refresh' } satisfies PlayerCommand)
+  }
   private applyPolicy(): void {
     const { playing, listening } = this.policy.snapshot()
     // Mute previous sources in the main process before enabling the new source, without waiting for React/IPC.
@@ -136,15 +145,19 @@ export class PlayerViewService {
     const candidates = [...this.surfaces.values()].filter(p => p.roomId === s.roomId && !p.window.isDestroyed())
     if (!candidates.length) {
       if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
+      if (s.value.visible !== false) { s.value = { ...s.value, visible: false }; this.publish(s) }
       // Allow the replacement surface to mount before releasing this room's decoder.
       s.detachTimer = setTimeout(() => this.destroySession(s.roomId), 250)
       return
     }
     const rank = { overlay: 4, popout: 3, focus: 2, column: 1 }
     const surface = candidates.filter(p => p.visible && p.bounds.width > 1 && p.bounds.height > 1).sort((a, b) => rank[b.variant] - rank[a.variant])[0]
-    if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; return }
+    if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; this.updateTarget(s, candidates[0], false); return }
     const target = surface ?? candidates[0]
-    if (target.window.isMinimized()) return
+    if (target.window.isMinimized() || (!this.deps.offscreen && !target.window.isVisible())) {
+      if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
+      this.updateTarget(s, target, false); return
+    }
     if (!s.view) {
       s.view = new WebContentsView({ webPreferences: { preload: this.deps.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, ...(this.deps.offscreen ? { offscreen: true } : {}) } })
       s.view.setBackgroundColor('#000000')
@@ -173,8 +186,11 @@ export class PlayerViewService {
     if (visible !== s.visible) { s.view.setVisible(visible); s.visible = visible }
     if (target.raised && !s.raised) target.window.contentView.addChildView(s.view, Math.max(0, target.window.contentView.children.length - 2))
     s.raised = target.raised
+    this.updateTarget(s, target, visible)
+  }
+  private updateTarget(s: Session, target: Surface, visible: boolean): void {
     const room = this.deps.room(s.roomId)!
-    const next = { surfaceId: target.id, effect: target.effect ?? 'clear', roomId: room.roomId, title: room.anchorName || `直播间 ${room.roomId}`, subtitle: room.title, liveStatus: room.liveStatus, variant: target.variant }
+    const next = { surfaceId: target.id, effect: target.effect ?? 'clear', roomId: room.roomId, title: room.anchorName || `直播间 ${room.roomId}`, subtitle: room.title, liveStatus: room.liveStatus, variant: target.variant, visible, fullscreen: target.fullscreen === true }
     if (Object.entries(next).some(([key, value]) => s.value[key as keyof PlayerViewState] !== value)) { s.value = { ...s.value, ...next }; this.publish(s) }
   }
   private publish(s: Session): void {

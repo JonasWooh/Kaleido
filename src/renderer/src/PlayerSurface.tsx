@@ -13,12 +13,19 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
   const slot = useRef<HTMLDivElement>(null), activate = useRef<() => void>(() => {})
   const [id] = useState(() => crypto.randomUUID()), [state, setState] = useState<PlayerViewState>()
   const [ui, setUi] = useState<PlayerUiState>(), [error, setError] = useState('')
+  const [fullscreen, setFullscreen] = useState(false)
   const revision = useRef(-1)
   const popout = usePopoutState(), overlay = useOverlayState()
   const inOverlay = variant !== 'overlay' && Boolean(overlay?.open && overlay.preferences.showVideo && overlay.roomId === roomId)
   const popped = inOverlay || (variant !== 'popout' && variant !== 'overlay' && popout?.open && popout.roomId === roomId)
   const active = state?.surfaceId === id && state.roomId === roomId && !popped
   const current = useRef({ popped, active }); current.current = { popped, active }
+  useLayoutEffect(() => {
+    const changed = () => setFullscreen(Boolean(slot.current?.querySelector('.live-player-stage') === document.fullscreenElement && document.fullscreenElement))
+    document.addEventListener('fullscreenchange', changed)
+    changed()
+    return () => document.removeEventListener('fullscreenchange', changed)
+  }, [])
   const accept = useCallback((next: PlayerViewState) => {
     if (next.roomId !== roomId || next.revision <= revision.current) return
     revision.current = next.revision
@@ -56,7 +63,7 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
           ancestor = ancestor.parentElement
         }
         return {
-          spec: { id, roomId, variant, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, visible: bounds.width > 0 && bounds.height > 0 && onScreen && !current.current.popped, effect, raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
+          spec: { id, roomId, variant, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, visible: bounds.width > 0 && bounds.height > 0 && onScreen && !current.current.popped, fullscreen: document.fullscreenElement === stage, effect, raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
           hole: { id, rect, host: element.closest<HTMLElement>('.room-column, .focus-stage') }, moving,
         }
       },
@@ -69,7 +76,7 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
     {inOverlay ? <div className="player-placeholder">正在置顶弹幕窗播放 <button onClick={() => void window.api.overlay.update({ showVideo: false })}>收回到这里</button></div>
       : popped ? <div className="player-placeholder">正在小窗播放 <button onClick={() => void window.api.popout.close()}>收回到这里</button></div> : !state?.surfaceId ? <div className="player-placeholder" role="status">{error || '画面未播放'} <button onClick={() => activate.current()}>播放</button></div> : <>
       {state.effect === 'conceal' && <span className="player-concealed" role="status">已暂时隐藏画面，播放保持连接</span>}
-      <PlayerChrome roomId={roomId} variant={variant} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined}/>
+      <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined}/>
     </>}
   </div>
 }

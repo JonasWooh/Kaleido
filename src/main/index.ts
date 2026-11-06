@@ -1,37 +1,33 @@
-import { prepareStartup, traceStartup } from './startup'
-import { createLayeredWindow, setReloadGuard, uiWindow, uiWindows, type UiWindow } from './layered-window'
-import { PlayerViewService } from './player-view'
-import type { PlaybackMode, PlayerShortcut, PlayerSurfaceSpec, PlayerCommand, PlayerUiState } from '../shared/player'
+import { createWindow, loadRenderer } from './app-window'
+import { installAppLifecycle } from './app-lifecycle'
+import { createIpcHandler } from './ipc-handler'
+import { createPlayerRuntime } from './player-runtime'
+import { registerPreferencesIpc, registerHistoryIpc, registerLedgerIpc } from './data-ipc'
+import { traceStartup } from './startup'
+import { uiWindows, type UiWindow } from './layered-window'
 import type { DisplayPreferences } from '../shared/community'
-import { PlaybackCoordinator } from './playback'
 import { RiskDictionaryStore } from './risk-dictionary'
 import { RiskPlannerService } from './risk-planner'
 import type { RiskDictionary } from '../shared/textPlan'
-import { writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { IPC } from '@shared/ipc'
-import type { AppSettings, HistoryQuery, IpcResult, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { Menu, Notification, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, shell, webContents } from 'electron'
-import { readWindowState, restoredBounds, trackWindowState } from './window-state'
-import { describeActiveWork } from './exit-guard'
+import { IPC } from '../shared/ipc'
+import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
+import { Menu, Notification, app, clipboard, globalShortcut, protocol, screen, shell } from 'electron'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
-import { readPreferences, writePreferences } from './preferences-files'
-import { sanitizePreferences } from '../shared/preferences'
 import { StyleAssetsService } from './bili/assets'
 import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
-import { initHttp, USER_AGENT } from './bili/http'
+import { initHttp } from './bili/http'
 import { getRoomLotteries } from './bili/lottery'
 import { parseRoomInput, resolveRoom } from './bili/room'
 import { LotteryService } from './lottery'
 import { SessionRankService } from './session-rank'
-import { validExportOptions, type HistoryExportOptions, type HistorySearchQuery } from '@shared/history'
 import type { RankKind } from '@shared/community'
 import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
@@ -41,10 +37,7 @@ import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
 import { SqliteLedgerDb } from './ledger-db'
-import { dayKey, filterLedger, ledgerCsv, normalizeLedgerFilter } from '@shared/ledger'
-import { STREAM_SCHEME } from '@shared/player'
-import { getPlayInfo } from './bili/stream'
-import { StreamProxy } from './stream-proxy'
+import { STREAM_SCHEME } from '../shared/player'
 import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
@@ -76,68 +69,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
 
 let mainWindow: UiWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
-const QUIT_SAVE_TIMEOUT_MS = 15_000
 
-const MIN_WINDOW = { width: 720, height: 480 }
-
-function createWindow(): UiWindow {
-  const stateFile = join(app.getPath('userData'), 'window-state.json')
-  const saved = readWindowState(stateFile)
-  const bounds = restoredBounds(saved, screen.getAllDisplays().map(d => d.workArea), screen.getPrimaryDisplay().workArea, MIN_WINDOW)
-  const win = createLayeredWindow({
-    show: false,
-    width: 1280,
-    height: 820,
-    ...bounds,
-    minWidth: MIN_WINDOW.width,
-    minHeight: MIN_WINDOW.height,
-    title: 'LapChat Nexus',
-    backgroundColor: '#14151a',
-    // The packaged exe carries its own icon; while developing, the window would show Electron's.
-    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  }, traceStartup)
-  prepareStartup(win)
-  if (saved.maximized) win.once('show', () => win.maximize())
-  trackWindowState(win, stateFile)
-
-  // Links (e.g. a streamer's space page) open in the system browser, never inside the app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  loadRenderer(win)
-  return win
-}
-
-/** The overlay is the same renderer bundle; `#overlay` makes main.tsx render the overlay page instead of the app. */
-function loadRenderer(win: UiWindow, hash?: string): void {
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}${hash ? `#${hash}` : ''}`).catch(error => console.error('[startup] 页面加载失败', error))
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined).catch(error => console.error('[startup] 页面加载失败', error))
-  }
-}
-
-
-function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R> | R): void {
-  ipcMain.handle(channel, async (_event, ...args): Promise<IpcResult<R>> => {
-    try {
-      // Render the window immediately, but never let an IPC request race persisted login loading.
-      await sessionReady
-      return { ok: true, data: await fn(...(args as A)) }
-    } catch (err) {
-      console.error(`[ipc ${channel}]`, err)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  })
-}
+const handle = createIpcHandler(() => sessionReady)
 
 app.whenReady().then(() => {
   traceStartup('Electron 就绪')
@@ -164,77 +97,8 @@ app.whenReady().then(() => {
     if (settings.get().playbackLimit !== undefined) playerView.setLimit(settings.get().playbackLimit!)
   })
   initHttp(jar)
-  const playerView = new PlayerViewService({ preload: join(__dirname, '../preload/index.js'), room: id => rooms.info(id),
-    load: view => {
-      if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(`${process.env.ELECTRON_RENDERER_URL}#player`)
-      else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'player' })
-    },
-    publish: state => { for (const win of uiWindows()) win.webContents.send(IPC.playerViewChanged, state) },
-    publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
-  })
-  ipcMain.handle(IPC.playerKey, (event, key: PlayerShortcut) => {
-    const roomId = playerView.roomFor(event.sender)
-    if (roomId && key && ['Escape','KeyF','KeyR','KeyL','Tab','Comma','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9'].includes(key.code)) {
-      mainWindow?.webContents.send(IPC.playerShortcut, { ...key, roomId })
-    }
-    return { ok: true, data: undefined }
-  })
-  ipcMain.handle(IPC.playerViewState, (event, roomId?: number) => ({ ok: true, data: playerView.state(playerView.roomFor(event.sender) ?? roomId) }))
-  ipcMain.handle(IPC.playerUiReport, (event, state: PlayerUiState) => {
-    playerView.report(event.sender, state); return { ok: true, data: undefined }
-  })
-  ipcMain.handle(IPC.playerCommand, (event, command: PlayerCommand) => {
-    try { playerView.command(event.sender, command); return { ok: true, data: undefined } }
-    catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
-  })
-  ipcMain.handle(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
-  handle(IPC.playbackState, () => playerView.playbackState())
-  handle(IPC.playbackMode, async (mode: PlaybackMode) => {
-    await sessionReady
-    await settings.update({ playbackMode: mode })
-    return playerView.setMode(mode)
-  })
-  handle(IPC.playbackLimit, async (limit: number | null) => {
-    await sessionReady
-    await settings.update({ playbackLimit: limit })
-    return playerView.setLimit(limit)
-  })
-  ipcMain.handle(IPC.playerAttach, async (event, specs: PlayerSurfaceSpec[]) => {
-    try {
-      await sessionReady
-      const win = uiWindow(event.sender)
-      if (!win) throw new Error('找不到播放器所在窗口')
-      return { ok: true, data: playerView.attach(win, specs) }
-    } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
-  })
-  ipcMain.handle(IPC.playerDetach, (event, id: string) => {
-    const win = uiWindow(event.sender)
-    if (win) playerView.detach(win, id)
-    return { ok: true, data: undefined }
-  })
-  const playback = new PlaybackCoordinator(leases => {
-    const owners = leases.map(lease => lease.owner)
-    streams.retainOwners(owners)
-    for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(IPC.playerChanged, owners)
-  })
-  const playbackClients = new Set<number>()
-  ipcMain.handle(IPC.playerClaim, async (event, owner: string, roomId: number) => {
-    try {
-      await sessionReady
-      if (playerView.roomFor(event.sender) !== roomId || !playerView.canStream(roomId)) throw new Error('播放已停止')
-      if (!playbackClients.has(event.sender.id)) {
-        playbackClients.add(event.sender.id)
-        const id = event.sender.id
-        event.sender.once('destroyed', () => { playback.releaseClient(id); playbackClients.delete(id) })
-        event.sender.on('did-start-loading', () => playback.releaseClient(id))
-      }
-      playback.claim(owner, roomId, event.sender.id)
-      return { ok: true, data: undefined }
-    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
-  })
-  ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
-  const streams = new StreamProxy({ canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: getPlayInfo, fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
-  protocol.handle(STREAM_SCHEME, async (request) => { await sessionReady; return streams.handle(request) })
+  const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
+    room: id => rooms.info(id), mainWindow: () => mainWindow })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar)
   const manualSendRooms = new Map<number, object>()
@@ -303,6 +167,8 @@ app.whenReady().then(() => {
       overlay.forward(batches)
     },
     (status) => {
+      const previousLiveStatus = playerView.state(status.roomId).liveStatus
+      if (status.liveStatus !== undefined && previousLiveStatus !== undefined && previousLiveStatus !== status.liveStatus) streams.stop(status.roomId)
       liveMonitor.status(status)
       reservations.observe(status.roomId, status.liveStatus, status.title)
       autoSend.observeStatus(status.roomId, status.liveStatus, status.title)
@@ -446,26 +312,7 @@ app.whenReady().then(() => {
   })
 
   handle(IPC.settingsGet, () => settings.get())
-  const preferenceBackup = join(app.getPath('userData'), 'preferences-before-import.json')
-  handle(IPC.preferencesExport, async (value: unknown) => {
-    const file = sanitizePreferences(value)
-    const options = { title: '导出设置', filters: [{ name: 'LapChat Nexus 设置', extensions: ['json'] }], defaultPath: `LapChatNexus-settings-${dayKey(Date.now())}.json` }
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
-    if (picked.canceled || !picked.filePath) return null
-    await writePreferences(picked.filePath, file, app.getVersion())
-    return picked.filePath
-  })
-  handle(IPC.preferencesImport, async () => {
-    const options = { title: '导入设置', filters: [{ name: 'LapChat Nexus 设置', extensions: ['json'] }], properties: ['openFile'] as ['openFile'] }
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
-    if (picked.canceled || !picked.filePaths[0]) return null
-    return readPreferences(picked.filePaths[0])
-  })
-  handle(IPC.preferencesBackup, (value: unknown) => writePreferences(preferenceBackup, value, app.getVersion()))
-  handle(IPC.preferencesReadBackup, async () => {
-    try { return await readPreferences(preferenceBackup) }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('还没有导入前的设置备份'); throw error }
-  })
+  registerPreferencesIpc(handle, () => mainWindow)
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
     // Messages received before the request are still saved; nothing after it is queued.
     rooms.flushPending()
@@ -481,27 +328,7 @@ app.whenReady().then(() => {
       return next
     } finally { if (pause) pausing-- }
   })
-  handle(IPC.historyPage, (roomId: number, query: HistoryQuery) => archive.page(roomId, query))
-  handle(IPC.historyRooms, () => { rooms.flushPending(); return archive.rooms() })
-  handle(IPC.historyClear, async (roomId: number) => {
-    rooms.flushPending()
-    await archive.clear(roomId)
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.historyCleared, roomId)
-  })
-  // Queued messages are written first, so these see everything received so far.
-  const savedHistory = async (): Promise<ArchiveClient> => { rooms.flushPending(); await archive.sync(); return archiveClient }
-  handle(IPC.historySearch, async (query: HistorySearchQuery) => (await savedHistory()).search(query))
-  handle(IPC.historyContext, async (roomId: number, seq: number) => (await savedHistory()).context(roomId, seq))
-  handle(IPC.historySessions, async (roomId: number) => (await savedHistory()).sessions(roomId))
-  handle(IPC.historyExport, async (options: HistoryExportOptions) => {
-    if (!validExportOptions(options)) throw new Error('无效的导出设置')
-    const store = await savedHistory()
-    const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
-      defaultPath: join(app.getPath('documents'), `LapChatNexus-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, dialogOptions) : await dialog.showSaveDialog(dialogOptions)
-    if (picked.canceled || !picked.filePath) return null
-    return { path: picked.filePath, count: await store.exportFile(options, picked.filePath) }
-  })
+  registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient, flushRooms: () => rooms.flushPending() })
   handle(IPC.clipboardCopy, (text: string) => {
     if (typeof text !== 'string' || text.length > 10000) throw new Error('无效的复制内容')
     clipboard.writeText(text)
@@ -573,6 +400,8 @@ app.whenReady().then(() => {
       return null
     })
     rooms.restart(roomId)
+    streams.stop(roomId)
+    playerView.refresh(roomId)
     const result = await info
     if (result && rooms.has(roomId)) {
       rooms.patchInfo(roomId, result)
@@ -632,96 +461,12 @@ app.whenReady().then(() => {
     return state
   })
   handle(IPC.overlayResize, (width: unknown, height: unknown) => overlay.resize(width, height))
-  handle(IPC.ledgerGet, async () => { await ledger.ready(); return ledger.snapshot() })
-  handle(IPC.ledgerPreferences, async (patch: unknown) => { await ledger.ready(); return ledger.setPreferences(patch) })
-  handle(IPC.ledgerMark, async (id: unknown, verdict: unknown, note: unknown) => { await ledger.ready(); return ledger.mark(id, verdict, note) })
-  handle(IPC.ledgerClear, async () => { await ledger.ready(); return ledger.clear() })
-  handle(IPC.ledgerExport, async (filter: unknown) => {
-    await ledger.ready()
-    const entries = filterLedger(ledger.snapshot().entries, normalizeLedgerFilter(filter))
-    if (!entries.length) throw new Error('没有可导出的记录')
-    const options = { title: '导出消费账本', filters: [{ name: 'CSV', extensions: ['csv'] }],
-      defaultPath: join(app.getPath('documents'), `LapChatNexus-消费账本-${dayKey(Date.now())}.csv`) }
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
-    if (picked.canceled || !picked.filePath) return null
-    await writeFile(picked.filePath, ledgerCsv(entries), 'utf8')
-    return picked.filePath
-  })
+  registerLedgerIpc(handle, () => mainWindow, ledger)
 
   mainWindow = createWindow()
-  /**
-   * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
-   * `exitConfirmed` keeps the close and quit paths from asking twice.
-   */
-  let exitConfirmed = false
-  let asking: Promise<boolean> | undefined
-  const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
-    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() })
-    if (!lines.length) return Promise.resolve(true)
-    asking ??= dialog.showMessageBox(mainWindow!, { type: 'warning', title: 'LapChat Nexus', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
-      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
-    return asking
-  }
-  setReloadGuard(mainWindow, () => confirmLeaving('刷新窗口', '仍然刷新'))
-  mainWindow.on('close', (event) => {
-    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) return
-    event.preventDefault()
-    void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
-      if (!leave || !mainWindow || mainWindow.isDestroyed()) return
-      exitConfirmed = true
-      mainWindow.close()
-    })
-  })
-  // Reloads/crashes never leave a sender running without its visible controls.
-  // Reservations too: their countdown (the last chance to cancel) must always be on screen.
-  mainWindow.webContents.on('did-navigate', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
-  mainWindow.webContents.on('render-process-gone', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消') })
-  mainWindow.on('closed', () => {
-    mainWindow = null
-    // Closing the window ends 独轮车 right away, without waiting for the app to finish quitting.
-    autoSend.reset()
-    // The overlay and picture window would otherwise keep the app alive with no main window.
-    overlay.dispose()
-    popout.dispose()
-  })
-
-  let quitting = false
-  let closing = false
-  app.on('before-quit', (event) => {
-    if (quitting) return
-    event.preventDefault()
-    if (closing) return
-    closing = true
-    revenue.reset()
-    autoSend.dispose()
-    riskPlanner.dispose()
-    reservations.dispose()
-    playerView.dispose()
-    streams.dispose()
-    overlay.dispose()
-    popout.dispose()
-    lottery.dispose()
-    liveMonitor.dispose()
-    for (const notification of notifications) notification.close()
-    notifications.clear()
-    rooms.dispose()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`本地记录在 ${QUIT_SAVE_TIMEOUT_MS / 1000} 秒内未完成保存`)), QUIT_SAVE_TIMEOUT_MS)
-    })
-    void Promise.race([archive.close(), timeout]).catch((error) => {
-      console.error('[archive] final save failed', error)
-      dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
-    }).finally(async () => {
-      clearTimeout(timer)
-      // An unresponsive worker must never keep the app alive.
-      await archiveClient.terminate().catch(() => {})
-      // A payment still in flight stays `submitting` on disk and is shown as 待核实 next time.
-      ledger.close()
-      quitting = true
-      app.quit()
-    })
-  })
+  installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null }, manualSendRooms,
+    autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor,
+    riskPlanner, notifications, rooms, archive, archiveClient, ledger })
 })
 
 app.on('window-all-closed', () => {

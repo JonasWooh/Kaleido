@@ -67,6 +67,16 @@ module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPa
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))[0].roomId'), 987654)
   assert.equal(await ui.evaluate('document.querySelectorAll(".room-column").length'), columns)
 
+  // A capped backup must not be described as complete before replacing room playback preferences.
+  await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.setItem('player.volume.v1.'+(9000000+i),'0.5');void 0`)
+  await writeFile(incomingPath, JSON.stringify({ ...exported, groups: { player: { ...exported.groups.player, rooms: [] } } }))
+  chooseFile(incomingPath)
+  await open(); await pick()
+  await ui.wait('document.querySelector(".transfer-omitted-rooms")?.textContent.includes("替换会移除") && !document.querySelector("[data-settings-tab=transfer]").disabled')
+  assert.ok(await ui.evaluate('document.querySelector(".transfer-omitted-rooms").textContent.includes("不包含在导入前备份中")'))
+  await ui.button('.settings-modal .modal-actions', '关闭'); await ui.wait('!document.querySelector(".settings-modal")')
+  await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.removeItem('player.volume.v1.'+(9000000+i));void 0`)
+
   // Interrupt a persisted import and reload: recovery runs before normal hooks can write old state back.
   const oldInterval = settingsStore.get().saveIntervalSeconds
   const journal = { version: 1, before: { themePreference: 'dark' }, settings: { saveIntervalSeconds: oldInterval } }

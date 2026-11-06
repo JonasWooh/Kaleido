@@ -166,10 +166,10 @@ test('an IPC failure after settings were persisted rolls both stores back, inclu
   const s = setup(), original = [...s.store.values]
   let once = true
   const api = { ...s.api, update: async (patch: object) => { const result = await s.api.update(patch); if (once) { once = false; throw Error('reply lost') }; return result } }
-  const incoming = preferenceFile({ general: { ...DEFAULT_SETTINGS, saveDanmaku: false }, player: { ...DEFAULT_PLAYER_PREFERENCES, rooms: [{ roomId: 99, volume: 0.2 }] } })
+  const incoming = preferenceFile({ general: { ...DEFAULT_SETTINGS, saveDanmaku: true }, player: { ...DEFAULT_PLAYER_PREFERENCES, rooms: [{ roomId: 99, volume: 0.2 }] } })
   await expect(applyPreferenceImport(s.store, api, incoming, ['general', 'player'], 'replace', async () => {})).rejects.toThrow('reply lost')
   expect(Object.fromEntries(s.store.values)).toEqual(Object.fromEntries(original))
-  expect(s.settings().saveDanmaku).toBe(true)
+  expect(s.settings().saveDanmaku).toBe(false)
 })
 
 test('failed rollback retains a journal and next-launch recovery restores only affected keys', async () => {

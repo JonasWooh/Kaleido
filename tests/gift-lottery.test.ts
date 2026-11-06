@@ -9,7 +9,7 @@ import { LotteryService } from '../src/main/lottery'
 import { SessionRankService } from '../src/main/session-rank'
 import { parseRank } from '../src/main/bili/community'
 import { foldRepeated } from '../src/renderer/src/foldRepeated'
-import { ageLines, enqueue, MAX_TICKER_LINES, MAX_TICKER_WAITING, mergeIntoLines, nextAgeAt, pushLine, TICKER_FADE_MS, tickerLine } from '../src/renderer/src/giftTickerLines'
+import { ageLines, enqueue, giftPriceTier, MAX_TICKER_LINES, MAX_TICKER_WAITING, mergeIntoLines, nextAgeAt, pushLine, TICKER_FADE_MS, tickerLine } from '../src/renderer/src/giftTickerLines'
 import { normalizeDisplay, highlightMatcher, highlightParts } from '../src/renderer/src/displayPreferences'
 import { formatCountdown } from '../src/shared/lottery'
 import type { ChatEvent, GiftEvent } from '../src/shared/types'
@@ -63,6 +63,21 @@ test('the old SEND_GIFT format keeps working and shares the id used for de-dupli
 })
 
 const gift = (id: string, comboId?: string, extra: Partial<GiftEvent> = {}): GiftEvent => ({ kind: 'gift', id, roomId: 1, ts: 0, uid: 1, uname: '甲', action: '投喂', giftName: '花', giftId: 1, num: 1, coinType: 'gold', totalCoin: 100, ...(comboId ? { comboId } : {}), ...extra })
+
+test('gift colors follow unit value and remain stable through queued and visible combos', () => {
+  for (const [unitGold, tier] of [[1, 'cyan'], [9_999, 'cyan'], [10_000, 'purple'], [99_999, 'purple'], [100_000, 'gold'], [999_999, 'gold'], [1_000_000, 'rose']] as const) {
+    expect(giftPriceTier(gift('g', undefined, { totalCoin: unitGold * 10, num: 10 }))).toBe(tier)
+  }
+  const cheap = gift('a', 'same', { num: 1_000, totalCoin: 100_000 })
+  const line = tickerLine(cheap, 0, 5)
+  expect(line.priceTier).toBe('cyan')
+  expect(mergeIntoLines([line], cheap, 1000, 5)[0]).toMatchObject({ num: 2_000, priceTier: 'cyan', expiresAt: 6000 })
+  expect(enqueue([line], tickerLine(cheap, 1000, 5))[0]).toMatchObject({ num: 2_000, priceTier: 'cyan' })
+  expect(giftPriceTier(gift('bag', undefined, { bag: true, paidGold: 0, totalCoin: 100_000 }))).toBe('gold')
+  expect(giftPriceTier(gift('free', undefined, { coinType: 'silver', totalCoin: 1_000_000 }))).toBe('neutral')
+  for (const totalCoin of [0, -1, NaN, Infinity]) expect(giftPriceTier(gift('bad', undefined, { totalCoin }))).toBe('neutral')
+  for (const num of [0, -1, NaN, Infinity]) expect(giftPriceTier(gift('bad', undefined, { num }))).toBe('neutral')
+})
 
 test('ticker lines merge combos, cap what can be visible and fade on their own timer', () => {
   const first = tickerLine(gift('a', 'c1'), 0, 5)

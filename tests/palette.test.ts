@@ -5,7 +5,7 @@ import { sortSuperChatHistory, type PinnedSuperChat } from '../src/renderer/src/
 import { normalizeDisplay } from '../src/shared/display'
 import type { SuperChatEvent } from '../src/shared/types'
 
-const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
+const css = readFileSync(new URL('../src/renderer/src/styles/tokens.css', import.meta.url), 'utf8')
 const block = (selector: string): Record<string, string> => {
   const start = css.indexOf(`${selector} {`)
   if (start < 0) throw new Error(`Missing ${selector}`)
@@ -28,9 +28,22 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
+test('gift price colors remain readable in dark mode and every light palette', () => {
+  const mix = (front: string, back: string, opacity: number): string => '#' + [1, 3, 5].map(at => Math.round(parseInt(front.slice(at, at + 2), 16) * opacity + parseInt(back.slice(at, at + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+  for (const t of [block(':root'), ...Object.values(tokens)]) {
+    for (const tier of ['cyan', 'purple', 'gold', 'rose']) {
+      const color = t[`--gift-${tier}`], fill = mix(color, t['--surface-1'], 0.09)
+      for (const behind of ['--surface-1', '--surface-2']) {
+        // The newest hint has group opacity .92, including its tinted background.
+        expect(contrast(mix(color, t[behind], 0.92), mix(fill, t[behind], 0.92))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  }
+})
+
 describe('light palettes', () => {
-  test('every scheme has a token block and the default is the existing green', () => {
-    expect(DEFAULT_PALETTE).toBe('green')
+  test('every scheme has a token block and the default is pink', () => {
+    expect(DEFAULT_PALETTE).toBe('pink')
     expect(PALETTES.map(palette => palette.id)).toEqual(['green', 'pink', 'purple'])
     expect(validPalette('purple')).toBe(true)
     expect(validPalette('red')).toBe(false)
@@ -50,13 +63,12 @@ describe('light palettes', () => {
     })
   }
 
-  test('text on a solid fill is readable; pink keeps its original white text, which only reaches 3:1 on bold labels', () => {
-    for (const id of ['green', 'purple']) {
+  test('small button labels stay readable on every normal and hover gradient endpoint', () => {
+    for (const id of ['green', 'pink', 'purple']) {
       expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand'])).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand-strong'])).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand-hover'])).toBeGreaterThanOrEqual(4.5)
     }
-    expect(tokens.pink['--accent-fg']).toBe('#fff')
-    expect(contrast('#ffffff', tokens.pink['--brand'])).toBeGreaterThanOrEqual(3)
   })
 })
 

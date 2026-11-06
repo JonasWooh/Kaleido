@@ -16,7 +16,6 @@ function accept(next: LedgerSnapshot): void {
 function start(): void {
   if (started) return
   started = true
-  window.api.ledger.onChanged(accept)
   window.api.ledger.onUpdate(update => {
     if (!snapshot) { pending.push(update); return }
     snapshot = applyLedgerUpdate(snapshot, update); emit()

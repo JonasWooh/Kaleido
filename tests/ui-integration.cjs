@@ -17,13 +17,14 @@ module.exports = async ({ dir, built, url }) => {
   let preferenceImportPath = null
   let preferenceBackupGate, releasePreferenceBackup
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
-  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 200 }
   const channels = [], sends = [], shortcuts = new Map(), openedPages = [], rankReads = []
   let lotteryState = [], lotteryPopup = false
   const sentDanmaku = []
   let sendOutcome = {}, emoteOutcome = {}
   let archivedRooms = [], searchGate = false, releaseSearch
   const historySearches = []
+  let historyRead = () => ({ events: [], before: 1, hasMore: false })
   const searchPage = (query, seq) => ({ hits: [{ seq, roomId: query.roomId || 456, roomName: '房间' + (query.roomId || 456), event: { kind: query.kinds?.[0] || 'danmaku', roomId: query.roomId || 456, id: 'search-' + seq, ts: seq, uid: 6, uname: '搜索观众', text: '搜索内容' } }], hasMore: true, before: seq, indexing: false })
   const stickerSends = []
   const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
@@ -85,7 +86,8 @@ module.exports = async ({ dir, built, url }) => {
     'preferences:backup': async value => { await preferenceBackupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),
     'room:emoticons': () => catalog,
-    'live:watch': () => [], 'history:rooms': () => archivedRooms, 'history:page': () => ({ events: [], before: 1, hasMore: false }),
+    'live:watch': () => [], 'history:rooms': () => archivedRooms, 'history:page': (...args) => historyRead(...args),
+    'history:clear': roomId => send('history:cleared', roomId),
     'history:search': query => {
       historySearches.push(query)
       const result = searchPage(query, 100 - historySearches.length)
@@ -158,6 +160,9 @@ module.exports = async ({ dir, built, url }) => {
     await ui.fill('.join-form input', '456'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".room-column")')
 
+    await require('./room-timeline-integration.cjs')({ ui, send, setHistoryRead: read => { historyRead = read } })
+    room.historyBefore = 1 // Subsequent reloads start with no earlier saved records.
+
     // One sender wiring path; timer/failure/Unicode/rule combinations live in Bun tests.
     await ui.click('[aria-label=打开独轮车]'); await ui.wait('document.querySelector(".auto-send-modal")')
     await ui.fill('[aria-label=独轮车发送内容]', '美国 assistant 傻逼', 'HTMLTextAreaElement')
@@ -171,6 +176,7 @@ module.exports = async ({ dir, built, url }) => {
     await ui.wait('[...document.querySelectorAll(".auto-send-modal button")].some(b=>b.textContent==="开始发送"&&!b.disabled)')
     await ui.button('.auto-send-modal', '开始发送')
     await until(() => sends.length === 1, 'first simulated danmaku')
+    await ui.wait('[...document.querySelectorAll(".auto-send-modal button")].some(b=>b.textContent.trim()==="暂停"&&!b.disabled)')
     await ui.button('.auto-send-modal', '暂停'); await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已暂停")')
     await ui.button('.auto-send-modal', '停止'); await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已停止")')
     await ui.button('.auto-send-modal', '关闭面板'); await ui.wait('!document.querySelector(".auto-send-modal")')
@@ -325,6 +331,8 @@ module.exports = async ({ dir, built, url }) => {
     await ui.wait(`${lines}.length===1`)
     const line = `${lines}[0]`
     assert.equal(await ui.evaluate(`${line}.textContent`), '送礼的观众赠送了 小花花 ×3')
+    await ui.wait(`Number(getComputedStyle(${line}).opacity) > 0.8`)
+    assert.equal(await ui.evaluate(`${line}.dataset.priceTier`), 'cyan')
     assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=g1]')`), false, 'gift is not a chat row')
     assert.equal((await memory()).currentMessages, 1, 'other viewers\' gifts do not use the message buffer')
     const metrics = JSON.parse(await ui.evaluate(`JSON.stringify((()=>{const t=document.querySelector('${column} .gift-ticker'),row=document.querySelector('${column} .event-list .ev');const s=getComputedStyle(t);return {height:t.getBoundingClientRect().height,rowHeight:row.getBoundingClientRect().height,pointer:s.pointerEvents,lineSize:parseFloat(getComputedStyle(${line}).fontSize),rowSize:parseFloat(getComputedStyle(row).fontSize)}})())`))
@@ -334,6 +342,7 @@ module.exports = async ({ dir, built, url }) => {
     // A combo updates its line; a burst pushes but stays capped.
     send('room:events', [{ roomId: 456, events: [giftEvent('g1b', { comboId: 'g1', num: 2 })] }])
     await ui.wait(`${line}.textContent.endsWith("×5")`)
+    assert.equal(await ui.evaluate(`${line}.dataset.priceTier`), 'cyan', 'combo keeps its unit-price color')
     send('room:events', [{ roomId: 456, events: ['g2', 'g3', 'g4', 'g5', 'g6', 'g7'].map(id => giftEvent(id)) }])
     await ui.wait(`${lines}.length===3`)
     assert.ok(await ui.evaluate(`${lines}.length<=3`))
@@ -351,6 +360,31 @@ module.exports = async ({ dir, built, url }) => {
     assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), false)
     await ui.click(`${column} .gift-ticker-toggle`)
 
+    // Real Chromium styles: all paid tiers have different accents, with readable light/dark variants.
+    send('room:events', [{ roomId: 456, events: [
+      giftEvent('tier-rose', { giftName: '千元礼物', totalCoin: 1_000_000 }),
+      giftEvent('tier-gold', { giftName: '百元礼物', totalCoin: 100_000 }),
+      giftEvent('tier-purple', { giftName: '十元礼物', totalCoin: 10_000 }),
+    ] }])
+    await ui.wait(`${lines}.length===3 && [...${lines}].every(l=>l.dataset.priceTier!=='cyan')`)
+    const originalTheme = await ui.evaluate('document.documentElement.dataset.theme')
+    const tierColors = {}
+    for (const theme of ['dark', 'light']) {
+      await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`)
+      tierColors[theme] = JSON.parse(await ui.evaluate(`JSON.stringify([...${lines}].map(l=>({tier:l.dataset.priceTier,border:getComputedStyle(l).borderLeftColor,gift:getComputedStyle(l.querySelector('b')).color,count:getComputedStyle(l.querySelector('.gift-ticker-count')).color})))`))
+      assert.equal(new Set(tierColors[theme].map(l=>l.gift)).size, 3)
+      for (const style of tierColors[theme]) { assert.equal(style.gift, style.border); assert.equal(style.gift, style.count) }
+      await ui.wait(`![...${lines}].some(l=>l.getAnimations({subtree:true}).some(a=>a.playState==='running'))`)
+      await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+      const bounds = JSON.parse(await ui.evaluate(`JSON.stringify((()=>{const r=document.querySelector('${column} .gift-ticker').getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})())`))
+      require('node:fs').writeFileSync(join(__dirname, `../test-results/ui/gift-tiers-${theme}.png`), (await win.webContents.capturePage(bounds)).toPNG())
+    }
+    assert.notDeepEqual(tierColors.dark, tierColors.light, 'light mode uses darker readable accents')
+    await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(originalTheme)}`)
+    await ui.click(`${column} .gift-ticker-toggle`)
+    await ui.wait(`!document.querySelector('${column} .gift-ticker')`)
+    await ui.click(`${column} .gift-ticker-toggle`)
+
     // A line goes away on its own after the chosen time rather than staying over the chat.
     await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")')
     // Reopening returns to the last category; a problem elsewhere is marked in the sidebar and blocks saving.
@@ -360,7 +394,7 @@ module.exports = async ({ dir, built, url }) => {
     assert.equal(await ui.evaluate('!!document.querySelector("[data-settings-tab=chat] .settings-nav-alert") && [...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>b.textContent==="保存").disabled'), true)
     await ui.click('[data-settings-tab=appearance]'); await ui.wait('document.querySelector(".theme-choices")')
     await ui.click('[aria-label="浅色"]'); await ui.wait('document.documentElement.dataset.theme==="light"')
-    assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#a3d977')
+    assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#fb5a90')
     // Palettes apply at once, are remembered, and leave the dark theme alone.
     const brand = 'getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'
     await ui.click('[aria-label="粉白"]'); await ui.wait(`document.documentElement.dataset.palette==="pink" && ${brand}==="#fb5a90"`)
@@ -433,7 +467,14 @@ module.exports = async ({ dir, built, url }) => {
     // Highlight rules apply to rows that are shown.
     await ui.click('.room-slot[data-room-id="456"] .display-filter-trigger'); await ui.wait('document.querySelector("#highlight-keywords")')
     await ui.fill('#highlight-keywords', '关注词', 'HTMLTextAreaElement')
+    await ui.fill('#blocked-keywords', '不想看到的词', 'HTMLTextAreaElement')
     await ui.button('.settings-modal .modal-actions', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+    assert.equal(await ui.evaluate(`document.querySelector('${column} .display-filter-trigger').textContent`), '屏蔽')
+    assert.equal(await ui.evaluate(`document.querySelector('${column} .display-filter-trigger').hasAttribute('aria-pressed')`), false, 'settings entry is not a pressed toggle when rules exist')
+    const { mkdir: makeDir, writeFile: saveImage } = require('node:fs/promises')
+    const imageDir = require('node:path').resolve('test-results/ui'); await makeDir(imageDir, { recursive: true })
+    const filterBounds = await ui.evaluate(`(()=>{const r=document.querySelector('${column} .display-filter-trigger').getBoundingClientRect();return{x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()`)
+    await saveImage(join(imageDir, 'filter-button.png'), (await win.webContents.capturePage(filterBounds)).toPNG())
     send('room:events', [{ roomId: 456, events: [{ ...said('hl', 9), text: '这句有关注词在里面' }] }])
     await ui.wait(`document.querySelector('${column} [data-event-id=hl].ev-highlight .text-mark')?.textContent==="关注词"`)
 
@@ -445,9 +486,94 @@ module.exports = async ({ dir, built, url }) => {
     assert.deepEqual(sentDanmaku, ['回显测试'])
     send('room:events', [{ roomId: 456, events: [{ ...said('echo', 123), text: '回显测试' }] }])
     await ui.wait(`document.querySelector('${column} .send-feedback.ok')?.textContent==="已出现在直播间"`)
+    assert.equal(await ui.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>{const row=document.querySelector('${column} [data-event-id=echo]');resolve(row?.classList.contains('self') && Number(getComputedStyle(row).opacity)===1)}))`),true,'a real self echo is fully readable on its first frame, without waiting for the highlight animation')
     await ui.fill(field, '', 'HTMLTextAreaElement')
     await ui.evaluate(press('ArrowUp')); await ui.wait(`document.querySelector('${field}').value==="回显测试"`)
     await ui.evaluate(press('ArrowDown')); await ui.wait(`document.querySelector('${field}').value===""`)
+
+    // Configurable sent history: three consecutive recalls open the scrollable list, without sending anything.
+    const sentLimit = '[aria-label="最近发送保留条数"]'
+    await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")')
+    await ui.click('[data-settings-tab=chat]'); await ui.wait(`document.querySelector('${sentLimit}')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${sentLimit}').value`), '100')
+    const freeGift='[aria-label="礼物提示包含免费礼物"]'
+    assert.equal(await ui.evaluate(`document.querySelector('${freeGift}').checked`),false,'free gifts start disabled')
+    await ui.evaluate(`document.querySelector('${freeGift}').closest('label').click()`)
+    await ui.wait(`document.querySelector('${freeGift}').checked`)
+    await ui.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`)
+    await ui.evaluate(`Promise.allSettled(document.querySelector('${freeGift}').getAnimations({subtree:true}).map(a=>a.finished))`)
+    assert.equal(await ui.evaluate(`(()=>{const input=document.querySelector('${freeGift}'),r=input.getBoundingClientRect(),s=getComputedStyle(input),knob=getComputedStyle(input,'::after'),x=new DOMMatrixReadOnly(knob.transform).m41,left=r.left+parseFloat(s.borderLeftWidth)+parseFloat(knob.left)+x,right=left+parseFloat(knob.width);const text=[...input.parentElement.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&n.textContent.trim()),range=new Range();range.selectNodeContents(text);return left>=r.left && right<=r.right && range.getBoundingClientRect().left>=r.right+6})()`),true,'the switch thumb stays inside its track and clear of the label text')
+    const giftToggleBounds=await ui.evaluate(`(()=>{const r=document.querySelector('${freeGift}').closest('.merge-options').getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()`)
+    await saveImage(join(imageDir,'gift-free-toggle.png'),(await win.webContents.capturePage(giftToggleBounds)).toPNG())
+    await ui.fill(sentLimit, '1001')
+    assert.equal(await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>b.textContent==="保存").disabled'), true)
+    await ui.fill(sentLimit, '120'); await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+    await ui.wait('JSON.parse(localStorage.getItem("displayPreferences.v2")).sentHistoryLimit===120')
+    assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTickerFree'),true,'saving retains the free-gift choice')
+    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
+    const openSentHistory = async draft => {
+      await ui.fill(field, draft, 'HTMLTextAreaElement')
+      await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+      await ui.evaluate(`document.querySelector('${field}').focus();document.querySelector('${field}').setSelectionRange(0,0);void 0`)
+      await ui.evaluate(press('ArrowUp'));await ui.wait(`document.querySelector('${field}').value==="历史弹幕 129"`)
+      await ui.evaluate(press('ArrowUp'));await ui.wait(`document.querySelector('${field}').value==="历史弹幕 128"`)
+      assert.equal(await ui.evaluate('!!document.querySelector(".sent-history-picker")'), false)
+      await ui.evaluate(press('ArrowUp')); await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
+    }
+    await openSentHistory('保留原草稿')
+    await ui.wait(`document.querySelector('${field}').value==="历史弹幕 127"`)
+    assert.equal(await ui.evaluate('document.querySelectorAll(".sent-history-picker [role=option]").length'), 120)
+    await ui.wait('document.querySelector(".sent-history-picker ul").scrollTop>0')
+    await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    const scrollBefore = await ui.evaluate('document.querySelector(".sent-history-picker ul").scrollTop')
+    const historyPoint = await ui.evaluate('(()=>{const r=document.querySelector(".sent-history-picker ul").getBoundingClientRect();return{x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    win.webContents.sendInputEvent({type:'mouseMove',...historyPoint})
+    await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    win.webContents.sendInputEvent({type:'mouseWheel',...historyPoint,deltaY:120,canScroll:true})
+    await ui.wait(`document.querySelector('.sent-history-picker ul').scrollTop<${scrollBefore}`)
+    const historyBounds = await ui.evaluate('(()=>{const r=document.querySelector(".sent-history-picker").getBoundingClientRect();return{x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+    require('node:fs').writeFileSync(join(__dirname, '../test-results/ui/sent-history.png'), (await win.webContents.capturePage(historyBounds)).toPNG())
+    const sendsBeforeHistory = sentDanmaku.length
+    await ui.evaluate(press('Escape')); await ui.wait('!document.querySelector(".sent-history-picker")')
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '保留原草稿')
+    await openSentHistory('第二份草稿')
+    await ui.evaluate(press('Enter')); await ui.wait('!document.querySelector(".sent-history-picker")')
+    assert.equal(sentDanmaku.length, sendsBeforeHistory, 'Enter in history only fills, never posts')
+    await openSentHistory('第三份草稿')
+    await ui.click('.sent-history-picker [role=option]')
+    await ui.wait('!document.querySelector(".sent-history-picker")')
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '历史弹幕 10')
+    await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")')
+    await ui.click('[data-settings-tab=chat]'); await ui.wait(`document.querySelector('${sentLimit}')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${freeGift}').checked`),true)
+    await ui.click(freeGift);await ui.button('.settings-modal','取消');await ui.wait('!document.querySelector(".settings-modal")')
+    assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTickerFree'),true,'cancel leaves the saved choice intact')
+    await ui.click('[aria-label=打开设置]');await ui.wait('document.querySelector(".settings-modal")')
+    await ui.click('[data-settings-tab=chat]');await ui.wait(`document.querySelector('${freeGift}').checked`)
+    await ui.click(freeGift)
+    await ui.fill(sentLimit, '3'); await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+    assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTickerFree'),false,'the off choice also saves correctly')
+    assert.equal(await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');return h.sentHistory(456).length})()`), 3)
+    await ui.fill(field, '', 'HTMLTextAreaElement')
+
+    // SC selection stays within the button; actual pointer clicks reach its visible left/top/right edge.
+    send('room:events', [{roomId:456,events:[{kind:'superchat',roomId:456,id:'sc-hit-edge',ts:Date.now(),uid:100,uname:'测试观众',text:'SC 边缘点击测试',price:100,seconds:600}]}])
+    const edgeChip = `${column} [data-sc-id="sc-hit-edge"]`
+    await ui.wait(`document.querySelector('${edgeChip}') && !document.querySelector('${edgeChip}').getAnimations().some(a=>a.playState==='running' && a.animationName!=='sc-drain')`)
+    for (const edge of ['left','top','right']) {
+      const point = await ui.evaluate(`(()=>{const b=document.querySelector('${edgeChip}'),r=b.getBoundingClientRect();return {x:Math.round(${edge==='left'?'r.left+2':edge==='right'?'r.right-2':'r.left+r.width/2'}),y:Math.round(${edge==='top'?'r.top+2':'r.top+r.height/2'})}})()`)
+      win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point})
+      win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point})
+      await ui.wait(`document.querySelector('${edgeChip}').getAttribute('aria-pressed')==='true'`)
+      assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${edgeChip}')).boxShadow.includes('inset')`), true)
+      if (edge === 'left') {
+        const bounds = await ui.evaluate(`(()=>{const r=document.querySelector('${edgeChip}').getBoundingClientRect();return{x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()`)
+        require('node:fs').writeFileSync(join(__dirname, '../test-results/ui/sc-chip-border.png'), (await win.webContents.capturePage(bounds)).toPNG())
+      }
+      win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point})
+      win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point})
+      await ui.wait(`document.querySelector('${edgeChip}').getAttribute('aria-pressed')==='false'`)
+    }
 
     // Starting any new send invalidates an older echo, even when the new send warns or fails.
     await ui.fill(field, '晚到的文字回显', 'HTMLTextAreaElement')
@@ -478,7 +604,8 @@ module.exports = async ({ dir, built, url }) => {
     sendOutcome = {}
 
     // Everything for one message is under the right mouse button, and blocking can be undone.
-    const rightClick = id => `document.querySelector('${column} [data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300}));void 0`
+    // Wait for the preceding appended row's follow-scroll before opening a menu that dismisses on scroll.
+    const rightClick = id => `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{document.querySelector('${column} [data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300}));resolve()})))`
     await ui.evaluate(rightClick('hl')); await ui.wait('document.querySelector(".message-menu:popover-open")')
     await ui.evaluate('[...document.querySelectorAll(".message-menu button")].find(b=>b.textContent==="屏蔽此人").click();void 0')
     await ui.wait(`!document.querySelector('${column} [data-event-id=hl]') && !document.querySelector(".message-menu")`)
@@ -530,6 +657,7 @@ module.exports = async ({ dir, built, url }) => {
     await ui.click('.tools-trigger'); await ui.wait('document.querySelector(".pop-menu:popover-open [aria-label=打开本地记录工具]")')
     await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
     await ui.wait(`document.querySelectorAll(".floating-panel:not(.closing)").length===${before + 1} && !document.querySelector(".pop-menu:popover-open")`)
+    await ui.wait('document.querySelector(".history-tools [aria-label=搜索内容]")')
     await ui.fill('[aria-label=搜索内容]', '搜索内容')
     await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
     await ui.wait('document.querySelector(".history-hit")')
@@ -603,11 +731,22 @@ module.exports = async ({ dir, built, url }) => {
     send('room:events', [{ roomId: 456, events: [endedSc('sc-sort-dear', 500, 30), endedSc('sc-sort-recent', 30, 5)] }])
     await ui.wait(`document.querySelector('${column} .sc-history-toggle')`)
     await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-sort')`)
+    await ui.wait(`!document.querySelector('${column} .sc-history-panel').getAnimations().some(animation=>animation.playState==='running')`)
     const historyOrder = `[...document.querySelectorAll('${column} .sc-history-list [data-event-id^=sc-sort-]')].map(e=>e.dataset.eventId).join()`
     assert.equal(await ui.evaluate(historyOrder), 'sc-sort-dear,sc-sort-recent')
+    await ui.evaluate(`window.scReorders=[];window.scAnimateBefore=Element.prototype.animate;Element.prototype.animate=function(...args){if(this.matches('.sc-history-list > .ev-sc'))window.scReorders.push(this.dataset.eventId);return Reflect.apply(window.scAnimateBefore,this,args)};void 0`)
     await ui.click(`${column} .sc-sort button:nth-of-type(2)`); await ui.wait(`${historyOrder}==="sc-sort-recent,sc-sort-dear"`)
+    if (await ui.evaluate('!matchMedia("(prefers-reduced-motion: reduce)").matches')) assert.equal(await ui.evaluate('window.scReorders.length>=2'), true, 'the very first history sort has positions to animate from')
     await ui.wait('JSON.parse(localStorage.getItem("displayPreferences.v2")).scHistorySort==="time"')
     await ui.click(`${column} .sc-sort button:nth-of-type(1)`); await ui.wait(`${historyOrder}==="sc-sort-dear,sc-sort-recent"`)
+    await ui.click(`${column} .sc-history-toggle`)
+    await ui.wait(`!document.querySelector('${column} .sc-history-list')`)
+    await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-history-list')`)
+    await ui.wait(`!document.querySelector('${column} .sc-history-panel').getAnimations().some(animation=>animation.playState==='running')`)
+    await ui.evaluate('window.scReorders=[];void 0')
+    await ui.click(`${column} .sc-sort button:nth-of-type(2)`); await ui.wait(`${historyOrder}==="sc-sort-recent,sc-sort-dear"`)
+    if (await ui.evaluate('!matchMedia("(prefers-reduced-motion: reduce)").matches')) assert.equal(await ui.evaluate('window.scReorders.length>=2'), true, 'reopening history records fresh row positions')
+    await ui.evaluate('Element.prototype.animate=window.scAnimateBefore;delete window.scAnimateBefore;delete window.scReorders;void 0')
     await ui.click(`${column} .sc-history-toggle`)
 
     // Live list: a long list keeps a way back to the top, and an opened room's card toggles it shut.

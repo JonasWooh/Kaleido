@@ -1,3 +1,4 @@
+import { DEFAULT_PALETTE, validPalette } from '../../shared/palette'
 // Keep this entry free of React, icons and application CSS so the HTML shell can paint first.
 const page = location.hash
 const main = !['#player', '#overlay', '#popout'].includes(page)
@@ -11,8 +12,8 @@ if (main) {
     document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved
       : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
     const palette = localStorage.getItem('themePalette')
-    if (palette === 'pink' || palette === 'purple') document.documentElement.dataset.palette = palette
-  } catch { /* Storage may be unavailable; the shell keeps its default palette. */ }
+    document.documentElement.dataset.palette = validPalette(palette) ? palette : DEFAULT_PALETTE
+  } catch { document.documentElement.dataset.palette = DEFAULT_PALETTE }
   performance.mark('startup-shell')
   window.api.startup('shell')
   const paints = new PerformanceObserver(list => {

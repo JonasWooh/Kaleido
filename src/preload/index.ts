@@ -4,7 +4,7 @@ import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStat
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { AutoSendState } from '@shared/autoSend'
 import type { ScReservation } from '@shared/scReservation'
-import type { LedgerSnapshot, LedgerUpdate } from '@shared/ledger'
+import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
@@ -115,7 +115,6 @@ const api: BiliApi = {
     mark: (id, verdict, note) => invoke(IPC.ledgerMark, id, verdict, note),
     clear: () => invoke(IPC.ledgerClear),
     exportCsv: (filter) => invoke(IPC.ledgerExport, filter),
-    onChanged: (listener) => subscribe<LedgerSnapshot>(IPC.ledgerChanged, listener),
     onError: (listener) => subscribe<string>(IPC.ledgerError, listener),
   },
   player: {

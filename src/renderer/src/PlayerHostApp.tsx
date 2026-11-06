@@ -22,5 +22,5 @@ export function PlayerHostApp() {
     return () => { alive = false; off() }
   }, [])
   if (!state?.roomId) return null
-  return <LivePlayer key={state.roomId} roomId={state.roomId} variant={state.variant} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle} effect={state.effect} listening={state.listening ?? false} requested={state.requested ?? false}/>
+  return <LivePlayer key={state.roomId} roomId={state.roomId} variant={state.variant} fullscreen={state.fullscreen ?? false} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle} effect={state.effect} listening={state.listening ?? false} requested={state.requested ?? false} visible={state.visible ?? false}/>
 }

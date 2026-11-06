@@ -34,6 +34,21 @@ app.whenReady().then(async () => {
     }
     server = await devServer(root)
     const url = server.resolvedUrls.local[0]
+    if (!desktop) {
+      // The real entry point runs in its own process so its single-instance and quit lifecycle are exercised too.
+      const { spawn } = require('node:child_process')
+      await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
+          env: { ...process.env, LAPLACE_SMOKE_URL: url }, stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        let output = ''
+        for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
+        child.once('error', reject)
+        child.once('exit', code => code === 0 && output.includes('PASS: actual main entry')
+          ? (console.log('PASS: actual main entry, persisted startup, data/player IPC, ledger updates, reload and saved shutdown.'), resolve())
+          : reject(Error(`Main entry smoke exited ${code}\n${output}`)))
+      })
+    }
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] },
       (request, done) => done({ cancel: !request.url.startsWith(url) }))
     for (const name of desktop ? ['player'] : ['ui', 'player']) {

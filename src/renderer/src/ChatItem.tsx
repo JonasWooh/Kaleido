@@ -7,8 +7,9 @@ import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 import { highlightParts } from './displayPreferences'
 
-const formatTime = (ts: number): string =>
-  new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const fullTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const formatTime = (ts: number): string => timeFormat.format(ts)
 
 export const formatCny = (value: number): string =>
   `¥${Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toFixed(1)}`
@@ -100,7 +101,7 @@ function RichText({ text, emots, words }: { text: string; emots?: Record<string,
   )
 }
 
-const Time = ({ ts }: { ts: number }) => <time className="ev-time" title={new Date(ts).toLocaleString('zh-CN')} dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
+const Time = ({ ts }: { ts: number }) => <time className="ev-time" title={fullTimeFormat.format(ts)} dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
 
 const Avatar = ({ src, size = 22 }: { src?: string; size?: number }) =>
   src ? <img className="ev-avatar" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null

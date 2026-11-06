@@ -26,6 +26,7 @@
     "files": [
       "out/**/*",
       "third-party/risk-lexicons/**/*",
+      "third-party/video-enhancement/**/*",
       "package.json"
     ],
     "electronDist": "node_modules/electron/dist",
@@ -64,6 +65,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@webgpu/types": "0.1.74",
+    "anime4k-webgpu": "1.0.0",
     "electron": "^45.0.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",

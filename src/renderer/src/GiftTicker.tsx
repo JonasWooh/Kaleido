@@ -82,7 +82,7 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
 
   if (!lines.length) return null
   return <div className="gift-ticker" aria-hidden="true">
-    {lines.map((line, index) => <div key={line.key} className={`gift-ticker-line${line.leaving ? ' is-leaving' : ''}`} style={{ '--i': index } as CSSProperties}>
+    {lines.map((line, index) => <div key={line.key} className={`gift-ticker-line${line.leaving ? ' is-leaving' : ''}`} data-price-tier={line.priceTier} style={{ '--i': index } as CSSProperties}>
       <span className="gift-ticker-name">{line.name}</span>
       <span className="gift-ticker-rest">赠送了 <b>{line.gift}</b> <span key={line.num} className="gift-ticker-count">×{line.num}</span></span>
     </div>)}

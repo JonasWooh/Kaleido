@@ -25,6 +25,21 @@ interface PlayInfoData {
 /** Stream info plus the CDN addresses to try in order. */
 export interface StreamSource extends StreamInfo { urls: string[] }
 
+export interface RoundVideo { cid?: number; aid?: number; play_time?: number }
+interface ArchivePlayInfo { quality?: number; format?: string; durl?: { url?: string; backup_url?: string[]; length?: number }[] }
+/** Deliberately accept one progressive MP4 only; concatenating segmented FLV URLs would skip content. */
+export function parseRoundPlay(roomId: number, round: RoundVideo, data: ArchivePlayInfo, syncedAt: number): StreamSource {
+  const part = data.durl?.length === 1 ? data.durl[0] : undefined
+  if (!part || !data.format?.startsWith('mp4')) throw new Error('轮播视频暂未提供可播放的 MP4 地址')
+  const urls = [...new Set([part.url, ...(part.backup_url ?? [])].flatMap(value => {
+    try { const url = new URL(value ?? ''); return ['https:', 'http:'].includes(url.protocol) ? [url.href.replace(/^http:/, 'https:')] : [] } catch { return [] }
+  }))]
+  if (!urls.length) throw new Error('轮播视频暂不可用，请稍后重试')
+  const positive = (value: number | undefined) => Number.isFinite(value) ? Math.max(0, value!) : 0
+  return { roomId, liveStatus: 2, format: 'mp4', qn: data.quality ?? 64, qualities: [], urls,
+    round: { id: round.cid, position: positive(round.play_time), syncedAt, duration: positive(part.length) / 1000 } }
+}
+
 /**
  * Picks the HTTP-FLV + H.264 stream (what mpegts.js plays everywhere). HLS-only or H.265-only rooms are reported,
  * not guessed. Every CDN host the server lists becomes a fallback URL.
@@ -52,8 +67,15 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData): StreamSource 
   return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, urls }
 }
 
-export async function getPlayInfo(roomId: number, qn: number): Promise<StreamSource> {
+export async function getPlayInfo(roomId: number, qn: number, request: typeof biliData = biliData): Promise<StreamSource> {
   const query = new URLSearchParams({ room_id: String(roomId), protocol: '0,1', format: '0,1,2', codec: '0,1', qn: String(qn),
     platform: 'web', ptype: '8', dolby: '5', panorama: '1' })
-  return parsePlayInfo(roomId, await biliData<PlayInfoData>(`${LIVE_API}/xlive/web-room/v2/index/getRoomPlayInfo?${query}`))
+  const data = await request<PlayInfoData>(`${LIVE_API}/xlive/web-room/v2/index/getRoomPlayInfo?${query}`)
+  if (data.live_status !== 2) return parsePlayInfo(roomId, data)
+  const round = await request<RoundVideo>(`${LIVE_API}/live/getRoundPlayVideo?room_id=${roomId}&type=flv`)
+  const syncedAt = Date.now()
+  if (!Number.isSafeInteger(round.cid) || round.cid! <= 0 || !Number.isSafeInteger(round.aid) || round.aid! <= 0) throw new Error('轮播暂未开始或正在切换视频，请稍后重试')
+  // The public HTML5 archive path provides a progressive MP4; signed addresses stay in this process.
+  const archive = new URLSearchParams({ avid: String(round.aid), cid: String(round.cid), qn: '80', fnval: '0', fnver: '0', fourk: '0', platform: 'html5', high_quality: '1' })
+  return parseRoundPlay(roomId, round, await request<ArchivePlayInfo>(`https://api.bilibili.com/x/player/playurl?${archive}`), syncedAt)
 }

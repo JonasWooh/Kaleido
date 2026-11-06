@@ -1,7 +1,7 @@
 import type { AppSettings } from '@shared/types'
 import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
-import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, type DisplayPreferences } from '@shared/community'
+import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { HistoryManager } from './HistoryManager'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
@@ -57,6 +57,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [markedWords, setMarkedWords] = useState(preferences.highlightKeywords.join('\n')), [markedPeople, setMarkedPeople] = useState(userLines(preferences.highlightUsers))
   const [chatFont, setChatFont] = useState(preferences.chatFontSize), [compact, setCompact] = useState(preferences.chatCompact), [showTime, setShowTime] = useState(preferences.showMessageTime)
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
+  const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
   const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
@@ -89,13 +90,14 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const validTicker=Number.isInteger(Number(tickerSeconds)) && Number(tickerSeconds)>=GIFT_TICKER_SECONDS.min && Number(tickerSeconds)<=GIFT_TICKER_SECONDS.max
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
   const validMessageLimit = validLiveMessageLimit(Number(messageLimit))
+  const validSentLimit = Number.isInteger(Number(sentLimit)) && Number(sentLimit) >= SENT_HISTORY_LIMIT.min && Number(sentLimit) <= SENT_HISTORY_LIMIT.max
   const memory = estimateMessageMemory(Number(messageLimit), memorySample)
   const parsedBlocked = parseUsers(blockedPeople), parsedMarked = parseUsers(markedPeople)
   const validRules = [parsedBlocked, parsedMarked].every(list => list.every(Boolean) && list.length <= 200) && [parseWords(blockedWords), parseWords(markedWords)].every(list => list.length <= 100 && list.every(word => word.length <= 100))
   // A problem may sit in a section that is not on screen, so the sidebar marks where it is.
   const problems: Partial<Record<SectionId, boolean>> = {
     appearance: customBubble && !validBubbleColor(bubbleColor),
-    chat: (merge && !validMerge) || (ticker && !validTicker),
+    chat: (merge && !validMerge) || (ticker && !validTicker) || !validSentLimit,
     filters: !validRules,
     reminders: !validPoll,
     storage: !validInterval || !validMessageLimit,
@@ -105,7 +107,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     if (busy || !valid) return
     setBusy(true); setError(undefined)
     try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
-      blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)})); close() }
+      sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)})); close() }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
   }
@@ -174,6 +176,12 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
 
           {section === 'chat' && <>
             <section className="settings-group">
+              <h4>发送历史</h4>
+              <label className="settings-interval">每房间保留条数<input type="number" aria-label="最近发送保留条数" min={SENT_HISTORY_LIMIT.min} max={SENT_HISTORY_LIMIT.max} step={1} value={sentLimit} disabled={busy} onChange={e=>setSentLimit(e.target.value)}/></label>
+              {!validSentLimit && <p className="error" role="alert">请输入 {SENT_HISTORY_LIMIT.min}–{SENT_HISTORY_LIMIT.max} 之间的整数。</p>}
+              <p className="hint">只保留本次运行中手动发送成功的文字，重复内容移到最新。↑ 调出最近发送，连续按三次 ↑ 展开完整列表，可滚动或用 ↑ ↓ 选择；Enter 填入，Esc 恢复原草稿。</p>
+            </section>
+            <section className="settings-group">
               <h4>阅读</h4>
               <label className="settings-range">弹幕字号 <output>{chatFont} px</output>
                 <input type="range" aria-label="弹幕字号" min={CHAT_FONT_SIZE.min} max={CHAT_FONT_SIZE.max} step={1} value={chatFont} disabled={busy} onChange={e=>setChatFont(Number(e.target.value))}/>
@@ -230,7 +238,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <fieldset className="reminder-options" disabled={busy||!reminders.enabled}>
                 <legend>提醒范围与方式</legend>
                 <label className="revenue-field">应用内弹出位置<select aria-label="开播提醒弹出位置" value={reminders.position} onChange={e=>setReminders({...reminders,position:e.target.value as LiveReminderPosition})}>
-                  <option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角（默认）</option>
+                  <option value="top-left">左上角（默认）</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角</option>
                 </select></label>
                 <label className="settings-toggle"><input type="checkbox" aria-label="收藏直播间开播提醒" checked={reminders.favorites} onChange={e=>setReminders({...reminders,favorites:e.target.checked})}/>我的收藏 <small>列表收起后仍检查</small></label>
                 <label className="settings-toggle"><input type="checkbox" aria-label="已打开直播间开播提醒" checked={reminders.opened} onChange={e=>setReminders({...reminders,opened:e.target.checked})}/>已打开的直播间 <small>优先使用实时开播消息</small></label>

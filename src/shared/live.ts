@@ -15,7 +15,7 @@ export interface LiveReminderSettings {
 }
 
 export const DEFAULT_LIVE_REMINDERS: LiveReminderSettings = {
-  enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'bottom-right',
+  enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'top-left',
 }
 export const MIN_LIVE_POLL_SECONDS = 30
 export const MAX_LIVE_POLL_SECONDS = 300

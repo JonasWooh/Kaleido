@@ -187,6 +187,7 @@ export class RoomManager {
   private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent) => void }>>()
   private pending = new Map<number, ChatEvent[]>()
   private pendingInteractions = new Map<number, InteractionNotice[]>()
+  private echoFlushQueued = false
   private readonly flushTimer: NodeJS.Timeout
 
   constructor(
@@ -272,6 +273,12 @@ export class RoomManager {
     const list = this.pending.get(event.roomId)
     if (list) list.push(event)
     else this.pending.set(event.roomId, [event])
+    // Real self echoes should not wait for the ordinary 100 ms batch. Coalesce the current socket turn,
+    // retaining earlier messages in order. UID 0 is ambiguous and must not make every anonymous message urgent.
+    if (event.kind === 'danmaku' && this.auth.uid > 0 && event.uid === this.auth.uid && !this.echoFlushQueued) {
+      this.echoFlushQueued = true
+      queueMicrotask(() => { this.echoFlushQueued = false; this.flush() })
+    }
   }
 
   leave(roomId: number): void {

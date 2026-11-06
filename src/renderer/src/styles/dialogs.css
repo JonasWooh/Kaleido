@@ -1,0 +1,97 @@
+/* ============================================================
+   Dialogs (login, gifts / SC)
+   ============================================================ */
+/*
+ * Native modal <dialog>: a transparent full-window box in the top layer (a click on it is a backdrop click) with
+ * the panel centered inside. Opening and closing both transition; `display`/`overlay` stay discrete until the
+ * exit has played, so the panel can leave before the dialog is hidden.
+ */
+.modal-dialog {
+  /* Keep alignment when close() removes [open] but the discrete display transition is still painting. */
+  place-items: center;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+.modal-dialog[open] { display: grid; }
+.modal-dialog:not([open]) { opacity: 0; }
+.modal-dialog::backdrop {
+  background: rgb(6 8 12 / 55%);
+  backdrop-filter: blur(6px);
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+:root[data-theme='light'] .modal-dialog::backdrop { background: rgb(24 25 28 / 32%); }
+.modal-dialog:not([open])::backdrop { opacity: 0; }
+.modal-dialog > .modal { transform: none; transition: transform 240ms var(--ease-spring); }
+.modal-dialog:not([open]) > .modal { transform: translateY(6px) scale(0.98); transition-duration: 180ms; transition-timing-function: var(--ease-out); }
+@starting-style {
+  .modal-dialog[open], .modal-dialog[open]::backdrop { opacity: 0; }
+  .modal-dialog[open] > .modal { transform: translateY(8px) scale(0.96); }
+}
+.modal {
+  width: 340px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.modal h2 { margin: 0 0 14px; font-size: 17px; }
+.modal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
+
+.qr-box {
+  display: grid;
+  place-items: center;
+  width: 224px;
+  height: 224px;
+  margin: 0 auto;
+  padding: 10px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--border), 0 10px 30px var(--brand-glow);
+}
+.qr-box img { width: 100%; height: 100%; animation: fade-in var(--dur-slow); }
+.qr-expired { opacity: 0.12; filter: blur(1px); }
+.qr-placeholder { width: 100%; height: 100%; border-radius: 8px; background: linear-gradient(90deg, #eee 25%, #f6f6f6 37%, #eee 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
+.qr-state { margin: 14px 0 4px; font-weight: 600; }
+.qr-state.error { color: var(--danger); }
+
+/* Floating, non-modal windows: the page behind stays usable; the title bar drags them. */
+.floating-panel {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 16px));
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+  animation: pop-in 200ms var(--ease-out);
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), box-shadow var(--dur);
+}
+.floating-panel.closing { opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; }
+.floating-panel.dragging { box-shadow: var(--shadow-lg), 0 22px 56px rgb(0 0 0 / 28%); }
+.floating-head { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 10px 10px 18px; border-bottom: 1px solid var(--border); cursor: grab; touch-action: none; user-select: none; }
+.floating-panel.dragging .floating-head { cursor: grabbing; }
+.floating-title { flex: 1; min-width: 0; }
+.floating-title h2 { margin: 0; font-size: 15px; }
+.floating-title p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floating-close { flex: none; }
+.floating-body { flex: 1 1 auto; min-height: 0; padding: 14px 18px 16px; overflow-y: auto; overscroll-behavior: contain; text-align: left; }
+
+.revenue-target { margin: 0; color: var(--text-2); font-size: 12.5px; }

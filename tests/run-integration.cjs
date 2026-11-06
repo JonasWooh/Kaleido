@@ -13,12 +13,11 @@ function run(command, args) {
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(`${command} exited with ${result.status ?? result.signal}`)
 }
-const modules = ['archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
+const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
   'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'playback', 'stream-proxy', 'popout']
 const start = performance.now()
-run('bun', ['build', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`),
-  '--root=src', '--target=node', '--format=cjs', '--external=electron', '--outdir=test-results/integration'])
+run('bun', [join(__dirname, 'build-integration.ts'), 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)])
 const dir = resolve(mkdtempSync(join(tmpdir(), 'laplace-integration-')))
 assert.equal(dirname(dir), resolve(tmpdir()))
 process.env.LAPLACE_TEST_DIR = dir

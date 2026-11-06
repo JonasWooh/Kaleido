@@ -1,0 +1,235 @@
+/* Gifts */
+.ev-gift { align-items: center; }
+.ev-gift .uname { margin-right: 4px; }
+.gift-action { color: var(--text-3); margin-right: 4px; }
+.gift-name { color: var(--text); font-weight: 600; }
+.gift-count { display: inline-block; margin-left: 3px; color: var(--text-2); font: 700 12px var(--font-num); }
+.ev-gift.is-combo .gift-count { color: var(--gold); }
+.gift-count.bump { animation: count-bump 280ms var(--ease-spring); }
+@keyframes count-bump { from { transform: scale(1.45); } to { transform: none; } }
+.gift-thumb { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 25%)); }
+.gift-thumb-icon { color: var(--text-3); flex-shrink: 0; }
+.ev-gift.free { opacity: 0.8; }
+.ev-gift.paid.tier-mid { background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 9%, transparent), transparent 70%); }
+.ev-gift.paid.tier-high {
+  margin: 4px 2px;
+  padding: 8px 10px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--gold) 20%, transparent), color-mix(in srgb, var(--brand) 10%, transparent) 70%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
+}
+.ev-gift.paid.tier-high .gift-thumb { width: 40px; height: 40px; }
+.ev-gift.paid.tier-high.ev-new .gift-thumb { animation: pop var(--dur-slow) var(--ease-spring); }
+.price-pill {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--gold);
+  font: 700 12px/1.4 var(--font-num);
+  white-space: nowrap;
+}
+:root[data-theme='light'] .price-pill { color: #b86e00; }
+
+/* Super Chat — official colors per card (light header, dark body); fallbacks follow Bilibili's price tiers. */
+.ev-sc {
+  --sc-header: #edf5ff;
+  --sc-body: #2a60b2;
+  --sc-price: #7497cd;
+  --sc-text: #ffffff;
+  display: block;
+  margin: 8px 4px;
+  padding: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+}
+.ev-sc:not(.sc-mode-inline), .ev-sc.ev-new { animation: sc-in var(--dur-slow) var(--ease-spring) both; }
+.ev-sc:hover { background: transparent; }
+.ev-sc.tier-50 { --sc-header: #dbfffd; --sc-body: #427d9e; --sc-price: #7da4bd; }
+.ev-sc.tier-100 { --sc-header: #fff1c5; --sc-body: #e2b52b; --sc-price: #eccf75; }
+.ev-sc.tier-500 { --sc-header: #ffead2; --sc-body: #e09443; --sc-price: #e8b172; }
+.ev-sc.tier-1000 { --sc-header: #ffe7e4; --sc-body: #e54d4d; --sc-price: #ee8b8b; }
+.ev-sc.tier-2000 { --sc-header: #ffd8d8; --sc-body: #ab1a32; --sc-price: #c86a7a; }
+.sc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--sc-header);
+  color: #18191c;
+}
+.sc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sc-who .uname { color: rgb(24 25 28 / 85%); }
+.sc-price { color: var(--sc-price); font: 800 15px/1.2 var(--font-num); filter: saturate(1.3) brightness(0.85); }
+/* Send time is always visible on SC cards (like the web); pinned cards also count down. */
+.sc-when { flex-shrink: 0; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.sc-sent-time { color: rgb(24 25 28 / 52%); font: 600 11px/16px var(--font-num); font-variant-numeric: tabular-nums; }
+.sc-remaining, .sc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgb(24 25 28 / 8%);
+  color: rgb(24 25 28 / 72%);
+  font: 700 11px/17px var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.sc-status { font-weight: 600; color: rgb(24 25 28 / 55%); }
+.sc-progress { height: 3px; background: color-mix(in srgb, var(--sc-body) 22%, var(--sc-header)); }
+.sc-progress > span { display: block; height: 100%; background: var(--sc-body); transform-origin: left; transition: transform 1s linear; }
+.ev-sc.sc-mode-history { opacity: 0.82; filter: saturate(0.7); transition: opacity var(--dur), filter var(--dur); }
+.ev-sc.sc-mode-history:hover { opacity: 1; filter: none; }
+.ev-sc.is-deleted .sc-body { text-decoration: line-through; text-decoration-color: rgb(255 255 255 / 60%); }
+
+/* Pinned SC board above the chat */
+/* At most about half the column; the pinned and history lists shrink and scroll inside it so chat stays usable. */
+.sc-board {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 52%;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 50%, transparent);
+  animation: fade-up var(--dur) var(--ease-out);
+}
+.sc-board-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; }
+.sc-board-label { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font: 700 11.5px var(--font-num); }
+.sc-history-toggle {
+  flex-shrink: 0;
+  height: 26px;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+.sc-history-toggle:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
+.sc-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  color: var(--blue);
+  font: 700 10.5px/1 var(--font-num);
+}
+.chevron { transition: transform var(--dur) var(--ease-out); }
+[aria-expanded='false'] > .chevron { transform: rotate(-90deg); }
+.sc-idle { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.sc-chips { position: relative; display: flex; flex: 1; gap: 6px; min-width: 0; padding: 2px 0; overflow-x: auto; scrollbar-width: thin; }
+/* Amount chip: the darker official color is the time still left, the lighter one the time already used. */
+.sc-chip {
+  flex-shrink: 0;
+  min-width: 52px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: none;
+  color: #fff;
+  font: 700 12px var(--font-num);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+  /* The drain runs continuously from the share already used (negative delay) instead of stepping each second. */
+  animation: pop-in var(--dur) var(--ease-spring), sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both;
+}
+@property --chip-ratio { syntax: '<number>'; inherits: false; initial-value: 1; }
+@keyframes sc-drain { from { --chip-ratio: 1; } to { --chip-ratio: 0; } }
+.sc-chip:hover:not(:disabled) { border-color: transparent; background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0); filter: brightness(1.08); }
+.sc-chip[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--chip-fill); }
+/* An ended or deleted SC shrinks out of the strip before moving to history. */
+.sc-chip.is-leaving { pointer-events: none; animation: sc-chip-out 220ms var(--ease-out) forwards; }
+@keyframes sc-chip-out { to { opacity: 0; transform: scale(0.6); } }
+.sc-history-toggle .sc-count { animation: count-bump 280ms var(--ease-spring); }
+/* Opening an SC or the history grows to its height (interpolate-size lets height transition from 0 to auto). */
+.sc-detail, .sc-history-panel { flex: 0 1 auto; min-height: 0; transition: height 200ms var(--ease-out), opacity 200ms var(--ease-out); }
+@starting-style { .sc-detail, .sc-history-panel { height: 0; opacity: 0; } }
+.sc-detail, .sc-history-list { margin: 0; padding: 0 8px 6px; overflow-y: auto; list-style: none; }
+.sc-detail { max-height: 30vh; }
+.sc-history-panel { display: flex; flex-direction: column; max-height: 34vh; overflow: hidden; border-top: 1px dashed var(--border); }
+.sc-history-list { flex: 1 1 auto; min-height: 0; }
+.sc-detail .ev-sc, .sc-history-list .ev-sc { margin: 6px 2px; }
+.sc-sort-row { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 10px 0; color: var(--text-3); font-size: 11px; }
+/* One sliding thumb, so switching the order moves together with the cards. */
+.sc-sort { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 999px; background: var(--surface-hover); }
+.sc-sort i { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 220ms var(--ease-spring); }
+.sc-sort[data-order='time'] i { transform: translateX(100%); }
+.sc-sort button { position: relative; min-width: 38px; min-height: 20px; padding: 0 8px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; transition: color var(--dur-fast); }
+.sc-sort button:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--text); }
+.sc-sort button:active:not(:disabled) { transform: none; }
+.sc-sort button[aria-pressed='true'], .sc-sort button[aria-pressed='true']:hover:not(:disabled) { color: var(--accent); font-weight: 600; }
+.sc-head .ev-avatar { box-shadow: 0 0 0 2px #fff; }
+.sc-body { padding: 10px 12px 12px; background: var(--sc-body); color: var(--sc-text); white-space: pre-wrap; line-height: 1.6; }
+
+/* 大航海 purchases */
+.ev-guard {
+  --guard-color: var(--guard-3);
+  margin: 6px 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--guard-color) 22%, transparent), color-mix(in srgb, var(--guard-color) 5%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--guard-color) 40%, transparent);
+}
+.ev-guard.ev-new { animation: sc-in var(--dur-slow) var(--ease-spring) both; }
+.ev-guard.guard-2 { --guard-color: var(--guard-2); }
+.ev-guard.guard-1 { --guard-color: var(--guard-1); }
+.guard-icon { flex-shrink: 0; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
+.guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #fff; font-weight: 800; }
+.guard-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.guard-copy .uname { color: var(--text); }
+.guard-text { color: var(--text-2); font-size: 12.5px; }
+.guard-text b { color: var(--guard-color); }
+
+/* System notices */
+.ev-system { justify-content: center; padding: 4px; }
+.ev-system:hover { background: transparent; }
+.system-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.ev-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 56px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.dots::after { content: ''; animation: dots 1.4s steps(4, end) infinite; }
+
+.jump-latest {
+  position: absolute;
+  bottom: 118px;
+  left: 50%;
+  z-index: 2;
+  min-height: 30px;
+  padding: 4px 14px;
+  border: none;
+  background: var(--brand);
+  color: var(--accent-fg);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 22px var(--brand-shadow-strong);
+  transform: translateX(-50%);
+  animation: jump-in var(--dur) var(--ease-spring);
+}
+.jump-latest:hover:not(:disabled) { background: var(--brand-strong); }
+.jump-latest:active:not(:disabled) { transform: translateX(-50%) scale(0.97); }
+

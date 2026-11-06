@@ -1,10 +1,11 @@
 import { isPaying } from './paymentGuard'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
 import { ClipboardPaste, Database, Heart, History, LogOut, Medal, Monitor, Moon, PanelLeftOpen, Plus, QrCode, ReceiptText, Search, Settings, Sun, Wrench } from '@icons'
-import { type FormEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
 import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
+import { configureSentHistory } from './sentHistory'
 import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
@@ -61,6 +62,7 @@ export default function App() {
   const [communityTab, setCommunityTab] = useState<CommunityTab>()
   const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
   const [preferences, setPreferences] = useState(readDisplay)
+  useLayoutEffect(() => configureSentHistory(preferences.sentHistoryLimit), [preferences.sentHistoryLimit])
   const [card, setCard] = useState<{ roomId: number; uid: number }>()
   const [cardOpen, setCardOpen] = useState(false)
   useEffect(() => { saveDisplay(preferences); window.api.overlay.setDisplay(preferences).catch(err => toast(errorMessage(err))) }, [preferences])

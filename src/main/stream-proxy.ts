@@ -38,6 +38,8 @@ interface Active { owner: string; roomId: number; abort: AbortController; stopTi
  */
 export class StreamProxy {
   private readonly cache = new Map<string, { at: number; source: StreamSource }>()
+  private readonly sourceEpochs = new Map<number, object>()
+  private readonly roundSources = new Map<string, StreamSource>()
   private readonly active: Active[] = []
   private readonly now: () => number
   private readonly connectTimeoutMs: number
@@ -52,7 +54,7 @@ export class StreamProxy {
   }
 
   async info(roomId: unknown, qn: unknown): Promise<StreamInfo> {
-    const { urls: _urls, ...info } = await this.source(checkRoom(roomId), checkQn(qn), false)
+    const { urls: _urls, ...info } = await this.source(checkRoom(roomId), checkQn(qn), true)
     return info
   }
 
@@ -68,16 +70,22 @@ export class StreamProxy {
     } catch { return failure(400, '无效的直播流地址') }
     if (request.signal.aborted) return failure(502, '直播流已停止')
 
+    const epoch = this.sourceEpochs.get(roomId) ?? {}
+    this.sourceEpochs.set(roomId, epoch)
     let source: StreamSource
-    try { source = await this.source(roomId, qn, false) }
+    try { source = this.roundSources.get(owner) ?? await this.source(roomId, qn, false) }
     catch (err) { return failure(502, err instanceof Error ? err.message : String(err)) }
 
     if (request.signal.aborted) return failure(502, '直播流已停止')
+    if (this.sourceEpochs.get(roomId) !== epoch) return failure(409, '直播流已刷新或停止')
     if (this.deps.canPlay && !this.deps.canPlay(roomId, owner!)) return failure(409, '播放已停止')
+    if (this.roundSources.has(owner) && source.roomId !== roomId) return failure(409, '播放房间已改变')
+    if (source.format === 'mp4' && owner) this.roundSources.set(owner, source)
     const rooms = new Set(this.active.filter(e => !e.abort.signal.aborted && (!this.deps.canPlay || this.deps.canPlay(e.roomId, e.owner))).map(e => e.roomId))
     const limit = this.deps.maxStreams ? this.deps.maxStreams() : MAX_STREAMS
     if (!rooms.has(roomId) && limit !== null && rooms.size >= limit) return failure(429, `已播放 ${rooms.size} 路，请先暂停一个房间或调整播放上限`)
-    for (const previous of this.active.filter(e => e.roomId === roomId)) previous.abort.abort()
+    // Native MP4 playback may read metadata and seek ranges concurrently under the same lease.
+    for (const previous of this.active.filter(e => e.roomId === roomId && (source.format !== 'mp4' || e.owner !== owner))) previous.abort.abort()
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
     const onRequestAbort = (): void => entry.abort.abort()
@@ -89,10 +97,14 @@ export class StreamProxy {
     }
     request.signal.addEventListener('abort', onRequestAbort, { once: true })
 
-    const res = await this.race(source.urls, entry.abort.signal)
+    const range = source.format === 'mp4' ? request.headers.get('range') : null
+    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) { release(); return failure(416, '无效的视频范围') }
+    const res = await this.race(source.urls, entry.abort.signal, source.format === 'mp4', range)
     if (res?.body) {
-      return new Response(passThrough(res.body, entry.abort, release), { status: 200, headers: {
-        'Content-Type': 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
+      const headers: Record<string, string> = { 'Content-Type': source.format === 'mp4' ? 'video/mp4' : 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
+      if (source.format === 'mp4') for (const name of ['content-range', 'content-length', 'accept-ranges']) { const value = res.headers.get(name); if (value) headers[name] = value }
+      if (source.format === 'mp4' && res.status === 206) headers['accept-ranges'] = 'bytes'
+      return new Response(passThrough(res.body, entry.abort, release), { status: res.status, headers })
     }
     release()
     // Every host failed: the address may have expired, so the next attempt asks Bilibili again.
@@ -101,6 +113,7 @@ export class StreamProxy {
   }
 
   retainOwners(owners: string[]): void {
+    for (const owner of this.roundSources.keys()) if (!owners.includes(owner)) this.roundSources.delete(owner)
     // Give the renderer's lease notification time to pause/destroy its loader before the safety cutoff.
     // An immediate proxy abort races the loader's pending read, turning normal disposal into Early-EOF.
     for (const entry of this.active) if (!owners.includes(entry.owner) && !entry.stopTimer) {
@@ -110,19 +123,23 @@ export class StreamProxy {
 
   /** Stops every stream of a room, e.g. when its column closes. */
   stop(roomId: number, allowDetach = false): void {
+    for (const [owner, source] of this.roundSources) if (source.roomId === roomId) this.roundSources.delete(owner)
     for (const entry of this.active.filter((e) => e.roomId === roomId)) {
       if (allowDetach) entry.stopTimer ??= setTimeout(() => entry.abort.abort(), 100)
       else entry.abort.abort()
     }
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${roomId}:`)) this.cache.delete(key)
+    this.sourceEpochs.delete(roomId)
   }
 
   /** Login changes which qualities are offered. */
-  reset(): void { this.cache.clear() }
+  reset(): void { this.cache.clear(); this.sourceEpochs.clear() }
 
   dispose(): void {
     for (const entry of this.active.splice(0)) { clearTimeout(entry.stopTimer); entry.abort.abort() }
     this.cache.clear()
+    this.sourceEpochs.clear()
+    this.roundSources.clear()
   }
 
   get streams(): number { return this.active.length }
@@ -135,7 +152,7 @@ export class StreamProxy {
    * Each attempt has its own connect timeout, cleared once headers arrive: the fetch signal also governs the body, so a
    * timeout left running would cut a healthy live stream (it once did, every 10 s).
    */
-  private race(urls: readonly string[], stopped: AbortSignal): Promise<Response | undefined> {
+  private race(urls: readonly string[], stopped: AbortSignal, mp4 = false, range: string | null = null): Promise<Response | undefined> {
     return new Promise((resolve) => {
       const attempts: AbortController[] = []
       let next = 0
@@ -171,11 +188,12 @@ export class StreamProxy {
         if (next < urls.length) stagger = setTimeout(launch, this.staggerMs)
         const connect = setTimeout(() => attempt.abort(), this.connectTimeoutMs)
         this.deps.fetch(url, { signal: attempt.signal, headers: {
-          'User-Agent': this.deps.userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*' } })
+          'User-Agent': this.deps.userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*', ...(range ? { Range: range } : {}) } })
           .then(async (res) => {
             clearTimeout(connect)
             if (done || !res.ok || !res.body) { void res.body?.cancel().catch(() => {}); failed(); return }
-            const ready = this.deps.readiness === 'headers' ? res : await withFlvPrefix(res, attempt.signal)
+            if (mp4 && (/(?:text\/|application\/json)/i.test(res.headers.get('content-type') ?? '') || (range && !validRangeResponse(range, res)))) { void res.body.cancel().catch(() => {}); failed(); return }
+            const ready = mp4 || this.deps.readiness === 'headers' ? res : await withFlvPrefix(res, attempt.signal)
             if (done) { void ready.body?.cancel().catch(() => {}); failed(); return }
             finish(ready, attempt)
           }).catch(() => { clearTimeout(connect); attempt.abort(); failed() })
@@ -190,11 +208,23 @@ export class StreamProxy {
   private async source(roomId: number, qn: number, fresh: boolean): Promise<StreamSource> {
     const key = `${roomId}:${qn}`
     const hit = this.cache.get(key)
-    if (!fresh && hit && this.now() - hit.at < CACHE_MS) return hit.source
+    // Each round-play reconnect asks for the current item/position; subsequent range requests reuse that item.
+    if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return hit.source
+    const epoch = this.sourceEpochs.get(roomId) ?? {}
+    this.sourceEpochs.set(roomId, epoch)
     const source = await this.deps.playInfo(roomId, qn)
-    this.cache.set(key, { at: this.now(), source })
+    // A room refresh/close or login reset must not let an older lookup refill the cleared cache.
+    if (this.sourceEpochs.get(roomId) === epoch) this.cache.set(key, { at: this.now(), source })
     return source
   }
+}
+
+function validRangeResponse(range: string, response: Response): boolean {
+  const request = /^bytes=(\d*)-(\d*)$/.exec(range), content = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
+  if (response.status !== 206 || !request || !content) return false
+  const [start, end, size] = content.slice(1).map(Number)
+  if (![start, end, size].every(Number.isSafeInteger) || start < 0 || end < start || end >= size) return false
+  return request[1] ? start === Number(request[1]) && (!request[2] || end <= Number(request[2])) : start === Math.max(0, size - Number(request[2]))
 }
 
 function checkRoom(value: unknown): number {

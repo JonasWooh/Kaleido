@@ -19,6 +19,8 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
     if (!container || cancel.current || event.button !== 0 || latest.current.order.length < 2) return
     event.preventDefault()
     const handle = event.currentTarget
+    // preventDefault suppresses normal pointer focus; a click must still enable arrow-key sorting.
+    handle.focus({ preventScroll: true })
     handle.setPointerCapture(event.pointerId)
     const slots = [...container.querySelectorAll<HTMLElement>('.room-slot')]
     const bounds = container.getBoundingClientRect(), scroll = container.scrollLeft

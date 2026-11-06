@@ -12,6 +12,7 @@ class FakeWS {
 mock.module('@laplace.live/ws', () => ({ LiveWS: FakeWS }))
 mock.module('../src/main/bili/room', () => ({ getDanmuConf: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }))
 const { RoomManager } = await import('../src/main/rooms')
+
 test('refresh invalidates in-flight credentials, stale failures cannot trigger another reconnect, closure prevents new sockets', async () => {
   const statuses: any[] = []
   const flushed: any[] = []
@@ -84,4 +85,28 @@ test('open columns and reservations reuse one socket and release only their own 
     expect(watched.length).toBeGreaterThan(watchCount);expect(statuses.length).toBe(mainCount);expect(manager.has(999)).toBe(false)
     stop();const finished=watched.length;sockets.at(-1)!.emit({cmd:'LIVE',data:{}});expect(watched.length).toBe(finished)
   } finally {manager.dispose()}
+})
+
+test('real self echoes bypass the timer, coalesce in one socket turn and preserve earlier messages without duplicates',async()=>{
+  const batches:any[]=[],auth={ensureChecked:async()=>{},uid:123}
+  const manager=new RoomManager(auth as any,{get:()=>''} as any,value=>batches.push(...value),()=>{})
+  const message=(uid:number,text:string)=>({cmd:'DANMU_MSG',info:[[0,1,25,16777215,Date.now(),0,0,0,0,0],text,[uid,'观众']]})
+  try{
+    const next=pending.length
+    manager.join({roomId:7890,shortId:0,anchorUid:999,anchorName:'主播',title:'',liveStatus:1})
+    await Bun.sleep(0);pending[next].resolve({address:'wss://example.invalid',key:'self-echo'});await Bun.sleep(0)
+    const ws=sockets.at(-1)!
+    ws.emit(message(456,'before'));ws.emit(message(0,'anonymous'))
+    await Promise.resolve();expect(batches).toHaveLength(0)
+    ws.emit(message(123,'self'));ws.emit(message(123,'second self'));ws.emit(message(456,'after'))
+    expect(batches).toHaveLength(0)
+    await Promise.resolve()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].events.map((event:any)=>event.text)).toEqual(['before','anonymous','self','second self','after'])
+    manager.flushPending();expect(batches).toHaveLength(1)
+    auth.uid=0;ws.emit(message(0,'logged out'));await Promise.resolve();expect(batches).toHaveLength(1)
+    auth.uid=123;ws.emit(message(123,'close while priority flush is queued'))
+    manager.dispose();expect(batches).toHaveLength(2)
+    await Promise.resolve();expect(batches).toHaveLength(2)
+  }finally{manager.dispose()}
 })

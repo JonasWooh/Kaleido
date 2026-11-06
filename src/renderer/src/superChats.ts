@@ -80,9 +80,9 @@ export function mergeSuperChats(list: PinnedSuperChat[], events: readonly ChatEv
 }
 
 /** Active = still within its pinned duration and not deleted; everything else is session history. */
-export function splitSuperChats(list: readonly PinnedSuperChat[], now: number) {
+export function splitSuperChats(list: readonly PinnedSuperChat[], now: number, { sortHistory = true }: { sortHistory?: boolean } = {}) {
   const active: PinnedSuperChat[] = []
   const history: PinnedSuperChat[] = []
   for (const item of list) (!item.deleted && superChatEndsAt(item.event) > now ? active : history).push(item)
-  return { active: active.sort(compareSuperChats), history: history.sort(compareSuperChats) }
+  return { active: active.sort(compareSuperChats), history: sortHistory ? history.sort(compareSuperChats) : history }
 }

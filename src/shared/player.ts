@@ -9,6 +9,9 @@ export const DEFAULT_QN = 10000
 
 export interface StreamQuality { qn: number; name: string }
 export type PlayerVariant = 'column' | 'focus' | 'popout' | 'overlay'
+export type EnhancementMode = 'off' | 'clarity' | 'anime'
+/** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
+export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
 export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: string }[] = [
   { value: 'single', label: '单画面', detail: '省资源' },
@@ -31,6 +34,7 @@ export interface PlayerSurfaceSpec {
   variant: PlayerVariant
   bounds: { x: number; y: number; width: number; height: number }
   visible: boolean
+  fullscreen?: boolean
   activate?: boolean
   effect?: 'clear' | 'blur' | 'conceal'
   raised?: boolean
@@ -47,6 +51,8 @@ export interface PlayerViewState {
   revision: number
   listening?: boolean
   requested?: boolean
+  visible?: boolean
+  fullscreen?: boolean
 }
 
 export interface PlayerUiState {
@@ -60,11 +66,14 @@ export interface PlayerUiState {
   latency: 'low' | 'normal' | 'stable'
   buffer?: { ahead: number; target: number }
   starting: boolean
+  round?: boolean
+  enhancement?: { mode: EnhancementMode; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string }
 }
 export type PlayerCommand = { roomId: number } & (
-  { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' } |
+  { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
+  | { action: 'enhancement'; value: EnhancementMode }
 )
 
 /** The always-on-top picture window (our own, replacing Chromium's picture-in-picture). One at a time. */
@@ -84,4 +93,7 @@ export interface StreamInfo {
   liveStatus: LiveStatus
   qn: number
   qualities: StreamQuality[]
+  /** Round-play is a finite archive video, not an FLV live edge. Seconds on the server's current item. */
+  format?: 'mp4'
+  round?: { id?: number; position: number; syncedAt: number; duration: number }
 }

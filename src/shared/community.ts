@@ -42,6 +42,8 @@ export interface DisplayPreferences {
   /** Tighter rows and a shorter column header, for more messages on screen. */
   chatCompact: boolean
   showMessageTime: boolean
+  /** Per-room sent text recall, kept in memory for this run. */
+  sentHistoryLimit: number
   /** How the expanded SC history is ordered: largest amount first, or latest first. */
   scHistorySort: 'price' | 'time'
   /** Reopen pictures that were open when the app last closed. Off by default: each one pulls a stream at startup. */
@@ -49,6 +51,7 @@ export interface DisplayPreferences {
 }
 export const CHAT_FONT_SIZE = { min: 12, max: 18, fallback: 14 } as const
 export const GIFT_TICKER_SECONDS = { min: 2, max: 30, fallback: 5 } as const
+export const SENT_HISTORY_LIMIT = { min: 1, max: 1000, fallback: 100 } as const
 /** One of Bilibili's official contribution lists. The score also grows from danmaku, so it is not money. */
 export interface RankEntry { uid: number; name: string; face?: string; rank: number; score: number; guardLevel?: number }
 export type RankKind = 'online' | 'today'

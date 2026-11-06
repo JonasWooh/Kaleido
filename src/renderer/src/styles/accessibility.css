@@ -1,0 +1,11 @@
+/* Looping decorations rest while the window is in the background (see idleMotion.ts). */
+.app-idle .conn .dot::after, .app-idle .conn .dot, .app-idle .room-avatar::after, .app-idle .empty-art .bubble,
+.app-idle .dots::after, .app-idle .sound-bars i { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  /* The SC chip drain is a progress indicator, not decoration: keep its real duration. */
+  .sc-chip { animation: sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both !important; }
+}
+

@@ -1,17 +1,17 @@
-import { isListedEvent, useRoomSnapshot } from './useRooms'
+import { useRoomSnapshot } from './useRooms'
+import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
-import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
 import type { ConnState, RevenueSource } from '@shared/types'
 import { ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, History, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trash2, Trophy, X, Zap } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
-import { bubbleTextColor, displayFilter } from './displayPreferences'
+import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
 import { EntryHint } from './EntryHint'
-import { lazy, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
@@ -21,13 +21,14 @@ import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
 import { waitForEcho } from './sendEcho'
-import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
+import { useRoomTimeline } from './useRoomTimeline'
+import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput } from './DanmakuInput'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
 import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
-import { clampColumnWidth as clampWidth, MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
+import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 
 const RoomPlayer = lazy(() => import('./RoomPlayer').then(module => ({ default: module.RoomPlayer })))
 
@@ -38,17 +39,6 @@ const CONN_TEXT: Record<ConnState, string> = {
   closed: '已断开',
 }
 
-/** Pixels from the bottom within which the list keeps following new messages. */
-const STICK_THRESHOLD = 48
-/** Pixels from the top at which a user scroll loads the next history page. */
-const HISTORY_TRIGGER_PX = 80
-/** Only small arrivals animate row by row; larger bursts appear at once. */
-const MAX_ANIMATED_ARRIVALS = 8
-const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
-/** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
-const NEW_DIVIDER_MS = 4000
-/** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
-const SMOOTH_FOLLOW_MS = 700
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
 
@@ -104,11 +94,10 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       setTimeout(() => setRefreshing(false), Math.max(0, 600 - (Date.now() - started)))
     }
   }
-  const room = useRoomSnapshot(initialRoom.info.roomId, initialRoom, inactive)
-  const { info, status, events } = room
-  const listRef = useRef<HTMLUListElement>(null)
-  const [stuck, setStuck] = useState(true)
-  const [unseen, setUnseen] = useState(0)
+  const slotRef = useRef<HTMLDivElement>(null)
+  const onScreen = useColumnVisibility(slotRef)
+  const room = useRoomSnapshot(initialRoom.info.roomId, initialRoom, inactive || !onScreen)
+  const { info, status } = room
   /** The two folds share one row and one panel; only one opens at a time. */
   const [fold, setFold] = useState<'history' | 'rank' | null>(null)
   // The content stays until the drawer has finished closing.
@@ -147,31 +136,6 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   const showPlayer = usePlayerOpen(info.roomId)
   const [messageMenu, setMessageMenu] = useState<MessageMenuState>()
   const closeMessageMenu = useCallback(() => setMessageMenu(undefined), [])
-  const [reading, setReading] = useState<ReadingWindow | null>(null)
-  const readingRef = useRef(reading)
-  const eventsRef = useRef(events)
-  eventsRef.current = events
-  const [historyMore, setHistoryMore] = useState(info.historyBefore !== 1)
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyError, setHistoryError] = useState<string>()
-  const [clearAsked, setClearAsked] = useState(false)
-  const [clearing, setClearing] = useState(false)
-  const clearLock = useRef(false)
-  const initialFirst = useRef(events[0]?.id)
-  if (!initialFirst.current && events.length) initialFirst.current=events[0].id
-  const clearedBase = useRef(false)
-  const emptyAt = useRef<string|undefined>(undefined)
-  const earliest = () => eventsRef.current[0]?.id ?? '@empty'
-  // A hidden column or a large first batch can miss the original first id. The monotonic arrival count still
-  // proves messages have left the live buffer, so allow a disk lookup even when the join-time database was empty.
-  const droppedLiveMessages = room.received > events.length
-  const hasBufferedEarlier = events.length > LIVE_RENDER_LIMIT
-  const diskMayHaveEarlier = () => emptyAt.current!==earliest() && ((!clearedBase.current && info.historyBefore!==1) || droppedLiveMessages || Boolean(initialFirst.current && eventsRef.current[0]?.id!==initialFirst.current))
-  const canReadEarlier = () => hasBufferedEarlier || diskMayHaveEarlier()
-  const historyBefore = useRef<number | undefined>(undefined)
-  const historyLock = useRef(false)
-  const historyGeneration = useRef(0)
-  const anchor = useRef<{ id?: string; top: number; height: number; scroll: number }>(undefined)
   const [repeating, setRepeating] = useState(false)
   const repeatLock = useRef(false)
   const repeatSeq = useRef(0)
@@ -200,7 +164,6 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
     } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true) }
     finally { repeatLock.current = false; setRepeating(false) }
   }, [info.roomId, selfUid, setRepeatFeedback])
-  const slotRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!selfUid || inactive || leaving) return
@@ -213,262 +176,16 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
     return () => { alive = false; clearTimeout(timer) }
   }, [revenueCache, selfUid, inactive, leaving])
 
-  // While the slot folds, the column keeps its width and is clipped, so its messages are not re-laid out per frame.
-  useLayoutEffect(() => {
-    const column = columnRef.current
-    if (!leaving || !column) return
-    column.style.flex = 'none'
-    column.style.width = `${column.getBoundingClientRect().width}px`
-  }, [leaving])
-  const [dragging, setDragging] = useState(false)
-  const stopResize = useRef<(() => void) | undefined>(undefined)
-  useEffect(() => () => stopResize.current?.(), [])
-  useEffect(() => setRevenue(undefined), [selfUid])
-
-  const applyWidth = (next: number | undefined): void => {
-    onWidthChange(info.roomId, next)
-  }
-
-  const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const slot = slotRef.current
-    if (!slot || event.button !== 0) return
-    event.preventDefault()
-    userScrollUntil.current = 0
-    const handle = event.currentTarget
-    const startX = event.clientX
-    const startWidth = slot.getBoundingClientRect().width
-    const rooms = slot.parentElement
-    onResizeStart()
-    handle.setPointerCapture(event.pointerId)
-    setDragging(true)
-    rooms?.classList.add('resizing')
-    let latest = startWidth
-    let frame = 0
-    const paint = (): void => {
-      frame = 0
-      slot.style.flex = `0 0 ${latest}px`
-      slot.style.width = `${latest}px`
-    }
-    const move = (e: PointerEvent): void => {
-      latest = clampWidth(startWidth + e.clientX - startX)
-      if (!frame) frame = requestAnimationFrame(paint)
-    }
-    const end = (): void => {
-      cancelAnimationFrame(frame)
-      paint()
-      handle.removeEventListener('pointermove', move)
-      handle.removeEventListener('pointerup', end)
-      handle.removeEventListener('pointercancel', end)
-      handle.removeEventListener('lostpointercapture', end)
-      window.removeEventListener('blur', end)
-      rooms?.classList.remove('resizing')
-      setDragging(false)
-      onWidthChange(info.roomId, latest)
-      stopResize.current = undefined
-    }
-    stopResize.current = end
-    handle.addEventListener('pointermove', move)
-    handle.addEventListener('pointerup', end)
-    handle.addEventListener('pointercancel', end)
-    handle.addEventListener('lostpointercapture', end)
-    window.addEventListener('blur', end)
-  }
-
-  const resizeByKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const current = width ?? slotRef.current?.getBoundingClientRect().width ?? MIN_WIDTH
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault()
-      onResizeStart()
-      applyWidth(clampWidth(current + (event.key === 'ArrowRight' ? 40 : -40)))
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      applyWidth(undefined)
-    }
-  }
-
-  const appliedWidth = width ?? fallbackWidth
-  const latestWindow = useMemo(() => liveWindow(events), [events])
-  const displayed = reading?.events ?? latestWindow
-  const filter = useMemo(() => displayFilter(preferences), [preferences])
-  const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
-  const historicalCount = reading?.historicalCount ?? 0
-  const { visible, visibleHistory } = useMemo(() => {
-    // Saved history also holds other viewers' gifts; they stay out of the list there too.
-    const allowed = (e: typeof events[number]) => filter.event(e) && isListedEvent(e, selfUid)
-    return { visibleHistory: displayed.slice(0, historicalCount).filter(allowed), visible: displayed.slice(historicalCount).filter(allowed) }
-  }, [displayed, historicalCount, selfUid, filter])
-  const received = room.received
-  const seenCount = useRef(received)
-  const stuckRef = useRef(true)
   const userScrollUntil = useRef(0)
-  // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
-  // changes and large bursts do not. Recomputed only when lines arrive, so other renders never cut an animation short.
-  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received: room.received, ids: EMPTY_ARRIVALS })
-  if (fresh.current.received !== room.received) {
-    const added = room.received - fresh.current.received
-    const following = stuckRef.current && !reading
-    fresh.current = { received: room.received,
-      ids: following && added > 0 && added <= MAX_ANIMATED_ARRIVALS ? new Set(visible.slice(-added).map((e) => e.id)) : EMPTY_ARRIVALS }
-  }
-  const holdReading = (): void => {
-    if (readingRef.current) return
-    const snapshot = { events: liveWindow(eventsRef.current).slice(), historicalCount: 0 }
-    readingRef.current = snapshot
-    setReading(snapshot)
-  }
-  const followLatest = (): void => {
-    stuckRef.current = true
-    setStuck(true)
-    historyGeneration.current++
-    readingRef.current = null
-    setReading(null)
-    historyBefore.current = undefined
-    setHistoryMore(canReadEarlier())
-  }
-
-  const loadHistory = async (): Promise<void> => {
-    const el = listRef.current
-    if (!el || historyLock.current || !historyMore) return
-    historyLock.current = true
-    const generation = historyGeneration.current
-    setHistoryLoading(true)
-    setHistoryError(undefined)
-    const snapshot=readingRef.current ?? {events:liveWindow(eventsRef.current).slice(),historicalCount:0}
-    const requestedFirst=earliest()
-    try {
-      // The first page is located from the window itself (plus anything newer received since it was frozen), so
-      // stored messages between the join and the window are not skipped when some of the window was never saved.
-      const memory = historyBefore.current === undefined ? bufferedPage(snapshot, eventsRef.current) : []
-      const fromMemory = memory.length > 0
-      const page = fromMemory ? { events: memory, before: 0, hasMore: true } : await window.api.history.page(info.roomId, {
-        before: historyBefore.current ?? info.historyBefore ?? 1,
-        windowIds: historyBefore.current === undefined
-          ? historyWindowIds(snapshot, eventsRef.current) : undefined,
-      })
-      if (generation !== historyGeneration.current) return
-      if (!page.events.length) {
-        if (!snapshot.historicalCount) emptyAt.current=requestedFirst
-        setHistoryMore(false)
-        return
-      }
-      const top = el.getBoundingClientRect().top
-      const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
-      anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top,
-        height: el.scrollHeight, scroll: el.scrollTop }
-      if (!fromMemory) historyBefore.current = page.before
-      const next = fromMemory ? prependBuffered(snapshot, page.events) : prependHistory(snapshot, page.events)
-      userScrollUntil.current = 0
-      stuckRef.current = false
-      setStuck(false)
-      readingRef.current = next
-      setReading(next)
-      setHistoryMore(fromMemory ? bufferedPage(next, eventsRef.current).length > 0 || diskMayHaveEarlier() : page.hasMore)
-    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
-    finally { historyLock.current = false; setHistoryLoading(false) }
-  }
-
-  const loadHistoryRef = useRef(loadHistory)
-  loadHistoryRef.current = loadHistory
-
-  // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
-  // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
-  // reading are marked by a divider for a few seconds.
-  const [newAfter, setNewAfter] = useState<string>()
-  const smoothFollow = useRef(false)
-  const smoothUntil = useRef(0)
-  useEffect(() => {
-    if (!newAfter) return
-    const timer = setTimeout(() => setNewAfter(undefined), NEW_DIVIDER_MS)
-    return () => clearTimeout(timer)
-  }, [newAfter])
-  const jumpToLatest = (): void => {
-    const el = listRef.current
-    const lastSeen = readingRef.current?.events.at(-1)?.id
-    const live = eventsRef.current
-    if (unseen > 0 && lastSeen && live.at(-1)?.id !== lastSeen && live.some((e) => e.id === lastSeen)) setNewAfter(lastSeen)
-    if (el) {
-      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!reduced && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
-        const top = el.getBoundingClientRect().top
-        const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
-        anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top, height: el.scrollHeight, scroll: el.scrollTop }
-        smoothFollow.current = true
-      } else {
-        el.scrollTop = el.scrollHeight
-        if (!reduced) el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' })
-      }
-    }
-    followLatest()
-  }
-
-  const clearHistory = async (): Promise<void> => {
-    if (!clearAsked) { setClearAsked(true); return }
-    if (clearLock.current) return
-    clearLock.current=true;setClearing(true)
-    historyGeneration.current++
-    try {
-      await window.api.history.clear(info.roomId)
-      resetHistory()
-    } catch (err) { setHistoryError(`清空失败：${errorMessage(err)}`) }
-    finally { clearLock.current=false;setClearing(false);setClearAsked(false) }
-  }
-  const resetHistory = (): void => {
-    clearedBase.current=true;initialFirst.current=eventsRef.current[0]?.id;emptyAt.current=earliest()
-    followLatest();setHistoryMore(eventsRef.current.length > LIVE_RENDER_LIMIT);setHistoryError(undefined);setClearAsked(false)
-  }
-  useEffect(() => window.api.history.onCleared(roomId=>{if(roomId===info.roomId)resetHistory()}), [])
-  useEffect(() => { if (!readingRef.current) setHistoryMore(canReadEarlier()) }, [events[0]?.id, droppedLiveMessages, hasBufferedEarlier])
-  useEffect(() => () => { historyGeneration.current++ }, [])
-
-  useLayoutEffect(() => {
-    const el = listRef.current
-    if (!el) return
-    if (anchor.current) {
-      const saved = anchor.current
-      const item = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((node) => node.dataset.eventId === saved.id)
-      el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
-      anchor.current = undefined
-      if (smoothFollow.current) {
-        smoothFollow.current = false
-        smoothUntil.current = performance.now() + SMOOTH_FOLLOW_MS
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-      }
-    } else if (stuckRef.current) el.scrollTop = el.scrollHeight
-  }, [displayed, historicalCount, selfUid, stuck, preferences])
-
-  // Count messages that arrive while the user is reading history.
-  useEffect(() => {
-    const delta = received - seenCount.current
-    if (stuck) setUnseen(0)
-    else if (delta > 0) setUnseen((n) => n + delta)
-    seenCount.current = received
-  }, [received, stuck])
-
-  useEffect(() => {
-    const el = listRef.current
-    if (!el) return
-    const onScroll = (): void => {
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
-      const byUser = performance.now() < userScrollUntil.current
-      if (atBottom && !historyLock.current && byUser) followLatest()
-      else if (!atBottom && byUser) {
-        stuckRef.current = false
-        setStuck(false)
-        holdReading()
-        // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
-        if (el.scrollTop <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
-      } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight
-    }
-    // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
-    const observer = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
-    el.addEventListener('scroll', onScroll, { passive: true })
-    observer.observe(el)
-    return () => {
-      el.removeEventListener('scroll', onScroll)
-      observer.disconnect()
-    }
-  }, [])
-
+  const { dragging, applyWidth, startResize, resizeByKey } = useRoomColumnResize({
+    roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onResizeStart, onWidthChange,
+  })
+  useEffect(() => setRevenue(undefined), [selfUid])
+  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newAfter,
+    stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
+    loadHistory, clearHistory, cancelClear, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
+  const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
+  const appliedWidth = width ?? fallbackWidth
   const live = status.liveStatus === 1
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
@@ -494,7 +211,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         <div className="room-identity">
           {canReorder && (
             <button type="button" className="icon-btn drag-grip" aria-label="拖动调整直播间顺序"
-              title="拖动调整顺序（也可聚焦后按 ← / →）" onPointerDown={onReorderStart} onKeyDown={onReorderKey}>
+              title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={onReorderStart} onKeyDown={onReorderKey}>
               <GripVertical size={16} />
             </button>
           )}
@@ -541,13 +258,13 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
             title={preferences.giftTicker ? '弹幕上方正在显示他人赠送的礼物，点击关闭（所有直播间）' : '点击在弹幕上方显示他人赠送的礼物（所有直播间）'}>
             <Gift size={12} aria-hidden />{preferences.giftTicker ? '礼物提示：开' : '礼物提示：关'}
           </button>
-          <button type="button" className="chip chip-toggle display-filter-trigger" aria-label="打开显示设置" onClick={onFilters} aria-pressed={preferences.blockedKeywords.length+preferences.blockedUsers.length>0} title="关键词和用户屏蔽"><ShieldCheck size={12}/>{preferences.blockedKeywords.length+preferences.blockedUsers.length>0?`屏蔽 ${preferences.blockedKeywords.length+preferences.blockedUsers.length}`:'显示设置'}</button>
+          <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
         </div>
         {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
       </header>
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
-      <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={order => onDisplayChange(current => ({ ...current, scHistorySort: order }))} />
+      <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
       <div className="room-folds">
         <div className="room-fold-bar">
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'history'} onClick={() => setFold(current => current === 'history' ? null : 'history')}>
@@ -565,7 +282,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         <div className="history-actions">
           <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'加载中…':'加载更早记录'}</button>
           <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空':'清空本房间记录'}</button>
-          {clearAsked && <button type="button" disabled={clearing} onClick={()=>setClearAsked(false)}>取消</button>}
+          {clearAsked && <button type="button" disabled={clearing} onClick={cancelClear}>取消</button>}
           <small>只删除本机保存的记录。</small>
           {historyError && <span className="error" role="alert">{historyError}</span>}
         </div>
@@ -591,7 +308,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) void loadHistory()
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={fresh.current.ids} newAfter={newAfter} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
+        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newAfter={newAfter} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
       </ul>
 
       {!stuck && (
@@ -609,7 +326,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid}
           extra={<DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={selfUid}/>} />
         {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
-        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} />
+        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit}/>
         <div className="revenue-actions">
           <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
             <Gift size={14} aria-hidden />赠送礼物

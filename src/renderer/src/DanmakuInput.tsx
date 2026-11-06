@@ -1,6 +1,6 @@
 import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
-import { LoaderCircle, SendHorizontal, Smile } from '@icons'
-import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { LoaderCircle, SendHorizontal, Smile, X } from '@icons'
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
 import { rememberSent, sentHistory, waitForEcho } from './sendEcho'
@@ -10,12 +10,13 @@ interface Props {
   roomId: number
   /** 0 when logged out. */
   selfUid: number
+  historyLimit: number
 }
 
 type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
 const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
 
-export function DanmakuInput({ roomId, selfUid }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [text, setText] = useState('')
@@ -24,6 +25,12 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
   const [feedback, setFeedback] = useTransient<Feedback>(2400)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerMounted, setPickerMounted] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const historyList = useRef<HTMLUListElement>(null)
+  const historyPanel = useRef<HTMLDivElement>(null)
+  const [historyPosition, setHistoryPosition] = useState({ left: 0, bottom: 0, width: 0, maxHeight: 0 })
+  const historyId = useId()
+  const upStreak = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const pickerButton = useRef<HTMLButtonElement>(null)
   const form = useRef<HTMLFormElement>(null)
@@ -33,6 +40,19 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
   const sendSeq = useRef(0)
   /** Position while walking through earlier messages with ↑ / ↓; the unsent draft waits in `draft`. */
   const recall = useRef<{ index: number; draft: string } | undefined>(undefined)
+  const history = sentHistory(roomId)
+  useEffect(() => { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false) }, [roomId, historyLimit])
+  useLayoutEffect(() => {
+    if (historyOpen && recall.current) historyList.current?.children[recall.current.index]?.scrollIntoView({ block: 'nearest' })
+  }, [historyOpen, text, historyPosition.maxHeight])
+  const closeHistory = (restoreDraft = false): void => {
+    if (restoreDraft && recall.current) setText(recall.current.draft)
+    recall.current = undefined; upStreak.current = 0; setHistoryOpen(false)
+  }
+  const selectHistory = (value: string): void => {
+    setText(value); closeHistory(); setFeedback(undefined)
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(value.length, value.length) })
+  }
   const watchEcho = (echoed: Promise<boolean>, success: string, seq: number): void => {
     setFeedback({ tone: 'pending', text: '已发送，等待回显…' }, true)
     void echoed.then(seen => {
@@ -55,6 +75,21 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
   }, [])
   useLayoutEffect(fitInput, [text, fitInput])
   useLayoutEffect(() => {
+    const panel = historyPanel.current, anchor = form.current
+    if (!historyOpen || !panel || !anchor) return
+    // Top-layer popovers stay above the native video and escape the column's overflow clipping.
+    panel.showPopover()
+    const position = (): void => {
+      const r = anchor.getBoundingClientRect(), width = Math.min(r.width, innerWidth - 16)
+      const next = { left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - r.top + 8, width, maxHeight: Math.max(60, Math.min(320, innerHeight * 0.4, r.top - 16)) }
+      setHistoryPosition(old => Object.keys(next).every(key => old[key as keyof typeof old] === next[key as keyof typeof next]) ? old : next)
+    }
+    position()
+    const observer = new ResizeObserver(position); observer.observe(anchor)
+    window.addEventListener('resize', position); window.addEventListener('scroll', position, true)
+    return () => { observer.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); if (panel.matches(':popover-open')) panel.hidePopover() }
+  }, [historyOpen])
+  useLayoutEffect(() => {
     const field = input.current
     if (!field) return
     let width = field.getBoundingClientRect().width
@@ -72,11 +107,11 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
   }, [fitInput])
   useEffect(() => { alive.current = true; return () => { alive.current = false; sendSeq.current++ } }, [])
   useEffect(() => {
-    if (!pickerOpen) return
-    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node)) setPickerOpen(false) }
+    if (!pickerOpen && !historyOpen) return
+    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node)) { setPickerOpen(false); closeHistory() } }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
-  }, [pickerOpen])
+  }, [pickerOpen, historyOpen])
   const closePicker = () => { setPickerOpen(false); pickerButton.current?.focus() }
 
   useEffect(() => {
@@ -113,6 +148,7 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
       markSent(roomId)
       rememberSent(roomId, text.trim())
       recall.current = undefined
+      upStreak.current = 0; setHistoryOpen(false)
       if (!alive.current) return
       setText('')
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
@@ -161,22 +197,25 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while an IME candidate window is open confirms the candidate, not the message.
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) { upStreak.current = 0; return }
+    if (e.key !== 'ArrowUp') upStreak.current = 0
+    if (historyOpen && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeHistory(); return }
     if (e.key === 'Enter' && !e.shiftKey) { void submit(e); return }
     // ↑ / ↓ walk through what was sent here, but only from the edge of the text, so normal cursor movement still works.
-    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.ctrlKey) return
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) { upStreak.current = 0; return }
     const field = e.currentTarget, history = sentHistory(roomId), walking = recall.current
     const atEdge = e.key === 'ArrowUp' ? field.selectionStart === 0 && field.selectionEnd === 0 || !text : field.selectionStart === text.length
-    if (!atEdge && !walking) return
+    if (!atEdge && !walking) { upStreak.current = 0; return }
     if (e.key === 'ArrowUp') {
       if (!history.length) return
       const index = walking ? Math.max(0, walking.index - 1) : history.length - 1
       recall.current = { index, draft: walking?.draft ?? text }
       setText(history[index])
+      if (++upStreak.current >= 3) { setPickerOpen(false); setHistoryOpen(true) }
     } else {
       if (!walking) return
       const index = walking.index + 1
-      if (index >= history.length) { recall.current = undefined; setText(walking.draft) }
+      if (index >= history.length) { recall.current = undefined; setText(walking.draft); setHistoryOpen(false) }
       else { recall.current = { ...walking, index }; setText(history[index]) }
     }
     e.preventDefault()
@@ -186,7 +225,22 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
 
   const disabled = !config?.canSend
   return (
-    <form className="danmaku-input" onSubmit={submit} ref={form}>
+    <form className="danmaku-input" onSubmit={submit} ref={form} onKeyDown={e => {
+      if (historyOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); closeHistory(true); input.current?.focus() }
+    }}>
+      {historyOpen && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition}>
+        <div className="sent-history-head"><strong>最近发送 <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>
+        <ul ref={historyList} id={historyId} role="listbox" aria-label="本房间最近发送的内容">
+          {history.map((value, index) => <li key={value} role="presentation"><button type="button" role="option" id={`${historyId}-${index}`} aria-selected={recall.current?.index === index} tabIndex={recall.current?.index === index ? 0 : -1} onClick={() => selectHistory(value)} onKeyDown={e => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+            e.preventDefault()
+            const next = Math.max(0, Math.min(history.length - 1, index + (e.key === 'ArrowUp' ? -1 : 1)))
+            recall.current = { index: next, draft: recall.current?.draft ?? text }; setText(history[next])
+            ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
+          }}>{value}</button></li>)}
+        </ul>
+        <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿</p>
+      </div>}
       {pickerMounted && loggedIn && <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />}
       {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
@@ -194,7 +248,7 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
           onFocus={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
-          onClick={() => { setPickerMounted(true); setPickerOpen((open) => !open) }}><Smile size={17} /></button>
+          onClick={() => { closeHistory(); setPickerMounted(true); setPickerOpen((open) => !open) }}><Smile size={17} /></button>
         <textarea
           ref={input}
           rows={1}
@@ -202,13 +256,17 @@ export function DanmakuInput({ roomId, selfUid }: Props) {
           onChange={(e) => {
             setText(e.target.value)
             recall.current = undefined
+            upStreak.current = 0; setHistoryOpen(false)
             if (feedback && feedback.tone !== 'pending') setFeedback(undefined)
           }}
           onKeyDown={onKeyDown}
+          onPointerDown={() => closeHistory()}
+          aria-controls={historyOpen ? historyId : undefined}
+          aria-activedescendant={historyOpen && recall.current ? `${historyId}-${recall.current.index}` : undefined}
           disabled={disabled}
           placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
           aria-label="弹幕内容"
-          title="回车发送，Shift+回车换行，↑ 调出刚发过的内容"
+          title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
         />
         {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"

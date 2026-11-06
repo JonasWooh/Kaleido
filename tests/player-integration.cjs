@@ -4,30 +4,35 @@ const { createServer } = require('node:http')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until, trapErrors } = require('./support/ui.cjs')
-const { generate, liveFlv } = require('./flv-fixture.cjs')
-module.exports = async ({ built, dir, url, desktop }) => {
+const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 } }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
   const { OverlayService } = load('overlay')
-  const room = { roomId: 201, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: 1, historyBefore: 1 }
+  const room = { roomId: 201, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
   const rooms = new Map([201, 202, 203, 204, 205, 206].map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
   let joins = 0
   const broadcast = (channel, value) => { for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(channel, value) }
   const roomConnections = new Map()
+  const sourceReads = new Map()
   const channels = [], checks = [], upstream = createServer((req, response) => {
-    const roomId = Number(req.url.split('/').at(-1))
+    const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
     connections++; active++; response.once('close', () => active--)
+    if(path.startsWith('/round/')) {
+      const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
+      response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
+    }
     response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
   })
-  let win, views, popout, overlay, overlayWindow, serve, port, connections = 0, active = 0
+  let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
   const playback = new PlaybackCoordinator(leases => { const owners = leases.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
-  const proxy = new StreamProxy({ userAgent: 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
+  const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
-    fetch: (address, options) => fetch(address, options),
-    playInfo: async (roomId, qn) => ({ roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] }) })
+    fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
+    playInfo: async (roomId, qn) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn) : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
   const handle = (channel, fn) => {
     channels.push(channel)
     ipcMain.handle(channel, async (event, ...args) => {
@@ -54,13 +59,14 @@ module.exports = async ({ built, dir, url, desktop }) => {
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
     'room:leave': (_event, id) => { views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
+    'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn) => proxy.info(id, qn),
     'player:claim': (event, owner, id) => playback.claim(owner, id, event.sender.id),
     'player:release': (event, owner) => playback.release(owner, event.sender.id),
     'player:view-state': (event, id) => views.state(views.roomFor(event.sender) ?? id), 'player:ui-state': (event, id) => views.uiState(views.roomFor(event.sender) ?? id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
-    'player:ui-report': (event, state) => views.report(event.sender, state),
+    'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => views.command(event.sender, command),
     'player:attach': (event, spec) => views.attach(uiWindow(event.sender), spec),
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
@@ -87,6 +93,7 @@ module.exports = async ({ built, dir, url, desktop }) => {
       publish: state => broadcast('overlay:changed', state) })
     win = createLayeredWindow({ show: false, width: 1100, height: 820, webPreferences: {
       preload, contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false,
+      disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
     const ui = page(win.webContents)
@@ -95,14 +102,21 @@ module.exports = async ({ built, dir, url, desktop }) => {
     await win.loadURL(url)
     await ui.wait('document.querySelector(".account-name")')
     await ui.evaluate('document.startViewTransition=undefined;void 0')
-    serve = liveFlv(await ui.evaluate(generate({ width: 320, height: 180, bitrate: 400000 })))
+    const encoded=await ui.evaluate(generate(fixture))
+    serve = liveFlv(encoded)
+    if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', '201'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".player-toggle")'); await ui.click('.player-toggle')
-    await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing')
+    if (round) {
+      const deadline = Date.now()+110000
+      while ((!views.contents || views.uiState()?.phase !== 'playing') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,100))
+      assert.equal(views.uiState()?.phase,'playing',JSON.stringify(views.uiState()))
+    } else await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing')
     const host = page(views.contents)
-    await host.wait('document.querySelector("video").videoWidth===320 && document.querySelector("video").currentTime>0')
+    await host.wait(`document.querySelector("video").videoWidth${sourceFactory || roundFixture ? '>0' : `===${fixture.width}`} && document.querySelector("video").currentTime>0`)
     await host.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const id = views.contents.id
+    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads }); return }
     let initial = roomConnections.get(201)
     const same = async label => {
       assert.equal(views.contentsFor(201).id, id, label + ': same renderer')
@@ -110,18 +124,52 @@ module.exports = async ({ built, dir, url, desktop }) => {
       assert.equal(roomConnections.get(201), initial, label + ': same upstream')
     }
     const visible = () => win.contentView.children.find(view => view.webContents?.id === id)?.getVisible() === true
+    const readsBeforeRefresh = sourceReads.get(201)
+    const volumeBeforeRefresh = await host.evaluate('document.querySelector("video").volume')
+    await ui.click('[aria-label="刷新直播间连接"]')
+    await until(() => roomConnections.get(201) > initial && views.uiState(201)?.phase === 'playing', 'room refresh reconnects video')
+    await host.wait('document.querySelector("video").currentTime>0')
+    assert.equal(sourceReads.get(201), readsBeforeRefresh + 1, 'refresh requests a fresh source even inside the cache TTL')
+    assert.equal(await host.evaluate('document.querySelector("video").volume'), volumeBeforeRefresh)
+    initial = roomConnections.get(201)
+    await same('refresh preserves renderer and video')
     const startTime = await host.evaluate('document.querySelector("video").currentTime')
     // Native decoding can lead the React chrome and column entrance. Sample pixels after the UI has painted it.
     await ui.wait('document.querySelector(".player-surface.is-active .live-player.phase-playing") && !document.querySelector(".room-column").getAnimations().some(a=>a.playState==="running")')
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const center = await ui.evaluate('(()=>{const r=document.querySelector(".live-player-stage").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()')
     assert.equal((await win.webContents.capturePage(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')
+    const columnWindowBounds = win.getBounds()
+    await win.webContents.executeJavaScript('document.querySelector(".player-surface [aria-label=全屏]").click()', true)
+    await ui.wait('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]")')
+    await until(() => views.state(201).variant === 'column' && views.state(201).fullscreen === true, 'column fullscreen protocol')
+    assert.equal(await ui.evaluate('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]").disabled'), false)
+    const [fullscreenWidth, fullscreenHeight] = win.getContentSize()
+    assert.deepEqual(views.contentsView(201).getBounds(), { x:0, y:0, width:fullscreenWidth, height:fullscreenHeight }, 'fullscreen picture fills the native content view')
+    await same('column fullscreen')
+    await ui.click('[aria-label="退出画面全屏"]')
+    await ui.wait('!document.fullscreenElement && !document.querySelector("[aria-label=画面增强]")')
+    await until(() => views.state(201).fullscreen === false, 'column fullscreen exit protocol')
+    await same('column fullscreen exit')
+    if (!desktop) {
+      assert.equal(win.isVisible(), false, 'background fullscreen never opens a desktop window')
+      assert.deepEqual(win.getBounds(), columnWindowBounds, 'background fullscreen leaves OS window bounds unchanged')
+    }
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus'); await same('focus')
     const escapePopover = async () => {
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
       win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
       await ui.wait('!document.querySelector(":popover-open")')
     }
+    const checkSoundBars = async () => {
+      await ui.wait('document.querySelector(".playback-panel:popover-open .playback-source .sound-bars")')
+      await ui.evaluate('Promise.allSettled(document.querySelector(".playback-panel:popover-open").getAnimations().map(a=>a.finished))')
+      const layout=await ui.evaluate(`(()=>{const panel=document.querySelector('.playback-panel:popover-open'),trigger=document.querySelector('[aria-label="播放模式"][aria-expanded=true]'),badge=trigger.querySelector('.sound-bars'),t=trigger.getBoundingClientRect(),b=badge.getBoundingClientRect();return {badgeInside:b.left>=t.left&&b.right<=t.right&&b.top>=t.top&&b.bottom<=t.bottom,rows:[...panel.querySelectorAll('.playback-source .sound-bars')].map(bars=>{const r=bars.closest('.playback-source').getBoundingClientRect(),s=bars.getBoundingClientRect();return {inside:s.left>=r.left&&s.right<=r.right&&s.top>=r.top&&s.bottom<=r.bottom,centered:Math.abs((s.top+s.bottom-r.top-r.bottom)/2)<1}})}})()`)
+      assert.equal(layout.badgeInside,true,'compact sound badge stays inside its trigger')
+      assert.ok(layout.rows.length>0)
+      assert.ok(layout.rows.every(row=>row.inside&&row.centered),'each listening indicator stays centered in its own source row')
+    }
+    await ui.click('.focus-bar .playback-menu-trigger');await checkSoundBars();await escapePopover()
     await ui.wait('document.querySelector(".room-slot.is-focused .player-volume-trigger")')
     await ui.click('.room-slot.is-focused .player-volume-trigger')
     await ui.wait('document.querySelector(".player-volume-panel:popover-open input").getAttribute("aria-orientation")==="horizontal"')
@@ -132,6 +180,10 @@ module.exports = async ({ built, dir, url, desktop }) => {
     win.setSize(720, 820)
     await ui.wait('innerWidth<750')
     assert.equal(await ui.evaluate('(()=>{const bar=document.querySelector(".focus-bar"), last=bar.lastElementChild.getBoundingClientRect();return last.right<=bar.getBoundingClientRect().right})()'), true, 'focus controls fit narrow window')
+    await ui.click('.focus-bar .playback-menu-trigger');await checkSoundBars()
+    const menuBounds=await ui.evaluate('(()=>{const r=document.querySelector(".playback-panel:popover-open").getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+    require('node:fs').writeFileSync(join(__dirname,'../test-results/ui/focus-playback-sound-bars.png'),(await win.webContents.capturePage(menuBounds)).toPNG())
+    await escapePopover()
     await same('narrow focus')
     win.setSize(1100, 820); await ui.wait('innerWidth>1000')
     await ui.wait('getComputedStyle(document.querySelector(".focus-navigation-trigger")).opacity==="0"')
@@ -265,6 +317,7 @@ module.exports = async ({ built, dir, url, desktop }) => {
     }
     await mode(2); await ui.click('[data-listen-room="201"]')
     await host.wait('!document.querySelector("video").muted'); await host2.wait('!document.querySelector("video").muted')
+    await checkSoundBars()
     await escapePopover()
     await ui.click(second + ' [aria-label=小窗播放]'); await until(() => views.state(202).variant === 'popout', 'second room moves to picture window')
     assert.equal(views.contentsFor(201).id, id); assert.equal(views.contentsFor(202).id, secondId)
@@ -357,8 +410,22 @@ module.exports = async ({ built, dir, url, desktop }) => {
     }
     await ui.click('[aria-label=暂停直播画面]'); await until(() => active === 0, 'pause stops stream')
     const paused = connections
+    await ui.click('[aria-label="刷新直播间连接"]')
+    await ui.wait('!document.querySelector("[aria-label=刷新直播间连接]").disabled')
+    assert.equal(views.uiState(201).phase, 'paused'); assert.equal(connections, paused, 'refresh never starts a paused player')
+
+    // Browser play() can hang without rejecting. A bounded start retries and can recover without a new view.
+    await host.evaluate(`window.savedVideoPlay=HTMLMediaElement.prototype.play;window.savedStartTimeout=window.setTimeout;HTMLMediaElement.prototype.play=function(){return new Promise(()=>{})};window.setTimeout=function(fn,ms,...args){return window.savedStartTimeout(fn,ms===30000?40:ms,...args)};void 0`)
+    await ui.click('[aria-label=播放直播画面]')
+    await until(() => views.uiState(201)?.message?.includes('连接超时'), 'pending play has a deadline')
+    await host.evaluate('HTMLMediaElement.prototype.play=window.savedVideoPlay;window.setTimeout=window.savedStartTimeout;delete window.savedVideoPlay;delete window.savedStartTimeout;void 0')
+    await until(() => views.uiState(201)?.phase === 'playing', 'startup recovers on its next retry')
+    await host.wait('document.querySelector("video").currentTime>0')
+    assert.equal(views.contentsFor(201).id, id)
+    await ui.click('[aria-label=暂停直播画面]'); await until(() => active === 0, 'pause after recovery stops stream')
+    const pausedAfterRecovery = connections
     await ui.click('.focus-toggle'); await until(() => views.state(201).variant === 'focus', 'paused focus')
-    assert.equal(views.uiState(201).phase, 'paused'); assert.equal(connections, paused)
+    assert.equal(views.uiState(201).phase, 'paused'); assert.equal(connections, pausedAfterRecovery)
     await ui.click('.focus-exit')
     await ui.click('.room-slot [aria-label="关闭直播间"]'); await until(() => !views.contentsFor(201), 'room closes player')
     // A rapid single-picture switch must also reach renderers which have not finished loading yet.

@@ -151,7 +151,7 @@ test('notification settings migrate safely, persist the chosen corner and reject
   expect(validLiveReminders(DEFAULT_LIVE_REMINDERS)).toBe(true)
   for (const pollSeconds of [0, 29, 301, 60.1, '60']) expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, pollSeconds })).toBe(false)
   for (const position of ['center', '', null, 1]) {
-    expect(normalizeLiveReminders({ position }).position).toBe('bottom-right')
+    expect(normalizeLiveReminders({ position }).position).toBe('top-left')
     expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, position })).toBe(false)
   }
   const dir = await mkdtemp(join(tmpdir(), 'laplace-reminder-position-')), file = join(dir, 'settings.json')
@@ -159,7 +159,7 @@ test('notification settings migrate safely, persist the chosen corner and reject
     // Existing installations have no position field. Keep their reminder preferences while adding the default.
     await writeFile(file, JSON.stringify({ liveReminders: { enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120 } }))
     const settings = new SettingsStore(file); await settings.load()
-    expect(settings.get().liveReminders).toEqual({ enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120, position: 'bottom-right' })
+    expect(settings.get().liveReminders).toEqual({ enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120, position: 'top-left' })
     for (const position of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
       await settings.update({ liveReminders: { ...settings.get().liveReminders, position } })
       const reopened = new SettingsStore(file); await reopened.load()

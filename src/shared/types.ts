@@ -490,7 +490,6 @@ export interface BiliApi {
     clear(): Promise<LedgerSnapshot>
     /** Asks where to save; resolves with the saved path, or null if cancelled. */
     exportCsv(filter: LedgerFilter): Promise<string | null>
-    onChanged(listener: (snapshot: LedgerSnapshot) => void): () => void
     /** A failed ledger write; payments are never affected by it. */
     onError(listener: (message: string) => void): () => void
   }

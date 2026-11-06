@@ -21,6 +21,7 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
   const [file, setFile] = useState<PreferenceFile>(), [current, setCurrent] = useState<PreferenceFile>()
   const [selected, setSelected] = useState<PreferenceGroup[]>([]), [mode, setMode] = useState<ImportMode>('merge')
   const [skipped, setSkipped] = useState<PreferenceGroup[]>([])
+  const [omittedRooms, setOmittedRooms] = useState(0)
   const previewElement = useRef<HTMLDivElement>(null)
   const running = useRef(false)
   useEffect(() => { if (file) previewElement.current?.scrollIntoView({ block: 'start' }) }, [file])
@@ -43,7 +44,7 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
     const next = backup ? await window.api.preferences.readBackup() : await window.api.preferences.importFile()
     if (!next) return
     const local = collectPreferenceReport(localStorage, await window.api.settings.get())
-    setCurrent(local.file); setSkipped(local.skipped)
+    setCurrent(local.file); setSkipped(local.skipped); setOmittedRooms(local.omittedRooms)
     setFile(next); setSelected(PREFERENCE_GROUPS.filter(group => Object.hasOwn(next.groups, group.id)).map(group => group.id))
   }
   const toggle = (values: PreferenceGroup[], group: PreferenceGroup, checked: boolean): PreferenceGroup[] => checked ? [...values, group] : values.filter(value => value !== group)
@@ -83,13 +84,14 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
         </fieldset>
         <p className="hint">合并适用于规则、收藏、布局和房间播放偏好；重复项采用文件中的内容。主题、开关、数值等单项偏好采用文件中的值。未选中的分组保留原样。</p>
         {skipped.length > 0 && <p className="hint">本机的{labels(skipped)}数据异常，导入前备份不包含这部分。这些分组只能用“替换”导入，其他分组不受影响。</p>}
+        {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms">当前有 {omittedRooms} 个房间的播放偏好超过搬运上限，不包含在导入前备份中。合并会保留它们；替换会移除它们。</p>}
         {preview.error && <p className="error" role="alert">合并结果无效：{preview.error}。请减少选中的分组，或选择替换。</p>}
         <p className="hint">导入成功后关闭设置页，其他分类未保存的修改将不保留。布局不会自动打开房间；播放模式和上限立即生效，音量、清晰度、延迟及画面高度在下次打开画面时生效。</p>
         <button type="button" className="primary" disabled={busy || !preview.file} onClick={() => void run(async () => {
           const settings = await applyPreferenceImport(localStorage, window.api.settings, file, selected, mode, value => window.api.preferences.backup(value))
           window.dispatchEvent(new StorageEvent('storage', { key: null }))
           onApplied(settings)
-          toast('设置已导入，原设置已备份', 'info')
+          toast('设置已导入，可搬运的原设置已备份', 'info')
         })}>{busy ? '处理中…' : '应用导入并关闭设置'}</button>
       </div>}
       {error && <p className="error" role="alert">{error}</p>}

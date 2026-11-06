@@ -1,0 +1,204 @@
+/* ============================================================
+   Rooms
+   ============================================================ */
+.rooms {
+  /* Positioned so column offsetLeft (used by drag-to-reorder) is measured within the scrolling row. */
+  position: relative;
+  flex: 1;
+  --rooms-gap: 14px;
+  display: flex;
+  gap: var(--rooms-gap);
+  padding: 14px;
+  overflow-x: auto;
+  min-height: 0;
+}
+
+.empty-state { margin: auto; max-width: 420px; text-align: center; animation: fade-up var(--dur-slow) var(--ease-out); }
+.empty-state h1 { margin: 22px 0 8px; font-size: 20px; }
+.auto-send-skip { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 10px; color: var(--text); font-size: 13px; line-height: 1.5; }
+.auto-send-skip input { flex: none; margin-top: 3px; }
+.auto-send-skip small { display: block; color: var(--text-3); font-size: 11.5px; }
+.auto-send-skipped li { overflow-wrap: anywhere; margin: 6px 0; }
+.auto-send-skipped small { display: block; color: var(--text-3); }
+.empty-state p { margin: 0; color: var(--text-2); }
+.empty-art { position: relative; width: 168px; height: 112px; margin: 0 auto; }
+.empty-art .bubble {
+  position: absolute;
+  height: 30px;
+  border-radius: 16px 16px 16px 4px;
+  box-shadow: var(--shadow-md);
+  animation: float 4.2s ease-in-out infinite;
+}
+.empty-art .b1 { left: 0; top: 8px; width: 110px; background: linear-gradient(135deg, var(--brand), var(--brand-tint)); }
+.empty-art .b2 { right: 0; top: 44px; width: 120px; background: linear-gradient(135deg, #7aa8ff, var(--blue)); border-radius: 16px 16px 4px 16px; animation-delay: -1.4s; }
+.empty-art .b3 { left: 22px; top: 80px; width: 84px; background: linear-gradient(135deg, var(--gold), #ffd36e); animation-delay: -2.8s; }
+
+.room-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  scroll-snap-align: start;
+  animation: column-in var(--dur-slow) var(--ease-out);
+}
+.room-column::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+}
+.room-column.is-live::before { background: var(--live-gradient); }
+
+.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--accent-wash), transparent 85%); }
+
+/* Columns share the row; below the minimum the row scrolls horizontally instead of squeezing them. */
+.room-slot { position: relative; display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; }
+
+/* Reordering: grab the grip in a column header; the lifted column swaps with neighbours as it passes them. */
+.drag-grip { flex-shrink: 0; width: 22px; margin-left: -6px; cursor: grab; color: var(--text-3); opacity: 0.6; touch-action: none; }
+.room-header:hover .drag-grip, .drag-grip:focus-visible { opacity: 1; }
+.rooms.reordering, .rooms.reordering .drag-grip { cursor: grabbing; user-select: none; }
+/* Closing: the slot folds to nothing (including its share of the row gap); the column inside keeps its width. */
+.room-slot.is-leaving { overflow: hidden; pointer-events: none; animation: column-out 200ms var(--ease-out) forwards; }
+.room-slot.is-leaving .room-column { opacity: 0; transform: scale(0.97); transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out); }
+.room-slot.is-leaving .col-resizer { display: none; }
+@keyframes column-out { to { flex: 0 0 0px; width: 0; min-width: 0; margin-inline-end: calc(-1 * var(--rooms-gap)); } }
+/* Placeholder while a room is opened (or restored), in the slot the room will take. */
+.room-placeholder { display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; animation: fade-in var(--dur) var(--ease-out); }
+.room-placeholder-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md);
+}
+.placeholder-head { display: flex; align-items: center; gap: 12px; }
+.skeleton-avatar { flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
+.placeholder-lines { display: flex; flex: 1; flex-direction: column; gap: 8px; }
+.placeholder-lines .skeleton { width: 60%; }
+.placeholder-lines .skeleton.short { width: 38%; }
+.placeholder-state { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.placeholder-rows { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
+.room-slot.is-dragging { z-index: 4; }
+.rooms.reordering .room-slot { will-change: transform; }
+.room-slot.is-dragging .room-column {
+  box-shadow: var(--shadow-lg), 0 0 0 2px var(--accent);
+  transition: box-shadow var(--dur);
+}
+
+/*
+ * Resize handle in the gap to the right of the column (outside its scrollbars). Invisible until the pointer is
+ * on the gap itself. Drag to set a width; double-click (or Home) returns to automatic.
+ */
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: -14px;
+  bottom: 0;
+  z-index: 3;
+  width: 14px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.col-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 56px;
+  border-radius: 4px;
+  background: var(--accent);
+  transform: translate(-50%, -50%) scaleY(0.6);
+  opacity: 0;
+  transition: opacity var(--dur-fast), transform var(--dur) var(--ease-out);
+}
+.col-resizer:hover::after, .col-resizer:focus-visible::after, .col-resizer.dragging::after { opacity: 1; transform: translate(-50%, -50%); }
+.col-resizer:focus-visible { outline: none; }
+.rooms.resizing { cursor: col-resize; user-select: none; }
+.room-identity { display: flex; align-items: center; gap: 12px; }
+
+.room-avatar { position: relative; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; text-decoration: none; }
+.room-avatar img, .room-avatar-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--border-strong);
+  transition: box-shadow var(--dur);
+}
+.is-live .room-avatar img, .is-live .room-avatar-fallback { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--brand); }
+.is-live .room-avatar::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--brand);
+  animation: live-ring 2s var(--ease-out) infinite;
+}
+.live-badge {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: var(--accent-fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--surface-1);
+}
+
+.room-heading { flex: 1; min-width: 0; }
+.room-name {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--dur-fast);
+}
+.room-name-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.room-name-row .room-name, .room-name-row .focus-name { min-width: 0; }
+.room-open-web { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-3); transition: color var(--dur-fast), background-color var(--dur-fast); }
+.room-open-web svg { transition: transform var(--dur-fast) var(--ease-out); }
+.room-open-web:hover, .room-open-web:focus-visible { background: var(--surface-hover); color: var(--accent); }
+.room-open-web:hover svg { transform: translate(1px, -1px); }
+.room-sub { overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.room-actions { display: flex; gap: 2px; align-self: flex-start; }
+
+.room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.room-meta .chip-toggle { margin-left: auto; }
+.conn .dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.conn-connected { color: var(--ok); }
+/* The pulse is a scaled, fading copy of the dot: transform/opacity only, so it never repaints the chip. */
+.conn-connected .dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: dot-pulse 2.4s ease-out infinite; }
+.conn-connecting, .conn-reconnecting { color: var(--warn); }
+.conn-connecting .dot, .conn-reconnecting .dot { animation: blink 1s ease-in-out infinite; }
+.conn-closed { color: var(--danger); }
+.room-warn { margin-top: 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
+

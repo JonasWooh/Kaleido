@@ -38,6 +38,16 @@ describe('SC board', () => {
     expect(splitSuperChats(list, T0 + 121_000).active).toHaveLength(0)
   })
 
+  test('a collapsed board can defer history sorting while active SC priority and the original array stay intact', () => {
+    const list = mergeSuperChats([], [sc(1, 30, T0), sc(2, 500, T0), sc(3, 50, T0, { seconds: 600 }), sc(4, 100, T0, { seconds: 600 })])
+    const before = list.map(item => item.event.id)
+    const deferred = splitSuperChats(list, T0 + 61_000, { sortHistory: false })
+    expect(deferred.history.map(item => item.event.id)).toEqual(['sc-1', 'sc-2'])
+    expect(deferred.active.map(item => item.event.id)).toEqual(['sc-4', 'sc-3'])
+    expect(splitSuperChats(list, T0 + 61_000).history.map(item => item.event.id)).toEqual(['sc-2', 'sc-1'])
+    expect(list.map(item => item.event.id)).toEqual(before)
+  })
+
   test('deleted SCs leave the pinned list at once and are marked in history', () => {
     let list = mergeSuperChats([], [sc(1, 30, T0), sc(2, 30, T0 + 1)])
     list = mergeSuperChats(list, [{ kind: 'superchat-delete', id: 'd', roomId: 1, ts: T0 + 2, ids: ['sc-1'] }])

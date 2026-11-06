@@ -117,6 +117,16 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
 }
 
+/** Primitive projections let navigation ignore message changes which do not change its displayed summary. */
+export function useRoomProjection<T extends string | number | boolean>(roomId: number, fallback: RoomView, project: (room: RoomView) => T): T {
+  const subscribe = useCallback((notify: () => void) => {
+    const listeners = subscribers.get(roomId) ?? new Set<() => void>()
+    subscribers.set(roomId, listeners); listeners.add(notify)
+    return () => { listeners.delete(notify); if (!listeners.size) subscribers.delete(roomId) }
+  }, [roomId])
+  return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
+}
+
 function loadSavedRooms(): number[] {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')

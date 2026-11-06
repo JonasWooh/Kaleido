@@ -1,0 +1,60 @@
+.risk-dictionary { margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.risk-dictionary summary { cursor: pointer; font-weight: 600; }
+.risk-dictionary .modal-actions { flex-wrap: wrap; }
+.risk-dictionary input[type=file] { max-width: 100%; }
+
+.lazy-panel-status { position: fixed; right: 24px; bottom: 24px; z-index: 9999; padding: 12px 18px; background: var(--surface-2); color: var(--text); border-radius: 12px; }
+.player-surface { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; background: #050505; color: #ccc; min-height: 96px; }
+.player-surface.variant-focus, .player-surface.variant-popout { width: 100%; height: 100%; min-height: 0; flex: 1; }
+.player-page, .player-page body, .player-page #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+.player-page .live-player { width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; }
+.player-page .live-player-stage { height: 100%; max-height: none; aspect-ratio: auto; }
+.player-page .variant-column .live-player-stage { height: 100%; }
+.popout-page .player-surface { position: absolute; inset: 32px 0 0; height: calc(100% - 32px); }
+.popout-page .popout-bar { opacity: 1; }
+
+.session-storage-warning { padding: 8px 20px; color: var(--warn); background: var(--warn-soft); font-size: 13px; flex: none; }
+.sc-availability { margin-top: 10px; font-size: 12px; color: var(--text-3); }
+/* Native video stays below this transparent UI. Only background paint gets a hole, never UI children. */
+html:not(.player-page):not(.overlay-page), html:not(.player-page):not(.overlay-page) body { background: transparent; }
+html:not(.player-page):not(.overlay-page) body { isolation: isolate; }
+html:not(.player-page):not(.overlay-page) body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(1200px 520px at 8% -10%, var(--bg-glow-a), transparent 60%), radial-gradient(1000px 520px at 100% 0%, var(--bg-glow-b), transparent 55%), var(--bg);
+  clip-path: var(--player-background-clip, none); }
+.player-cutout-host { isolation: isolate; background: transparent; }
+.player-cutout-host::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; background: var(--surface-1); clip-path: var(--player-background-clip, none); }
+.focus-player { background: transparent; }
+.player-surface { display: block; }
+.player-surface:not(.is-active) { min-height: 200px; }
+.player-surface.is-active { background: transparent; }
+.player-surface .live-player { margin: 0; width: 100%; }
+.player-surface .live-player-stage { height: min(var(--player-h, 200px), 56.25cqw, 70vh); border: 0; border-radius: 0; background: transparent; }
+.player-surface .live-player:not(.phase-playing) .live-player-stage, .player-surface .audio-only .live-player-stage { background: #000; }
+.player-surface.variant-focus .live-player, .player-surface.variant-popout .live-player { height: 100%; }
+.player-surface.variant-focus .live-player-stage, .player-surface.variant-popout .live-player-stage { height: 100%; }
+.player-hit-area { position: absolute; inset: 0; }
+.player-concealed { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; background: #050505; pointer-events: none; }
+.player-page .background-blur video { filter: blur(6px); }
+html.popout-root body::before { background: #000; }
+.player-surface .live-player-stage:fullscreen { width: 100vw; height: 100vh; background: transparent; }
+.player-surface .live-player-stage::backdrop { background: transparent; }
+/* In HTML fullscreen only the controls stay in the upper view; underlying page paint must not cover the video. */
+body:has(.player-surface .live-player-stage:fullscreen) > #root,
+body:has(.player-surface .live-player-stage:fullscreen) > .floating-host { visibility: hidden; }
+.player-surface .live-player-stage:fullscreen, .modal-dialog[open] { visibility: visible; }
+/* Status text has its own layout; the native-video slot must remain an ordinary block. */
+.player-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; align-content: center; gap: 6px; padding: 16px; text-align: center; }
+.revenue-loading { display: grid; place-items: center; min-height: 180px; color: var(--text-3); }
+.revenue-actions button[aria-expanded='true'], .focus-actions > button[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.transfer-groups { border: 0; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+.transfer-groups legend, .transfer-mode legend { margin-bottom: 10px; font-weight: 600; }
+.transfer-groups label { display: flex; align-items: flex-start; gap: 9px; min-width: 0; cursor: pointer; }
+.transfer-groups input { flex: 0 0 auto; margin-top: 3px; }
+.transfer-groups strong, .transfer-groups small { display: block; }
+.transfer-groups small { margin-top: 4px; color: var(--text-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.transfer-preview { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+.transfer-preview > p:first-child { color: var(--text-2); font-size: 12px; }
+.transfer-mode { border: 0; margin: 18px 0; padding: 0; display: grid; gap: 10px; }
+.transfer-mode label { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 650px) { .transfer-groups { grid-template-columns: minmax(0, 1fr); } }

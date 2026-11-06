@@ -20,7 +20,7 @@ export default defineConfig({
   renderer: {
     cacheDir: resolve('node_modules/.vite-laplace-dev'),
     // Include lazy CommonJS dependencies too; opening a panel must not restart the dev optimizer.
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@icons', 'qrcode', 'mpegts.js'] },
+    optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@icons', 'qrcode', 'mpegts.js', 'anime4k-webgpu'] },
     server: { warmup: { clientFiles: ['./src/main.tsx', './src/mount.tsx', './src/App.tsx'] } },
     build: { minify: true },
     resolve: { alias: { '@shared': resolve('src/shared'), '@icons': resolve('src/renderer/src/icons.ts') } },

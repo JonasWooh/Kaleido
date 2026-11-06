@@ -1,4 +1,4 @@
-import { DEFAULT_QN, type StreamQuality, type PlayerCommand, type PlayerVariant, streamUrl } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
 import { useEffect, useRef, useState } from 'react'
@@ -7,6 +7,8 @@ import {
 } from './latencyController'
 import { errorMessage } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
+import { awaitPlaybackStart } from './playbackStart'
+import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
@@ -85,9 +87,11 @@ function bufferAhead(el: HTMLVideoElement): number | undefined {
  * The room's live picture, fetched through the main process (`laplace-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', effect = 'clear', listening, requested }: {
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible }: {
   listening: boolean
   requested: boolean
+  visible: boolean
+  fullscreen?: boolean
   effect?: 'clear' | 'blur' | 'conceal'
   roomId: number
   liveStatus: LiveStatus | undefined
@@ -101,6 +105,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   variant?: PlayerVariant
 }) {
   const video = useRef<HTMLVideoElement>(null)
+  const audio = useRef<HTMLAudioElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [enhancementMode, setEnhancementMode] = useState<EnhancementMode>('off')
+  const [enhancement, setEnhancement] = useState<NonNullable<PlayerUiState['enhancement']>>({ mode: 'off', status: 'off' })
   const [latency, setLatency] = useState(readLatency)
   const latencyRef = useRef(latency); latencyRef.current = latency
   const [buffer, setBuffer] = useState<{ ahead: number; target: number }>()
@@ -111,6 +119,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [qn, setQn] = useState(() => readQn(roomId))
   const [current, setCurrent] = useState<number>()
   const [audioOnly, setAudioOnly] = useState(false)
+  const [round, setRound] = useState(false)
   const [level, setLevel] = useState(() => readVolume(roomId))
   const volume = { volume: level, muted: !listening }
   const volumeRef = useRef(volume); volumeRef.current = volume
@@ -118,31 +127,53 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [wanted, setWanted] = useState(requested)
   const [attempt, setAttempt] = useState(0)
   const retries = useRef(0)
+  const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
+  const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
+  useEffect(() => { if (!enhancementAllowed) setEnhancementMode('off') }, [enhancementAllowed])
+  useEffect(() => {
+    let disposed = false, stop: (() => void) | undefined
+    if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
+      setEnhancement({ mode: enhancementMode, status: 'off' }); return
+    }
+    setEnhancement({ mode: enhancementMode, status: 'preparing' })
+    void import('./videoEnhancement').then(({ enhanceVideo }) => {
+      if (disposed || !video.current || !canvas.current) return
+      stop = enhanceVideo(video.current, canvas.current, enhancementMode,
+        message => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'active', message }) },
+        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强暂不可用，已显示原画' }) },
+        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'preparing' }) })
+    }).catch(() => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强加载失败，已显示原画' }) })
+    return () => { disposed = true; stop?.() }
+  }, [enhancementMode, enhancementAllowed, visible, effect, audioOnly, phase])
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
   }, [requested])
   useEffect(() => {
-    if (video.current) { video.current.volume = volume.volume; video.current.muted = volume.muted }
+    for (const el of [video.current, audio.current]) if (el) { el.volume = volume.volume; el.muted = volume.muted }
   }, [roomId, level, listening])
 
   useEffect(() => {
     if (!wanted) return
     if (!live) { setPhase('offline'); return }
     let disposed = false
+    let failed = false
+    const startup = new AbortController()
     let player: Mpegts.Player | undefined
+    let nativeCleanup: (() => void) | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const owner = crypto.randomUUID()
     let ownsLease = false
     const offLease = window.api.player.onChanged(next => {
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
-      if (ownsLease && !disposed) { disposed = true; clearTimeout(retryTimer); if (player) teardown(player); setWanted(false); setPhase('yielded') }
+      if (ownsLease && !disposed) { disposed = true; startup.abort(); clearTimeout(retryTimer); if (player) teardown(player); nativeCleanup?.(); setWanted(false); setPhase('yielded') }
     })
     setPhase('loading'); setMessage(undefined)
     const fail = (text: string): void => {
-      if (disposed) return
+      if (disposed || failed) return
+      failed = true
       const wait = RETRY_DELAYS[retries.current]
       setMessage(text)
       if (wait === undefined) { setPhase('error'); return }
@@ -154,12 +185,41 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       try {
         await window.api.player.claim(owner, roomId)
         if (disposed) { await window.api.player.release(owner); return }
-        const [mpegts, info] = await Promise.all([loadLibrary(), window.api.player.info(roomId, qn)])
+        const info = await window.api.player.info(roomId, qn)
         if (disposed) return
         setQualities(info.qualities)
         setCurrent(info.qn)
-        if (!mpegts.getFeatureList().mseLivePlayback) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
+        setRound(info.format === 'mp4')
         const el = video.current!
+        el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
+        if (info.format === 'mp4' && info.round) {
+          const prior = endedRound.current
+          if (prior && prior.id === info.round.id && info.round.position >= prior.duration - 1) {
+            setMessage('轮播正在切换视频')
+            const wait = [1000, 3000, 10000, 30000][Math.min(prior.checks++, 3)]
+            retryTimer = setTimeout(() => { if (!disposed) setAttempt(n => n + 1) }, wait)
+            return
+          }
+          endedRound.current = undefined
+          const media = audioOnly ? audio.current! : el
+          media.volume = volumeRef.current.volume; media.muted = volumeRef.current.muted
+          const ended = () => {
+            if (disposed) return
+            if (info.round?.id !== undefined) endedRound.current = { id: info.round.id, duration: media.duration, checks: 1 }
+            setPhase('loading'); setMessage('轮播正在切换视频')
+            retryTimer = setTimeout(() => { if (!disposed) setAttempt(n => n + 1) }, 1000)
+          }
+          const error = () => fail('轮播视频中断')
+          media.addEventListener('ended', ended); media.addEventListener('error', error)
+          nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.load() }
+          await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal), startup.signal, ROUND_START_TIMEOUT_MS)
+          if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+          return
+        }
+        endedRound.current = undefined
+        const mpegts = await loadLibrary()
+        if (disposed) return
+        if (!mpegts.getFeatureList().mseLivePlayback) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
         const useWorker = workerEnabled()
         player = mpegts.createPlayer(
           { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly },
@@ -175,9 +235,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         attachLive(player, el)
         player.load()
-        await player.play()
-        if (!disposed) { retries.current = 0; setPhase('playing') }
+        await awaitPlaybackStart(() => player!.play(), startup.signal)
+        if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
       } catch (err) {
+        startup.abort()
+        nativeCleanup?.(); nativeCleanup = undefined
         if (player) teardown(player)
         player = undefined
         // The main process explains offline rooms and unsupported streams; those are not retried.
@@ -188,12 +250,14 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     })()
     return () => {
       disposed = true
+      startup.abort()
       clearTimeout(retryTimer)
       if (player) teardown(player)
+      nativeCleanup?.()
       offLease()
       void window.api.player.release(owner).catch(() => {})
     }
-  }, [roomId, wanted, live, qn, audioOnly, attempt])
+  }, [roomId, wanted, live, liveStatus, qn, audioOnly, attempt])
 
   const start = (): void => { retries.current = 0; setWanted(true); setAttempt((n) => n + 1) }
   const controller = useRef<LatencyState>(undefined)
@@ -203,6 +267,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const holding = useRef(false)
   const [starting, setStarting] = useState(false)
   const catchUp = (): void => {
+    if (round) { start(); return }
     const el = video.current
     if (!el?.buffered.length) return
     const keep = controller.current ? effectiveTarget(controller.current, LATENCY[latency], Date.now()) : LATENCY[latency].target
@@ -216,7 +281,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // target for a while. The buffered lead and the target in effect are shown in the bar.
   useEffect(() => {
     const el = video.current
-    if (phase !== 'playing' || !el) { setBuffer(undefined); return }
+    if (phase !== 'playing' || !el || round) { setBuffer(undefined); return }
     const state = createLatencyState(Date.now())
     controller.current = state
     const onWaiting = (): void => { if (Date.now() - jumpedAt.current > 1000) recordStall(state, Date.now()) }
@@ -249,12 +314,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       setStarting(false)
       controller.current = undefined
     }
-  }, [phase])
+  }, [phase, round])
 
   // The system media controls (media keys) get 回到最新 as "next track"; there is nothing to seek.
   // Resuming after a pause (the stream kept arriving) jumps back to the live edge instead of playing stale video.
   useEffect(() => {
-    const el = video.current
+    const el = round && audioOnly ? audio.current : video.current
     if (phase !== 'playing' || !listening || !el || !('mediaSession' in navigator)) return
     const session = navigator.mediaSession
     try { session.metadata = new MediaMetadata({ title: title || `直播间 ${roomId}`, artist: subtitle ?? '' }) } catch { /* optional */ }
@@ -271,7 +336,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       el.removeEventListener('play', onPlay)
       try { session.setActionHandler('nexttrack', null) } catch { /* unsupported */ }
     }
-  }, [phase, listening, roomId, title, subtitle])
+  }, [phase, listening, roomId, title, subtitle, round, audioOnly])
   const commands = useRef<(command: PlayerCommand) => void>(() => {})
   commands.current = command => {
     if (command.roomId !== roomId) return
@@ -285,15 +350,19 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         break
       case 'audio': setAudioOnly(v => !v); break
       case 'catchup': catchUp(); break
+      case 'refresh': if (wanted) { retries.current = 0; setAttempt(n => n + 1) }; break
       case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break
       case 'quality': setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
+      case 'enhancement': if (command.value === 'off' || (enhancementAllowed && visible)) setEnhancementMode(command.value); break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting])
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement])
+  const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
   return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId}>
-    <div className="live-player-stage"><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly ? 'visible' : 'hidden'}}/></div>
+    <div className="live-player-stage"><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
+      <canvas ref={canvas} className="enhanced-video" aria-hidden style={{ visibility: enhanced ? 'visible' : 'hidden' }}/><audio ref={audio} hidden/></div>
   </div>
 }

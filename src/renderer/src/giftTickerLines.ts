@@ -1,5 +1,14 @@
 import type { GiftEvent } from '@shared/types'
 
+export type GiftPriceTier = 'neutral' | 'cyan' | 'purple' | 'gold' | 'rose'
+
+/** Unit broadcast value, not combo spend: 1000 金瓜子 = ¥1. Unknown/free values stay neutral. */
+export function giftPriceTier(gift: Pick<GiftEvent, 'coinType' | 'totalCoin' | 'num'>): GiftPriceTier {
+  if (gift.coinType !== 'gold' || !Number.isFinite(gift.totalCoin) || gift.totalCoin <= 0 || !Number.isFinite(gift.num) || gift.num <= 0) return 'neutral'
+  const unitGold = gift.totalCoin / gift.num
+  return unitGold >= 1_000_000 ? 'rose' : unitGold >= 100_000 ? 'gold' : unitGold >= 10_000 ? 'purple' : 'cyan'
+}
+
 export interface TickerLine {
   key: string
   /** Sends of one combo update the same line. */
@@ -7,6 +16,7 @@ export interface TickerLine {
   name: string
   gift: string
   num: number
+  priceTier: GiftPriceTier
   expiresAt: number
   leaving?: boolean
 }
@@ -23,7 +33,7 @@ export const comboKey = (gift: GiftEvent): string =>
   gift.comboId || `${gift.uid > 0 ? `u${gift.uid}` : `n${gift.uname}`}:${gift.giftId ?? gift.giftName}`
 
 export function tickerLine(gift: GiftEvent, now: number, seconds: number): TickerLine {
-  return { key: gift.id, combo: comboKey(gift), name: gift.uname.trim() || '匿名观众', gift: gift.giftName, num: gift.num, expiresAt: now + seconds * 1000 }
+  return { key: gift.id, combo: comboKey(gift), name: gift.uname.trim() || '匿名观众', gift: gift.giftName, num: gift.num, priceTier: giftPriceTier(gift), expiresAt: now + seconds * 1000 }
 }
 
 /** Adds to a matching visible line, returning the same array when the gift belongs to no line. */

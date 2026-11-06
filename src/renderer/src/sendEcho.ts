@@ -39,12 +39,4 @@ export function waitForEcho(roomId: number, selfUid: number, match: EchoMatch, t
   })
 }
 
-const MAX_SENT = 30
-const sent = new Map<number, string[]>()
-/** Recent messages by room for ↑ / ↓ in the input, newest last. Kept for this run only. */
-export function rememberSent(roomId: number, text: string): void {
-  const list = (sent.get(roomId) ?? []).filter(item => item !== text)
-  list.push(text)
-  sent.set(roomId, list.slice(-MAX_SENT))
-}
-export const sentHistory = (roomId: number): readonly string[] => sent.get(roomId) ?? []
+export { rememberSent, sentHistory } from './sentHistory'

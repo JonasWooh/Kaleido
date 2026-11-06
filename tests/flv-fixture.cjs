@@ -2,6 +2,20 @@
 // frames) and silent AAC audio with WebCodecs; Node wraps them in FLV tags and replays them as an endless
 // live stream: a new connection gets the current GOP first (like a CDN's GOP cache), then tags in real time.
 
+/** Finite MP4 fixture from the same WebCodecs samples, using mpegts.js's own ISO-BMFF generator. */
+function generateMp4(fixture, MP4) {
+  const duration=fixture.duration*3, video={id:1,type:'video',codec:'avc1.42001f',timescale:1000,duration,codecWidth:fixture.width,codecHeight:fixture.height,presentWidth:fixture.width,presentHeight:fixture.height,avcc:Buffer.from(fixture.vdesc,'base64')};
+  const audio={id:2,type:'audio',codec:'mp4a.40.2',timescale:1000,duration,audioSampleRate:44100,channelCount:2,config:[...Buffer.from(fixture.adesc,'base64')]};
+  const header=MP4.box(MP4.types.ftyp,MP4.constants.FTYP),movie=MP4.box(MP4.types.moov,MP4.mvhd(1000,duration),MP4.trak(video),MP4.trak(audio),MP4.box(MP4.types.mvex,MP4.trex(video),MP4.trex(audio))),parts=[header,movie];
+  let sequence=1;
+  for(let repeat=0;repeat<3;repeat++)for(const [meta,entries] of [[video,fixture.video],[audio,fixture.audio]]) {
+    const chunks=entries.map(s=>Buffer.from(s.d,'base64'));
+    const samples=entries.map((s,i)=>({size:chunks[i].length,duration:(entries[i+1]?.ts ?? fixture.duration)-s.ts,cts:0,flags:{isLeading:0,dependsOn:meta.type==='audio'||s.key?2:1,isDependedOn:0,hasRedundancy:0,isNonSync:meta.type==='audio'||s.key?0:1}}));
+    parts.push(MP4.moof({id:meta.id,sequenceNumber:sequence++,samples},repeat*fixture.duration),MP4.mdat(Buffer.concat(chunks)));
+  }
+  return Buffer.concat(parts.map(p=>Buffer.from(p)));
+}
+
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
 const generate = ({ width = 320, height = 180, bitrate = 400000 } = {}) => `(async () => {
   const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024
@@ -86,4 +100,4 @@ function liveFlv(fixture) {
   }
 }
 
-module.exports = { generate, liveFlv }
+module.exports = { generate, generateMp4, liveFlv }

@@ -16,6 +16,8 @@ const duration = (seconds: number): string => seconds < 60 || seconds % 60 ? `${
 const DEFAULT_GOLD_TABS: GiftTab[] = [{ id: 'gift', name: '礼物', giftIds: [] }]
 /** A cached tab older than this is shown at once and re-read in the background; payments re-read on the server anyway. */
 const STALE_MS = 30_000
+/** The user confirmed offline SC by a real order on 2026-11-06. It stays a warning: the server still decides each order. */
+const OFFLINE_SC_WARNING = '主播未开播。实测此时可以发送 SC，但仍由 B 站服务器判定，可能被拒绝，主播也可能看不到。'
 
 interface Props {
   room: RoomInfo
@@ -288,7 +290,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             <p className={quote.requiresAmountInput ? 'revenue-danger' : 'revenue-warning'}>{quote.source === 'bag'
               ? '将消耗背包里的礼物，不扣电池余额。'
               : '确认后将直接扣除电池余额，无需支付密码。'}</p>
-            {quote.room.liveStatus !== 1 && <p className="revenue-warning">主播当前未开播，能否赠送由 B 站服务器决定。</p>}
+            {quote.room.liveStatus !== 1 && <p className="revenue-warning">{quote.source === 'superchat' ? OFFLINE_SC_WARNING : '主播当前未开播，能否赠送由 B 站服务器决定。'}</p>}
             {quote.requiresAmountInput && <label className="revenue-field">大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认
               <input value={amountText} inputMode="decimal" autoComplete="off" disabled={busy} placeholder="请手动输入金额" onChange={(e) => setAmountText(e.target.value)} />
             </label>}
@@ -308,7 +310,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               <>
                 {source === 'superchat' ? (
                   <>
-                    {catalog.room.liveStatus !== 1 && <p className="revenue-warning">主播未开播，B 站可能会拒绝这条 SC。</p>}
+                    {catalog.room.liveStatus !== 1 && <p className="revenue-warning">{OFFLINE_SC_WARNING}</p>}
                     <SuperChatComposer tier={tier} profile={profile} uid={uid} text={text} length={textLength} disabled={busy} onChange={setText}/>
                     <div className="sc-tier-grid" role="group" aria-label="SC 价格档位">
                       {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={selection === String(item.id)}

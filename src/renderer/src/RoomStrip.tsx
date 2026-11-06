@@ -1,17 +1,17 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { schedulePlayerLayout } from './playerLayout'
-import { type RoomView, useRoomSnapshot } from './useRooms'
+import { type RoomView, useRoomProjection } from './useRooms'
 
 const RoomChip = memo(function RoomChip({ room, visible, onSelect }: { room: RoomView; visible: boolean; onSelect: (roomId: number) => void }) {
-  const snapshot = useRoomSnapshot(room.info.roomId, room)
   const roomId = room.info.roomId
   // Messages that arrived while the column was out of view.
-  const seenAt = useRef(snapshot.received)
-  if (visible) seenAt.current = snapshot.received
-  const unread = visible ? 0 : Math.max(0, snapshot.received - seenAt.current)
-  const live = (snapshot.status.liveStatus ?? snapshot.info.liveStatus) === 1
-  const name = snapshot.info.anchorName || `直播间 ${roomId}`
-  return <button type="button" className={`room-chip${visible ? ' is-visible' : ''}${live ? ' is-live' : ''}`} title={`转到 ${name}`} aria-label={`转到 ${name}${unread ? `，${unread} 条未读` : ''}`} onClick={() => onSelect(roomId)}>
+  const seenAt = useRef<number | undefined>(undefined)
+  const summary = useRoomProjection(roomId, room, snapshot => {
+    if (seenAt.current === undefined || visible) seenAt.current = snapshot.received
+    return JSON.stringify([snapshot.info.anchorName || `直播间 ${roomId}`, (snapshot.status.liveStatus ?? snapshot.info.liveStatus) === 1, visible ? 0 : Math.min(100, Math.max(0, snapshot.received - seenAt.current))])
+  })
+  const [name, live, unread] = JSON.parse(summary) as [string, boolean, number]
+  return <button type="button" className={`room-chip${visible ? ' is-visible' : ''}${live ? ' is-live' : ''}`} title={`转到 ${name}`} aria-label={`转到 ${name}${unread ? `，${unread > 99 ? '99+' : unread} 条未读` : ''}`} onClick={() => onSelect(roomId)}>
     <span className="room-chip-dot" aria-hidden/><span className="room-chip-name">{name}</span>
     {unread > 0 && <span className="room-chip-unread" key={unread > 99 ? 'many' : unread}>{unread > 99 ? '99+' : unread}</span>}
   </button>

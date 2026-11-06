@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describeActiveWork } from '../src/main/exit-guard'
 import { readWindowState, restoredBounds } from '../src/main/window-state'
 import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/src/sendEcho'
+import { configureSentHistory } from '../src/renderer/src/sentHistory'
 import { errorMessage } from '../src/renderer/src/errorText'
 import { anchoredPosition } from '../src/renderer/src/panelPosition'
 import { normalizeLayouts } from '../src/renderer/src/layouts'
@@ -76,6 +77,7 @@ test('waiting for an echo ends when it arrives or when time runs out, and leaves
 })
 
 test('sent history keeps recent messages per room, without repeats', () => {
+  configureSentHistory(30)
   for (let i = 0; i < 35; i++) rememberSent(77, `第${i}条`)
   rememberSent(77, '第34条')
   expect(sentHistory(77)).toHaveLength(30)
@@ -83,6 +85,22 @@ test('sent history keeps recent messages per room, without repeats', () => {
   rememberSent(77, '第10条')
   expect(sentHistory(77).filter(item => item === '第10条')).toHaveLength(1)
   expect(sentHistory(78)).toEqual([])
+  configureSentHistory(100)
+})
+
+test('sent history can grow beyond 30, trims every room immediately, and validates the saved limit', () => {
+  configureSentHistory(150)
+  for (let i = 0; i < 160; i++) rememberSent(177, `内容${i}`)
+  rememberSent(178, '独立房间')
+  expect(sentHistory(177)).toHaveLength(150)
+  expect(sentHistory(177)[0]).toBe('内容10')
+  configureSentHistory(3)
+  expect(sentHistory(177)).toEqual(['内容157', '内容158', '内容159'])
+  expect(sentHistory(178)).toEqual(['独立房间'])
+  expect(normalizeDisplay({}).sentHistoryLimit).toBe(100)
+  expect(normalizeDisplay({ sentHistoryLimit: 1000 }).sentHistoryLimit).toBe(1000)
+  for (const sentHistoryLimit of [0, 1001, 1.5, NaN]) expect(normalizeDisplay({ sentHistoryLimit }).sentHistoryLimit).toBe(100)
+  configureSentHistory(100)
 })
 
 test('error text is meant for people', () => {

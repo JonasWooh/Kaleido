@@ -1,5 +1,5 @@
 import { ChevronDown, History, Zap } from '@icons'
-import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatCny, SuperChatCard } from './ChatItem'
 import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
@@ -10,7 +10,7 @@ const HISTORY_SORTS = [{ value: 'price', label: '金额', title: '金额大的�
 type HistorySort = typeof HISTORY_SORTS[number]['value']
 
 /** Cards slide from their old place when the order changes, so switching reads as a re-sort rather than a new list. */
-function useHistoryReorder(list: { current: HTMLOListElement | null }, order: HistorySort, ids: string): void {
+function useHistoryReorder(list: { current: HTMLOListElement | null }, order: HistorySort, ids: string, visible: boolean): void {
   const tops = useRef(new Map<string, number>()), lastOrder = useRef(order)
   useLayoutEffect(() => {
     const element = list.current
@@ -21,13 +21,16 @@ function useHistoryReorder(list: { current: HTMLOListElement | null }, order: Hi
     const rows = [...element.querySelectorAll<HTMLElement>(':scope > [data-event-id]')]
     const next = new Map(rows.map(row => [row.dataset.eventId!, row.offsetTop]))
     if (reordered && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const row of rows) {
+      const viewport = element.getBoundingClientRect()
+      // Only visible cards need a transition. Read their bounds before starting any animations.
+      const visibleRows = rows.filter(row => { const rect = row.getBoundingClientRect(); return rect.bottom > viewport.top && rect.top < viewport.bottom })
+      for (const row of visibleRows) {
         const before = tops.current.get(row.dataset.eventId!), after = next.get(row.dataset.eventId!)!
         if (before !== undefined && before !== after) row.animate([{ transform: `translateY(${before - after}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
       }
     }
     tops.current = next
-  }, [list, order, ids])
+  }, [list, order, ids, visible])
 }
 
 /**
@@ -35,15 +38,16 @@ function useHistoryReorder(list: { current: HTMLOListElement | null }, order: Hi
  * an amount) whose two-tone background drains as the display time runs out. Clicking a chip opens that SC; when
  * its time is over (or it is deleted) it shrinks out of the strip into a collapsible history kept for this run.
  */
-export function SuperChatBoard({ superChats, historySort, onHistorySort }: { superChats: PinnedSuperChat[]; historySort: HistorySort; onHistorySort: (order: HistorySort) => void }) {
+export const SuperChatBoard = memo(function SuperChatBoard({ superChats, historySort, onHistorySort }: { superChats: PinnedSuperChat[]; historySort: HistorySort; onHistorySort: (order: HistorySort) => void }) {
   const [now, setNow] = useState(Date.now)
   const [openId, setOpenId] = useState<string>()
   const [historyOpen, setHistoryOpen] = useState(false)
-  const { active, history } = useMemo(() => splitSuperChats(superChats, now), [superChats, now])
-  const sortedHistory = useMemo(() => sortSuperChatHistory(history, historySort), [history, historySort])
+  const { active, history } = useMemo(() => splitSuperChats(superChats, now, { sortHistory: false }), [superChats, now])
+  const sortedHistory = useMemo(() => historyOpen ? sortSuperChatHistory(history, historySort) : [], [history, historySort, historyOpen])
   const historyList = useRef<HTMLOListElement>(null)
-  useHistoryReorder(historyList, historySort, sortedHistory.map(({ event }) => event.id).join(','))
+  useHistoryReorder(historyList, historySort, sortedHistory.map(({ event }) => event.id).join(','), historyOpen)
   const hasActive = active.length > 0
+  const activeIds = useMemo(() => new Set(active.map(({ event }) => event.id)), [active])
   const open = active.find((item) => item.event.id === openId)
   // Chips that just left the active set stay briefly with an exit animation; the others then slide over (FLIP).
   // The removal timer is not cancelled by later changes, so a busy strip cannot keep a chip around.
@@ -57,8 +61,8 @@ export function SuperChatBoard({ superChats, historySort, onHistorySort }: { sup
     setExiting((list) => [...list, ...gone])
     setTimeout(() => setExiting((list) => list.filter((item) => !gone.includes(item))), CHIP_EXIT_MS)
   }, [active])
-  const shown = useMemo(() => [...active, ...exiting.filter((item) => !active.some((a) => a.event.id === item.event.id))].sort(compareSuperChats),
-    [active, exiting])
+  const shown = useMemo(() => [...active, ...exiting.filter((item) => !activeIds.has(item.event.id))].sort(compareSuperChats),
+    [active, activeIds, exiting])
   const chipShownAt = useRef(new Map<string, number>())
   useEffect(() => {
     const ids = new Set(shown.map(({ event }) => event.id))
@@ -90,7 +94,7 @@ export function SuperChatBoard({ superChats, historySort, onHistorySort }: { sup
         <span className="sc-board-label"><Zap size={13} aria-hidden />SC</span>
         <div className="sc-chips" role="list" ref={chipsRef}>
           {shown.length ? shown.map(({ event }) => {
-            const leaving = !active.some((item) => item.event.id === event.id)
+            const leaving = !activeIds.has(event.id)
             const colors = superChatColors(event)
             const startsAt = superChatStartsAt(event)
             const total = Math.max(1, superChatEndsAt(event) - startsAt)
@@ -146,4 +150,4 @@ export function SuperChatBoard({ superChats, historySort, onHistorySort }: { sup
       )}
     </section>
   )
-}
+})

@@ -75,6 +75,29 @@ describe('StreamProxy', () => {
     expect(p.lookups()).toBe(1)
   })
 
+  test('room refresh clears every quality for that room, preserving other rooms and blocking stale lookups', async () => {
+    let version = 'old', finish!: () => void, gated = false
+    const calls: string[] = [], upstream: string[] = []
+    const service = new StreamProxy({ userAgent: 'test', playInfo: async (roomId, qn) => {
+      const current = version; calls.push(`${roomId}:${qn}:${current}`)
+      if (gated && roomId === 5) await new Promise<void>(resolve => { finish = resolve })
+      return { roomId, qn, liveStatus: 1, qualities: [], urls: [`https://test.invalid/${current}`] }
+    }, fetch: async url => { upstream.push(url); return new Response(flv) } })
+    await service.info(5, 10000); await service.info(5, 400); await service.info(6, 400)
+    service.stop(5); version = 'fresh'
+    await service.info(5, 10000); await service.info(5, 400); await service.info(6, 400)
+    expect(calls).toEqual(['5:10000:old', '5:400:old', '6:400:old', '5:10000:fresh', '5:400:fresh'])
+    service.stop(5); gated = true; version = 'stale'
+    const old = service.handle(new Request(streamUrl(5, 400, 1)))
+    await Bun.sleep(0); service.stop(5); finish()
+    expect((await old).status).toBe(409)
+    expect(upstream).toEqual([])
+    gated = false; version = 'latest'
+    await (await service.handle(new Request(streamUrl(5, 400, 2)))).text()
+    expect(upstream).toEqual(['https://test.invalid/latest'])
+    service.dispose()
+  })
+
   test('the connect timeout never cuts a stream that already started (regression: drops every 10 s)', async () => {
     let signal: AbortSignal | undefined
     const service = new StreamProxy({ userAgent: 'UA', connectTimeoutMs: 20,

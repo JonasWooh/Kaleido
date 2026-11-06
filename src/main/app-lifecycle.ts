@@ -1,0 +1,118 @@
+import { app, dialog, type Notification } from 'electron'
+import { setReloadGuard, type UiWindow } from './layered-window'
+import { describeActiveWork } from './exit-guard'
+import type { AutoSendService } from './auto-send'
+import type { ScReservationService } from './sc-reservations'
+import type { RevenueService } from './bili/revenue'
+import type { PlayerViewService } from './player-view'
+import type { StreamProxy } from './stream-proxy'
+import type { OverlayService } from './overlay'
+import type { PopoutService } from './popout'
+import type { LotteryService } from './lottery'
+import type { LiveMonitor } from './live-monitor'
+import type { RiskPlannerService } from './risk-planner'
+import type { RoomManager } from './rooms'
+import type { BufferedArchive } from './buffered-archive'
+import type { ArchiveClient } from './archive-client'
+import type { LedgerService } from './ledger'
+
+const QUIT_SAVE_TIMEOUT_MS = 15_000
+
+interface Services {
+  mainWindow: UiWindow
+  onClosed: () => void
+  manualSendRooms: Map<number, object>
+  autoSend: AutoSendService
+  reservations: ScReservationService
+  revenue: RevenueService
+  playerView: PlayerViewService
+  streams: StreamProxy
+  overlay: OverlayService
+  popout: PopoutService
+  lottery: LotteryService
+  liveMonitor: LiveMonitor
+  riskPlanner: RiskPlannerService
+  notifications: Set<Notification>
+  rooms: RoomManager
+  archive: BufferedArchive
+  archiveClient: ArchiveClient
+  ledger: LedgerService
+}
+
+/** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
+export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, autoSend, reservations, revenue, playerView,
+  streams, overlay, popout, lottery, liveMonitor, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): void {
+  /**
+   * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
+   * `exitConfirmed` keeps the close and quit paths from asking twice.
+   */
+  let exitConfirmed = false
+  let asking: Promise<boolean> | undefined
+  const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
+    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() })
+    if (!lines.length) return Promise.resolve(true)
+    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'LapChat Nexus', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
+      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
+    return asking
+  }
+  setReloadGuard(mainWindow, () => confirmLeaving('刷新窗口', '仍然刷新'))
+  mainWindow.on('close', (event) => {
+    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) return
+    event.preventDefault()
+    void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
+      if (!leave || mainWindow.isDestroyed()) return
+      exitConfirmed = true
+      mainWindow.close()
+    })
+  })
+  // Reloads/crashes never leave a sender running without its visible controls.
+  // Reservations too: their countdown (the last chance to cancel) must always be on screen.
+  mainWindow.webContents.on('did-navigate', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
+  mainWindow.webContents.on('render-process-gone', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消') })
+  mainWindow.on('closed', () => {
+    onClosed()
+    // Closing the window ends 独轮车 right away, without waiting for the app to finish quitting.
+    autoSend.reset()
+    // The overlay and picture window would otherwise keep the app alive with no main window.
+    overlay.dispose()
+    popout.dispose()
+  })
+
+  let quitting = false
+  let closing = false
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
+    revenue.reset()
+    autoSend.dispose()
+    riskPlanner.dispose()
+    reservations.dispose()
+    playerView.dispose()
+    streams.dispose()
+    overlay.dispose()
+    popout.dispose()
+    lottery.dispose()
+    liveMonitor.dispose()
+    for (const notification of notifications) notification.close()
+    notifications.clear()
+    rooms.dispose()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`本地记录在 ${QUIT_SAVE_TIMEOUT_MS / 1000} 秒内未完成保存`)), QUIT_SAVE_TIMEOUT_MS)
+    })
+    void Promise.race([archive.close(), timeout]).catch((error) => {
+      console.error('[archive] final save failed', error)
+      dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
+    }).finally(async () => {
+      clearTimeout(timer)
+      // An unresponsive worker must never keep the app alive.
+      await archiveClient.terminate().catch(() => {})
+      // A payment still in flight stays `submitting` on disk and is shown as 待核实 next time.
+      ledger.close()
+      quitting = true
+      app.quit()
+    })
+  })
+}

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { writeFileSync, existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'bottom-right' }
+const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'top-left' }
 const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1000 - id, text: `消息${id}` })
 
 module.exports = async ({ dir, built }) => {
@@ -122,11 +122,12 @@ const { BufferedArchive } = require(join(built, 'main/buffered-archive.js'))
     const file = join(dir, 'settings.json')
     const settings = new SettingsStore(file)
     await settings.load()
-    assert.equal(settings.get().saveDanmaku, true)
-    await settings.update({ saveDanmaku: false })
+    assert.equal(settings.get().saveDanmaku, false)
+    await settings.update({ saveDanmaku: true })
     const reopened = new SettingsStore(file)
     await reopened.load()
-    assert.equal(reopened.get().saveDanmaku, false)
+    assert.equal(reopened.get().saveDanmaku, true, 'explicit saved choice overrides the new default')
+    await reopened.update({ saveDanmaku: false })
     assert.equal(reopened.get().saveIntervalSeconds, 30)
     assert.equal(reopened.get().liveMessageLimit, 5000)
     await reopened.update({ saveIntervalSeconds: 45 })

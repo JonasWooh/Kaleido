@@ -72,7 +72,6 @@ export const IPC = {
   ledgerClear: 'ledger:clear',
   ledgerExport: 'ledger:export',
   ledgerUpdate: 'ledger:update',
-  ledgerChanged: 'ledger:changed',
   ledgerError: 'ledger:error',
   playerUiReport: 'player:ui-report',
   playerUiState: 'player:ui-state',
