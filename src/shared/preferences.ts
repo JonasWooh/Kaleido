@@ -7,11 +7,12 @@ import { DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMod
 import { MAX_SAVE_INTERVAL_SECONDS, MIN_SAVE_INTERVAL_SECONDS } from './settings'
 import { normalizeLayouts, type SavedLayout } from './layouts'
 import { normalizeFavorites } from './favorites'
+import { validPalette, type Palette } from './palette'
 export { normalizeFavorites } from './favorites'
 
 export const PREFERENCE_GROUPS = [
   { id: 'general', label: '常规设置', detail: '本地记录、缓存条数与开播提醒' },
-  { id: 'display', label: '外观与弹幕显示', detail: '主题、字号、气泡、合并及礼物提示' },
+  { id: 'display', label: '外观与弹幕显示', detail: '主题、配色、字号、气泡、合并及礼物提示' },
   { id: 'filters', label: '屏蔽与高亮', detail: '关键词与用户规则' },
   { id: 'favorites', label: '收藏', detail: '收藏的直播间' },
   { id: 'layouts', label: '布局', detail: '已保存的布局方案，不切换当前房间' },
@@ -35,7 +36,8 @@ export interface PlayerPreferences {
 }
 export interface PreferenceData {
   general?: Pick<AppSettings, 'saveDanmaku' | 'saveIntervalSeconds' | 'liveMessageLimit' | 'liveReminders'>
-  display?: { theme: 'system' | 'light' | 'dark'; preferences: Partial<DisplayPreferences> }
+  /** `palette` is absent in files from before palettes existed; importing those keeps the current one. */
+  display?: { theme: 'system' | 'light' | 'dark'; palette?: Palette; preferences: Partial<DisplayPreferences> }
   filters?: Pick<DisplayPreferences, typeof FILTER_KEYS[number]>
   favorites?: FavoriteRoom[]
   layouts?: SavedLayout[]
@@ -109,7 +111,8 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
   if (own(input, 'display')) {
     const v = record(input.display)
     check(['system', 'light', 'dark'].includes(v.theme as string), '主题')
-    groups.display = { theme: v.theme as 'system' | 'light' | 'dark', preferences: displayFields(v.preferences, DISPLAY_KEYS) }
+    check(v.palette === undefined || validPalette(v.palette), '浅色配色')
+    groups.display = { theme: v.theme as 'system' | 'light' | 'dark', ...(v.palette === undefined ? {} : { palette: v.palette as Palette }), preferences: displayFields(v.preferences, DISPLAY_KEYS) }
   }
   if (own(input, 'filters')) {
     const v = displayFields(input.filters, FILTER_KEYS)

@@ -250,6 +250,15 @@
 - **后续可做**：搜索结果跳回弹幕栏；输入草稿跨重启保存；真实使用后调整动效时长。
 - **主要代码**：`exit-guard.ts`、`window-state.ts`、`AutoSendCenter.tsx`、`sendEcho.ts`、`RoomStrip.tsx`、`MessageMenu.tsx`、`PopMenu.tsx`、`TitleTooltip.tsx`、`OverlayControl.tsx`、`playerOpen.ts`。
 
+### SC 历史排序与浅色配色（2026-11-05）
+
+- **目的**：用户想按时间回看 SC；白天模式可以在嫩绿、最初的粉白和青春一点的紫色之间选，并且层次更丰富。
+- **关键取舍**：
+  - 排序只加在展开的历史里，上方条带仍按金额排，因为条带上的芯片一直在耗尽，换顺序会让它们乱跳。
+  - 配色只作用于浅色模式，深色模式不变。默认仍是嫩绿，已有用户升级后看不到变化。
+  - 分层方法参考 Radix Colors，色值按我们的主色调整。细节和对比度取舍见 [interaction.md](interaction.md#配色)。
+- **主要代码**：`shared/palette.ts`、`styles.css` 的 `[data-palette]`、`theme.ts`、`SuperChatBoard.tsx`、`superChats.ts`。
+
 ### 第二轮反馈（2026-11-05）
 
 - **目的**：用户试用后提出，注意力应该放在花钱的地方，而不是可选功能的状态上；多房间下弹出位置要跟着房间走；开合操作要能原路收回。

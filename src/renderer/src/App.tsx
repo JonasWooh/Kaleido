@@ -6,7 +6,7 @@ import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
 import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
 import { AssetsProvider } from './styleAssets'
-import { useTheme } from './theme'
+import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, useRooms } from './useRooms'
@@ -110,7 +110,7 @@ export default function App() {
   const roomsRef = useRef<HTMLElement>(null)
   const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
-  const { preference, cycle, choose } = useTheme()
+  const { theme: appliedTheme, preference, cycle, choose, palette, choosePalette } = useTheme()
   // A closing column folds away first; then it is removed and its connection closed.
   const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set())
   const leavingRef = useRef(leaving)
@@ -376,7 +376,7 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system') }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
         </Suspense>
         <Toaster livePosition={settings?.liveReminders?.position} />
         <TitleTooltip />

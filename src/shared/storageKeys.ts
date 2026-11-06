@@ -3,6 +3,7 @@ export const STORAGE_KEYS = {
   display: 'displayPreferences.v2',
   legacyDisplay: 'displayPreferences.v1',
   theme: 'themePreference',
+  palette: 'themePalette',
   favorites: 'favoriteRooms.v1',
   layouts: 'layouts.v1',
   playerLatency: 'player.latency.v1',

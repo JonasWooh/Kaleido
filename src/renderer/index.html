@@ -14,7 +14,9 @@
       body { margin: 0; }
       .startup-shell { --shell-bg: #0d0f14; --shell-surface: #151821; --shell-line: #232834; --shell-text: #a7adbb; --shell-brand: #ff6699;
         position: fixed; inset: 0; background: var(--shell-bg); color: var(--shell-text); font: 13px system-ui, sans-serif; }
-      [data-theme="light"] .startup-shell { --shell-bg: #f6faf1; --shell-surface: #fff; --shell-line: #e4eedb; --shell-text: #56604c; --shell-brand: #a3d977; }
+      [data-theme="light"] .startup-shell { --shell-bg: #f6faf0; --shell-surface: #fff; --shell-line: #e4eedb; --shell-text: #56604c; --shell-brand: #a3d977; }
+      [data-theme="light"][data-palette="pink"] .startup-shell { --shell-bg: #fcf5f8; --shell-line: #f6e2ea; --shell-text: #625a60; --shell-brand: #fb5a90; }
+      [data-theme="light"][data-palette="purple"] .startup-shell { --shell-bg: #f9f7ff; --shell-line: #e9e3fa; --shell-text: #5b5570; --shell-brand: #b49bff; }
       .startup-bar { height: 68px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 20px;
         border-bottom: 1px solid var(--shell-line); background: var(--shell-surface); }
       .startup-brand { font-size: 15px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }

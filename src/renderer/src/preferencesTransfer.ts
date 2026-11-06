@@ -2,6 +2,7 @@ import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SETTINGS } from '../../shared/settings'
 import { normalizeLiveReminders } from '../../shared/live'
 import { normalizeLayouts, type SavedLayout } from '../../shared/layouts'
+import { DEFAULT_PALETTE, validPalette } from '../../shared/palette'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { DEFAULT_PLAYER_PREFERENCES, DISPLAY_KEYS, FILTER_KEYS, MAX_PREFERENCE_ROOMS, PREFERENCE_GROUPS, mergePreferences, normalizeFavorites, preferenceFile, record, sanitizePreferences, settingsPatch,
   type ImportMode, type PreferenceData, type PreferenceFile, type PreferenceGroup } from '../../shared/preferences'
@@ -13,7 +14,7 @@ export const TRANSFER_JOURNAL = STORAGE_KEYS.transferJournal
 /** `mount.tsx` tells this apart from a failed restore: retrying cannot help a damaged record. */
 const JOURNAL_CORRUPT = 'PreferenceJournalCorrupt'
 const DISPLAY = STORAGE_KEYS.display
-const fixedKeys: string[] = [DISPLAY, STORAGE_KEYS.theme, STORAGE_KEYS.favorites, STORAGE_KEYS.layouts, STORAGE_KEYS.playerLatency, STORAGE_KEYS.playerVolume, STORAGE_KEYS.playerQuality, STORAGE_KEYS.playerHeight]
+const fixedKeys: string[] = [DISPLAY, STORAGE_KEYS.theme, STORAGE_KEYS.palette, STORAGE_KEYS.favorites, STORAGE_KEYS.layouts, STORAGE_KEYS.playerLatency, STORAGE_KEYS.playerVolume, STORAGE_KEYS.playerQuality, STORAGE_KEYS.playerHeight]
 const portableKey = (key: string): boolean => fixedKeys.includes(key) || /^player\.(volume|qn)\.v1\.[1-9]\d{0,15}$/.test(key)
 const keys = (store: LocalStore): string[] => Array.from({ length: store.length }, (_, i) => store.key(i)).filter((v): v is string => v !== null)
 const json = (store: LocalStore, key: string, fallback: unknown): any => { try { return JSON.parse(store.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
@@ -38,7 +39,7 @@ export interface CollectedPreferences {
  */
 export function collectPreferenceReport(store: LocalStore, settings: AppSettings): CollectedPreferences {
   const display = readDisplay(store)
-  const theme = store.getItem(STORAGE_KEYS.theme)
+  const theme = store.getItem(STORAGE_KEYS.theme), palette = store.getItem(STORAGE_KEYS.palette)
   const rooms = new Map<number, { roomId: number; volume?: number; quality?: number }>()
   for (const key of keys(store)) {
     const match = /^player\.(volume|qn)\.v1\.([1-9]\d*)$/.exec(key)
@@ -55,7 +56,7 @@ export function collectPreferenceReport(store: LocalStore, settings: AppSettings
   const height = number(store, STORAGE_KEYS.playerHeight, 200), latency = store.getItem(STORAGE_KEYS.playerLatency)
   const candidates: PreferenceData = {
     general: { saveDanmaku: settings.saveDanmaku, saveIntervalSeconds: settings.saveIntervalSeconds, liveMessageLimit: settings.liveMessageLimit ?? DEFAULT_SETTINGS.liveMessageLimit, liveReminders: normalizeLiveReminders(settings.liveReminders) },
-    display: { theme: theme === 'light' || theme === 'dark' ? theme : 'system', preferences: Object.fromEntries(DISPLAY_KEYS.map(key => [key, display[key]])) },
+    display: { theme: theme === 'light' || theme === 'dark' ? theme : 'system', palette: validPalette(palette) ? palette : DEFAULT_PALETTE, preferences: Object.fromEntries(DISPLAY_KEYS.map(key => [key, display[key]])) },
     filters: { blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers, highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers },
     favorites: normalizeFavorites(json(store, STORAGE_KEYS.favorites, [])),
     layouts: normalizeLayouts(json(store, STORAGE_KEYS.layouts, []), width => width >= 340 && width <= 1400).map(wholeWidths),
@@ -126,6 +127,7 @@ async function performImport(store: LocalStore, api: SettingsApi, incoming: Pref
   if (selected.includes('display') && file.groups.display) {
     Object.assign(display, file.groups.display.preferences)
     writes[STORAGE_KEYS.theme] = file.groups.display.theme
+    if (file.groups.display.palette) writes[STORAGE_KEYS.palette] = file.groups.display.palette
   }
   if (selected.includes('filters') && file.groups.filters) for (const key of FILTER_KEYS) Object.assign(display, { [key]: file.groups.filters[key] })
   if (selected.includes('favorites') && file.groups.favorites) writes[STORAGE_KEYS.favorites] = JSON.stringify(file.groups.favorites)

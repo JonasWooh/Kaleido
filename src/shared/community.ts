@@ -42,6 +42,8 @@ export interface DisplayPreferences {
   /** Tighter rows and a shorter column header, for more messages on screen. */
   chatCompact: boolean
   showMessageTime: boolean
+  /** How the expanded SC history is ordered: largest amount first, or latest first. */
+  scHistorySort: 'price' | 'time'
   /** Reopen pictures that were open when the app last closed. Off by default: each one pulls a stream at startup. */
   restorePlayers: boolean
 }

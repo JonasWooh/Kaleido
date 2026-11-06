@@ -203,6 +203,18 @@ test('recovery rejects journal keys outside the preference allowlist', async () 
   expect(s.store.getItem('SESSDATA')).toBe('private-session')
 })
 
+test('the light palette travels with the display group; older files without one keep the current palette', async () => {
+  const s = setup()
+  s.store.setItem('themePalette', 'purple')
+  const exported = collectPreferences(s.store, s.settings())
+  expect(exported.groups.display!.palette).toBe('purple')
+  expect(() => sanitizePreferences({ ...exported, groups: { display: { ...exported.groups.display, palette: 'neon' } } })).toThrow('浅色配色')
+  await applyPreferenceImport(s.store, s.api, preferenceFile({ display: { theme: 'light', preferences: {} } }), ['display'], 'replace', async () => {})
+  expect(s.store.getItem('themePalette')).toBe('purple')
+  await applyPreferenceImport(s.store, s.api, preferenceFile({ display: { theme: 'light', palette: 'pink', preferences: {} } }), ['display'], 'replace', async () => {})
+  expect(s.store.getItem('themePalette')).toBe('pink')
+})
+
 test('startup can tell a damaged recovery record, which retrying cannot fix, from a restore that failed for now', async () => {
   const s = setup()
   for (const raw of ['not json', '{"version":2,"before":{},"settings":{}}', '{"version":1,"before":{},"settings":{"saveIntervalSeconds":-1}}']) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { DEFAULT_PALETTE, validPalette, type Palette } from '../../shared/palette'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
@@ -16,12 +17,22 @@ function readPreference(): ThemePreference {
   }
 }
 
+export function readPalette(): Palette {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.palette)
+    return validPalette(saved) ? saved : DEFAULT_PALETTE
+  } catch {
+    return DEFAULT_PALETTE
+  }
+}
+
 const systemTheme = (): Theme => (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
 
 /** Resolves the user's preference (default: follow the OS) and mirrors it onto `<html data-theme>`. */
 export function useTheme() {
   const [preference, setPreference] = useState<ThemePreference>(readPreference)
   const [system, setSystem] = useState<Theme>(systemTheme)
+  const [palette, setPalette] = useState<Palette>(readPalette)
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: light)')
@@ -35,6 +46,8 @@ export function useTheme() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const previous = root.dataset.theme
+    // Palettes only color the light theme, so changing one in dark mode has nothing to fade.
+    const changed = previous !== theme || (theme === 'light' && (root.dataset.palette ?? DEFAULT_PALETTE) !== palette)
     let active = true
     let transition: ViewTransition | undefined
     let release = 0
@@ -43,12 +56,13 @@ export function useTheme() {
       // Only the root snapshots fade. The underlying message tree changes palette once.
       root.classList.add('theme-changing')
       root.dataset.theme = theme
+      root.dataset.palette = palette
       void getComputedStyle(document.body).color
     }
     const restore = (): void => {
       if (active) release = requestAnimationFrame(() => root.classList.remove('theme-changing'))
     }
-    if (previous && previous !== theme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
+    if (previous && changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
       try {
         transition = document.startViewTransition(commit)
         // Chromium may skip a capture (for example while hidden). The DOM update still runs.
@@ -68,8 +82,16 @@ export function useTheme() {
       cancelAnimationFrame(release)
       root.classList.remove('theme-changing')
     }
-  }, [theme])
+  }, [theme, palette])
 
+  const choosePalette = useCallback((next: Palette) => {
+    setPalette(next)
+    try {
+      localStorage.setItem(STORAGE_KEYS.palette, next)
+    } catch {
+      // Palette persistence is a convenience only.
+    }
+  }, [])
   const choose = useCallback((next: ThemePreference) => {
     setPreference(next)
     try {
@@ -80,5 +102,5 @@ export function useTheme() {
   }, [])
   const cycle = useCallback(() => choose(ORDER[(ORDER.indexOf(readPreference()) + 1) % ORDER.length]), [choose])
 
-  return { theme, preference, cycle, choose }
+  return { theme, preference, cycle, choose, palette, choosePalette }
 }

@@ -34,6 +34,11 @@
   --text-3: #868d9d;
   --accent: #ff6699;
   --accent-soft: rgb(255 102 153 / 14%);
+  --accent-soft-strong: rgb(255 102 153 / 24%);
+  --accent-line: rgb(255 102 153 / 40%);
+  --accent-wash: transparent;
+  --brand-highlight: transparent;
+  --topbar-shadow: none;
   --accent-fg: #fff;
   --ok: #3ccf8e;
   --warn: #ffb547;
@@ -59,41 +64,119 @@
   interpolate-size: allow-keywords;
 }
 
-/* White and tender green. #a3d977 is too light for text on white, so it only fills; text and icons use the deeper --accent. */
+/*
+ * Light-mode schemes. Each is one hue split into layers, the way a tonal scale such as Radix Colors assigns its steps:
+ *   page (--bg) → raised band (--surface-2) → soft fill (--accent-soft) → pressed fill (--accent-soft-strong)
+ *   → outline (--accent-line) → solid fill (--brand) → readable text (--accent) → text on a fill (--accent-fg).
+ * Shadows and hover tints carry the hue too, and a second nearby hue gives the page glow and live stripe some depth.
+ * tests/palette.test.ts checks the text contrast of every scheme.
+ */
+/* Tender green, the default. #a3d977 is too light for text on white, so it only fills. */
 :root[data-theme='light'] {
   --brand: #a3d977;
   --brand-strong: #84c853;
   --brand-hover: #b5e38f;
-  --brand-shadow: rgb(132 200 83 / 34%);
-  --brand-shadow-strong: rgb(132 200 83 / 48%);
+  --brand-shadow: rgb(120 180 70 / 34%);
+  --brand-shadow-strong: rgb(120 180 70 / 48%);
   --brand-glow: rgb(163 217 119 / 28%);
   --brand-tint: #cdeeb0;
-  --live-gradient: linear-gradient(90deg, #a3d977, #84c853, #c4e88f);
-  --bg: #f6faf1;
-  --bg-glow-a: rgb(163 217 119 / 20%);
-  --bg-glow-b: rgb(205 238 176 / 18%);
+  --brand-highlight: rgb(255 255 255 / 38%);
+  --live-gradient: linear-gradient(90deg, #a3d977, #6fcf97, #d0e86a);
+  --bg: #f6faf0;
+  --bg-glow-a: rgb(190 232 120 / 28%);
+  --bg-glow-b: rgb(110 205 170 / 16%);
   --surface-1: #ffffff;
-  --surface-2: #f3f8ec;
+  --surface-2: #f2f7e6;
   --surface-3: #ffffff;
-  --surface-hover: rgb(63 122 26 / 6%);
-  --border: rgb(46 77 20 / 10%);
-  --border-strong: rgb(46 77 20 / 17%);
+  --surface-hover: rgb(92 124 47 / 7%);
+  --border: rgb(56 84 20 / 11%);
+  --border-strong: rgb(56 84 20 / 19%);
   --text: #1b2214;
   --text-2: #56604c;
-  --text-3: #6b7768;
+  --text-3: #647060;
   --accent: #3f7a1a;
-  --accent-soft: rgb(163 217 119 / 28%);
+  --accent-soft: rgb(163 217 119 / 26%);
+  --accent-soft-strong: rgb(163 217 119 / 44%);
+  --accent-line: rgb(99 150 50 / 38%);
+  --accent-wash: rgb(190 232 140 / 16%);
   --accent-fg: #24400f;
   --ok: #18a058;
   --warn: #d48806;
   --danger: #e5484d;
   --warn-soft: rgb(255 170 0 / 11%);
   --danger-soft: rgb(229 72 77 / 9%);
-  --shadow-sm: 0 1px 2px rgb(24 25 28 / 6%);
-  --shadow-md: 0 6px 20px rgb(24 25 28 / 7%), 0 1px 2px rgb(24 25 28 / 5%);
-  --shadow-lg: 0 24px 60px rgb(24 25 28 / 18%), 0 0 0 1px rgb(24 25 28 / 5%);
-  --topbar-bg: rgb(255 255 255 / 78%);
+  --shadow-sm: 0 1px 2px rgb(50 70 20 / 8%);
+  --shadow-md: 0 8px 24px rgb(70 100 30 / 9%), 0 1px 2px rgb(50 70 20 / 6%);
+  --shadow-lg: 0 24px 60px rgb(50 70 20 / 20%), 0 0 0 1px rgb(50 70 20 / 6%);
+  --topbar-bg: rgb(252 254 247 / 80%);
+  --topbar-shadow: 0 1px 8px rgb(70 100 30 / 6%);
   color-scheme: light;
+}
+/* The original pink and white, with Bilibili's blue as the second hue. A touch deeper than #ff6699 so its white text reaches 3:1. */
+:root[data-theme='light'][data-palette='pink'] {
+  --brand: #fb5a90;
+  --brand-strong: #e93f7b;
+  --brand-hover: #ff85ad;
+  --brand-shadow: rgb(240 69 127 / 28%);
+  --brand-shadow-strong: rgb(240 69 127 / 40%);
+  --brand-glow: rgb(255 102 153 / 18%);
+  --brand-tint: #ffc4d8;
+  --brand-highlight: rgb(255 255 255 / 26%);
+  --live-gradient: linear-gradient(90deg, #ff6699, #b26bff, #00aeec);
+  --bg: #fcf5f8;
+  --bg-glow-a: rgb(255 102 153 / 13%);
+  --bg-glow-b: rgb(0 174 236 / 9%);
+  --surface-2: #fdf1f6;
+  --surface-hover: rgb(200 33 95 / 5.5%);
+  --border: rgb(110 30 65 / 10%);
+  --border-strong: rgb(110 30 65 / 17%);
+  --text: #1f1a1d;
+  --text-2: #625a60;
+  --text-3: #716a70;
+  --accent: #c8215f;
+  --accent-soft: rgb(255 102 153 / 14%);
+  --accent-soft-strong: rgb(255 102 153 / 25%);
+  --accent-line: rgb(200 33 95 / 32%);
+  --accent-wash: rgb(255 102 153 / 7%);
+  --accent-fg: #fff;
+  --shadow-sm: 0 1px 2px rgb(90 25 50 / 7%);
+  --shadow-md: 0 8px 24px rgb(120 30 70 / 8%), 0 1px 2px rgb(90 25 50 / 5%);
+  --shadow-lg: 0 24px 60px rgb(90 25 50 / 18%), 0 0 0 1px rgb(90 25 50 / 5%);
+  --topbar-bg: rgb(255 253 254 / 80%);
+  --topbar-shadow: 0 1px 8px rgb(120 30 70 / 5%);
+}
+/* A light, youthful lilac rather than a deep violet. Like the green, the fill is pale enough to carry dark text. */
+:root[data-theme='light'][data-palette='purple'] {
+  --brand: #b49bff;
+  --brand-strong: #9a7bf5;
+  --brand-hover: #c6b4ff;
+  --brand-shadow: rgb(122 90 235 / 28%);
+  --brand-shadow-strong: rgb(122 90 235 / 40%);
+  --brand-glow: rgb(180 155 255 / 26%);
+  --brand-tint: #e0d6ff;
+  --brand-highlight: rgb(255 255 255 / 34%);
+  --live-gradient: linear-gradient(90deg, #b49bff, #e7a2ee, #86c8ff);
+  --bg: #f9f7ff;
+  --bg-glow-a: rgb(180 155 255 / 22%);
+  --bg-glow-b: rgb(134 200 255 / 14%);
+  --surface-2: #f5f1ff;
+  --surface-hover: rgb(90 60 190 / 6%);
+  --border: rgb(60 40 130 / 10%);
+  --border-strong: rgb(60 40 130 / 17%);
+  --text: #1f1b2e;
+  --text-2: #5b5570;
+  --text-3: #716a87;
+  --accent: #6a3fd4;
+  --accent-soft: rgb(180 155 255 / 22%);
+  --accent-soft-strong: rgb(180 155 255 / 38%);
+  --accent-line: rgb(106 63 212 / 30%);
+  --accent-wash: rgb(180 155 255 / 10%);
+  --accent-fg: #25114f;
+  --shadow-sm: 0 1px 2px rgb(50 30 110 / 7%);
+  --shadow-md: 0 8px 24px rgb(70 45 160 / 9%), 0 1px 2px rgb(50 30 110 / 5%);
+  --shadow-lg: 0 24px 60px rgb(50 30 110 / 20%), 0 0 0 1px rgb(50 30 110 / 5%);
+  --topbar-bg: rgb(253 252 255 / 80%);
+  --topbar-shadow: 0 1px 8px rgb(70 45 160 / 6%);
 }
 
 /* ============================================================
@@ -115,7 +198,7 @@ body {
 
 button, input, select, textarea { font: inherit; color: inherit; }
 
-::selection { background: var(--accent-soft); }
+::selection { background: var(--accent-soft-strong); }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -148,9 +231,9 @@ button.primary {
   background: linear-gradient(135deg, var(--brand) 0%, var(--brand-strong) 100%);
   color: var(--accent-fg);
   font-weight: 600;
-  box-shadow: 0 4px 14px var(--brand-shadow);
+  box-shadow: 0 4px 14px var(--brand-shadow), inset 0 1px 0 var(--brand-highlight);
 }
-button.primary:hover:not(:disabled) { background: linear-gradient(135deg, var(--brand-hover), var(--brand)); border-color: transparent; box-shadow: 0 6px 18px var(--brand-shadow-strong); }
+button.primary:hover:not(:disabled) { background: linear-gradient(135deg, var(--brand-hover), var(--brand)); border-color: transparent; box-shadow: 0 6px 18px var(--brand-shadow-strong), inset 0 1px 0 var(--brand-highlight); }
 button.primary:disabled { box-shadow: none; }
 
 .icon-btn {
@@ -193,7 +276,8 @@ input, select, textarea { accent-color: var(--accent); }
 }
 button.chip { cursor: pointer; }
 button.chip:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
-.chip-toggle[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
+.chip-toggle[aria-pressed='true'] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+button.chip-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var(--accent-line); background: var(--accent-soft-strong); }
 
 .spin { animation: spin 0.9s linear infinite; }
 
@@ -220,6 +304,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
   padding: 0 18px;
   background: var(--topbar-bg);
   border-bottom: 1px solid var(--border);
+  box-shadow: var(--topbar-shadow);
   backdrop-filter: blur(16px) saturate(140%);
 }
 /* A menu opened from the topbar (预约, 布局) belongs above the floating panels (z-index 10) while it is open. */
@@ -353,7 +438,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 }
 .room-column.is-live::before { background: var(--live-gradient); }
 
-.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--accent-wash), transparent 85%); }
 
 /* Columns share the row; below the minimum the row scrolls horizontally instead of squeezing them. */
 .room-slot { position: relative; display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; }
@@ -567,7 +652,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 .room-fold-toggle { flex: 1 1 0; display: flex; justify-content: flex-start; align-items: center; gap: 5px; min-width: 0; min-height: 26px; padding: 2px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
 .room-fold-toggle:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-2); border-color: transparent; }
 .room-fold-toggle:active:not(:disabled) { transform: none; }
-.room-fold-toggle[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
+.room-fold-toggle[aria-expanded='true'], .room-fold-toggle[aria-expanded='true']:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .room-fold-toggle[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 .room-fold-toggle > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
 .room-fold-toggle .chevron { flex: none; margin-left: auto; transition: transform var(--dur-fast) var(--ease-out); }
@@ -876,11 +961,22 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 @keyframes sc-chip-out { to { opacity: 0; transform: scale(0.6); } }
 .sc-history-toggle .sc-count { animation: count-bump 280ms var(--ease-spring); }
 /* Opening an SC or the history grows to its height (interpolate-size lets height transition from 0 to auto). */
-.sc-detail, .sc-history-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 8px 6px; overflow-y: auto; list-style: none; transition: height 200ms var(--ease-out), opacity 200ms var(--ease-out); }
-@starting-style { .sc-detail, .sc-history-list { height: 0; opacity: 0; } }
+.sc-detail, .sc-history-panel { flex: 0 1 auto; min-height: 0; transition: height 200ms var(--ease-out), opacity 200ms var(--ease-out); }
+@starting-style { .sc-detail, .sc-history-panel { height: 0; opacity: 0; } }
+.sc-detail, .sc-history-list { margin: 0; padding: 0 8px 6px; overflow-y: auto; list-style: none; }
 .sc-detail { max-height: 30vh; }
-.sc-history-list { max-height: 30vh; border-top: 1px dashed var(--border); }
+.sc-history-panel { display: flex; flex-direction: column; max-height: 34vh; overflow: hidden; border-top: 1px dashed var(--border); }
+.sc-history-list { flex: 1 1 auto; min-height: 0; }
 .sc-detail .ev-sc, .sc-history-list .ev-sc { margin: 6px 2px; }
+.sc-sort-row { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 10px 0; color: var(--text-3); font-size: 11px; }
+/* One sliding thumb, so switching the order moves together with the cards. */
+.sc-sort { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 999px; background: var(--surface-hover); }
+.sc-sort i { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 220ms var(--ease-spring); }
+.sc-sort[data-order='time'] i { transform: translateX(100%); }
+.sc-sort button { position: relative; min-width: 38px; min-height: 20px; padding: 0 8px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; transition: color var(--dur-fast); }
+.sc-sort button:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--text); }
+.sc-sort button:active:not(:disabled) { transform: none; }
+.sc-sort button[aria-pressed='true'], .sc-sort button[aria-pressed='true']:hover:not(:disabled) { color: var(--accent); font-weight: 600; }
 .sc-head .ev-avatar { box-shadow: 0 0 0 2px #fff; }
 .sc-body { padding: 10px 12px 12px; background: var(--sc-body); color: var(--sc-text); white-space: pre-wrap; line-height: 1.6; }
 
@@ -1455,6 +1551,7 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
    Community tools: quiet cards, one moving panel and bounded hints
    ============================================================ */
 .follow-trigger { gap: 7px; height: 38px; padding: 0 15px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 25%, var(--border)); background: var(--accent-soft); white-space: nowrap; }
+.follow-trigger:hover:not(:disabled) { border-color: var(--accent-line); background: var(--accent-soft-strong); color: var(--accent); }
 .room-meta .display-filter-trigger { margin-left: 0; }
 .uname.user-link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; font: inherit; font-weight: 600; line-height: inherit; cursor: pointer; vertical-align: baseline; }
 .uname.user-link:hover:not(:disabled) { color: var(--accent); background: transparent; text-decoration: underline; text-underline-offset: 3px; }
@@ -1759,6 +1856,19 @@ button.rank-name:hover { color: var(--accent); }
 .theme-choice:hover svg { transform: translateY(-1px); }
 .theme-choice[data-checked] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .theme-choice[data-checked] svg { transform: scale(1.18) rotate(-8deg); }
+.palette-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.palette-choice { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast), transform 220ms var(--ease-spring), box-shadow var(--dur); }
+.palette-choice:hover { border-color: var(--text-3); transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.palette-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.palette-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.palette-choice small { color: var(--text-3); font-size: 11px; font-weight: 400; }
+.palette-choice > span:last-of-type { display: flex; flex-direction: column; }
+.palette-choice[data-checked] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+/* The scheme's own layers, palest to deepest. */
+.palette-swatches { display: flex; height: 30px; overflow: hidden; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 7%); }
+.palette-swatches i { flex: 1; transition: flex-grow 240ms var(--ease-spring); }
+.palette-choice:hover .palette-swatches i:nth-child(3), .palette-choice[data-checked] .palette-swatches i:nth-child(3) { flex-grow: 2; }
+.palette-check { position: absolute; top: 15px; right: 15px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-1); color: var(--accent); box-shadow: var(--shadow-sm); animation: pop 220ms var(--ease-spring); }
 /* Every on/off setting is a switch, so its state is readable at a glance and its change can be seen. */
 .entry-setting input[type='checkbox'], .settings-toggle input[type='checkbox'] { flex: none; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 999px; background: var(--border-strong); appearance: none; cursor: pointer; transition: background-color 180ms var(--ease-out); }
 .entry-setting input[type='checkbox']::after, .settings-toggle input[type='checkbox']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 28%); transition: transform 220ms var(--ease-spring); }

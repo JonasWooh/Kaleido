@@ -7,12 +7,13 @@ import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { SettingsTransfer } from './SettingsTransfer'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
 import { liveMemorySample } from './useRooms'
-import type { ThemePreference } from './theme'
+import type { Theme, ThemePreference } from './theme'
+import { PALETTES, type Palette as PaletteId } from '@shared/palette'
 
 export type SettingsSection = 'appearance' | 'chat' | 'filters' | 'player' | 'reminders' | 'storage' | 'transfer' | 'shortcuts' | 'about'
 type SectionId = SettingsSection
@@ -41,8 +42,11 @@ const parseUsers = (value: string) => value.split('\n').map(s => s.trim()).filte
 const parseWords = (value: string): string[] => value.split('\n').map(s => s.trim()).filter(Boolean)
 const knownUsers = (list: ReturnType<typeof parseUsers>) => list.filter((u): u is { uid: number; name: string } => !!u)
 
-export function SettingsDialog({ settings, preferences, theme, section: requested, onTheme, onSave, onImported, onClose }: {
+export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onClose }: {
   settings: AppSettings; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
+  /** What the window is showing right now: `theme` may be "follow the system". */
+  appliedTheme: Theme
+  palette: PaletteId; onPalette: (value: PaletteId) => void
   /** Opened from a specific place, such as a column's display button. */
   section?: SettingsSection
   onSave: (patch: Partial<AppSettings>, display: DisplayPreferences) => Promise<void>; onClose: () => void
@@ -141,6 +145,18 @@ export function SettingsDialog({ settings, preferences, theme, section: requeste
                 </label>)}
               </div>
               <p className="hint">主题选择后立即生效。</p>
+            </section>
+            <section className="settings-group">
+              <h4>浅色配色</h4>
+              <div className="palette-choices" role="radiogroup" aria-label="浅色配色">
+                {PALETTES.map(item => <label key={item.id} className="palette-choice" data-palette-choice={item.id} data-checked={palette === item.id || undefined}>
+                  <input type="radio" name="settings-palette" aria-label={item.label} checked={palette === item.id} onChange={() => onPalette(item.id)}/>
+                  <span className="palette-swatches" aria-hidden>{item.swatches.map(color => <i key={color} style={{ background: color }}/>)}</span>
+                  {palette === item.id && <span className="palette-check" aria-hidden><Check size={13}/></span>}
+                  <span>{item.label}<small>{item.detail}</small></span>
+                </label>)}
+              </div>
+              <p className="hint">{appliedTheme === 'light' ? '配色选择后立即生效。' : '现在是深色模式，配色会在切换到浅色时生效。'}</p>
             </section>
             <section className="settings-group self-bubble-setting">
               <h4>我的气泡</h4>

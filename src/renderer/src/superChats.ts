@@ -57,6 +57,11 @@ export function compareSuperChats(a: PinnedSuperChat, b: PinnedSuperChat): numbe
   return b.event.price - a.event.price || b.event.ts - a.event.ts
 }
 
+/** The expanded history's order: by amount like the strip, or latest sent first. */
+export function sortSuperChatHistory(history: readonly PinnedSuperChat[], order: 'price' | 'time'): PinnedSuperChat[] {
+  return [...history].sort(order === 'time' ? (a, b) => b.event.ts - a.event.ts || b.event.price - a.event.price : compareSuperChats)
+}
+
 /** Adds new SCs (deduplicated by id) and applies deletions from a batch of room events. */
 export function mergeSuperChats(list: PinnedSuperChat[], events: readonly ChatEvent[]): PinnedSuperChat[] {
   let next = list

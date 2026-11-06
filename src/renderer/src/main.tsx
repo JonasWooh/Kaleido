@@ -10,6 +10,8 @@ if (main) {
     const saved = localStorage.getItem('themePreference')
     document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved
       : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+    const palette = localStorage.getItem('themePalette')
+    if (palette === 'pink' || palette === 'purple') document.documentElement.dataset.palette = palette
   } catch { /* Storage may be unavailable; the shell keeps its default palette. */ }
   performance.mark('startup-shell')
   window.api.startup('shell')

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSettings } from '@shared/types'
 import { PREFERENCE_GROUPS, mergePreferences, selectGroups, type ImportMode, type PreferenceFile, type PreferenceGroup } from '@shared/preferences'
+import { PALETTES } from '@shared/palette'
 import { applyPreferenceImport, collectPreferenceReport, mergeBlockedBy } from './preferencesTransfer'
 import { errorMessage, toast } from './toasts'
 
 function summary(file: PreferenceFile, group: PreferenceGroup): string {
   const data = file.groups
   if (group === 'general' && data.general) return `记录${data.general.saveDanmaku ? '开启' : '关闭'} · 缓存 ${data.general.liveMessageLimit.toLocaleString()} 条 · 提醒${data.general.liveReminders.enabled ? '开启' : '关闭'}`
-  if (group === 'display' && data.display) return `${({ system: '跟随系统', light: '浅色', dark: '深色' })[data.display.theme]} · 字号 ${data.display.preferences.chatFontSize ?? '保留当前'}`
+  if (group === 'display' && data.display) return `${({ system: '跟随系统', light: '浅色', dark: '深色' })[data.display.theme]} · 配色 ${PALETTES.find(item => item.id === data.display!.palette)?.label ?? '保留当前'} · 字号 ${data.display.preferences.chatFontSize ?? '保留当前'}`
   if (group === 'filters' && data.filters) return `${data.filters.blockedKeywords.length + data.filters.highlightKeywords.length} 个关键词 · ${data.filters.blockedUsers.length + data.filters.highlightUsers.length} 个用户规则`
   if (group === 'favorites') return `${data.favorites?.length ?? 0} 个直播间`
   if (group === 'layouts') return `${data.layouts?.length ?? 0} 个方案`

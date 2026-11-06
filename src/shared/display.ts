@@ -3,7 +3,7 @@ import type { ChatEvent } from '@shared/types'
 
 export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
   giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
-  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, restorePlayers: false }
+  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, scHistorySort: 'price', restorePlayers: false }
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -27,6 +27,7 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     chatFontSize: integer(value.chatFontSize, CHAT_FONT_SIZE.min, CHAT_FONT_SIZE.max, CHAT_FONT_SIZE.fallback),
     chatCompact: value.chatCompact === true,
     showMessageTime: value.showMessageTime !== false,
+    scHistorySort: value.scHistorySort === 'time' ? 'time' : 'price',
     restorePlayers: value.restorePlayers === true,
     entryHints: typeof value.entryHints === 'boolean' ? value.entryHints : false,
     mergeRepeated: value.mergeRepeated === true,

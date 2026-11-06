@@ -547,7 +547,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       </header>
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
-      <SuperChatBoard superChats={visibleSuperChats} />
+      <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={order => onDisplayChange(current => ({ ...current, scHistorySort: order }))} />
       <div className="room-folds">
         <div className="room-fold-bar">
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'history'} onClick={() => setFold(current => current === 'history' ? null : 'history')}>

@@ -1,22 +1,48 @@
 import { ChevronDown, History, Zap } from '@icons'
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatCny, SuperChatCard } from './ChatItem'
-import { compareSuperChats, type PinnedSuperChat, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
+import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
 
 /** Matches the sc-chip-out animation in styles.css. */
 const CHIP_EXIT_MS = 220
+const HISTORY_SORTS = [{ value: 'price', label: '金额', title: '金额大的在前' }, { value: 'time', label: '时间', title: '最新发送的在前' }] as const
+type HistorySort = typeof HISTORY_SORTS[number]['value']
+
+/** Cards slide from their old place when the order changes, so switching reads as a re-sort rather than a new list. */
+function useHistoryReorder(list: { current: HTMLOListElement | null }, order: HistorySort, ids: string): void {
+  const tops = useRef(new Map<string, number>()), lastOrder = useRef(order)
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element) { tops.current.clear(); lastOrder.current = order; return }
+    const reordered = lastOrder.current !== order
+    lastOrder.current = order
+    if (reordered) element.scrollTop = 0
+    const rows = [...element.querySelectorAll<HTMLElement>(':scope > [data-event-id]')]
+    const next = new Map(rows.map(row => [row.dataset.eventId!, row.offsetTop]))
+    if (reordered && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const row of rows) {
+        const before = tops.current.get(row.dataset.eventId!), after = next.get(row.dataset.eventId!)!
+        if (before !== undefined && before !== after) row.animate([{ transform: `translateY(${before - after}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+      }
+    }
+    tops.current = next
+  }, [list, order, ids])
+}
 
 /**
  * SCs pinned above the chat like on the web: a strip of amount chips (larger amounts first, newer first within
  * an amount) whose two-tone background drains as the display time runs out. Clicking a chip opens that SC; when
  * its time is over (or it is deleted) it shrinks out of the strip into a collapsible history kept for this run.
  */
-export function SuperChatBoard({ superChats }: { superChats: PinnedSuperChat[] }) {
+export function SuperChatBoard({ superChats, historySort, onHistorySort }: { superChats: PinnedSuperChat[]; historySort: HistorySort; onHistorySort: (order: HistorySort) => void }) {
   const [now, setNow] = useState(Date.now)
   const [openId, setOpenId] = useState<string>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const { active, history } = useMemo(() => splitSuperChats(superChats, now), [superChats, now])
+  const sortedHistory = useMemo(() => sortSuperChatHistory(history, historySort), [history, historySort])
+  const historyList = useRef<HTMLOListElement>(null)
+  useHistoryReorder(historyList, historySort, sortedHistory.map(({ event }) => event.id).join(','))
   const hasActive = active.length > 0
   const open = active.find((item) => item.event.id === openId)
   // Chips that just left the active set stay briefly with an exit animation; the others then slide over (FLIP).
@@ -105,9 +131,18 @@ export function SuperChatBoard({ superChats }: { superChats: PinnedSuperChat[] }
       )}
 
       {historyOpen && history.length > 0 && (
-        <ol className="sc-history-list">
-          {history.map(({ event, deleted }) => <SuperChatCard key={event.id} event={event} mode="history" now={now} deleted={deleted} />)}
-        </ol>
+        <div className="sc-history-panel">
+          {history.length > 1 && <div className="sc-sort-row">
+            <span>排序</span>
+            <div className="sc-sort" role="group" aria-label="历史 SC 排序" data-order={historySort}>
+              <i aria-hidden/>
+              {HISTORY_SORTS.map(item => <button type="button" key={item.value} aria-pressed={historySort === item.value} title={item.title} onClick={() => onHistorySort(item.value)}>{item.label}</button>)}
+            </div>
+          </div>}
+          <ol className="sc-history-list" ref={historyList}>
+            {sortedHistory.map(({ event, deleted }) => <SuperChatCard key={event.id} event={event} mode="history" now={now} deleted={deleted} />)}
+          </ol>
+        </div>
       )}
     </section>
   )

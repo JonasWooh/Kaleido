@@ -361,6 +361,14 @@ module.exports = async ({ dir, built, url }) => {
     await ui.click('[data-settings-tab=appearance]'); await ui.wait('document.querySelector(".theme-choices")')
     await ui.click('[aria-label="浅色"]'); await ui.wait('document.documentElement.dataset.theme==="light"')
     assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#a3d977')
+    // Palettes apply at once, are remembered, and leave the dark theme alone.
+    const brand = 'getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'
+    await ui.click('[aria-label="粉白"]'); await ui.wait(`document.documentElement.dataset.palette==="pink" && ${brand}==="#fb5a90"`)
+    await ui.click('[aria-label="丁香紫"]'); await ui.wait(`document.documentElement.dataset.palette==="purple" && ${brand}==="#b49bff"`)
+    assert.equal(await ui.evaluate('localStorage.getItem("themePalette")'), 'purple')
+    await ui.click('[aria-label="深色"]'); await ui.wait(`document.documentElement.dataset.theme==="dark" && ${brand}==="#ff6699"`)
+    await ui.click('[aria-label="浅色"]'); await ui.wait(`document.documentElement.dataset.theme==="light" && ${brand}==="#b49bff"`)
+    await ui.click('[aria-label="嫩绿"]'); await ui.wait(`document.documentElement.dataset.palette==="green" && ${brand}==="#a3d977"`)
     await ui.click('[aria-label="深色"]'); await ui.wait('document.documentElement.dataset.theme==="dark"')
     await ui.click('[data-settings-tab=chat]'); await ui.wait('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]")')
     assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99', 'switching category keeps unsaved input')
@@ -589,6 +597,18 @@ module.exports = async ({ dir, built, url }) => {
     await ui.wait('document.querySelector(".revenue-content .error")?.textContent.includes("无法打开浏览器") && !document.querySelector(".guard-notice")')
     openPageFails = false
     await ui.click('.floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+
+    // The expanded SC history switches between amount and time order, and the choice is remembered.
+    const endedSc = (id, price, minutes) => ({ roomId: 456, id, ts: Date.now() - minutes * 60_000, kind: 'superchat', uid: 500, uname: '观众', price, seconds: 60, endsAt: Date.now() - minutes * 60_000 + 60_000, text: id })
+    send('room:events', [{ roomId: 456, events: [endedSc('sc-sort-dear', 500, 30), endedSc('sc-sort-recent', 30, 5)] }])
+    await ui.wait(`document.querySelector('${column} .sc-history-toggle')`)
+    await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-sort')`)
+    const historyOrder = `[...document.querySelectorAll('${column} .sc-history-list [data-event-id^=sc-sort-]')].map(e=>e.dataset.eventId).join()`
+    assert.equal(await ui.evaluate(historyOrder), 'sc-sort-dear,sc-sort-recent')
+    await ui.click(`${column} .sc-sort button:nth-of-type(2)`); await ui.wait(`${historyOrder}==="sc-sort-recent,sc-sort-dear"`)
+    await ui.wait('JSON.parse(localStorage.getItem("displayPreferences.v2")).scHistorySort==="time"')
+    await ui.click(`${column} .sc-sort button:nth-of-type(1)`); await ui.wait(`${historyOrder}==="sc-sort-dear,sc-sort-recent"`)
+    await ui.click(`${column} .sc-history-toggle`)
 
     // Live list: a long list keeps a way back to the top, and an opened room's card toggles it shut.
     const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
