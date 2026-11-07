@@ -11,4 +11,6 @@ export const STORAGE_KEYS = {
   playerQuality: 'player.qn.v1',
   playerHeight: 'player.height.v1',
   transferJournal: 'settingsTransfer.pending.v1',
+  /** Belongs to this install, so the settings transfer does not carry it. */
+  onboarding: 'onboarding.seen.v1',
 } as const

@@ -1,0 +1,25 @@
+/* ============================================================
+   First-launch guide and the settings page that repeats it
+   ============================================================ */
+.tour { position: fixed; inset: 0; z-index: 10000; overflow: hidden; cursor: pointer; outline: none; }
+.tour-spotlight { position: absolute; border-radius: 10px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 200vmax rgb(0 0 0 / 62%); pointer-events: none;
+  transition: left 220ms var(--ease-out), top 220ms var(--ease-out), width 220ms var(--ease-out), height 220ms var(--ease-out); }
+.tour-card { position: absolute; width: min(340px, calc(100vw - 32px)); padding: 12px 16px 14px; border-radius: var(--radius); background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg);
+  transition: left 220ms var(--ease-out), top 220ms var(--ease-out); }
+.tour-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.tour-progress { color: var(--text-2); font-size: 12px; }
+.tour-skip { padding: 3px 9px; font-size: 12px; }
+.tour-card-body { animation: fade-up 220ms var(--ease-out) backwards; }
+.tour-card-body h2 { margin: 0 0 6px; font-size: 15px; }
+.tour-card-body p { margin: 0; font-size: 13px; line-height: 1.65; }
+.tour-hint { margin: 10px 0 0; color: var(--text-2); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight, .tour-card { transition: none; }
+  .tour-card-body { animation: none; }
+}
+
+.guide-list { display: grid; gap: 10px; margin: 0; }
+.guide-list dt { font-size: 13px; font-weight: 600; }
+.guide-list dd { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.65; }
+.guide-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.guide-replay .hint { margin: 0; }

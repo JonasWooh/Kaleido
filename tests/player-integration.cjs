@@ -101,6 +101,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
     await ui.wait('document.querySelector(".account-name")')
+    // The prior scenario's closing page can write preferences back after the clear above, which reads as an existing
+    // user. So settle it from inside: the first-launch guide would conceal the video, and it is tested elsewhere.
+    await ui.evaluate('localStorage.clear();localStorage.setItem("onboarding.seen.v1","1");void 0')
+    await win.loadURL(url)
+    await ui.wait('document.querySelector(".account-name")')
+    assert.equal(await ui.evaluate('!!document.querySelector(".tour")'), false)
     await ui.evaluate('document.startViewTransition=undefined;void 0')
     const encoded=await ui.evaluate(generate(fixture))
     serve = liveFlv(encoded)

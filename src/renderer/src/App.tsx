@@ -11,6 +11,7 @@ import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, useRooms } from './useRooms'
+import { isFirstLaunch } from './onboarding'
 import { RoomPlaceholder } from './RoomPlaceholder'
 import { ScReservationCenter } from './ScReservationCenter'
 import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
@@ -36,6 +37,7 @@ const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ defaul
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
+const OnboardingTour = lazy(() => import('./OnboardingTour'))
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -43,6 +45,9 @@ const COLUMN_EXIT_MS = 200
 const THEME_LABEL = { system: '跟随系统', dark: '深色', light: '浅色' } as const
 
 export default function App() {
+  // Read during the first render: this component's own effects write the preferences that mark an existing user.
+  const [tourOpen, setTourOpen] = useState(() => isFirstLaunch())
+  const closeTour = useCallback(() => setTourOpen(false), [])
   const [storageStatus, setStorageStatus] = useState<SessionStorageStatus>()
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
@@ -378,8 +383,10 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
         </Suspense>
+        {/* Waits for the login state, which decides whether the login step is shown. */}
+        {tourOpen && auth && <Suspense fallback={null}><OnboardingTour loggedIn={auth.loggedIn} onClose={closeTour}/></Suspense>}
         <Toaster livePosition={settings?.liveReminders?.position} />
         <TitleTooltip />
       </div>

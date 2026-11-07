@@ -5,9 +5,10 @@ import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPr
 import { HistoryManager } from './HistoryManager'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
+import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
@@ -15,7 +16,7 @@ import { liveMemorySample } from './useRooms'
 import type { Theme, ThemePreference } from './theme'
 import { PALETTES, type Palette as PaletteId } from '@shared/palette'
 
-export type SettingsSection = 'appearance' | 'chat' | 'filters' | 'player' | 'reminders' | 'storage' | 'transfer' | 'shortcuts' | 'about'
+export type SettingsSection = 'appearance' | 'chat' | 'filters' | 'player' | 'reminders' | 'storage' | 'transfer' | 'guide' | 'shortcuts' | 'about'
 type SectionId = SettingsSection
 const SECTIONS: { id: SectionId; label: string; icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }> }[] = [
   { id: 'appearance', label: '外观', icon: Palette },
@@ -25,6 +26,7 @@ const SECTIONS: { id: SectionId; label: string; icon: ComponentType<{ size?: num
   { id: 'reminders', label: '提醒', icon: Bell },
   { id: 'storage', label: '记录与缓存', icon: Database },
   { id: 'transfer', label: '设置搬运', icon: Layers3 },
+  { id: 'guide', label: '使用说明', icon: BookOpen },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
   { id: 'about', label: '关于', icon: Info },
 ]
@@ -42,7 +44,7 @@ const parseUsers = (value: string) => value.split('\n').map(s => s.trim()).filte
 const parseWords = (value: string): string[] => value.split('\n').map(s => s.trim()).filter(Boolean)
 const knownUsers = (list: ReturnType<typeof parseUsers>) => list.filter((u): u is { uid: number; name: string } => !!u)
 
-export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onClose }: {
+export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onReplayGuide, onClose }: {
   settings: AppSettings; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
   /** What the window is showing right now: `theme` may be "follow the system". */
   appliedTheme: Theme
@@ -51,6 +53,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   section?: SettingsSection
   onSave: (patch: Partial<AppSettings>, display: DisplayPreferences) => Promise<void>; onClose: () => void
   onImported: (settings: AppSettings) => void
+  /** Called instead of `onClose`, once the dialog has left. */
+  onReplayGuide: () => void
 }) {
   const [section, setSection] = useState<SectionId>(requested ?? lastSection)
   const [blockedWords, setBlockedWords] = useState(preferences.blockedKeywords.join('\n')), [blockedPeople, setBlockedPeople] = useState(userLines(preferences.blockedUsers))
@@ -286,6 +290,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <dl className="shortcut-list">{SHORTCUTS.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
           </section>}
 
+          {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}
           {section === 'about' && <SettingsAbout/>}
           {section === 'transfer' && <SettingsTransfer onBusy={setBusy} onApplied={value => { onImported(value); close() }}/>}
         </div>

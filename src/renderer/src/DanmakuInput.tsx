@@ -3,7 +3,7 @@ import { LoaderCircle, SendHorizontal, Smile, X } from '@icons'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
-import { rememberSent, sentHistory, waitForEcho } from './sendEcho'
+import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
 
 interface Props {
@@ -21,7 +21,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
   const [config, setConfig] = useState<RoomSendConfig>()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  // Confirmations fade out; warnings and errors stay until the draft changes or the next send.
+  // Everything about a send fades out, sooner if the draft changes or the next send starts. Only "cannot load this room's config" stays: it is still true.
   const [feedback, setFeedback] = useTransient<Feedback>(2400)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerMounted, setPickerMounted] = useState(false)
@@ -57,7 +57,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
     setFeedback({ tone: 'pending', text: '已发送，等待回显…' }, true)
     void echoed.then(seen => {
       if (!alive.current || seq !== sendSeq.current) return
-      setFeedback(seen ? { tone: 'ok', text: success } : { tone: 'warn', text: NO_ECHO }, !seen)
+      if (seen) setFeedback({ tone: 'ok', text: success })
+      else setFeedback({ tone: 'warn', text: NO_ECHO }, SEND_PROBLEM_MS)
     })
   }
   const animateRecall = (): void => {
@@ -151,10 +152,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
       upStreak.current = 0; setHistoryOpen(false)
       if (!alive.current) return
       setText('')
-      if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
+      if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else watchEcho(echoed, '已出现在直播间', seq)
     } catch (err) {
-      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
+      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS)
     } finally {
       sendLock.current = false
       setSending(false)
@@ -168,7 +169,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
       const start = field?.selectionStart ?? text.length, end = field?.selectionEnd ?? text.length
       const token = emoticon.text ?? ''
       const next = text.slice(0, start) + token + text.slice(end)
-      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, true); return }
+      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, SEND_PROBLEM_MS); return }
       setText(next)
       setFeedback(undefined)
       setPickerOpen(false)
@@ -187,11 +188,11 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
       const result = await window.api.rooms.sendEmoticon(roomId, emoticon.id)
       markSent(roomId)
       if (alive.current) {
-        if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, true)
+        if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
         else watchEcho(echoed, `表情「${emoticon.name}」已出现在直播间`, seq)
       }
     } catch (err) {
-      if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true)
+      if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS)
     } finally { sendLock.current = false; if (alive.current) setSending(false) }
   }
 

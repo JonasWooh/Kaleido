@@ -157,6 +157,33 @@ module.exports = async ({ dir, built, url }) => {
     assert(iconResources[0].size > 0 && iconResources[0].size < 300_000, 'avoid shipping the entire development icon catalog')
     console.log(`startup: shell precedes React; icons ${iconResources[0].size} bytes`)
     await ui.evaluate('document.startViewTransition=undefined;void 0')
+
+    // First launch: a logged-in account gets the guide without the login step.
+    const tourTitle = 'document.querySelector(".tour-card h2")?.textContent'
+    await ui.wait(`${tourTitle}==="打开直播间"`)
+    assert.equal(await ui.evaluate('document.querySelector(".tour-progress").textContent'), '第 1 / 5 步')
+    assert.equal(await ui.evaluate('localStorage.getItem("onboarding.seen.v1")'), '1', 'closing the window halfway must not bring it back')
+    const litControl = `(()=>{const r=document.querySelector(".join-form").getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2).closest(".tour")!==null})()`
+    assert.equal(await ui.evaluate(litControl), true, 'a click on the lit control reaches the guide, not the control')
+    const tourKey = (key, extra = '') => ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:${JSON.stringify(key)},bubbles:true,cancelable:true${extra}}));void 0`)
+    await tourKey('l', ',code:"KeyL",ctrlKey:true')
+    assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".join-form input")'), false, 'window shortcuts stay quiet behind the guide')
+    await ui.click('.tour'); await ui.wait(`${tourTitle}==="直播列表"`)
+    await tourKey('Enter'); await ui.wait(`${tourTitle}==="布局方案"`)
+    await ui.click('.tour-card'); await ui.wait(`${tourTitle}==="工具"`)
+    await tourKey('Escape'); await ui.wait('!document.querySelector(".tour")')
+
+    // The usage page repeats the guide, adds the room basics, and can replay it to the end.
+    await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")')
+    await ui.click('[data-settings-tab=guide]'); await ui.wait('document.querySelector(".guide-list")')
+    const guideText = await ui.evaluate('document.querySelector(".settings-body").textContent')
+    for (const part of ['打开直播间', '扫码登录', '不会上传给开发者或其他第三方', '直播间按钮', '礼物和 SC']) assert(guideText.includes(part), part)
+    await ui.button('.guide-replay', '重新查看引导')
+    await ui.wait(`!document.querySelector(".settings-modal") && ${tourTitle}==="打开直播间"`)
+    for (const title of ['直播列表', '布局方案', '工具', '设置']) { await ui.click('.tour'); await ui.wait(`${tourTitle}===${JSON.stringify(title)}`) }
+    assert.equal(await ui.evaluate('document.querySelector(".tour-hint").textContent'), '点击任意位置完成')
+    await ui.click('.tour'); await ui.wait('!document.querySelector(".tour")')
+
     await ui.fill('.join-form input', '456'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".room-column")')
 
@@ -631,7 +658,22 @@ module.exports = async ({ dir, built, url }) => {
     send('room:events', [{ roomId: 456, events: [{ ...said('late-repeat', 123), text: '这句有关注词在里面' }] }])
     await ui.wait(`document.querySelector('${column} [data-event-id=late-repeat]')`)
     assert.equal(await ui.evaluate(`document.querySelector('${column} .composer > .send-feedback').textContent`), '本次加一被屏蔽')
+
+    // Warnings and errors are about one past send: they stay long enough to read, then leave by themselves.
+    // One of each runs at once in the two feedback areas, because each wait costs the full 8 s.
+    sendOutcome = new Error('本次加一失败')
+    await ui.click(`${column} [data-event-id=hl] [aria-label=加一发送相同弹幕]`)
+    await ui.wait(`document.querySelector('${column} .composer > .send-feedback.error')?.textContent==="本次加一失败"`)
+    sendOutcome = { warning: '本次文字被屏蔽' }
+    await ui.fill(field, '被屏蔽的文字', 'HTMLTextAreaElement')
+    await ui.wait(`!document.querySelector('${column} [aria-label=发送弹幕]').disabled`)
+    await ui.evaluate(`document.querySelector('${column} .danmaku-input').requestSubmit()`)
+    await ui.wait(`document.querySelector('${column} .danmaku-input .send-feedback.warn')?.textContent==="本次文字被屏蔽"`)
     sendOutcome = {}
+    await new Promise(resolve => setTimeout(resolve, 3000)) // Longer than a 2.4 s confirmation.
+    assert.equal(await ui.evaluate(`!!document.querySelector('${column} .danmaku-input .send-feedback.warn') && !!document.querySelector('${column} .composer > .send-feedback.error')`), true, 'problems outlast confirmations')
+    await ui.wait(`!document.querySelector('${column} .danmaku-input .send-feedback') && !document.querySelector('${column} .composer > .send-feedback')`)
+
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     await ui.evaluate(rightClick('me1')); await ui.wait('document.querySelector(".message-menu:popover-open")')
     assert.equal(await ui.evaluate('[...document.querySelectorAll(".message-menu button")].some(b=>b.textContent==="屏蔽此人"||b.textContent.includes("+1"))'), false, 'no blocking or +1 for your own message')

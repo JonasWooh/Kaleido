@@ -2,6 +2,8 @@ import type { ChatEvent } from '@shared/types'
 
 /** Bilibili normally echoes a sent danmaku within a second or two; past this, something is off. */
 export const ECHO_TIMEOUT_MS = 6000
+/** A warning or error about one send describes the past, so it must not outlive that send by much. Long enough to read a sentence. */
+export const SEND_PROBLEM_MS = 8000
 
 export type EchoMatch = { text: string } | { emoteId: string }
 

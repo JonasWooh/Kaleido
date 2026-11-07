@@ -41,6 +41,13 @@ app.whenReady().then(async () => {
   await until(() => BaseWindow.getAllWindows().some(win => win.webContents), 'main window created')
   const win = BaseWindow.getAllWindows().find(win => win.webContents), ui = page(win.webContents)
   await ui.wait('document.querySelector(".join-form")')
+  // A fresh profile is logged out, so the real entry shows the whole guide including the login safety statement.
+  await ui.wait('document.querySelector(".tour-card h2")?.textContent==="打开直播间"')
+  assert.match(await ui.evaluate('document.querySelector(".tour-progress").textContent'), /第 1 \/ 6 步/)
+  await ui.click('.tour'); await ui.click('.tour')
+  await ui.wait('document.querySelector(".tour-card h2")?.textContent==="扫码登录"')
+  assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方的扫码登录.*不会上传给开发者或其他第三方/)
+  await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 17)
   const playback = await ui.evaluate('window.api.player.playbackState()')
   assert.equal(playback.mode, 'multi-mix'); assert.equal(playback.limit, 6)
@@ -66,7 +73,8 @@ app.whenReady().then(async () => {
   await ui.wait('window.ledgerUpdates.length===2 && window.ledgerUpdates[1].clear')
   // Reload keeps the same window and reuses the registered IPC handlers.
   await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload() })
-  await ui.wait('document.querySelector(".join-form")')
+  await ui.wait('document.querySelector(".account > button.primary")')
+  assert.equal(await ui.evaluate('!!document.querySelector(".tour")'), false, 'the guide appears only once')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 19)
   assert.equal((await ui.evaluate('window.api.player.playbackState()')).mode, 'single')
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)

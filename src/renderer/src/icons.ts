@@ -8,6 +8,7 @@ export {
   ArrowUpToLine,
   AudioLines,
   Bell,
+  BookOpen,
   Check,
   ChevronDown,
   CircleAlert,

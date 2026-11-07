@@ -31,6 +31,8 @@ export function useShortcuts(actions: {
       if (event.defaultPrevented || event.isComposing) return
       // A settings write/import owns its dialog until persistence and recovery have finished.
       if (document.querySelector('.settings-layout[aria-busy="true"]')) return
+      // Shortcuts forwarded from the video view arrive here without passing the guide's own key handling.
+      if (document.querySelector('.tour')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them.
       if (event.key === 'Escape' && document.querySelector(':popover-open')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey

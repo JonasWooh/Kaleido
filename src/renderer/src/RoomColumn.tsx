@@ -20,7 +20,7 @@ import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
-import { waitForEcho } from './sendEcho'
+import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
 import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput } from './DanmakuInput'
@@ -140,7 +140,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   const repeatLock = useRef(false)
   const repeatSeq = useRef(0)
   useEffect(() => () => { repeatSeq.current++ }, [selfUid])
-  // Successes fade on their own; errors stay until the next +1.
+  // Every result fades on its own; only the wait for the echo stays until it ends.
   const [repeatFeedback, setRepeatFeedback] = useTransient<{ tone: 'ok' | 'warn' | 'error'; text: string }>(2400)
   const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
@@ -154,14 +154,16 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       const echoed = waitForEcho(info.roomId, selfUid, emoteId ? { emoteId } : { text })
       const result = emoteId ? await window.api.rooms.sendEmoticon(info.roomId, emoteId) : await window.api.rooms.sendDanmaku(info.roomId, text)
       markSent(info.roomId)
-      if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, true)
+      if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else {
         setRepeatFeedback({ tone: 'ok', text: '已发送 +1，等待回显…' }, true)
         void echoed.then(seen => {
-          if (seq === repeatSeq.current) setRepeatFeedback(seen ? { tone: 'ok', text: '+1 已出现在直播间' } : { tone: 'warn', text: '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟' }, !seen)
+          if (seq !== repeatSeq.current) return
+          if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          else setRepeatFeedback({ tone: 'warn', text: '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟' }, SEND_PROBLEM_MS)
         })
       }
-    } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true) }
+    } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
     finally { repeatLock.current = false; setRepeating(false) }
   }, [info.roomId, selfUid, setRepeatFeedback])
   const columnRef = useRef<HTMLElement>(null)
