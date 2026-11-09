@@ -1,6 +1,6 @@
 # Laplace Chat Nexus 0.2.0
 
-> 当前测试入口已收敛为 `bun run test`、后台 `bun run test:integration` 和显式桌面 `bun run test:desktop`。下文旧命令仅记录当时验证，不再是当前可执行入口；覆盖范围以 README 为准。
+> 历史发行快照：保留当时的产物名、测试数量及旧命令。当前功能见 [README](../README.md)，当前可执行检查与覆盖范围见 [本地测试](testing.md)。
 
 项目与应用统一更名为 **Laplace Chat Nexus**。此版本包含独轮车条件暂停、风险词典、自然断句、主播弹幕预约条件，以及后续播放连续性和启动优化。详细变更见 [自动化与运行逻辑](automation-and-runtime.md) 和 [运行优化记录](runtime-optimization-2026-10-31.md)。
 

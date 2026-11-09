@@ -1,6 +1,6 @@
 # Laplace Chat Nexus 0.2.1
 
-> 当前测试入口已收敛为 `bun run test`、后台 `bun run test:integration` 和显式桌面 `bun run test:desktop`。下文旧命令仅记录当时验证，不再是当前可执行入口；覆盖范围以 README 为准。
+> 历史发行快照：保留当时的产物名、测试数量及旧命令。当前功能见 [README](../README.md)，当前可执行检查与覆盖范围见 [本地测试](testing.md)。
 
 本次发行包含 0.2.0 之后的词库、断句、播放器侧栏恢复和可配置消息缓存改动。
 

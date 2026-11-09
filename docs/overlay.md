@@ -1,6 +1,6 @@
 # 置顶弹幕窗
 
-工程目的和取舍见 [功能路线](roadmap.md#置顶弹幕窗-)。
+工程目的和取舍见 [功能路线](roadmap.md#置顶弹幕窗-真实桌面待验证)。
 
 ## 用法
 
@@ -53,12 +53,14 @@
 - `src/main/overlay.ts`：`OverlayService`（打开、切换、锁定、全局快捷键、转发、保存）、`fitBounds`、`overlayEvents`。
 - `src/main/overlay-window.ts`：窗口参数。
 - `src/shared/overlay.ts`：设置类型、范围和校验。
-- `src/renderer/src/OverlayApp.tsx`：窗口页面；`useOverlayState.ts` 和 `RoomColumn.tsx` 里的按钮是主窗口这一侧。
+- `src/renderer/src/OverlayApp.tsx`：消息过滤、工具栏及预览/保存/取消；`src/renderer/src/OverlayVideoEditor.tsx`：按解码尺寸绘制可拖动区域。`PlayerHostApp.tsx` / `LivePlayer.tsx` 消费同步后的预览或已保存位置，`useOverlayState.ts` 和 `OverlayControl.tsx` 负责状态订阅及主窗口入口。
 
 ## 验证
 
 - `bun test tests/overlay.test.ts`：保存位置在不在屏幕上、消息过滤、设置校验，以及服务的打开／切换／只转发本房间／锁定／快捷键／调整大小／关闭房间／保存（不保存房间）。
-- `bun run test:integration`：隐藏窗口中验证主窗口打开置顶窗、消息路由、屏蔽和 SC 撤回同步、锁定后从主窗口解锁、随房间关闭。窗口大小／偏好保存与服务状态由快速逻辑测试覆盖，不再成功截图或反复开关窗口。
+- `bun run test:integration -- --suite=rooms,player`：隐藏窗口中验证主窗口打开置顶窗、消息路由、屏蔽和 SC 撤回同步、锁定后从主窗口解锁、随房间关闭。像素断言使用统一截图辅助方法，不为常规成功流程保存截图。
+  - `rooms` 分别验证列表/飞过模式关闭弹幕、SC、礼物后即时移除，仍开启的类型保留；关闭弹幕后不出现等待提示，在途旧消息不会重新显示。
+  - `player` 经正式服务转发状态给视频层，用真实鼠标拖动画面并核对解码视频的像素和透明留白；预览不改变保存值，确认后保存，取消按钮/Esc/直接锁定恢复已保存值。高窗和宽窗都保留视频节点、renderer 与连接。
   - `bun run test:integration -- --suite=rooms` 还检查右下角原生鼠标命中、指针拖动放大/缩小、左上角位置保持不变、锁定后隐藏手柄，以及纯弹幕模式的原生滑条输入、百分比、透明复位和实际渲染像素的 alpha（0% 为 0、90% 为 230）。隐藏窗口的拖动显式提供屏幕坐标差，不依赖桌面鼠标位置。`--suite=player` 同时检查带画面时高窗/宽窗的右下角命中区域。本机另用临时绿色底图验证过正常窗口的桌面合成：0% 完全透出底图，50%/90% 对应半透明/深色覆盖。
   - 带画面模式此前另有真实缺陷：解码器视图和播放器页面始终铺黑底，且未读取浮窗底色设置，导致关闭画面后才恢复透明。已将该模式下的原生视图和视频留白设为透明，再在视频下面绘制所选底色；移回普通栏、聚焦或小窗时恢复普通黑底。新增 `--suite=player` 回归覆盖高窗/宽窗的 0%/50%/90% 留白像素、视频不透明度和连接/节点保留，并用带真实解码画面的正常 Windows 窗口验证了桌面合成。
 

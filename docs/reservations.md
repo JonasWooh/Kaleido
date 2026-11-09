@@ -50,7 +50,7 @@
 
 ## 验证
 
-- `bun test tests/sc-reservations.test.ts`（22 个）：原有 SC 预约的全部行为，以及：
+- `bun test tests/sc-reservations.test.ts`：SC/弹幕预约逻辑与边界，包括：
   - 关键词解析与上限、弹幕长度上限。
   - 改标题触发 SC：关键词过滤、HTTP 复核后倒计时付款、不要求直播。
   - 推送和复核不一致时回到等待，之后由备用检测发现。

@@ -27,9 +27,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
 /** Reference only: appearing in the middle of watching a room would get in the way. */
 export const ROOM_GUIDE: readonly GuideItem[] = [
-  { title: '直播间按钮', body: '房间标题右侧依次是聚焦、显示或收起画面、置顶弹幕窗、重新连接和关闭。' },
-  { title: '弹幕列表', body: '在弹幕上右键，可以复制、+1、屏蔽或高亮。' },
-  { title: '发送弹幕', body: '回车发送，Shift+回车换行，↑ 调出最近发送。' },
+  { title: '直播间按钮', body: '房间标题右侧依次是聚焦、显示或收起画面、置顶弹幕窗、重新连接和关闭。置顶窗开启画面后，点“调整画面”直接拖动，再点“保存位置”；取消或按 Esc 恢复原位置。关闭弹幕、SC 或礼物开关会立即清除对应消息。' },
+  { title: '弹幕列表', body: '在弹幕上右键，可以复制、+1、屏蔽或高亮。任一直播间的弹幕区有至少 10% 移出可视范围时，顶部会出现房间切换条；点击即可定位，也可用 Ctrl+Tab 切换。' },
+  { title: '发送弹幕', body: '回车发送，Shift+回车换行，↑ 调出最近发送。独轮车和预约同一行中央的把手可收起整个输入区，保留草稿和运行任务；每个房间独立记忆。Alt+1…9 会展开并定位相应输入框。' },
   { title: '礼物和 SC', body: '在房间底部的“赠送礼物”和“发送 SC”，登录后可用，付款前都要确认。' },
 ]
 

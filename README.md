@@ -2,6 +2,8 @@
 
 本地运行的哔哩哔哩直播弹幕工具（Electron + Vite + React + TypeScript）。弹幕连接使用 MIT 协议的 [@laplace.live/ws](https://github.com/laplace-live/ws)。
 
+完整说明、历史记录与当前开发状态见 [文档导航](docs/index.md)。
+
 ## 当前功能
 - 扫码登录（Cookie 用 Electron `safeStorage` 加密保存在本机）
 - 同时打开多个直播间，实时显示弹幕、礼物、醒目留言、大航海和系统消息
@@ -65,7 +67,7 @@
 大航海、抽奖类礼物和其他特殊购买不走普通礼物发送流程。面板中的大航海卡片显示为灰色且不能选中，点击后在系统浏览器打开 B 站直播间，客户端内不处理这类支付。详见 [发送功能说明](docs/revenue.md)。
 
 ## 运行
-需要 [Bun](https://bun.sh)。
+需要 [Bun](https://bun.sh)。以下日常命令在项目目录执行，打包命令当前面向 Windows x64。
 
 ```bash
 bun install
@@ -103,6 +105,12 @@ bun run dev
 - 默认不再交付每次运行都自解压的单文件 portable；需要时可执行 `bun run package:portable`，文件名带 `-Portable.exe`。
 - 当前未配置代码签名或自动更新。
 
+### 平台与发行状态
+
+当前源码版本号仍为 `0.2.5`，但包含发行之后新增的输入区折叠、浮窗拖动画面、排行与导航修复及测试整合。旧发行包的内容以对应发行记录为准；更新源码不等于发布了新安装包。
+
+`package.json` 目前只配置 Windows x64 ZIP 和 Setup；`bun run package` 会显式使用 `--win --x64`，不是 macOS 打包命令。macOS 开发可从当前 `main` 继续，但尚无已验收的 Mac 发行配置或运行结果；透明分层窗口、拖动与缩放、全屏、快捷键、登录数据加密和签名/公证需要在 Mac 上分别验证。
+
 ### 启动优化（0.1.1）
 
 改用一次解压的 ZIP／安装版，避开旧 portable 每次启动约 6 秒的自解压开销。窗口创建不再等待本地 Cookie 读取／解密，但所有主进程 IPC 都等待会话加载完成，保持登录状态正确。生产脚本启用压缩，二维码库只在打开扫码登录时加载；没有房间时不请求装饰素材。所有运行代码已打包进 `out/`，相关库作为构建依赖管理，避免在应用包中重复携带整套图标库和已打包依赖。详见 [启动检查与测量](docs/startup.md)。
@@ -136,15 +144,18 @@ src/main/          主进程：B 站接口、登录、直播间连接
   archive.ts         本地 SQLite 历史存储、分页与按房间清空
   settings.ts        应用设置（本地记录、开播提醒、播放模式与上限等）
 src/preload/       通过 contextBridge 暴露 window.api
-src/renderer/      React 界面；同一份代码按地址 hash 分为主界面、#player、#overlay、#popout
-  src/RoomColumn.tsx 房间界面组合、输入与工具面板
-  src/LivePlayer.tsx 直播与轮播播放（playbackStart.ts、roundPlayback.ts）
-  src/videoEnhancement.ts 聚焦与全屏的 WebGPU 画面增强（enhancementPolicy.ts 限定尺寸）
-  src/useRoomTimeline.ts 历史分页、阅读快照、滚动锚点、未读和回到最新
-  src/useRoomColumnResize.ts 栏宽拖拽、键盘调整、逐帧更新与监听清理
-  src/onboarding.ts  首次启动引导和使用说明的共同文案与判断（OnboardingTour.tsx、SettingsGuide.tsx）
-  src/styles.css     样式导入入口；顺序决定后续规则的覆盖关系
-  src/styles/        主题变量、基础样式及按功能拆分的样式
+src/renderer/src/  React 界面；同一份代码按地址 hash 分为主界面、#player、#overlay、#popout
+  RoomColumn.tsx    房间界面组合、输入与工具面板
+  RoomComposer.tsx / composerFocus.ts  输入区折叠、状态摘要与显式输入聚焦
+  RoomStrip.tsx / spotlight.ts  裁切阈值、房间导航与定位光圈
+  OverlayApp.tsx / OverlayVideoEditor.tsx  浮窗消息、画面拖动与保存/取消
+  LivePlayer.tsx    直播与轮播播放（playbackStart.ts、roundPlayback.ts）
+  videoEnhancement.ts 聚焦与全屏的 WebGPU 画面增强（enhancementPolicy.ts 限定尺寸）
+  useRoomTimeline.ts 历史分页、阅读快照、滚动锚点、未读和回到最新
+  useRoomColumnResize.ts 栏宽拖拽、键盘调整、逐帧更新与监听清理
+  onboarding.ts     首次启动引导和使用说明的共同文案与判断（OnboardingTour.tsx、SettingsGuide.tsx）
+  styles.css        样式导入入口；顺序决定后续规则的覆盖关系
+  styles/           主题变量、基础样式及按功能拆分的样式
 src/shared/        主进程与界面共享的类型、IPC 通道名
 ```
 
