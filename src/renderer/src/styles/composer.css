@@ -1,7 +1,30 @@
 /* ============================================================
    Composer
    ============================================================ */
-.composer { flex-shrink: 0; padding: 10px 12px 12px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.composer { position: relative; flex-shrink: 0; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.composer-seam { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; height: 28px; padding: 0 12px; }
+.composer:not(.is-collapsed) .composer-seam { position: absolute; inset: 9px 12px auto; padding: 0; z-index: 1; pointer-events: none; }
+.composer-toggle { pointer-events: auto; }
+.composer-toggle { justify-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 56px; min-height: 28px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--text-3); transition: color 120ms, background-color 120ms; }
+.composer-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+.composer-handle-line { width: 11px; height: 2px; border-radius: 2px; background: currentColor; }
+.composer-toggle svg { transition: transform 180ms var(--ease-out); }
+.composer.is-collapsed .composer-toggle svg { transform: rotate(180deg); }
+.composer.is-collapsed .composer-toggle { width: auto; min-width: 96px; padding: 0 6px; }
+.composer-toggle-label { font-size: 12px; }
+.composer-summary, .composer-auto-summary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; color: var(--text-3); }
+.composer-auto-summary { text-align: right; color: var(--accent); }
+.composer-summary.error { color: var(--danger); }
+.composer-summary.warn { color: var(--warning, var(--text-2)); }
+.composer-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 180ms var(--ease-out); }
+.composer.is-collapsed .composer-reveal { grid-template-rows: 0fr; }
+.composer-clip { min-height: 0; overflow: hidden; }
+.composer:not(.is-collapsed) .composer-clip { overflow: visible; }
+.composer-body { padding: 10px 12px 12px; opacity: 1; transform: translateY(0); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+.composer.is-collapsed .composer-body { opacity: 0; transform: translateY(5px); }
+@media (prefers-reduced-motion: reduce) { .composer-reveal, .composer-body, .composer-toggle svg { transition: none; } }
+@media (pointer: coarse) { .composer-seam { height: 44px; } .composer-toggle { min-height: 44px; min-width: 64px; } }
+@media (pointer: coarse) { .composer:not(.is-collapsed) .composer-seam { top: 10px; } .composer .auto-send-toolbar { min-height: 44px; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); } }
 .danmaku-input { position: relative; margin: 0; }
 .sent-history-picker { position: fixed; inset: auto; margin: 0; z-index: 6; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-3); box-shadow: var(--shadow-lg); }
 .sent-history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
@@ -13,9 +36,13 @@
 .sent-history-picker p { flex: none; margin: 0; padding: 6px 10px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 10px; }
 .settings-interval { display: flex; align-items: center; gap: 12px; }
 .settings-interval input { width: 100px; }
-.auto-send-toolbar { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.auto-send-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); align-items: center; gap: 4px; min-height: 26px; margin-bottom: 6px; }
+.auto-send-actions { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.auto-send-actions > button { flex: none; }
 .auto-send-toolbar button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 7px; font-size: 11px; }
-.auto-send-toolbar .auto-send-trigger { min-width: 0; margin-right: auto; background: transparent; border-color: transparent; }
+.auto-send-toolbar .auto-send-trigger { justify-self: start; min-width: 0; max-width: 100%; margin-right: 0; background: transparent; border-color: transparent; }
+.auto-send-toolbar .auto-send-trigger > svg, .auto-send-toolbar .auto-send-trigger > span { flex: none; }
+.auto-send-toolbar .auto-send-actions > button { padding-right: 4px; padding-left: 4px; }
 .auto-send-trigger small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 11px; }
 .auto-send-toolbar.is-running .auto-send-trigger { color: var(--accent); background: var(--accent-soft); }
 .modal.auto-send-modal { display: flex; flex-direction: column; width: 570px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); text-align: left; overflow: hidden; }

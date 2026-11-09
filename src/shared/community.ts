@@ -60,6 +60,8 @@ export interface RoomRank {
   /** People on the list; the server may return only part of it. */
   count: number
   entries: RankEntry[]
+  /** Some daily responses return ranked names with count=0 and score=0 for every entry. */
+  scoresUnavailable?: boolean
   /** The logged-in account's own place, when the server reports it. */
   own?: { rank: number; score: number; name: string }
   fetchedAt: number

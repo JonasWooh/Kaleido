@@ -2,10 +2,10 @@ import { DEFAULT_DISPLAY, displayFilter, normalizeDisplay } from '../shared/disp
 import type { DisplayPreferences } from '../shared/community'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Rectangle } from 'electron'
+import type { Rectangle, WebContentsView } from 'electron'
 import type { UiWindow } from './layered-window'
 import {
-  normalizeOverlayPreferences, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, validOverlayPatch,
+  normalizeOverlayPreferences, overlayShowsEvent, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, type OverlayVideoPosition, validOverlayPatch, validOverlayVideoPosition,
 } from '../shared/overlay'
 import { IPC } from '../shared/ipc'
 import type { ChatEvent, LiveStatus, RoomEventBatch } from '../shared/types'
@@ -33,11 +33,7 @@ export function fitBounds(saved: Partial<Rectangle> | undefined, workAreas: Rect
 
 /** Only what the overlay shows; everything else stays in the main window. */
 export function overlayEvents(events: readonly ChatEvent[], prefs: OverlayPreferences): ChatEvent[] {
-  return events.filter((e) => e.kind === 'danmaku' ? prefs.showDanmaku
-    : e.kind === 'superchat' ? prefs.showSuperChat
-    : e.kind === 'gift' ? prefs.showGift && e.coinType === 'gold'
-    : e.kind === 'guard' ? prefs.showGift
-    : e.kind === 'superchat-delete')
+  return events.filter(e => overlayShowsEvent(e, prefs))
 }
 
 interface Deps {
@@ -61,6 +57,7 @@ export class OverlayService {
   private prefs: OverlayPreferences = normalizeOverlayPreferences(undefined)
   private bounds?: Partial<Rectangle>
   private saveTimer?: ReturnType<typeof setTimeout>
+  private videoPositionPreview?: OverlayVideoPosition
 
   constructor(private readonly deps: Deps) {}
 
@@ -74,11 +71,12 @@ export class OverlayService {
 
   state(): OverlayState {
     return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, locked: this.locked,
-      display: this.display, preferences: { ...this.prefs }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
+      display: this.display, preferences: { ...this.prefs, videoPosition: { ...this.prefs.videoPosition } }, videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
   open(roomId: number, roomName: string, liveStatus?: LiveStatus): OverlayState {
+    this.videoPositionPreview = undefined
     this.roomId = roomId
     this.roomName = roomName
     this.liveStatus = liveStatus
@@ -97,6 +95,7 @@ export class OverlayService {
       win.on('resized', remember)
       win.on('closed', () => {
         if (this.win !== win) return
+        this.videoPositionPreview = undefined
         this.win = undefined
         this.roomId = undefined
         this.roomName = undefined
@@ -113,6 +112,7 @@ export class OverlayService {
   }
 
   close(): OverlayState {
+    this.videoPositionPreview = undefined
     if (this.win && !this.win.isDestroyed()) this.win.close()
     return this.state()
   }
@@ -121,6 +121,7 @@ export class OverlayService {
     if (typeof locked !== 'boolean') throw new Error('无效的锁定状态')
     if (!this.win) throw new Error('置顶弹幕窗没有打开')
     this.locked = locked
+    if (locked) this.videoPositionPreview = undefined
     // `forward` keeps hover working for the page, but clicks reach the window underneath.
     this.win.setIgnoreMouseEvents(locked, { forward: true })
     this.win.setFocusable(!locked)
@@ -132,7 +133,15 @@ export class OverlayService {
   update(patch: unknown): OverlayState {
     if (!validOverlayPatch(patch)) throw new Error('无效的置顶弹幕窗设置')
     this.prefs = normalizeOverlayPreferences({ ...this.prefs, ...patch })
+    if ('videoPosition' in patch || !this.prefs.showVideo) this.videoPositionPreview = undefined
     void this.save()
+    this.publish()
+    return this.state()
+  }
+
+  previewVideoPosition(value: unknown): OverlayState {
+    if (value !== null && (!validOverlayVideoPosition(value) || !this.win || this.locked || !this.prefs.showVideo)) throw new Error('当前无法调整画面位置')
+    this.videoPositionPreview = value === null ? undefined : { ...(value as OverlayVideoPosition) }
     this.publish()
     return this.state()
   }
@@ -180,7 +189,12 @@ export class OverlayService {
   private publish(): void {
     const state = this.state()
     this.deps.publish(state)
-    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.overlayChanged, state)
+    if (this.win && !this.win.isDestroyed()) for (const view of this.win.contentView.children) {
+      if ('webContents' in view) {
+        const contents = (view as WebContentsView).webContents
+        if (!contents.isDestroyed()) contents.send(IPC.overlayChanged, state)
+      }
+    }
   }
 
   private async save(): Promise<void> {

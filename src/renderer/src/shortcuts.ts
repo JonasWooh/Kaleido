@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
+import { focusRoomComposer } from './composerFocus'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
 export const SHORTCUTS: [keys: string, action: string][] = [
   ['Ctrl+L', '定位到房间号输入框；聚焦模式下打开左侧直播导航'],
   ['Ctrl+Tab', '转到下一个直播间（Ctrl+Shift+Tab 转到上一个）；聚焦模式下切换聚焦的房间'],
-  ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框'],
+  ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框，收起时自动展开'],
   ['↑ / ↓', '在弹幕输入框里调出刚发过的内容'],
   ['Ctrl+,', '打开设置'],
   ['Alt+R', '重新连接当前直播间'],
@@ -61,7 +62,7 @@ export function useShortcuts(actions: {
       const digit = plainAlt ? /^Digit([1-9])$/.exec(event.code) : null
       if (digit) {
         const field = document.querySelectorAll<HTMLTextAreaElement>('.room-slot:not(.is-leaving) .danmaku-input textarea')[Number(digit[1]) - 1]
-        if (field && !field.disabled) { event.preventDefault(); field.focus() }
+        if (field) { event.preventDefault(); focusRoomComposer(field.closest('.room-slot'), true) }
         return
       }
       if (plainAlt && event.code === 'KeyF') {
@@ -82,7 +83,7 @@ export function useShortcuts(actions: {
     }
     const offPlayer = window.api.player.onShortcut(key => {
       const slot = key.roomId ? document.querySelector<HTMLElement>(`.room-slot[data-room-id="${key.roomId}"]`) : null
-      slot?.querySelector<HTMLTextAreaElement>('.danmaku-input textarea')?.focus({ preventScroll: true })
+      focusRoomComposer(slot)
       onKey(new KeyboardEvent('keydown', key))
     })
     window.addEventListener('keydown', onKey)

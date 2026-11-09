@@ -5,18 +5,21 @@ import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
 import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
+import type { ComposerInputState } from './RoomComposer'
 
 interface Props {
   roomId: number
   /** 0 when logged out. */
   selfUid: number
   historyLimit: number
+  collapsed?: boolean
+  onStateChange?: (state: ComposerInputState) => void
 }
 
 type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
 const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [text, setText] = useState('')
@@ -49,6 +52,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
     if (restoreDraft && recall.current) setText(recall.current.draft)
     recall.current = undefined; upStreak.current = 0; setHistoryOpen(false)
   }
+  useEffect(() => { onStateChange?.({ hasDraft: Boolean(text), sending, feedback }) }, [Boolean(text), sending, feedback, onStateChange])
+  useEffect(() => { if (collapsed) { setPickerOpen(false); closeHistory(true) } }, [collapsed])
   const selectHistory = (value: string): void => {
     setText(value); closeHistory(); setFeedback(undefined)
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(value.length, value.length) })
@@ -137,7 +142,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (!canSend || sendLock.current) return
+    if (collapsed || !canSend || sendLock.current) return
     sendLock.current = true
     const seq = ++sendSeq.current
     setSending(true)
@@ -163,7 +168,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit }: Props) {
   }
 
   const selectEmoticon = async (emoticon: LiveEmoticon) => {
-    if (!emoticon.allowed || sendLock.current || !loggedIn) return
+    if (collapsed || !emoticon.allowed || sendLock.current || !loggedIn) return
     if (emoticon.kind === 'inline') {
       const field = input.current
       const start = field?.selectionStart ?? text.length, end = field?.selectionEnd ?? text.length

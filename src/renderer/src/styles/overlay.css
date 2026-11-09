@@ -17,6 +17,15 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .overlay-tools button:hover:not(:disabled) { background: rgb(255 255 255 / 18%); }
 .overlay-tools button[aria-pressed='false'] { color: rgb(255 255 255 / 45%); text-decoration: line-through; }
 .overlay-tools input[type='range'] { width: 56px; }
+.overlay-background { display: inline-flex; align-items: center; gap: 4px; color: rgb(255 255 255 / 80%); font-size: 11px; }
+.overlay-background output { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+.overlay-video-editor { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.overlay-video-drag { position: absolute; display: grid; place-items: center; outline: 2px dashed var(--brand); outline-offset: -2px; background: rgb(0 0 0 / 12%); cursor: move; touch-action: none; pointer-events: auto; -webkit-app-region: no-drag; }
+.overlay-video-drag span, .overlay-position-wait { padding: 6px 10px; border-radius: 6px; background: rgb(0 0 0 / 75%); color: #fff; font-size: 12px; pointer-events: none; }
+.overlay-position-wait { position: absolute; top: 45%; left: 10%; right: 10%; text-align: center; }
+.overlay.is-positioning > .overlay-bar { z-index: 3; }
+.overlay.is-positioning > .overlay-grip { z-index: 4; }
+.overlay-error { position: relative; z-index: 3; margin: 0; padding: 6px 10px; background: #682535; color: #fff; font-size: 12px; }
 .overlay-tools .overlay-lock { border-color: var(--brand); background: var(--brand); color: var(--accent-fg); }
 .overlay-lines { position: relative; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; padding: 6px 10px; overflow: hidden; }
 .overlay-line { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px rgb(0 0 0 / 80%); overflow-wrap: anywhere; }

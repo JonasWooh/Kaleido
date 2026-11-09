@@ -538,6 +538,7 @@ export interface BiliApi {
     close(): Promise<OverlayState>
     setLocked(locked: boolean): Promise<OverlayState>
     update(patch: Partial<OverlayPreferences>): Promise<OverlayState>
+    previewVideoPosition(position: OverlayPreferences['videoPosition'] | null): Promise<OverlayState>
     /** Only from the overlay window's own resize grip. */
     resize(width: number, height: number): Promise<void>
     onChanged(listener: (state: OverlayState) => void): () => void

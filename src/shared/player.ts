@@ -57,6 +57,7 @@ export interface PlayerViewState {
 
 export interface PlayerUiState {
   roomId: number
+  videoSize?: { width: number; height: number }
   phase: 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
   message?: string
   qualities: StreamQuality[]

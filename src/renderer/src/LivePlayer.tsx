@@ -1,7 +1,8 @@
 import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
+import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import {
   createLatencyState, decide, effectiveTarget, holdAtStart, type LatencyState, type LatencyTargets, recordStall, START_BUFFER,
 } from './latencyController'
@@ -87,7 +88,10 @@ function bufferAhead(el: HTMLVideoElement): number | undefined {
  * The room's live picture, fetched through the main process (`laplace-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible }: {
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible }: {
+  videoPosition?: OverlayPreferences['videoPosition']
+  /** Overlay padding only; the decoded picture keeps its original opacity. */
+  background?: number
   listening: boolean
   requested: boolean
   visible: boolean
@@ -107,6 +111,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const video = useRef<HTMLVideoElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const [videoSize, setVideoSize] = useState<PlayerUiState['videoSize']>()
+  useEffect(() => {
+    const el = video.current!
+    const read = () => setVideoSize(old => {
+      const next = el.videoWidth > 0 && el.videoHeight > 0 ? { width: el.videoWidth, height: el.videoHeight } : undefined
+      return old?.width === next?.width && old?.height === next?.height ? old : next
+    })
+    for (const event of ['loadedmetadata', 'resize', 'emptied']) el.addEventListener(event, read)
+    read()
+    return () => { for (const event of ['loadedmetadata', 'resize', 'emptied']) el.removeEventListener(event, read) }
+  }, [roomId])
   const [enhancementMode, setEnhancementMode] = useState<EnhancementMode>('off')
   const [enhancement, setEnhancement] = useState<NonNullable<PlayerUiState['enhancement']>>({ mode: 'off', status: 'off' })
   const [latency, setLatency] = useState(readLatency)
@@ -358,10 +373,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement])
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement, videoSize])
   const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
-  return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId}>
+  return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
     <div className="live-player-stage"><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
       <canvas ref={canvas} className="enhanced-video" aria-hidden style={{ visibility: enhanced ? 'visible' : 'hidden' }}/><audio ref={audio} hidden/></div>
   </div>

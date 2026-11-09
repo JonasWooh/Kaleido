@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict')
+
+module.exports = async ({ ui, win }) => {
+  const bounds = win.getBounds()
+  const original = await ui.evaluate('document.querySelector(".rooms").getAttribute("style")')
+  await ui.evaluate(`(()=>{
+    const style=document.createElement('style');style.id='strip-test-layout';
+    style.textContent='.rooms{align-self:flex-start;max-width:100%;scroll-behavior:auto!important}.room-slot{flex:0 0 502px!important;width:502px!important}';
+    document.head.append(style);document.querySelector('.rooms').scrollLeft=0;
+  })()`)
+  try {
+    await ui.settled('.room-slot')
+    const geometry = await ui.evaluate(`(()=>{const root=document.querySelector('.rooms'),chat=root.querySelector('.room-slot:last-child .event-list'),r=chat.getBoundingClientRect();return{offset:r.left-root.getBoundingClientRect().left,width:r.width}})()`)
+    assert.equal(geometry.width, 500, 'use a chat width with an exact 10% pixel boundary')
+    const viewport = async (ratio, shown) => {
+      await ui.evaluate(`document.querySelector('.rooms').style.width='${geometry.offset + geometry.width * ratio}px';void 0`)
+      await ui.frames()
+      await ui.wait(`${shown ? '' : '!'}document.querySelector('.room-strip')`)
+    }
+    await viewport(0.95, false)
+    await viewport(0.9, true)
+    await viewport(0.91, false)
+    await viewport(0.89, true)
+
+    await ui.evaluate('document.querySelector(".rooms").style.width="502px";document.querySelector(".rooms").scrollLeft=251;void 0')
+    await ui.wait('document.querySelector(".room-strip") && !document.querySelector(".room-chip.is-visible")')
+    await ui.evaluate(`(()=>{window.navigationColumn=document.querySelector('.room-slot:last-child .room-column');window.navigationEntryAnimations=0;window.navigationAnimationListener=e=>{if(e.target===window.navigationColumn&&e.animationName==='column-in')window.navigationEntryAnimations++};window.navigationColumn.addEventListener('animationstart',window.navigationAnimationListener)})()`)
+    await ui.click('.room-chip:last-child')
+    await ui.wait('document.querySelector(".room-chip:last-child.is-visible")')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".room-slot:last-child"),"::after").animationName'), 'room-spotlight', 'navigation retains its halo on a separate decoration')
+    assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".room-slot:last-child textarea")'), true, 'navigation still scrolls to and focuses the selected room')
+    await ui.wait('!document.querySelector(".room-slot:last-child").classList.contains("is-spotlight")')
+    await ui.frames()
+    assert.equal(await ui.evaluate('window.navigationEntryAnimations'), 0, 'finishing the spotlight must not replay the column entrance animation')
+    assert.equal(await ui.evaluate('window.navigationColumn===document.querySelector(".room-slot:last-child .room-column")'), true, 'navigation keeps the existing column')
+
+    await ui.evaluate('document.querySelector(".rooms").style.width="";document.querySelector(".rooms").scrollLeft=0;void 0')
+    win.setSize(900, bounds.height)
+    await ui.wait('innerWidth<1000 && document.querySelector(".room-strip")')
+    win.setBounds(bounds)
+    await ui.wait('innerWidth>1000 && !document.querySelector(".room-strip")')
+  } finally {
+    await ui.evaluate('window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
+    win.setBounds(bounds)
+    await ui.evaluate(`(()=>{const root=document.querySelector('.rooms');${original === null ? 'root.removeAttribute("style")' : `root.setAttribute('style',${JSON.stringify(original)})`};document.getElementById('strip-test-layout').remove();root.scrollLeft=0})()`)
+    await ui.frames()
+  }
+}

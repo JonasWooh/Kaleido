@@ -1,66 +1,76 @@
-const { app, BaseWindow, BrowserWindow, session } = require('electron')
+const { app, BaseWindow, BrowserWindow, session, protocol, webContents } = require('electron')
 const { join } = require('node:path')
+const { mkdirSync, writeFileSync } = require('node:fs')
+const { spawn } = require('node:child_process')
 const { devServer } = require('./support/ui.cjs')
-const desktop = process.argv.includes('--desktop')
-const root = join(__dirname, '..'), built = join(root, 'test-results/integration')
-const dir = process.env.LAPLACE_TEST_DIR
-app.setPath('userData', dir)
-app.setPath('sessionData', dir)
-app.disableHardwareAcceleration()
-app.commandLine.appendSwitch('mute-audio')
-app.on('window-all-closed', () => {}) // The next isolated scenario creates its own hidden window.
+const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.LAPLACE_TEST_DIR
+const { suites, repeat } = JSON.parse(process.env.LAPLACE_TEST_OPTIONS)
+const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.LAPLACE_TEST_REPORT, JSON.stringify(report, null, 2))
+app.setPath('userData', dir); app.setPath('sessionData', dir)
+app.disableHardwareAcceleration(); app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
-require('electron').protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: {
-  standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
-} }])
-// Background checks must fail if a scenario tries to operate the user's desktop.
-if (!desktop) for (const Window of [BaseWindow, BrowserWindow]) {
-  for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) {
-    Window.prototype[name] = () => { throw Error(`Desktop operation ${name} belongs in test:desktop`) }
-  }
+protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+if (!suites.includes('desktop')) for (const Window of [BaseWindow, BrowserWindow]) {
+  for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => { throw Error(`Desktop operation ${name} belongs in test:desktop`) }
 }
-process.on('uncaughtException', error => { console.error(error); app.exit(1) })
-process.on('unhandledRejection', error => { console.error(error); app.exit(1) })
-const timeout = setTimeout(() => { console.error('Integration timeout (60s)'); app.exit(1) }, 60_000)
+let active, server, cleanup
+const fail = error => {
+  if (active) Object.assign(active, { ok: false, error: error.stack || String(error) })
+  save(); console.error(error)
+  try { cleanup?.() } finally { app.exit(1) }
+}
+process.on('uncaughtException', fail); process.on('unhandledRejection', fail)
+async function startup(context) {
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
+      env: { ...process.env, LAPLACE_TEST_DIR: context.dir, LAPLACE_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = '', done = false
+    const timer = setTimeout(() => { child.kill(); reject(Error('Main entry timed out\n' + output)) }, 35000)
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
+    child.once('error', error => { clearTimeout(timer); reject(error) })
+    child.once('exit', code => { clearTimeout(timer); done = true; code === 0 && output.includes('PASS: actual main entry') ? resolve() : reject(Error(`Main entry exited ${code}\n${output}`)) })
+    cleanup = () => { if (!done) child.kill() }
+  })
+}
+async function run(name, context) {
+  if (name === 'storage') { for (const test of ['archive', 'ledger', 'worker']) await require(`./${test}-integration.cjs`)(context); return }
+  if (name === 'startup') return startup(context)
+  if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
+    round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
+  const scenario = require(`./integration/${name}.cjs`)
+  const fixture = await require('./support/app.cjs')(context, scenario.options)
+  cleanup = fixture.dispose
+  await scenario.run(fixture); fixture.assertClean()
+}
 app.whenReady().then(async () => {
-  let server, code = 0
+  let code = 0
   try {
-    if (!desktop) {
-      for (const name of ['archive', 'ledger', 'worker']) {
-        const start = performance.now()
-        await require(`./${name}-integration.cjs`)({ dir, built })
-        console.log(`PASS: ${name} ${(performance.now() - start).toFixed(0)}ms`)
+    server = await devServer(root); const url = server.resolvedUrls.local[0]
+    for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
+      const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
+      active = { name, iteration }; report.cases.push(active); save()
+      const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (45s)`)), 45000)
+      try {
+        await session.defaultSession.clearStorageData({ storages: ['localstorage'] })
+        session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (request, done) => done({ cancel: !request.url.startsWith(url) }))
+        await run(name, { dir: caseDir, built, url })
+      } catch (error) {
+        active.ok = false; active.error = error.stack; save()
+        active.windows = await Promise.all(webContents.getAllWebContents().filter(c => !c.isDestroyed()).map(async c => {
+          let url
+          try { url = c.getURL(); return { url, state: await c.executeJavaScript('({ready:document.readyState,active:document.activeElement?.outerHTML.slice(0,400),dialogs:[...document.querySelectorAll("[role=dialog],.startup-error,.error")].map(e=>e.textContent.slice(0,500))})') } }
+          catch { return { url } }
+        })); save(); throw error
+      } finally {
+        try {
+          await cleanup?.(); cleanup = undefined
+          for (const win of BaseWindow.getAllWindows()) win.destroy()
+        } finally { clearTimeout(timeout) }
       }
+      active.ok = true; active.seconds = +((performance.now() - start) / 1000).toFixed(2); save()
+      console.log(`PASS: ${name}${repeat > 1 ? ` ${iteration}/${repeat}` : ''} ${active.seconds}s`)
     }
-    server = await devServer(root)
-    const url = server.resolvedUrls.local[0]
-    if (!desktop) {
-      // The real entry point runs in its own process so its single-instance and quit lifecycle are exercised too.
-      const { spawn } = require('node:child_process')
-      await new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
-          env: { ...process.env, LAPLACE_SMOKE_URL: url }, stdio: ['ignore', 'pipe', 'pipe'],
-        })
-        let output = ''
-        for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
-        child.once('error', reject)
-        child.once('exit', code => code === 0 && output.includes('PASS: actual main entry')
-          ? (console.log('PASS: actual main entry, persisted startup, data/player IPC, ledger updates, reload and saved shutdown.'), resolve())
-          : reject(Error(`Main entry smoke exited ${code}\n${output}`)))
-      })
-    }
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] },
-      (request, done) => done({ cancel: !request.url.startsWith(url) }))
-    for (const name of desktop ? ['player'] : ['ui', 'player']) {
-      const start = performance.now()
-      await require(`./${name}-integration.cjs`)({ dir, built, url, desktop })
-      console.log(`PASS: ${name}${desktop ? ' desktop' : ''} ${((performance.now() - start) / 1000).toFixed(2)}s`)
-    }
-  } catch (error) { console.error(error); code = 1 }
-  finally {
-    clearTimeout(timeout)
-    for (const win of BaseWindow.getAllWindows()) win.destroy()
-    if (server) await server.close()
-    app.exit(code)
-  }
+  } catch (error) { if (active) { active.ok = false; active.error ??= error.stack; save() }; console.error(error); code = 1 }
+  finally { await server?.close(); app.exit(code) }
 })

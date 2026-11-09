@@ -24,6 +24,7 @@ import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
 import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput } from './DanmakuInput'
+import { RoomComposer } from './RoomComposer'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
 import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
@@ -100,6 +101,16 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   const { info, status } = room
   /** The two folds share one row and one panel; only one opens at a time. */
   const [fold, setFold] = useState<'history' | 'rank' | null>(null)
+  const foldsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!fold) return
+    if (inactive || leaving) { setFold(null); return }
+    const outside = (event: Event): void => { if (event.target instanceof Node && !foldsRef.current?.contains(event.target)) setFold(null) }
+    const blur = (): void => setFold(null)
+    document.addEventListener('click', outside)
+    window.addEventListener('blur', blur)
+    return () => { document.removeEventListener('click', outside); window.removeEventListener('blur', blur) }
+  }, [fold, inactive, leaving])
   // The content stays until the drawer has finished closing.
   const [foldContent, setFoldContent] = useState<'history' | 'rank' | null>(null)
   useEffect(() => {
@@ -267,7 +278,12 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
-      <div className="room-folds">
+      <div className="room-folds" ref={foldsRef} onKeyDown={event => {
+        if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+        event.preventDefault(); event.stopPropagation()
+        const trigger = foldsRef.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')
+        setFold(null); trigger?.focus({ preventScroll: true })
+      }}>
         <div className="room-fold-bar">
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'history'} onClick={() => setFold(current => current === 'history' ? null : 'history')}>
             <History size={13} aria-hidden/><span>本地记录</span>
@@ -278,7 +294,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
             <Trophy size={13} aria-hidden/><span>本场排行</span><ChevronDown size={13} className="chevron" aria-hidden/>
           </button>
         </div>
-        <div className="room-fold-drawer" data-open={fold !== null || undefined}><div className="room-fold-clip">
+        <div className="room-fold-drawer" data-open={fold !== null || undefined} inert={fold === null} aria-hidden={fold === null}><div className="room-fold-clip">
         {foldContent === 'history' && <div className="room-fold-panel" key="history">
         <p className="hint">{recording === false ? `顶部“本地记录”开关已关闭。每房间最多缓存 ${room.limit.toLocaleString()} 条，可在设置中调整；未保存且已移出缓存的消息无法从本地找回。` : '只记录房间实际收到的消息；软件未连接、电脑休眠或保存关闭期间的弹幕不会自动补齐。'} 上滑先读取内存缓存，再读取已保存的磁盘记录。</p>
         <div className="history-actions">
@@ -324,11 +340,11 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         </button>
       )}
 
-      <footer className="composer">
-        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid}
+      <RoomComposer key={info.roomId} roomId={info.roomId} onBeforeLayoutChange={() => { userScrollUntil.current = 0 }}>{({ collapsed, onInputState, onAutoSendState }) => <>
+        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
           extra={<DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={selfUid}/>} />
         {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
-        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit}/>
+        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit} collapsed={collapsed} onStateChange={onInputState}/>
         <div className="revenue-actions">
           <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
             <Gift size={14} aria-hidden />赠送礼物
@@ -337,7 +353,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
             <Zap size={14} aria-hidden />发送 SC
           </button>
         </div>
-      </footer>
+      </>}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}
       {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}
     </section>

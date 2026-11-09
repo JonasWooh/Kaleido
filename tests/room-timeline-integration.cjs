@@ -26,6 +26,11 @@ module.exports = async ({ ui, send, setHistoryRead }) => {
   send('room:events', [{ roomId: 456, events: [event('timeline-unread', 2000)] }])
   await ui.wait('document.querySelector(".jump-latest").textContent.includes("1 条新消息")')
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-unread]")'), false, 'reading window stays frozen')
+  await ui.evaluate('document.querySelector(".event-list").dispatchEvent(new WheelEvent("wheel",{deltaY:-40,bubbles:true}));void 0')
+  await ui.click('.composer-toggle'); await ui.settled('.composer')
+  await ui.click('.composer-toggle'); await ui.settled('.composer')
+  assert.equal(await ui.evaluate('!!document.querySelector(".jump-latest") && !document.querySelector("[data-event-id=timeline-unread]")'), true, 'composer resizing preserves a frozen history window')
+  await ui.click('.room-fold-toggle'); await ui.wait('document.querySelector(".history-actions")')
   // Leaving history invalidates an in-flight page; its late result must not replace the live list.
   await ui.button('.history-actions', '加载更早记录')
   await until(() => !!release, 'history page held in flight')
@@ -36,6 +41,9 @@ module.exports = async ({ ui, send, setHistoryRead }) => {
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-stale]")'), false)
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-old-0]")'), false)
   await ui.wait(`(()=>{const e=document.querySelector('.event-list');return e.scrollHeight-e.scrollTop-e.clientHeight<2})()`)
+  // Clicking the live-list jump control now dismisses the records drawer.
+  await ui.wait('!document.querySelector(".room-fold-panel")')
+  await ui.click('.room-fold-toggle'); await ui.wait('document.querySelector(".history-actions")')
   await ui.button('.history-actions', '清空本房间记录')
   await ui.button('.history-actions', '确认清空')
   await ui.wait('[...document.querySelectorAll(".history-actions button")].some(b=>b.textContent==="加载更早记录"&&b.disabled)')

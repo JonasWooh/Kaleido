@@ -160,7 +160,7 @@ export class PlayerViewService {
     }
     if (!s.view) {
       s.view = new WebContentsView({ webPreferences: { preload: this.deps.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, ...(this.deps.offscreen ? { offscreen: true } : {}) } })
-      s.view.setBackgroundColor('#000000')
+      s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
       s.view.webContents.setAudioMuted(!s.value.listening)
       s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       s.view.webContents.on('before-input-event', (event, input) => {
@@ -178,6 +178,7 @@ export class PlayerViewService {
       s.parent = target.window
       s.bounds = undefined; s.visible = undefined; s.raised = undefined
     }
+    if (s.value.variant !== target.variant) s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
     const [width, height] = target.window.getContentSize(), b = target.bounds
     const x = Math.round(b.x), y = Math.round(b.y)
     const bounds = { x, y, width: Math.max(1, Math.min(width - x, Math.round(b.width))), height: Math.max(1, Math.min(height - y, Math.round(b.height))) }

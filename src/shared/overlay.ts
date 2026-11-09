@@ -1,7 +1,23 @@
 import type { DisplayPreferences } from './community'
-import type { LiveStatus } from './types'
+import type { ChatEvent, LiveStatus } from './types'
 /** Always-on-top transparent danmaku window for one open room. */
 export type OverlayMode = 'list' | 'scroll'
+export interface OverlayVideoPosition { x: number; y: number }
+export const validOverlayVideoPosition = (value: unknown): value is OverlayVideoPosition => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const p = value as OverlayVideoPosition
+  return [p.x, p.y].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)
+}
+function readVideoPosition(value: unknown): OverlayVideoPosition {
+  if (validOverlayVideoPosition(value)) return { x: value.x, y: value.y }
+  // Migrate the short-lived alignment menu to a draggable position.
+  if (typeof value === 'string') {
+    const [x, y] = value.split(' ')
+    if (['left', 'center', 'right'].includes(x) && ['top', 'center', 'bottom'].includes(y))
+      return { x: x === 'left' ? 0 : x === 'right' ? 1 : 0.5, y: y === 'top' ? 0 : y === 'bottom' ? 1 : 0.5 }
+  }
+  return { x: 0.5, y: 0.5 }
+}
 
 export interface OverlayPreferences {
   /** `list`: newest at the bottom, each line fades out; `scroll`: lines fly right to left. */
@@ -17,6 +33,8 @@ export interface OverlayPreferences {
   showGift: boolean
   /** Moves the room's picture into this window, under the messages. Off by default. */
   showVideo: boolean
+  /** Alignment of the contained picture inside the overlay. */
+  videoPosition: OverlayVideoPosition
 }
 
 export interface OverlayState {
@@ -28,6 +46,8 @@ export interface OverlayState {
   locked: boolean
   display?: DisplayPreferences
   preferences: OverlayPreferences
+  /** Unsaved drag preview, cleared by save/cancel, locking or switching rooms. */
+  videoPositionPreview?: OverlayVideoPosition
   /** Global lock/unlock shortcut and whether the system let us register it. */
   shortcut: string
   shortcutRegistered: boolean
@@ -38,7 +58,7 @@ export const OVERLAY_SHORTCUT_LABEL = 'Ctrl+Alt+L'
 export const OVERLAY_MIN_SIZE = { width: 240, height: 120 }
 
 export const DEFAULT_OVERLAY_PREFERENCES: OverlayPreferences = {
-  mode: 'list', fontSize: 18, background: 0.25, fadeSeconds: 20, showDanmaku: true, showSuperChat: true, showGift: true, showVideo: false,
+  mode: 'list', fontSize: 18, background: 0.25, fadeSeconds: 20, showDanmaku: true, showSuperChat: true, showGift: true, showVideo: false, videoPosition: { x: 0.5, y: 0.5 },
 }
 const LIMITS = { fontSize: [12, 40], background: [0, 0.9], fadeSeconds: [5, 120] } as const
 
@@ -57,6 +77,7 @@ export function normalizeOverlayPreferences(value: unknown): OverlayPreferences 
     showSuperChat: typeof v.showSuperChat === 'boolean' ? v.showSuperChat : d.showSuperChat,
     showGift: typeof v.showGift === 'boolean' ? v.showGift : d.showGift,
     showVideo: typeof v.showVideo === 'boolean' ? v.showVideo : d.showVideo,
+    videoPosition: readVideoPosition(v.videoPosition),
   }
 }
 
@@ -68,7 +89,13 @@ export function validOverlayPatch(value: unknown): value is Partial<OverlayPrefe
     (v.fontSize === undefined || inRange(v.fontSize, LIMITS.fontSize)) &&
     (v.background === undefined || inRange(v.background, LIMITS.background)) &&
     (v.fadeSeconds === undefined || inRange(v.fadeSeconds, LIMITS.fadeSeconds)) &&
+    (v.videoPosition === undefined || validOverlayVideoPosition(v.videoPosition)) &&
     ['showDanmaku', 'showSuperChat', 'showGift', 'showVideo'].every((key) => v[key] === undefined || typeof v[key] === 'boolean')
 }
 
 export const OVERLAY_LIMITS = LIMITS
+
+export function overlayShowsEvent(e: ChatEvent, prefs: OverlayPreferences): boolean {
+  return e.kind === 'danmaku' ? prefs.showDanmaku : e.kind === 'superchat' ? prefs.showSuperChat
+    : e.kind === 'gift' ? prefs.showGift && e.coinType === 'gold' : e.kind === 'guard' ? prefs.showGift : e.kind === 'superchat-delete'
+}

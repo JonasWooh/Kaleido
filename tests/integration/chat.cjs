@@ -1,0 +1,129 @@
+const assert = require('node:assert/strict')
+const { until } = require('../support/ui.cjs')
+exports.run = async context => {
+  const { ui, win, data, room, send, scheduler, join, reload, sticker, image } = context
+  await join()
+  await require('../composer-integration.cjs')(context)
+
+  // One real worker/planner/sender route; segmentation and scheduling permutations belong in logic tests.
+  await ui.click('[aria-label=打开独轮车]')
+  await ui.fill('[aria-label=独轮车发送内容]', '美国 assistant 刷单返利', 'HTMLTextAreaElement')
+  await ui.fill('[aria-label=独轮车发送次数]', '0')
+  await ui.wait('document.querySelector(".risk-matches")?.textContent.includes("刷单返利 → ***")')
+  await ui.button('.auto-send-modal', '开始发送'); await until(() => data.sends.length === 1, 'worker-planned send')
+  await ui.button('.auto-send-modal', '关闭面板'); await ui.wait('!document.querySelector(".auto-send-modal")')
+  const originalSlotStyle = await ui.evaluate('document.querySelector(".room-slot").getAttribute("style")')
+  for (const width of [340, 500]) {
+    await ui.evaluate(`document.querySelector('.room-slot').style.flex='0 0 ${width}px';void 0`); await ui.frames()
+    assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...root.querySelectorAll('.auto-send-toolbar button')].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
+  }
+  await ui.evaluate(`(()=>{const slot=document.querySelector('.room-slot');${originalSlotStyle === null ? 'slot.removeAttribute("style")' : `slot.setAttribute('style',${JSON.stringify(originalSlotStyle)})`}})()`)
+  await ui.pointerClick('.composer-toggle')
+  await ui.wait('document.querySelector(".composer-auto-summary").textContent==="独轮车运行中"')
+  assert.equal(scheduler.state(456).phase, 'running', 'folding does not stop the running task')
+  await ui.pointerClick('.composer-toggle'); await ui.settled('.composer')
+  await ui.click('[aria-label=打开独轮车]')
+  await ui.button('.auto-send-modal', '暂停'); await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已暂停")')
+  await ui.button('.auto-send-modal', '关闭面板'); await reload()
+  assert.equal(scheduler.state(456), null, 'reload cannot resume sending')
+  assert.deepEqual(data.sends, ['美国 assistant ***'])
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("autoSendDraft.v1:456")).text'), '美国 assistant 刷单返利')
+
+  // Deliberately delay send-config. The action helper must wait rather than lose a disabled click.
+  let releaseConfig
+  data.configGate = new Promise(resolve => { releaseConfig = resolve })
+  await reload()
+  await ui.wait('document.querySelector("[aria-label=打开直播表情]")?.disabled')
+  const opening = ui.click('[aria-label=打开直播表情]')
+  await ui.frames()
+  assert.equal(await ui.evaluate('document.querySelector("[aria-label=打开直播表情]").getAttribute("aria-expanded")'), 'false')
+  releaseConfig(); data.configGate = undefined; await opening
+  await ui.wait('document.querySelectorAll(".emoticon-picker:not([hidden]) [role=tab]").length===18')
+  const point = await ui.evaluate('(()=>{const el=document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs");el.scrollIntoView({block:"nearest"});const r=el.getBoundingClientRect();return{x:Math.round(r.left+20),y:Math.round(r.top+20)}})()')
+  win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -120, canScroll: true })
+  await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs").scrollLeft>0')
+  await ui.click('[aria-label=关闭表情面板]')
+  await ui.click('[aria-label=打开独轮车]'); await ui.fill('[aria-label=独轮车发送方式]', 'emoticon', 'HTMLSelectElement')
+  await ui.click('[aria-label=选择独轮车表情]'); await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
+  assert.deepEqual(data.stickers, [], 'selecting a scheduled sticker never sends early')
+  await ui.fill('[aria-label=独轮车发送次数]', '1'); await ui.button('.auto-send-modal', '开始发送')
+  await until(() => data.stickers.length === 1, 'scheduled sticker uses its sender')
+  await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已完成")')
+  await ui.button('.auto-send-modal', '关闭面板')
+
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
+  await ui.fill('[aria-label=最近发送保留条数]', '120'); await ui.button('.settings-modal', '保存')
+  await ui.wait('!document.querySelector(".settings-modal")')
+  const clock = await require('../support/clock.cjs')(ui)
+  const column = '.room-slot[data-room-id="456"]', field = `${column} .danmaku-input textarea`
+  const event = (id, text, extra = {}) => ({ kind: 'danmaku', roomId: 456, id, ts: Date.now(), uid: 123, uname: '测试账号', guardLevel: 0, isAdmin: false, text, ...extra })
+  const feedback = `${column} .danmaku-input .send-feedback`
+  const post = async text => {
+    await clock.advance(1500); await ui.fill(field, text, 'HTMLTextAreaElement')
+    await ui.wait(`!document.querySelector('${column} [aria-label=发送弹幕]').disabled`)
+    await ui.evaluate(`document.querySelector('${column} .danmaku-input').requestSubmit();void 0`)
+  }
+  const press = key => ui.evaluate(`document.querySelector('${field}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true,cancelable:true}));void 0`)
+  try {
+    await post('回显测试'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    await ui.click(`${column} .composer-toggle`)
+    await ui.wait(`document.querySelector('${column} .composer-summary').textContent.includes('等待回显')`)
+    send('room:events', [{ roomId: 456, events: [event('echo', '回显测试')] }])
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已出现在直播间"`)
+    assert.deepEqual(data.sentDanmaku, ['回显测试'])
+    await ui.wait(`document.querySelector('${column} .composer-summary').textContent==='已出现在直播间'`)
+    await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`)
+    assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${column} [data-event-id=echo]')).opacity`), '1')
+    await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
+
+    // The same real composer must ignore old echoes after both a warning and a failed newer send.
+    await post('晚到的文字回显'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    data.emoteOutcome = { warning: '本次表情被屏蔽' }; await clock.advance(1500)
+    await ui.click('[aria-label=打开直播表情]'); await ui.click('.emoticon-picker:not([hidden]) .emoticon-grid [aria-label=房间表情]')
+    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent==="本次表情被屏蔽"`)
+    send('room:events', [{ roomId: 456, events: [event('late-text', '晚到的文字回显')] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=late-text]')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次表情被屏蔽')
+    data.emoteOutcome = {}; await clock.advance(1500)
+    await ui.click('[aria-label=打开直播表情]'); await ui.click('.emoticon-picker:not([hidden]) .emoticon-grid [aria-label=房间表情]')
+    await ui.wait(`document.querySelector('${feedback}.pending')`)
+    data.sendOutcome = new Error('本次发送失败'); await post('失败的文字')
+    await ui.wait(`document.querySelector('${feedback}.error')?.textContent==="本次发送失败"`)
+    send('room:events', [{ roomId: 456, events: [event('late-sticker', '房间表情', { emoteId: sticker.id, emoteUrl: image })] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker]')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次发送失败')
+    await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
+    await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
+
+    // Exiting sent history, including folding its composer, never submits the selection.
+    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
+    const before = data.sentDanmaku.length
+    for (const exit of ['Escape', 'Enter', 'click', 'fold']) {
+      await ui.fill(field, '保留草稿', 'HTMLTextAreaElement')
+      await ui.evaluate(`document.querySelector('${field}').focus();document.querySelector('${field}').setSelectionRange(0,0);void 0`)
+      for (const value of ['历史弹幕 129', '历史弹幕 128', '历史弹幕 127']) { await press('ArrowUp'); await ui.wait(`document.querySelector('${field}').value===${JSON.stringify(value)}`) }
+      await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
+      assert.equal(await ui.evaluate('document.querySelectorAll(".sent-history-picker [role=option]").length'), 120)
+      if (exit === 'click') await ui.click('.sent-history-picker [role=option]')
+      else if (exit === 'fold') await ui.click(`${column} .composer-toggle`)
+      else await press(exit)
+      await ui.wait('!document.querySelector(".sent-history-picker")')
+      if (exit === 'Escape' || exit === 'fold') assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '保留草稿')
+      if (exit === 'fold') { await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`) }
+    }
+    assert.equal(data.sentDanmaku.length, before)
+
+    // +1 uses its own feedback and also rejects a late older echo.
+    data.sendOutcome = {}
+    send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
+    await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    await ui.wait(`document.querySelector('${column} .composer-body > .send-feedback')?.textContent.includes('等待回显')`)
+    data.sendOutcome = { warning: '本次加一被屏蔽' }
+    await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    await ui.wait(`document.querySelector('${column} .composer-body > .send-feedback.warn')`)
+    send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
+    await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
+    assert.equal(await ui.evaluate(`document.querySelector('${column} .composer-body > .send-feedback').textContent`), '本次加一被屏蔽')
+    await clock.advance(8000); await ui.wait(`!document.querySelector('${column} .composer-body > .send-feedback')`)
+  } finally { await clock.restore() }
+}

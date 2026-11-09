@@ -461,6 +461,7 @@ app.whenReady().then(() => {
     return state
   })
   handle(IPC.overlayResize, (width: unknown, height: unknown) => overlay.resize(width, height))
+  handle(IPC.overlayVideoPreview, (position: unknown) => overlay.previewVideoPosition(position))
   registerLedgerIpc(handle, () => mainWindow, ledger)
 
   mainWindow = createWindow()

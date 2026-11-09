@@ -83,7 +83,11 @@ export function parseRank(raw: unknown, kind: RankKind, now = Date.now()): RoomR
       ...(count(item.guard_level) ? { guardLevel: count(item.guard_level) } : {}) }]
   })
   const own = obj(data.own_info), ownRank = Number(own.rank), ownScore = count(own.score)
+  // Observed daily responses contain a real ranking but only zero placeholders, including count=0.
+  // Keep the official order without presenting those placeholders as actual contribution values.
+  const scoresUnavailable = kind === 'today' && count(data.count) === 0 && entries.length > 0 && entries.every(entry => entry.score === 0)
   return { kind, count: count(data.count) ?? entries.length, entries, fetchedAt: now,
+    ...(scoresUnavailable ? { scoresUnavailable: true } : {}),
     ...(ownRank > 0 && ownScore !== undefined ? { own: { rank: ownRank, score: ownScore, name: text(obj(obj(own.uinfo).base).name) || text(own.name) } } : {}) }
 }
 

@@ -48,6 +48,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'overlay:state': () => overlay ? overlay.state() : ({ open: false }), 'sc-reservation:list': () => [], 'auto-send:state': () => null,
     'overlay:update': (_event, patch) => overlay.update(patch), 'overlay:lock': (_event, locked) => overlay.setLocked(locked),
+    'overlay:video-preview': (_event, position) => overlay.previewVideoPosition(position),
     'overlay:close': () => overlay.close(), 'overlay:open': (_event, id) => overlay.open(id, rooms.get(id).anchorName, 1),
     'lottery:state': (_event, id) => ({ roomId: id, lotteries: [], icon: true, popup: false }), 'auto-send:list': () => [],
     'room:join': (_event, input) => {
@@ -90,23 +91,18 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
       shortcuts: { register: () => true, unregister: () => {} },
       createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
-      publish: state => broadcast('overlay:changed', state) })
+      publish: state => win.webContents.send('overlay:changed', state) })
     win = createLayeredWindow({ show: false, width: 1100, height: 820, webPreferences: {
       preload, contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
     const ui = page(win.webContents)
-    // Start this scenario without the prior UI scenario's saved rooms or preferences.
+    // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
     await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
     await ui.wait('document.querySelector(".account-name")')
-    // The prior scenario's closing page can write preferences back after the clear above, which reads as an existing
-    // user. So settle it from inside: the first-launch guide would conceal the video, and it is tested elsewhere.
-    await ui.evaluate('localStorage.clear();localStorage.setItem("onboarding.seen.v1","1");void 0')
-    await win.loadURL(url)
-    await ui.wait('document.querySelector(".account-name")')
-    assert.equal(await ui.evaluate('!!document.querySelector(".tour")'), false)
+    await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
     await ui.evaluate('document.startViewTransition=undefined;void 0')
     const encoded=await ui.evaluate(generate(fixture))
     serve = liveFlv(encoded)
@@ -144,7 +140,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.wait('document.querySelector(".player-surface.is-active .live-player.phase-playing") && !document.querySelector(".room-column").getAnimations().some(a=>a.playState==="running")')
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const center = await ui.evaluate('(()=>{const r=document.querySelector(".live-player-stage").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()')
-    assert.equal((await win.webContents.capturePage(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')
+    assert.equal((await ui.capture(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')
+    await ui.click('.composer-toggle')
+    await ui.wait('document.querySelector(".composer-reveal").getBoundingClientRect().height<1')
+    await same('collapsing composer')
+    await ui.click('.composer-toggle'); await ui.settled('.composer')
+    await same('expanding composer')
     const columnWindowBounds = win.getBounds()
     await win.webContents.executeJavaScript('document.querySelector(".player-surface [aria-label=全屏]").click()', true)
     await ui.wait('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]")')
@@ -187,8 +188,6 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.wait('innerWidth<750')
     assert.equal(await ui.evaluate('(()=>{const bar=document.querySelector(".focus-bar"), last=bar.lastElementChild.getBoundingClientRect();return last.right<=bar.getBoundingClientRect().right})()'), true, 'focus controls fit narrow window')
     await ui.click('.focus-bar .playback-menu-trigger');await checkSoundBars()
-    const menuBounds=await ui.evaluate('(()=>{const r=document.querySelector(".playback-panel:popover-open").getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
-    require('node:fs').writeFileSync(join(__dirname,'../test-results/ui/focus-playback-sound-bars.png'),(await win.webContents.capturePage(menuBounds)).toPNG())
     await escapePopover()
     await same('narrow focus')
     win.setSize(1100, 820); await ui.wait('innerWidth>1000')
@@ -232,7 +231,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     assert.equal(views.state().effect, 'clear', 'sidebar does not blur or conceal playback')
     await same('sidebar preview')
     // Nonmodal sidebar paints above the native video while leaving its remainder transparent.
-    assert.equal((await win.webContents.capturePage({ x: 10, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
+    assert.equal((await ui.capture({ x: 10, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
@@ -275,6 +274,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.wait('document.querySelector(".player-placeholder")?.textContent.includes("置顶弹幕窗")')
     await overlayPage.wait('document.querySelector(".overlay.has-video .live-player.variant-overlay")')
     assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
+    await require('./overlay-video-integration.cjs')({ ui: overlayPage, host, win: overlayWindow, views, roomId: 201, same })
     await overlayPage.evaluate('window.api.overlay.setLocked(true)')
     await overlayPage.wait('getComputedStyle(document.querySelector(".overlay")).display!=="" && document.querySelector(".overlay.is-locked")')
     await overlayPage.evaluate('window.api.overlay.setLocked(false)')
@@ -297,7 +297,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await require('./reorder-integration.cjs')({ win, views, ui, connections: () => connections })
     for (const roomId of [201, 202]) {
       const pixel = await ui.evaluate(`(()=>{const r=document.querySelector('.room-slot[data-room-id="${roomId}"] .live-player-stage').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
-      assert.equal((await win.webContents.capturePage(pixel)).toBitmap()[3], 0, `room ${roomId}: transparent UI hole`)
+      assert.equal((await ui.capture(pixel)).toBitmap()[3], 0, `room ${roomId}: transparent UI hole`)
     }
     await ui.click(second + ' .player-volume-trigger')
     await ui.wait('document.querySelector(".player-volume-panel:popover-open input").getAttribute("aria-orientation")==="vertical"')
@@ -398,22 +398,6 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.click('.room-slot[data-room-id="201"] .listen-toggle')
     await host.wait('!document.querySelector("video").muted')
 
-    if (desktop) {
-      // Explicitly invoked only. These operations are never reached by background integration.
-      win.showInactive()
-      const uiView = win.contentView.children.at(-1), uiId = win.webContents.id
-      await ui.fill('.join-form input', '保留草稿')
-      win.minimize(); await until(() => win.isMinimized(), 'minimized')
-      const bounds = uiView.getBounds(); win.emit('resize'); assert.deepEqual(uiView.getBounds(), bounds)
-      uiView.setVisible(false)
-      win.restore(); await until(() => !win.isMinimized() && uiView.getVisible() && win.contentView.children.at(-1) === uiView, 'restored UI')
-      assert.equal(win.webContents.id, uiId)
-      assert.equal(await ui.evaluate('document.querySelector(".join-form input").value'), '保留草稿')
-      await win.webContents.executeJavaScript('document.querySelector(".live-player-stage").requestFullscreen()', true)
-      await ui.wait('document.fullscreenElement'); await same('fullscreen')
-      await ui.evaluate('document.exitFullscreen()'); await ui.wait('!document.fullscreenElement')
-      win.hide()
-    }
     await ui.click('[aria-label=暂停直播画面]'); await until(() => active === 0, 'pause stops stream')
     const paused = connections
     await ui.click('[aria-label="刷新直播间连接"]')

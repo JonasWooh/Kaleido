@@ -1,0 +1,13 @@
+exports.background = ['storage', 'startup', 'shell', 'chat', 'history', 'rooms', 'payment', 'preferences', 'player', 'round']
+exports.options = (args, mode) => {
+  let repeat = 1, suites = mode === 'desktop' ? ['desktop'] : [...exports.background]
+  for (const arg of args.filter(arg => arg !== '--')) {
+    if (arg.startsWith('--suite=')) suites = arg.slice(8).split(',')
+    else if (/^--repeat=\d+$/.test(arg)) repeat = Number(arg.slice(9))
+    else throw Error(`Unknown option: ${arg}. Use --suite=chat,player or --repeat=20.`)
+  }
+  if (!Number.isSafeInteger(repeat) || repeat < 1 || repeat > 100) throw Error('--repeat must be between 1 and 100')
+  const allowed = mode === 'desktop' ? ['desktop'] : exports.background
+  if (!suites.length || suites.some(name => !allowed.includes(name)) || new Set(suites).size !== suites.length) throw Error(`Choose distinct suites from: ${allowed.join(', ')}`)
+  return { suites, repeat }
+}

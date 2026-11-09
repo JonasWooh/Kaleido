@@ -4,7 +4,8 @@
 .app-tooltip:popover-open { display: block; opacity: 1; transform: none; }
 @starting-style { .app-tooltip:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); } }
 /* Finding a column. */
-.room-slot.is-spotlight .room-column { animation: room-spotlight 1050ms var(--ease-out); }
+/* Keep the halo separate: restoring .room-column's animation would replay column-in. */
+.room-slot.is-spotlight::after { content: ''; position: absolute; inset: 0; z-index: 5; border-radius: var(--radius-lg); pointer-events: none; animation: room-spotlight 1050ms var(--ease-out); }
 @keyframes room-spotlight { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 75%, transparent); } 35% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
 .room-strip { flex: none; display: flex; gap: 4px; padding: 5px 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--topbar-bg); animation: room-strip-in 180ms var(--ease-out); }
 .room-strip > :first-child { margin-left: auto; }
@@ -70,7 +71,7 @@
 .empty-tips li:nth-child(2) { animation-delay: 230ms; }
 .empty-tips li:nth-child(3) { animation-delay: 290ms; }
 @media (prefers-reduced-motion: reduce) {
-  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight .room-column, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve polyline, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
+  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve polyline, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
   .stats-curve polyline { stroke-dasharray: none; stroke-dashoffset: 0; }
 }
 .settings-about section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }

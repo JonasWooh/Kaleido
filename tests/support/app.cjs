@@ -1,0 +1,142 @@
+// A fresh React/preload/service fixture per scenario. All Bilibili reads and writes are local fixtures.
+const { ipcMain } = require('electron')
+const { join } = require('node:path')
+const assert = require('node:assert/strict')
+const { page, trapErrors } = require('./ui.cjs')
+
+module.exports = async ({ dir, built, url }, { guide = false, shell = false } = {}) => {
+  const load = name => require(join(built, `main/${name}.js`))
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
+  const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
+  const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
+  const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],
+    emoticons: [sticker, { ...sticker, id: 'inline:[笑]', name: '笑', kind: 'inline', text: '[笑]' }, { ...sticker, id: 'locked', name: '未解锁', allowed: false, unlockText: '需要舰长' }] })) }
+  const data = { rooms: new Set(), sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [],
+    sendOutcome: {}, emoteOutcome: {}, lotteries: [], lotteryPopup: false, postCount: 0, qualification: 'unknown',
+    dictionary: { enabled: true, words: [], disabled: [], allow: [], sources: [] }, archivedRooms: [],
+    historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false }
+  const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
+  const { readPreferences, writePreferences } = load('preferences-files')
+  const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
+  let win, picture, releaseMount, mountRequested = false, reveals = 0, expectedEntryFailures = 0
+  const send = (channel, value) => win.webContents.send(channel, value)
+  const planner = new (load('risk-planner').RiskPlannerService)(join(built, 'main/risk-worker.js'))
+  const scheduler = new (load('auto-send').AutoSendService)({ planner, dictionary: () => data.dictionary, uid: () => 123,
+    hasRoom: id => data.rooms.has(id), room: () => room, config: async () => ({ canSend: true, maxLength: 20 }), availableIn: () => 0,
+    send: async (_id, text, check) => { check(); data.sends.push(text); return {} }, emoticons: async () => catalog,
+    sendEmoticon: async (_id, id, check) => { check(); data.stickers.push(id); return {} }, publish: value => send('auto-send:changed', value) })
+  const ledger = new (load('ledger').LedgerService)({ db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
+    publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
+  const revenue = new (load('bili/revenue').RevenueService)({ room: async () => room, wallet: async () => ({ gold: 100000 }),
+    gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
+      coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' }] }), bag: async () => [],
+    tiers: async () => load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
+      { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
+      { id: 30, price: 30, limit: 40, second: 60 } ] }),
+    post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; assert.equal(form.pay_gold, 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger)
+  const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),
+    roomInfo: async () => room, watch: (_room, status) => { data.watchStatus = status; return () => {} },
+    pay: () => assert.fail('cancelled reservation must not pay'), publish: value => send('sc-reservation:changed', value) })
+  const overlay = new (load('overlay').OverlayService)({ file: join(dir, 'overlay.json'),
+    displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
+    shortcuts: { register: () => true, unregister: () => {} },
+    createWindow: bounds => {
+      picture = load('overlay-window').createOverlayWindow(bounds, { offscreen: true, preload: join(built, 'preload/index.js'), load: view => { void view.loadURL(url + '#overlay') } })
+      checks.push(trapErrors(picture.webContents)); return picture
+    }, publish: value => send('overlay:changed', value) })
+  const searchPage = (query, seq) => ({ hits: [{ seq, roomId: query.roomId || 456, roomName: '房间' + (query.roomId || 456),
+    event: { kind: query.kinds?.[0] || 'danmaku', roomId: query.roomId || 456, id: 'search-' + seq, ts: seq, uid: 6, uname: '搜索观众', text: '搜索内容' } }], hasMore: true, before: seq, indexing: false })
+  for (const [channel, fn] of Object.entries({
+    'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
+    'settings:get': () => settingsStore.get(), 'settings:update': value => settingsStore.update(value),
+    'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
+    'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,
+    'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },
+    'preferences:read-backup': () => readPreferences(preferenceBackupPath),
+    'room:emoticons': () => catalog, 'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
+    'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
+    'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
+    'history:context': () => ({ events: [], hitId: '' }),
+    'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
+    'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
+    'display:update': value => overlay.setDisplay(value),
+    'room:join': input => { const id = Number(input); data.rooms.add(id); return { ...room, roomId: id } },
+    'room:leave': id => { if (revenue.isPaying(id)) throw Error('付款正在处理'); data.rooms.delete(id); scheduler.leave(id); overlay.roomClosed(id) },
+    'room:send-config': async () => { await data.configGate; return { canSend: true, maxLength: 20 } },
+    'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
+    'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },
+    'auto-send:list': () => scheduler.list(), 'auto-send:state': id => scheduler.state(id),
+    'auto-send:start': value => scheduler.start(value), 'auto-send:control': (id, action) => scheduler.control(id, action),
+    'risk-dictionary:get': () => data.dictionary, 'risk-dictionary:preview': (text, limit, mode) => planner.preview(text, limit, data.dictionary, mode),
+    'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
+    'revenue:catalog': (id, source, fresh) => revenue.catalog(id, source, fresh), 'revenue:prepare': value => revenue.prepare(value),
+    'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
+    'ledger:get': () => ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
+    'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
+    'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
+    'overlay:close': () => overlay.close(), 'overlay:lock': locked => overlay.setLocked(locked), 'overlay:update': value => overlay.update(value),
+    'overlay:resize': (width, height) => overlay.resize(width, height),
+    'overlay:video-preview': position => overlay.previewVideoPosition(position),
+    'app:info': () => ({ version: '0.0.0-test', electron: '1', chrome: '2', node: '3', system: 'test', dataPath: dir }),
+    'lottery:state': id => ({ roomId: id, lotteries: data.lotteries, icon: true, popup: data.lotteryPopup }),
+    'room:open-page': id => { if (data.openPageFails) throw Error('没有默认浏览器'); data.openedPages.push(id) },
+    'community:room': input => ({ ...room, roomId: Number(input) }),
+    'community:rank': (_id, kind) => { data.rankReads.push(kind); return { kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
+      ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] } },
+    'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0 }] }),
+  })) {
+    channels.push(channel); ipcMain.handle(channel, async (_event, ...args) => {
+      try { return { ok: true, data: await fn(...args) } } catch (error) { return { ok: false, error: error.message } }
+    })
+  }
+  let disposal
+  const dispose = () => disposal ??= (async () => {
+    const contents = [win?.webContents, picture?.webContents].filter(value => value && !value.isDestroyed())
+    const closed = contents.map(value => new Promise(resolve => value.once('destroyed', resolve)))
+    releaseMount?.(); scheduler.dispose(); planner.dispose(); reservations.dispose(); overlay.dispose(); ledger.close()
+    if (win && !win.isDestroyed()) win.destroy()
+    // Finish the outgoing renderer and its queued IPC before removing this fixture's handlers.
+    await Promise.all(closed); await new Promise(setImmediate)
+    for (const channel of channels) ipcMain.removeHandler(channel)
+  })()
+  try {
+    await ledger.ready()
+    win = load('layered-window').createLayeredWindow({ show: false, width: 1050, height: 820,
+      webPreferences: { preload: join(built, 'preload/index.js'), contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
+    const ui = page(win.webContents)
+    checks.push(trapErrors(win.webContents, message => {
+      if (expectedEntryFailures && message.includes('[startup] 界面加载失败') && message.includes('Failed to fetch dynamically imported module')) { expectedEntryFailures--; return true }
+      return false
+    }))
+    win.show = () => { reveals++ }; load('startup').prepareStartup(win)
+    win.webContents.on('did-navigate', () => scheduler.reset())
+    const localOnly = (request, done) => done({ cancel: !request.url.startsWith(url) })
+    if (shell) {
+      const gate = new Promise(resolve => { releaseMount = resolve })
+      win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (request, done) => {
+        if (new URL(request.url).pathname === '/src/mount.tsx') { mountRequested = true; void gate.then(() => localOnly(request, done)) } else localOnly(request, done)
+      })
+    }
+    await win.loadURL(url)
+    const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, settingsStore, dispose,
+      preferenceExportPath, preferenceBackupPath, picture: () => picture, reveals: () => reveals, mountRequested: () => mountRequested,
+      releaseMount: () => { releaseMount(); win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, localOnly) },
+      entryFailure: value => {
+        if (value) expectedEntryFailures++
+        win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, value
+          ? (request, done) => new URL(request.url).pathname === '/src/mount.tsx' ? done({ cancel: true }) : localOnly(request, done) : localOnly)
+      },
+      join: async (id = 456) => { await ui.fill('.join-form input', String(id)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()'); await ui.wait(`document.querySelector('.room-slot[data-room-id="${id}"]')`) },
+      reload: async () => {
+        await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload() })
+        await ui.wait('document.querySelector(".account-name")')
+      },
+      assertClean: () => { for (const check of checks) check() },
+    }
+    if (!shell) await ui.wait('document.querySelector(".account-name")')
+    if (!guide) { await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")') }
+    if (!shell) await ui.evaluate('document.startViewTransition=undefined;void 0')
+    return context
+  } catch (error) { await dispose(); throw error }
+}

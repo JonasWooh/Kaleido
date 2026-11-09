@@ -397,3 +397,13 @@ test('official rank responses tolerate missing fields and hide hidden viewers', 
   expect(parseRank({ own_info: { rank: -1, score: 0 } }, 'today', 5)).toEqual({ kind: 'today', count: 0, entries: [], fetchedAt: 5 })
   expect(parseRank(null, 'online', 5).entries).toEqual([])
 })
+
+test('daily zero placeholders keep the official order without claiming usable contribution values', () => {
+  const raw = { count: 0, item: [{ uid: 1, name: '榜一', rank: 1, score: 0 }, { uid: 2, name: '榜二', rank: 2, score: 0 }] }
+  const daily = parseRank(raw, 'today', 5)
+  expect(daily.scoresUnavailable).toBe(true)
+  expect(daily.entries.map(entry => [entry.rank, entry.name])).toEqual([[1, '榜一'], [2, '榜二']])
+  expect(parseRank(raw, 'online', 5).scoresUnavailable).toBeUndefined()
+  expect(parseRank({ ...raw, count: 2 }, 'today', 5).scoresUnavailable).toBeUndefined()
+  expect(parseRank({ ...raw, item: [...raw.item, { uid: 3, name: '有分数', rank: 3, score: 12 }] }, 'today', 5).scoresUnavailable).toBeUndefined()
+})

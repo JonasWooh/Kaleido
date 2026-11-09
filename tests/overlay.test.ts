@@ -39,6 +39,20 @@ describe('overlay helpers', () => {
     expect(validOverlayPatch({ showGift: 'yes' })).toBe(false)
     expect(validOverlayPatch({ bounds: {} })).toBe(false)
   })
+  test('video positions preserve drag coordinates and migrate the previous alignment menu', () => {
+    expect(normalizeOverlayPreferences({}).videoPosition).toEqual({ x: 0.5, y: 0.5 })
+    for (const x of [0, 0.37, 1]) for (const y of [0, 0.72, 1]) {
+      expect(validOverlayPatch({ videoPosition: { x, y } })).toBe(true)
+      expect(normalizeOverlayPreferences({ videoPosition: { x, y } }).videoPosition).toEqual({ x, y })
+    }
+    for (const x of ['left', 'center', 'right']) for (const y of ['top', 'center', 'bottom']) {
+      expect(normalizeOverlayPreferences({ videoPosition: `${x} ${y}` }).videoPosition).toEqual({ x: x === 'left' ? 0 : x === 'right' ? 1 : 0.5, y: y === 'top' ? 0 : y === 'bottom' ? 1 : 0.5 })
+    }
+    for (const videoPosition of ['invalid', 'toString', 0, null, { x: -1, y: 0 }, { x: 0, y: 2 }, { x: NaN, y: 0 }, { x: 0 }]) {
+      expect(validOverlayPatch({ videoPosition })).toBe(false)
+      expect(normalizeOverlayPreferences({ videoPosition }).videoPosition).toEqual({ x: 0.5, y: 0.5 })
+    }
+  })
 })
 
 class FakeWindow {
@@ -48,7 +62,8 @@ class FakeWindow {
   closed = false
   bounds = { x: 0, y: 0, width: 0, height: 0 }
   private handlers = new Map<string, (() => void)[]>()
-  webContents = { send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) } }
+  webContents = { isDestroyed: () => false, send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) } }
+  contentView = { children: [{ webContents: this.webContents }] }
   constructor(bounds: typeof this.bounds) { this.bounds = bounds }
   on(event: string, fn: () => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); return this }
   emit(event: string) { for (const fn of this.handlers.get(event) ?? []) fn() }
@@ -144,13 +159,31 @@ describe('OverlayService', () => {
   test('preferences and position are saved; the room is not', async () => {
     const { overlay, windows, file } = service()
     overlay.open(1, '甲')
-    overlay.update({ mode: 'scroll' })
+    overlay.update({ mode: 'scroll', videoPosition: { x: 0.37, y: 0.72 } })
     expect(() => overlay.update({ fontSize: 1 })).toThrow()
     windows[0].bounds = { x: 5, y: 6, width: 300, height: 200 }
     windows[0].emit('moved')
     overlay.dispose()
     await new Promise((r) => setTimeout(r, 50))
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    expect(saved).toEqual({ preferences: { ...DEFAULT_OVERLAY_PREFERENCES, mode: 'scroll' }, bounds: { x: 5, y: 6, width: 300, height: 200 } })
+    expect(saved).toEqual({ preferences: { ...DEFAULT_OVERLAY_PREFERENCES, mode: 'scroll', videoPosition: { x: 0.37, y: 0.72 } }, bounds: { x: 5, y: 6, width: 300, height: 200 } })
+  })
+  test('preview reaches the attached decoder without changing saved preferences; save, cancel and locking end it', () => {
+    const { overlay, windows } = service()
+    overlay.open(1, '甲'); overlay.update({ showVideo: true })
+    const decoded: unknown[] = []
+    windows[0].contentView.children.push({ webContents: { isDestroyed: () => false, send: (_channel, state) => { decoded.push(state) } } })
+    overlay.previewVideoPosition({ x: 0.23, y: 0.87 })
+    expect(decoded.at(-1)).toMatchObject({ videoPositionPreview: { x: 0.23, y: 0.87 }, preferences: { videoPosition: { x: 0.5, y: 0.5 } } })
+    overlay.previewVideoPosition(null)
+    expect(overlay.state().videoPositionPreview).toBeUndefined()
+    overlay.previewVideoPosition({ x: 0.23, y: 0.87 })
+    overlay.update({ videoPosition: { x: 0.23, y: 0.87 } })
+    expect(overlay.state()).toMatchObject({ preferences: { videoPosition: { x: 0.23, y: 0.87 } } })
+    expect(overlay.state().videoPositionPreview).toBeUndefined()
+    overlay.previewVideoPosition({ x: 0, y: 0 }); overlay.setLocked(true)
+    expect(overlay.state().videoPositionPreview).toBeUndefined()
+    expect(() => overlay.previewVideoPosition({ x: 0, y: 0 })).toThrow()
+    overlay.dispose()
   })
 })

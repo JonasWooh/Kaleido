@@ -1,10 +1,11 @@
 import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
-import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, type OverlayMode, type OverlayPreferences, type OverlayState } from '@shared/overlay'
+import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
 import { PlayerSurface } from './PlayerSurface'
 import { superChatTierStyle } from './superChats'
+import { OverlayVideoEditor } from './OverlayVideoEditor'
 
 interface Line {
   event: ChatEvent
@@ -44,6 +45,10 @@ export function OverlayApp() {
   const [state, setState] = useState<OverlayState>()
   const [lines, setLines] = useState<Line[]>([])
   const [hint, setHint] = useState<string>()
+  const [positionDraft, setPositionDraft] = useState<OverlayVideoPosition>()
+  const draft = useRef<OverlayVideoPosition>(undefined)
+  const previewFrame = useRef(0)
+  const [error, setError] = useState<string>()
   const lanes = useRef<number[]>([])
   const prefs = useRef<OverlayPreferences>(undefined)
   prefs.current = state?.preferences
@@ -55,7 +60,9 @@ export function OverlayApp() {
         setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
       }
       locked.current = next.locked
-      setLines(list => list.filter(line => displayFilter(next.display ?? DEFAULT_DISPLAY).event(line.event)))
+      prefs.current = next.preferences
+      if (!next.videoPositionPreview) { cancelAnimationFrame(previewFrame.current); draft.current = undefined; setPositionDraft(undefined) }
+      setLines(list => list.filter(line => overlayShowsEvent(line.event, next.preferences) && displayFilter(next.display ?? DEFAULT_DISPLAY).event(line.event)))
       setState(next)
     })
     const offReset = window.api.overlay.onReset(() => { setLines([]); lanes.current = [] })
@@ -65,7 +72,7 @@ export function OverlayApp() {
       const now = Date.now()
       const removed = new Set(events.flatMap(event => event.kind === 'superchat-delete' ? event.ids : []))
       if (removed.size) setLines(list => list.filter(line => line.event.kind !== 'superchat' || !removed.has(line.event.id)))
-      const incoming = events.filter(e => e.kind !== 'superchat' || !removed.has(e.id)).map((e) => toLine(e, now)).filter((l): l is Line => !!l)
+      const incoming = events.filter(e => overlayShowsEvent(e, p) && (e.kind !== 'superchat' || !removed.has(e.id))).map((e) => toLine(e, now)).filter((l): l is Line => !!l)
       if (!incoming.length) return
       if (p.mode === 'list') { setLines((list) => [...list, ...incoming].slice(-MAX_LIST)); return }
       const lineHeight = p.fontSize * 1.6
@@ -107,14 +114,30 @@ export function OverlayApp() {
   }, [hint])
 
   useEffect(() => { setLines([]); lanes.current = [] }, [state?.preferences.mode])
+  useEffect(() => () => { cancelAnimationFrame(previewFrame.current); if (draft.current) void window.api.overlay.previewVideoPosition(null).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!positionDraft) return
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault(); event.stopImmediatePropagation(); cancelAnimationFrame(previewFrame.current)
+      void window.api.overlay.previewVideoPosition(null).catch(err => setError(String(err)))
+    }
+    window.addEventListener('keydown', cancel, true)
+    return () => window.removeEventListener('keydown', cancel, true)
+  }, [Boolean(positionDraft)])
 
   if (!state) return null
   const p = state.preferences
-  const update = (patch: Partial<OverlayPreferences>): void => { void window.api.overlay.update(patch).catch(() => {}) }
+  const fail = (err: unknown): void => { setError(err instanceof Error ? err.message : String(err)) }
+  const update = (patch: Partial<OverlayPreferences>): void => { setError(undefined); void window.api.overlay.update(patch).catch(fail) }
+  const preview = (position: OverlayVideoPosition): void => {
+    draft.current = position; setPositionDraft(position); cancelAnimationFrame(previewFrame.current)
+    previewFrame.current = requestAnimationFrame(() => { void window.api.overlay.previewVideoPosition(position).catch(fail) })
+  }
   const style = { '--ov-font': `${p.fontSize}px`, '--ov-bg': String(p.background), '--ov-fade': `${p.fadeSeconds}s` } as CSSProperties
 
   const video = p.showVideo && state.roomId !== undefined
-  return <div className={`overlay mode-${p.mode}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}`} style={style}>
+  return <div className={`overlay mode-${p.mode}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style}>
     {video && <div className="overlay-video"><PlayerSurface key={state.roomId} variant="overlay" roomId={state.roomId!} liveStatus={state.liveStatus} title={state.roomName}/></div>}
     {!state.locked && <header className="overlay-bar">
       <span className="overlay-title" title={state.roomName}>{state.roomName ?? '置顶弹幕'}</span>
@@ -122,22 +145,35 @@ export function OverlayApp() {
         <ModeButton mode={p.mode} onChange={(mode) => update({ mode })}/>
         <button type="button" aria-label="缩小字号" disabled={p.fontSize <= OVERLAY_LIMITS.fontSize[0]} onClick={() => update({ fontSize: p.fontSize - 2 })}>A−</button>
         <button type="button" aria-label="放大字号" disabled={p.fontSize >= OVERLAY_LIMITS.fontSize[1]} onClick={() => update({ fontSize: p.fontSize + 2 })}>A+</button>
-        <input type="range" aria-label="背景不透明度" title="背景" min={0} max={OVERLAY_LIMITS.background[1]} step={0.05} value={p.background}
-          onChange={(event) => update({ background: Number(event.target.value) })}/>
+        <label className="overlay-background" title="消息区及画面留白的黑色底色；0% 完全透明，视频本身保持原样。工具栏保留底色，方便操作。">
+          <span>底色</span><input type="range" aria-label="背景不透明度" min={0} max={OVERLAY_LIMITS.background[1]} step={0.05} value={p.background}
+            aria-valuetext={`${Math.round(p.background * 100)}% 不透明`} onChange={(event) => update({ background: Number(event.target.value) })}/>
+          <output>{Math.round(p.background * 100)}%</output>
+        </label>
+        <button type="button" aria-label="消息区背景设为透明" title="去掉消息区和画面留白的底色；文字、视频和 SC 卡片保持可见" disabled={p.background === 0} onClick={() => update({ background: 0 })}>透明</button>
         {([['showDanmaku', '弹幕'], ['showSuperChat', 'SC'], ['showGift', '礼物']] as const).map(([key, label]) =>
           <button key={key} type="button" aria-pressed={p[key]} title={`显示${label}`} onClick={() => update({ [key]: !p[key] })}>{label}</button>)}
         <button type="button" className="overlay-video-toggle" aria-pressed={p.showVideo} title="把这个直播间的画面移到这里，弹幕叠在画面上" onClick={() => update({ showVideo: !p.showVideo })}>画面</button>
+        {video && (positionDraft ? <>
+          <button type="button" onClick={() => { cancelAnimationFrame(previewFrame.current); if (draft.current) update({ videoPosition: draft.current }) }}>保存位置</button>
+          <button type="button" aria-label="取消调整画面" onClick={() => { cancelAnimationFrame(previewFrame.current); void window.api.overlay.previewVideoPosition(null).catch(fail) }}>取消</button>
+        </> : <button type="button" aria-label="调整画面位置" title="直接拖动画面，完成后保存位置" onClick={() => {
+          setError(undefined); draft.current = { ...p.videoPosition }; setPositionDraft(draft.current)
+          void window.api.overlay.previewVideoPosition(draft.current).catch(err => { draft.current = undefined; setPositionDraft(undefined); fail(err) })
+        }}>调整画面</button>)}
         <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
           onClick={() => void window.api.overlay.setLocked(true)}><Lock size={13}/>锁定</button>
       </div>
       <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={() => void window.api.overlay.close()}><X size={14}/></button>
     </header>}
+    {error && !state.locked && <p className="overlay-error" role="alert">{error}</p>}
+    {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
     <div className="overlay-lines" aria-live="off">
       {p.mode === 'list'
         ? lines.map((line) => <LineView key={line.key} line={line}/>)
         : lines.map((line) => <div key={line.key} className="overlay-fly" style={{ top: (line.lane ?? 0) * p.fontSize * 1.6, animationDuration: `${line.duration}s` }}>
           <LineView line={line}/></div>)}
-      {!state.locked && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖动标题栏移动，右下角调整大小，调好后点「锁定」。</p>}
+      {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖动标题栏移动，右下角调整大小，调好后点「锁定」。</p>}
     </div>
     {hint && <div className="overlay-hint" role="status">{hint}</div>}
     {!state.locked && <ResizeGrip/>}

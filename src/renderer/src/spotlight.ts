@@ -1,3 +1,5 @@
+import { focusRoomComposer } from './composerFocus'
+
 const SPOTLIGHT_MS = 1100
 const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
 
@@ -7,7 +9,7 @@ export function spotlightRoom(roomId: number, options: { focusInput?: boolean } 
   if (!slot) return
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   slot.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: calm ? 'instant' : 'smooth' })
-  if (options.focusInput) slot.querySelector<HTMLTextAreaElement>('.danmaku-input textarea:not(:disabled)')?.focus({ preventScroll: true })
+  if (options.focusInput) focusRoomComposer(slot)
   if (calm) return
   // Restarting the animation needs the class gone for one style pass.
   slot.classList.remove('is-spotlight')

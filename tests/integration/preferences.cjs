@@ -1,8 +1,13 @@
 // Native picker selection is simulated; React, preload, file IO and settings persistence are real.
-const { readFile, writeFile, mkdir } = require('node:fs/promises')
-const { join, resolve } = require('node:path')
+const { readFile, writeFile } = require('node:fs/promises')
+const { join } = require('node:path')
 const assert = require('node:assert/strict')
-module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath, chooseFile, holdBackup, settingsStore }) => {
+exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath, settingsStore, data, join: joinRoom }) => {
+  await joinRoom()
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=appearance]'); await ui.click('[aria-label=深色]')
+  await ui.button('.settings-modal', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
+  const chooseFile = path => { data.importPath = path }
+  const holdBackup = () => { let release; data.backupGate = new Promise(resolve => { release = resolve }); return () => { release(); data.backupGate = undefined } }
   const incomingPath = join(dir, 'incoming-settings.json')
   const open = async () => { await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector(".settings-modal")'); await ui.click('[data-settings-tab=transfer]'); await ui.wait('document.querySelector(".settings-transfer")') }
   const pick = () => ui.button('.settings-transfer', '选择设置文件…')
@@ -34,8 +39,6 @@ module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPa
   assert.notEqual(beforeTheme, 'light', 'preview has not applied the imported theme')
   await ui.evaluate(`(()=>{const labels=[...document.querySelectorAll('.transfer-mode label')];labels.find(v=>v.textContent.includes('替换')).querySelector('input').click()})()`)
   // An existing rule may merge after an import; layout import must refresh the mounted menu, not switch rooms.
-  const screenshotDir = resolve('test-results/ui'); await mkdir(screenshotDir, { recursive: true })
-  await writeFile(join(screenshotDir, 'settings-transfer.png'), (await win.webContents.capturePage()).toPNG())
   const finishBackup = holdBackup()
   await ui.button('.transfer-preview', '应用导入并关闭设置')
   await ui.wait('document.querySelector(".settings-layout").getAttribute("aria-busy")==="true"')
@@ -53,7 +56,7 @@ module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPa
   assert.equal(backup.groups.display.theme, beforeTheme)
   assert.ok(!JSON.stringify(backup).includes('private-ui-'))
   // The always-mounted layout hook must see the committed import rather than overwrite it with its old state.
-  await ui.evaluate('new Promise(resolve=>setTimeout(resolve,100))')
+  await ui.frames()
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1")).some(v=>v.id==="import-layout")'), true)
   await ui.click('.follow-trigger'); await ui.wait('document.querySelector(".following-card")?.textContent.includes("搬运收藏")')
   await ui.click('.community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
@@ -96,5 +99,4 @@ module.exports = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPa
   await ui.click('.startup-error button')
   await ui.wait('document.querySelector(".account-name") && !localStorage.getItem("settingsTransfer.pending.v1")')
   assert.equal(await ui.evaluate('!!document.querySelector(".startup-error")'), false)
-  console.log('PASS: preferences export/preview/cancel/validation, apply, backup restore, live list refresh, interrupted-import recovery and giving up on a damaged record.')
 }

@@ -5,16 +5,16 @@ import { type CSSProperties, memo, useCallback, useEffect, useState } from 'reac
 import { errorMessage } from './toasts'
 
 type Tab = RankKind | 'local'
-const TABS: { id: Tab; label: string }[] = [{ id: 'online', label: '在线榜' }, { id: 'today', label: '今日' }, { id: 'local', label: '本机累计' }]
+const TABS: { id: Tab; label: string }[] = [{ id: 'online', label: '在线榜' }, { id: 'today', label: '今日贡献' }, { id: 'local', label: '本机累计' }]
 const OFFICIAL_REFRESH_MS = 60_000
 const LOCAL_REFRESH_MS = 5000
 const time = (ts: number): string => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
-function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value: string; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
+function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value?: string; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
   return <li className={`rank-row${self ? ' is-self' : ''}`} title={detail} style={{ '--n': index } as CSSProperties}>
     <span className={`rank-place place-${rank}`}>{rank || '—'}</span>
     {uid > 0 ? <button type="button" className="rank-name" onClick={() => onUserCard(uid)}>{name}</button> : <span className="rank-name">{name}</span>}
-    <span className="rank-value">{value}</span>
+    {value !== undefined && <span className="rank-value">{value}</span>}
   </li>
 }
 
@@ -66,11 +66,11 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
         {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}
       </>
       : <>
-        <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}。` : 'B 站当日贡献榜。'}数值是贡献值，送礼和发弹幕都会增加，不等于金额。</p>
-        <ol className="rank-list">{list?.entries.map((entry, index) => <Row key={`${entry.rank}:${entry.uid}:${entry.name}`} rank={entry.rank} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard} value={entry.score.toLocaleString('zh-CN')}/>)}</ol>
+        <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}。` : 'B 站当日贡献榜，按官方返回的名次排列。'}贡献值由 B 站计算，不等于消费金额。</p>
+        <ol className="rank-list">{list?.entries.map((entry, index) => <Row key={`${entry.rank}:${entry.uid}:${entry.name}`} rank={entry.rank} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard} value={list.scoresUnavailable ? undefined : entry.score.toLocaleString('zh-CN')}/>)}</ol>
         {list && !list.entries.length && <p className="hint">B 站没有返回这份榜单的内容。</p>}
         {list && list.entries.length > 0 && list.entries.length < list.count && <p className="hint">B 站只返回了前 {list.entries.length} 名。</p>}
-        {list?.own && !ownListed && <p className="rank-own">我的名次：第 {list.own.rank} 名 · {list.own.score.toLocaleString('zh-CN')}</p>}
+        {list?.own && !ownListed && <p className="rank-own">我的名次：第 {list.own.rank} 名{!list.scoresUnavailable && ` · ${list.own.score.toLocaleString('zh-CN')}`}</p>}
       </>}
   </div>
 })

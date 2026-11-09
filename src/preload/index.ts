@@ -157,6 +157,7 @@ const api: BiliApi = {
     close: () => invoke(IPC.overlayClose),
     setLocked: (locked) => invoke(IPC.overlayLock, locked),
     update: (patch) => invoke(IPC.overlayUpdate, patch),
+    previewVideoPosition: position => invoke(IPC.overlayVideoPreview, position),
     resize: (width, height) => invoke(IPC.overlayResize, width, height),
     onChanged: (listener) => subscribe<OverlayState>(IPC.overlayChanged, listener),
     onEvents: (listener) => subscribe<ChatEvent[]>(IPC.overlayEvents, listener),

@@ -1,7 +1,7 @@
 import type { OverlayState } from '@shared/overlay'
 import { useEffect, useState } from 'react'
 
-// One subscription for the whole main window; the main process pushes the overlay state on every change.
+// One subscription per renderer; the decoder only consumes it while hosted in the overlay.
 let state: OverlayState | undefined
 let started = false
 let pushed = false
@@ -15,13 +15,14 @@ function start(): void {
   window.api.overlay.state().then((next) => { if (!pushed) { state = next; emit() } }).catch(() => {})
 }
 
-export function useOverlayState(): OverlayState | undefined {
+export function useOverlayState(enabled = true): OverlayState | undefined {
   const [value, setValue] = useState(state)
   useEffect(() => {
+    if (!enabled) return
     start()
     listeners.add(setValue)
     setValue(state)
     return () => { listeners.delete(setValue) }
-  }, [])
-  return value
+  }, [enabled])
+  return enabled ? value : undefined
 }

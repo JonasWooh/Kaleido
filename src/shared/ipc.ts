@@ -97,6 +97,7 @@ export const IPC = {
   overlayClose: 'overlay:close',
   overlayLock: 'overlay:lock',
   overlayUpdate: 'overlay:update',
+  overlayVideoPreview: 'overlay:video-preview',
   overlayResize: 'overlay:resize',
   overlayChanged: 'overlay:changed',
   overlayEvents: 'overlay:events',

@@ -25,14 +25,14 @@ module.exports = async ({ ui, host, win, views, roomConnections }) => {
   await until(() => views.state(201).fullscreen && !views.state(202).visible, 'fullscreen keeps one picture visible')
   const [fullscreenWidth, fullscreenHeight] = win.getContentSize()
   assert.deepEqual(views.contentsView(201).getBounds(), {x:0,y:0,width:fullscreenWidth,height:fullscreenHeight})
-  assert.equal((await win.webContents.capturePage({x:Math.floor(fullscreenWidth/2),y:Math.floor(fullscreenHeight/2),width:1,height:1})).toBitmap()[3], 0, 'fullscreen UI leaves the native picture transparent')
+  assert.equal((await ui.capture({x:Math.floor(fullscreenWidth/2),y:Math.floor(fullscreenHeight/2),width:1,height:1})).toBitmap()[3], 0, 'fullscreen UI leaves the native picture transparent')
   assert.equal(views.state(201).variant, 'column')
   for (const mode of ['clarity', 'anime']) {
     const start = performance.now(), before = await host.evaluate('window.enhanceStats.submits')
     await ui.fill('[aria-label=画面增强]', mode, 'HTMLSelectElement')
     await until(() => views.uiState(201)?.enhancement?.status === 'active', `fullscreen ${mode} active`)
     await host.wait(`window.enhanceStats.submits>${before}+10 && document.querySelector('video')===window.originalVideo && getComputedStyle(document.querySelector('canvas')).visibility==='visible'`)
-    const pixels = (await views.contentsFor(201).capturePage()).toBitmap()
+    const pixels = (await host.capture()).toBitmap()
     let bright = 0; for (let i = 0; i < pixels.length; i += 4000) if (pixels[i]+pixels[i+1]+pixels[i+2]>30) bright++
     assert.ok(bright>10, `fullscreen ${mode} is not black`)
     fullscreenSamples.push({ mode, readyMs:performance.now()-start, canvas:await host.evaluate('[document.querySelector("canvas").width,document.querySelector("canvas").height]') })
@@ -69,7 +69,7 @@ module.exports = async ({ ui, host, win, views, roomConnections }) => {
       await host.wait('document.querySelector("canvas").width===2560')
       await until(()=>views.uiState(201)?.enhancement?.status==='active','restored enhancement size')
     }
-    const image = await views.contentsFor(201).capturePage(), pixels = image.toBitmap()
+    const image = await host.capture(), pixels = image.toBitmap()
     let bright = 0; for (let i = 0; i < pixels.length; i += 4000) if (pixels[i] + pixels[i+1] + pixels[i+2] > 30) bright++
     assert.ok(bright > 10, 'enhanced presentation is not black')
     await ui.fill('[aria-label=画面增强]', 'off', 'HTMLSelectElement')

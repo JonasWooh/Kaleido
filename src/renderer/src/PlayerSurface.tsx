@@ -64,7 +64,7 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
         }
         return {
           spec: { id, roomId, variant, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, visible: bounds.width > 0 && bounds.height > 0 && onScreen && !current.current.popped, fullscreen: document.fullscreenElement === stage, effect, raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
-          hole: { id, rect, host: element.closest<HTMLElement>('.room-column, .focus-stage') }, moving,
+          hole: { id, rect, host: element.closest<HTMLElement>('.room-column, .focus-stage'), raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false }, moving,
         }
       },
     })

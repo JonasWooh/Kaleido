@@ -15,8 +15,9 @@ const phaseLabel = { running: '运行中', paused: '已暂停', stopped: '已停
 const progress = (state: AutoSendState): string => `${state.totalCount === null ? `已发送 ${state.sentCount} 条` : `${state.sentCount} / ${state.totalCount} 条`}${state.blockedCount ? ` · 被屏蔽 ${state.blockedCount}` : ''}`
 
 /** `extra` is placed at the end of the toolbar row (the room's other composer tools, e.g. 预约弹幕). */
-export function AutoSendControl({ roomId, uid, extra }: { roomId: number; uid: number; extra?: ReactNode }) {
+export function AutoSendControl({ roomId, uid, extra, onStateChange }: { roomId: number; uid: number; extra?: ReactNode; onStateChange?: (state: AutoSendState | null) => void }) {
   const [state, setState] = useState<AutoSendState | null>(null)
+  useEffect(() => { onStateChange?.(state) }, [state, onStateChange])
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -49,7 +50,7 @@ export function AutoSendControl({ roomId, uid, extra }: { roomId: number; uid: n
       <button type="button" className="auto-send-trigger" aria-label="打开独轮车" disabled={!uid} onClick={() => setOpen(true)}>
         <Repeat2 size={14}/><span>独轮车</span>{state && <small>{phaseLabel[state.phase]} · {progress(state)}</small>}
       </button>
-      {active && <>
+      <div className="auto-send-actions">{active && <>
         <button type="button" aria-label={state.phase === 'running' ? '暂停独轮车' : '继续独轮车'} disabled={busy || state.replySending || (state.phase !== 'running' && state.sending)}
           onClick={() => { if (state.phase === 'paused' && state.error) setOpen(true); else void control(state.phase === 'running' ? 'pause' : 'resume') }}>
           {state.phase === 'running' ? <Pause size={13}/> : <Play size={13}/>}</button>
@@ -57,6 +58,7 @@ export function AutoSendControl({ roomId, uid, extra }: { roomId: number; uid: n
       </>}
       {state?.phase === 'stopped' && state.reaction === '等待回复' && <button type="button" onClick={() => void control('stop')}>取消回复</button>}
       {extra}
+      </div>
     </div>
     {(error || state?.error) && <div className="send-feedback error" role="status">{error || state?.error}</div>}
     {open && uid > 0 && <AutoSendDialog roomId={roomId} state={state} onState={accept} onClose={() => setOpen(false)}/>}

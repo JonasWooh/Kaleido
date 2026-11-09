@@ -12,9 +12,10 @@
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun run typecheck && bun test",
-    "test:integration": "node tests/run-integration.cjs",
-    "test:desktop": "node tests/run-integration.cjs --desktop",
+    "test": "node tests/run-tests.cjs quick",
+    "test:all": "node tests/run-tests.cjs all",
+    "test:integration": "node tests/run-tests.cjs integration",
+    "test:desktop": "node tests/run-tests.cjs desktop",
     "test:text": "bun tests/text-corpus.ts"
   },
   "build": {
