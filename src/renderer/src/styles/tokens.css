@@ -24,6 +24,11 @@
   --guard-2: #b07bff;
   --guard-3: #47a6ff;
 
+  /* Room states keep the same meaning across accent palettes. */
+  --room-offline: #a7adbb;
+  --room-live: #a8dca3;
+  --room-round: #a7cfee;
+
   --bg: #0d0f14;
   --bg-glow-a: rgb(255 102 153 / 9%);
   --bg-glow-b: rgb(0 174 236 / 8%);
@@ -77,6 +82,9 @@
  */
 /* Base green tokens; the chosen palette is applied before the first paint. #a3d977 only fills, not text on white. */
 :root[data-theme='light'] {
+  --room-offline: #505963;
+  --room-live: #2b6136;
+  --room-round: #285b81;
   --gift-cyan: #00677d;
   --gift-purple: #7040af;
   --gift-gold: #8b5700;
