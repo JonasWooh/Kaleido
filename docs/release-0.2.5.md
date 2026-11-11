@@ -1,6 +1,6 @@
 # Laplace Chat Nexus 0.2.5
 
-> 历史发行快照：只描述当时的 Windows 发行包、文件名和验收结果。当前源码仍使用版本号 0.2.5，但新增功能和当前产物命名以 [README](../README.md) 与 [功能路线](roadmap.md) 为准；当前测试命令见 [本地测试](testing.md)。
+> 历史发行快照：只描述当时的 Windows 发行包、文件名和验收结果。后续版本、功能和当前产物命名以 [README](../README.md) 与 [功能路线](roadmap.md) 为准；当前测试命令见 [本地测试](testing.md)。
 
 本版汇总当前客户端改进，支持 Windows x64。
 

@@ -1,6 +1,6 @@
 {
   "name": "lapchat-nexus",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "description": "LapChat Nexus — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/index.js",

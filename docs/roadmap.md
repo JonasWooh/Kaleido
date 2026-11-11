@@ -11,7 +11,7 @@
 
 状态说明：✅ 已完成 · 🚧 进行中 · 📝 计划 · 💡 候选（未排期）
 
-最近同步：2026-11-09，源码基线 `464b856`。下文“已实现，未发布”指当前源码已具备功能，尚未形成新的发行包；版本号仍为 0.2.5，不将源码功能反写到历史发行记录。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
+最近同步：2026-11-11，功能基线 `9130654`。近期已实现功能已纳入 0.2.6 的 Windows x64 本地包；标记“真实桌面/真实直播待验证”的项目仍保留该边界，不将打包成功视为真实环境验收。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
 
 ## 总览
 
@@ -26,27 +26,28 @@
 | 多画面播放与声音 | ✅ 2026-11-04（0.2.5） | [player.md](player.md) |
 | 置顶弹幕窗 | ✅ 2026-10-30（真实桌面待验证） | [overlay.md](overlay.md) |
 | 独轮车与本地风险词典 | ✅ 2026-11-04（0.2.5 收窄默认词典） | [auto-send.md](auto-send.md) |
-| 独轮车重复表情 | 🚧 已实现，未发布 | [auto-send.md](auto-send.md) |
-| 重复弹幕与表情合并 | ✅ 基础合并；🚧 允许间隔条数已实现，未发布 | [reading.md](reading.md) |
+| 独轮车重复表情 | ✅ 0.2.6 | [auto-send.md](auto-send.md) |
+| 重复弹幕与表情合并 | ✅ 基础合并；允许间隔条数已纳入 0.2.6 | [reading.md](reading.md) |
 | 启动分阶段加载 | ✅ 2026-11-04（0.2.5） | [release-0.2.5.md](release-0.2.5.md) |
-| 礼物提示 | 🚧 已实现，未发布 | [gifts-rank-lottery.md](gifts-rank-lottery.md) |
-| 本场排行 | 🚧 已实现，未发布（登录结果待验证） | [gifts-rank-lottery.md](gifts-rank-lottery.md#本场排行) |
-| 抽奖图标 | 🚧 已实现，未发布（实际出现时待验证） | [gifts-rank-lottery.md](gifts-rank-lottery.md#抽奖图标) |
-| 置顶窗画面 | 🚧 已实现，未发布（真实桌面待验证） | [overlay.md](overlay.md) |
-| 高亮、搜索、单场统计、导出 | 🚧 已实现，未发布 | [reading.md](reading.md) |
-| 设置页改版与浅色配色 | 🚧 已实现，未发布 | 见下文 |
-| 交互优化（防误操作、效率、一致性、动效） | 🚧 已实现，未发布 | [interaction.md](interaction.md) |
-| 聚焦与全屏画面增强 | 🚧 已实现，未发布（真实直播效果待验证） | [player.md](player.md#聚焦与全屏画面增强) |
-| 轮播播放 | 🚧 已实现，未发布 | [player.md](player.md#轮播) |
-| 发送历史上限与列表 | 🚧 已实现，未发布 | [interaction.md](interaction.md#日常使用) |
-| 多栏渲染与 SC 面板优化 | 🚧 已实现，未发布 | [验证记录](video-enhancement-validation-2026-11-06.md) |
+| 礼物提示 | ✅ 0.2.6 | [gifts-rank-lottery.md](gifts-rank-lottery.md) |
+| 本场排行 | ✅ 0.2.6（登录结果待验证） | [gifts-rank-lottery.md](gifts-rank-lottery.md#本场排行) |
+| 抽奖图标 | ✅ 0.2.6（实际出现时待验证） | [gifts-rank-lottery.md](gifts-rank-lottery.md#抽奖图标) |
+| 置顶窗画面 | ✅ 0.2.6（真实桌面待验证） | [overlay.md](overlay.md) |
+| 高亮、搜索、单场统计、导出 | ✅ 0.2.6 | [reading.md](reading.md) |
+| 设置页改版与浅色配色 | ✅ 0.2.6 | 见下文 |
+| 交互优化（防误操作、效率、一致性、动效） | ✅ 0.2.6 | [interaction.md](interaction.md) |
+| 聚焦与全屏画面增强 | ✅ 0.2.6（真实直播效果待验证） | [player.md](player.md#聚焦与全屏画面增强) |
+| 轮播播放 | ✅ 0.2.6 | [player.md](player.md#轮播) |
+| 发送历史上限与列表 | ✅ 0.2.6 | [interaction.md](interaction.md#日常使用) |
+| 多栏渲染与 SC 面板优化 | ✅ 0.2.6 | [验证记录](video-enhancement-validation-2026-11-06.md) |
 | 下播发送 SC | ✅ 用户 2026-11-06 实测确认 | [revenue.md](revenue.md#范围与接口依据) |
-| 主进程与样式拆分 | 🚧 已实现，未发布（工程结构，不改功能） | 见下文 |
-| 首次启动引导与使用说明 | 🚧 已实现，未发布 | [onboarding.md](onboarding.md) |
-| 输入区折叠与逐房间记忆 | 🚧 已实现，未发布（把手与独轮车/预约同排） | [interaction.md](interaction.md#日常使用) |
-| 多栏导航、定位和拖动遮挡修复 | 🚧 已实现，未发布（弹幕区裁切至少 10% 显示切换条） | [interaction.md](interaction.md) |
-| 浮窗画面拖动与即时消息开关 | 🚧 已实现，未发布（预览/保存/取消，真实视频层同步） | [overlay.md](overlay.md) |
-| 测试入口整合与分场景回归 | 🚧 已实现，未发布 | [testing.md](testing.md) |
+| 主进程与样式拆分 | ✅ 0.2.6（工程结构，不改功能） | 见下文 |
+| 首次启动引导与使用说明 | ✅ 0.2.6 | [onboarding.md](onboarding.md) |
+| 输入区折叠与逐房间记忆 | ✅ 0.2.6（把手与独轮车/预约同排） | [interaction.md](interaction.md#日常使用) |
+| 多栏导航、定位和拖动遮挡修复 | ✅ 0.2.6（弹幕区裁切至少 10% 显示切换条） | [interaction.md](interaction.md) |
+| 浮窗画面拖动与即时消息开关 | ✅ 0.2.6（预览/保存/取消，真实视频层同步） | [overlay.md](overlay.md) |
+| 测试入口整合与分场景回归 | ✅ 0.2.6 | [testing.md](testing.md) |
+| 直播列表状态配色 | ✅ 0.2.6（灰色/嫩绿/浅蓝） | [community.md](community.md) |
 | 其他候选 | 💡 | 见文末 |
 
 ## 预约 SC ✅
@@ -164,7 +165,7 @@
 - **后续可做**：不打开栏也能单独看（复用后台连接）、多个窗口、存进布局方案。弹幕叠加直播画面已经实现，见下文。
 - **主要代码**：`overlay.ts`、`overlay-window.ts`、`OverlayApp.tsx`。
 
-## 独轮车与本地风险词典 ✅（重复表情 🚧 未发布）
+## 独轮车与本地风险词典 ✅（重复表情 0.2.6）
 
 - **目的**：重复发送一段内容，或把长文本拆成多条按节奏发完，不用手动一条条发。
 - **关键取舍**：
@@ -172,14 +173,14 @@
   - 失败或结果未知时暂停，不跳过、不自动重试；自动、手动、+1 和图片表情共用主进程限速。
   - 词典默认只用 29 条核心词组，外部大词库和严格子串改为手动启用（0.2.5），因为外部词库含普通词、地名和单字，容易误伤。
   - 词典不代表 B 站审核规则，也不保证不触发限制。
-- **重复表情（已实现，未发布）**：
+- **重复表情（0.2.6）**：
   - 选择表情时不立即发送，开始任务后才按次数和间隔发送。
   - 每次发送都检查可用性，权限失效时暂停，不自动重试。
   - 表情标识不经过文字过滤，所以保存词典不会暂停表情任务。
   - 所选表情随草稿保存，重启后不自动发送。
 - **主要代码**：`shared/autoSend.ts`、`main/auto-send.ts`、`AutoSendControl.tsx`、`shared/textPlan.ts`、`risk-worker.ts`、`RiskDictionaryEditor.tsx`。
 
-## 重复弹幕与表情合并 ✅（允许间隔条数 🚧 未发布）
+## 重复弹幕与表情合并 ✅（允许间隔条数 0.2.6）
 
 - **目的**：刷屏时相同内容占满屏幕，合并后更容易读到其他消息。
 - **关键取舍**：
