@@ -194,7 +194,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
     roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onResizeStart, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
-  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newAfter,
+  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore,
     stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
   const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
@@ -305,12 +305,12 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
           {historyError && <span className="error" role="alert">{historyError}</span>}
         </div>
         </div>}
-        {foldContent === 'rank' && <div className="room-fold-panel" key="rank"><SessionRankPanel roomId={info.roomId} selfUid={selfUid} inactive={inactive} onUserCard={uid => onUserCard(info.roomId, uid)}/></div>}
+        {foldContent === 'rank' && <div className="room-fold-panel" key="rank"><SessionRankPanel roomId={info.roomId} selfUid={selfUid} inactive={inactive || leaving || !onScreen} onUserCard={uid => onUserCard(info.roomId, uid)}/></div>}
         </div></div>
       </div>
       <div className="entry-hint-anchor">
         <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving}/>
-        <EntryHint roomId={info.roomId} preferences={preferences}/>
+        <EntryHint roomId={info.roomId} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>
 
@@ -321,12 +321,9 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         event.preventDefault()
         const selected = getSelection()
         setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
-      }} onWheel={(event) => {
-        userScrollUntil.current = performance.now() + 1000
-        if (event.deltaY < 0 && event.currentTarget.scrollTop <= 1) void loadHistory()
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newAfter={newAfter} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
+        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
       </ul>
 
       {!stuck && (

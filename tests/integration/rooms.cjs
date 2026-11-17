@@ -8,6 +8,34 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   send('room:events', [{ roomId: 456, events: [said('keep-layout')] }]); await ui.wait('document.querySelector("[data-event-id=keep-layout]")')
   await ui.click('[aria-label=布局方案]'); await ui.fill('[aria-label=新方案名称]', '只保留原房间')
   await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.click('[aria-label=布局方案]')
+  const switchLayout = index => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit${index}', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); void 0`)
+  const seedLayout = (width, players) => ui.evaluate(`(() => {
+    const layouts = JSON.parse(localStorage.getItem('layouts.v1'))
+    layouts.push({ ...layouts[0], id: 'wide', name: '宽栏和画面', widths: { 456: ${width} }, players: ${JSON.stringify(players)} })
+    localStorage.setItem('layouts.v1', JSON.stringify(layouts))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'layouts.v1' }))
+  })()`)
+  await seedLayout(720, [456])
+  await switchLayout(2)
+  await ui.wait('document.querySelector(".layout-chip-label")?.textContent === "宽栏和画面" && document.querySelector(".player-surface")')
+  assert.equal(await ui.evaluate(`parseFloat(getComputedStyle(document.querySelector('${column}')).width)`), 720)
+  await switchLayout(1)
+  await ui.wait('document.querySelector(".layout-chip-label")?.textContent === "只保留原房间" && !document.querySelector(".player-surface")')
+  assert.deepEqual(data.joins, [456], 'same room keeps its chat connection')
+
+  await join(457)
+  await join(458)
+  await ui.wait('document.querySelector(\'.room-slot[data-room-id="458"] textarea:not(:disabled)\')')
+  await ui.evaluate('document.querySelector(".join-form input").focus(); window.dispatchEvent(new KeyboardEvent("keydown",{code:"Tab",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));void 0')
+  await ui.wait('document.activeElement.closest(".room-slot")?.dataset.roomId === "458"')
+  data.failLeave = 458
+  await switchLayout(2)
+  await ui.wait('document.querySelector(".toast-error")?.textContent.includes("已关闭 1 个直播间，切换布局中止")')
+  assert.deepEqual([...data.rooms], [456, 458])
+  assert.equal(await ui.evaluate(`!document.querySelector(".player-surface") && !JSON.parse(localStorage.getItem("columnWidths"))[456]`), true, 'failed close keeps the surviving rooms’ visual settings')
+  data.failLeave = undefined
+  await switchLayout(1)
+  await ui.wait('document.querySelectorAll(".room-slot").length===1')
   await join(457)
   send('room:events', [{ roomId: 457, events: [{ ...said('remove-layout'), roomId: 457 }, { roomId: 457, id: 'remove-sc', kind: 'superchat', ts: Date.now(), uid: 4, uname: '观众', text: '旧 SC', price: 30 }] }])
   await ui.wait('document.querySelector("[data-event-id=remove-layout]")')
@@ -73,7 +101,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   await ui.evaluate(`document.querySelectorAll('${column} .room-fold-toggle')[1].click();void 0`)
   await ui.wait(`document.querySelector('${column} .rank-row.is-self .rank-name')?.textContent==="测试账号"`)
   assert.equal(data.rankReads[0], 'online')
+  let failOnline, finishToday
+  data.readRank = kind => kind === 'online' ? new Promise((_, reject) => { failOnline = reject })
+    : new Promise(resolve => { finishToday = resolve })
+  await ui.click(`${column} .rank-refresh`)
+  await until(() => failOnline, 'manual refresh stays pending')
   await ui.button(`${column} .rank-tabs`, '今日贡献')
+  await until(() => finishToday, 'new tab stays pending')
+  failOnline(Error('旧页请求失败'))
+  await ui.frames()
+  assert.equal(await ui.evaluate(`document.querySelector('${column} .rank-refresh').disabled && !document.querySelector('${column} .session-rank [role=alert]')`), true)
+  finishToday()
+  data.readRank = undefined
   await ui.wait(`document.querySelectorAll('${column} .rank-row').length===2 && !document.querySelector('${column} .rank-value')`)
   assert.equal(await ui.evaluate(`document.querySelectorAll('${column} .session-rank .hint').length`), 1, 'unavailable scores leave only the contribution explanation')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .room-fold-toggle[aria-expanded=true]')?.textContent.includes('本场排行')`), true, 'inside interactions keep the panel open')
@@ -167,6 +206,67 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
     await view.frames()
     assert.equal(await view.evaluate('document.querySelector(".overlay-line,.overlay-empty")===null'), true, 'disabled types clear immediately and ignore in-flight events without an empty hint')
   }
+  const overlayContents = picture().webContents
+  overlayContents.debugger.attach()
+  try {
+    const emulate = value => overlayContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] })
+    await emulate('reduce')
+    overlay.update({ mode: 'scroll', showDanmaku: true })
+    overlay.forward([{ roomId: 456, events: [said('reduced', 2, '减少动态效果')] }])
+    await view.wait('document.querySelector(".overlay-line")')
+    await view.frames()
+    assert.equal(await view.evaluate(`(() => {
+      const line = document.querySelector('.overlay-line'), bounds = line.getBoundingClientRect()
+      return bounds.right > 0 && bounds.left < innerWidth && Number(getComputedStyle(line).opacity) === 1
+    })()`), true, 'reduced motion keeps the line readable')
+    assert.equal(overlay.state().preferences.mode, 'scroll')
+    await emulate('no-preference')
+    await view.wait('document.querySelector(".overlay.mode-scroll")')
+    overlay.forward([{ roomId: 456, events: [said('resumed', 2, '恢复飘屏')] }])
+    await view.wait('[...document.querySelectorAll(".overlay-fly")].some(line => line.textContent.includes("恢复飘屏"))')
+    const bounds = picture().getBounds()
+    overlay.update({ mode: 'list', showDanmaku: true })
+    await view.wait('document.querySelector(".overlay.mode-list")')
+    overlay.resize(260, 225)
+    const [width, height] = picture().getContentSize()
+    await view.wait(`Math.abs(innerWidth - ${width}) < 2 && Math.abs(innerHeight - ${height}) < 2`)
+    overlay.update({ mode: 'scroll', fontSize: 18 })
+    await view.wait('document.querySelector(".overlay.mode-scroll")')
+    overlay.forward([{ roomId: 456, events: [said('short-flight', 2, '短')] }])
+    const short = await view.evaluate(`new Promise(resolve => {
+      const wait = () => {
+        const line = document.querySelector('.overlay-fly:not([data-measure])')
+        if (!line) return requestAnimationFrame(wait)
+        const width = line.getBoundingClientRect().width
+        resolve({ width })
+      }
+      wait()
+    })`)
+    // Wait for the short line's tail and the inter-message gap to enter the visible area.
+    await view.evaluate(`new Promise(resolve => setTimeout(resolve, ${Math.ceil((short.width + 32) / 90 * 1000)}))`)
+    overlay.forward([{ roomId: 456, events: [
+      said('long-flight', 2, '长句和短句按相同像素速度飞过，后来的长句不会追上短句'),
+      { ...said('emote-flight', 2, '表情'), emoteUrl: image },
+      ...Array.from({ length: 8 }, (_, i) => said(`lane-${i}`, 2, '轨道样本')),
+    ] }])
+    await view.wait('[...document.querySelectorAll(".overlay-fly")].some(line => line.textContent.includes("相同像素速度"))')
+    const tracks = await view.evaluate(`(() => {
+      const el = document.querySelector('.overlay-lines'), viewport = el.getBoundingClientRect()
+      const lines = [...el.querySelectorAll('.overlay-fly')].map(line => {
+        const r = line.getBoundingClientRect()
+        return { text: line.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+          speed: (line.offsetWidth + parseFloat(line.style.getPropertyValue('--ov-start'))) / parseFloat(line.style.animationDuration) }
+      })
+      return { lines, top: viewport.top, bottom: viewport.bottom }
+    })()`)
+    assert.equal(await view.evaluate('Boolean(document.querySelector(".overlay-fly img[alt=表情]"))'), true)
+    assert.ok(tracks.lines.every(line => Math.abs(line.speed - 90) < 1 && line.top >= tracks.top && line.bottom <= tracks.bottom + 1))
+    const first = tracks.lines.find(line => line.text.endsWith('短'))
+    const second = tracks.lines.find(line => line.text.includes('相同像素速度'))
+    assert.equal(first.top, second.top, 'long and short messages exercise the same lane')
+    assert.ok(second.left > first.right, 'the long message starts behind the short tail')
+    picture().setBounds(bounds)
+  } finally { overlayContents.debugger.detach() }
   overlay.update({ mode: 'list', showDanmaku: true, showSuperChat: true, showGift: true })
   await view.wait('document.querySelector(".overlay-empty")')
   await view.click('.overlay-lock'); await ui.wait(`document.querySelector('${column} .overlay-toggle').getAttribute('aria-label')==='解锁置顶弹幕窗'`)

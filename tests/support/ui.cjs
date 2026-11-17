@@ -66,11 +66,11 @@ exports.trapErrors = (contents, allow = () => false) => {
   contents.on('render-process-gone', (_event, details) => errors.push(`Renderer exited: ${details.reason}`))
   return () => assert.deepEqual(errors, [])
 }
-exports.devServer = async root => {
+exports.devServer = async (root, overrides) => {
   const { createServer } = await import('vite'), { default: react } = await import('@vitejs/plugin-react')
   const { rendererIcons } = await import('../../scripts/renderer-icons.mts')
   const server = await createServer({ configFile: false, root: join(root, 'src/renderer'),
-    cacheDir: join(root, 'test-results/ui/vite-cache'), plugins: [react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/ui/vite-cache'))],
+    cacheDir: join(root, 'test-results/ui/vite-cache'), plugins: [overrides, react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/ui/vite-cache'))],
     resolve: { alias: { '@shared': join(root, 'src/shared'), '@icons': join(root, 'src/renderer/src/icons.ts') } },
     optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@icons', 'qrcode', 'mpegts.js', 'anime4k-webgpu'] },
     server: { host: '127.0.0.1', port: 0 } })

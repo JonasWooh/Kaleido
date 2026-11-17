@@ -1,7 +1,7 @@
 import type { RankKind, RoomRank, SessionRank } from '@shared/community'
 import { yuan } from '@shared/money'
 import { RefreshCw } from '@icons'
-import { type CSSProperties, memo, useCallback, useEffect, useState } from 'react'
+import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from './toasts'
 
 type Tab = RankKind | 'local'
@@ -23,39 +23,50 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
   const [tab, setTab] = useState<Tab>('online')
   const [official, setOfficial] = useState<Partial<Record<RankKind, RoomRank>>>({})
   const [local, setLocal] = useState<SessionRank>()
-  const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
-
-  const readOfficial = useCallback(async (kind: RankKind, refresh: boolean, isCurrent: () => boolean = () => true) => {
-    setBusy(true)
+  const requests = useRef(new Map<Tab, symbol>())
+  const [status, setStatus] = useState<Partial<Record<Tab, { busy?: boolean; error?: string }>>>({})
+  useEffect(() => {
+    const pending = requests.current
+    return () => pending.clear()
+  }, [roomId])
+  const read = useCallback(async (kind: Tab, refresh: boolean) => {
+    if (requests.current.has(kind)) return
+    const request = Symbol()
+    requests.current.set(kind, request)
+    const current = () => requests.current.get(kind) === request
+    setStatus(all => ({ ...all, [kind]: { busy: true } }))
+    let error: string | undefined
     try {
-      const next = await window.api.community.rank(roomId, kind, refresh)
-      if (isCurrent()) { setOfficial(current => ({ ...current, [kind]: next })); setError(undefined) }
-    } catch (err) { if (isCurrent()) setError(errorMessage(err)) } // Keeps the last list on screen.
-    finally { if (isCurrent()) setBusy(false) }
+      if (kind === 'local') {
+        const next = await window.api.community.sessionRank(roomId)
+        if (current()) setLocal(next)
+      } else {
+        const next = await window.api.community.rank(roomId, kind, refresh)
+        if (current()) setOfficial(all => ({ ...all, [kind]: next }))
+      }
+    } catch (err) { error = errorMessage(err) }
+    finally {
+      if (current()) {
+        requests.current.delete(kind)
+        setStatus(all => ({ ...all, [kind]: { error } }))
+      }
+    }
   }, [roomId])
 
   useEffect(() => {
     if (inactive) return
-    let alive = true
-    const current = () => alive
-    if (tab === 'local') {
-      const read = () => window.api.community.sessionRank(roomId).then(next => { if (alive) { setLocal(next); setError(undefined) } }).catch(err => { if (alive) setError(errorMessage(err)) })
-      void read()
-      const timer = setInterval(read, LOCAL_REFRESH_MS)
-      return () => { alive = false; clearInterval(timer) }
-    }
-    void readOfficial(tab, false, current)
-    const timer = setInterval(() => void readOfficial(tab, true, current), OFFICIAL_REFRESH_MS)
-    return () => { alive = false; clearInterval(timer) }
-  }, [inactive, tab, roomId, readOfficial])
+    void read(tab, false)
+    const timer = setInterval(() => void read(tab, true), tab === 'local' ? LOCAL_REFRESH_MS : OFFICIAL_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [inactive, tab, read])
 
+  const { busy, error } = status[tab] ?? {}
   const list = tab === 'local' ? undefined : official[tab]
   const ownListed = list?.entries.some(entry => selfUid && entry.uid === selfUid)
   return <div className="session-rank">
     <div className="rank-tabs" role="tablist" aria-label="排行榜">
       {TABS.map(item => <button type="button" role="tab" key={item.id} aria-selected={tab === item.id} onClick={() => setTab(item.id)}>{item.label}</button>)}
-      {tab !== 'local' && <button type="button" className="icon-btn rank-refresh" aria-label="刷新榜单" title="刷新" disabled={busy} onClick={() => void readOfficial(tab, true)}><RefreshCw size={12}/></button>}
+      {tab !== 'local' && <button type="button" className="icon-btn rank-refresh" aria-label="刷新榜单" title="刷新" disabled={busy} onClick={() => void read(tab, true)}><RefreshCw size={12}/></button>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'local'

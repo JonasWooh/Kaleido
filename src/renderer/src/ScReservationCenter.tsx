@@ -45,26 +45,37 @@ export function ScReservationCenter() {
   // Only paid work gets the banner: a danmaku is sent right away and cannot be cancelled in a countdown.
   const urgent = active.filter((item) => item.action === 'superchat' && (item.phase === 'countdown' || item.phase === 'sending'))
   const [open, setOpen] = useState(false)
-  const [now, setNow] = useState(Date.now())
+  const [, redrawClock] = useState(0)
+  const now = Date.now()
+  let nextTick = Infinity
+  for (const item of open ? active : urgent) {
+    const time = item.phase === 'waiting' && item.trigger.kind === 'time' ? item.trigger.at
+      : item.phase === 'checking' || item.phase === 'countdown' ? item.fireAt : undefined
+    const left = (time ?? now) - now
+    if (left <= 0) continue
+    const resolution = item.phase === 'waiting' && seconds(left) > 3600 ? 60_000 : 1000
+    nextTick = Math.min(nextTick, (left - 1) % resolution + 1)
+  }
   const root = useRef<HTMLDivElement>(null)
   const phases = useRef(new Map<string, ScReservationPhase>())
 
   useEffect(() => {
-    if (!active.length) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(timer)
-  }, [active.length > 0])
+    if (!Number.isFinite(nextTick)) return
+    const timer = setTimeout(() => redrawClock(n => n + 1), nextTick)
+    return () => clearTimeout(timer)
+  }, [now, nextTick])
 
   // Results are announced once, when a reservation leaves an active phase while this window is open.
   useEffect(() => {
+    const next = new Map<string, ScReservationPhase>()
     for (const item of list) {
       const before = phases.current.get(item.id)
-      phases.current.set(item.id, item.phase)
+      next.set(item.id, item.phase)
       if (!before || before === item.phase || isActiveReservation(item) || !ACTIVE_RESERVATION_PHASES.includes(before)) continue
       if (item.phase === 'cancelled' && item.message?.startsWith('已手动取消')) continue
       toast(`${kindLabel(item)}（${item.anchorName}）：${statusText(item, Date.now())}`, RESULT_TONE[item.phase] ?? 'info', { duration: 6000 })
     }
+    phases.current = next
   }, [list])
 
   useEffect(() => {

@@ -95,10 +95,11 @@
 .density-compact .event-list { padding-top: 4px; }
 .hide-message-time .event-list .ev-time { display: none; }
 /* Menus in the top layer. */
-.pop-menu { position: fixed; inset: auto; display: none; width: 220px; margin: 0; padding: 5px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+.pop-menu { position: fixed; inset: auto; display: none; width: min(220px, calc(100vw - 16px)); margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
 .pop-menu:popover-open { display: flex; flex-direction: column; gap: 1px; opacity: 1; transform: none; }
 @starting-style { .pop-menu:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
-.pop-menu button { justify-content: flex-start; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; animation: fade-up 160ms var(--ease-out) backwards; animation-delay: calc(var(--n) * 18ms); }
+.anchored-pop-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.pop-menu button { flex: none; justify-content: flex-start; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; animation: fade-up 160ms var(--ease-out) backwards; animation-delay: calc(var(--n) * 18ms); }
 .pop-menu button:hover:not(:disabled), .pop-menu button:focus-visible { background: var(--surface-hover); border-color: transparent; outline: none; }
 .pop-menu button:active:not(:disabled) { transform: scale(0.985); }
 .pop-menu button svg { flex: none; color: var(--text-2); }

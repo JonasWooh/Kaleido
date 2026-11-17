@@ -37,4 +37,42 @@ exports.run = async ({ ui, win, url, reveals, mountRequested, releaseMount, entr
   entryFailure(false); await ui.click('.startup-error button')
   await ui.wait('document.querySelector(".account-name") && !document.querySelector(".startup-error,.startup-shell")')
   assert.equal(reveals(), 1)
+
+  const emulation = win.webContents.debugger
+  emulation.attach()
+  await emulation.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const clock = await require('../support/clock.cjs')(ui)
+  try {
+    await ui.evaluate(`(async () => {
+      const { toast } = await import('/src/toasts.tsx')
+      toast('键盘操作期间保留通知', 'info', { duration: 5000, action: { label: '撤销', run() {} } })
+    })()`)
+    await ui.wait('document.querySelector(".toast-action")')
+    await clock.advance(2000)
+    await ui.evaluate('document.querySelector(".toast-action").focus();void 0')
+    await clock.advance(8000)
+    assert.equal(await ui.evaluate('document.activeElement.className'), 'toast-action')
+    await ui.evaluate('document.querySelector(".tools-trigger").focus({preventScroll:true});void 0')
+    await ui.wait('document.querySelector(".app-tooltip:popover-open")')
+    assert.equal(await ui.evaluate('document.getElementById(document.activeElement.getAttribute("aria-describedby"))?.getAttribute("role")'), 'tooltip')
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
+    await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+    await clock.advance(2999)
+    assert.equal(await ui.evaluate('!!document.querySelector(".toast-action")'), true)
+    await clock.advance(1)
+    await ui.wait('!document.querySelector(".toast-action")')
+  } finally { await clock.restore(); emulation.detach() }
+
+  const bounds = win.getBounds()
+  win.webContents.setZoomFactor(1.6); win.setSize(680, 300)
+  await ui.click('.tools-trigger')
+  await ui.wait('document.querySelector(".anchored-pop-menu[data-positioned]:popover-open")')
+  await ui.settled('.anchored-pop-menu')
+  assert.equal(await ui.evaluate(`(() => {
+    const menu = document.querySelector('.anchored-pop-menu'), r = menu.getBoundingClientRect()
+    return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && menu.scrollHeight > menu.clientHeight
+  })()`), true)
+  await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));void 0`)
+  assert.equal(await ui.evaluate('document.activeElement === document.querySelector(".anchored-pop-menu button:last-child")'), true)
+  win.webContents.setZoomFactor(1); win.setBounds(bounds)
 }

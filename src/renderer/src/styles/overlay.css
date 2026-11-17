@@ -28,7 +28,7 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .overlay-error { position: relative; z-index: 3; margin: 0; padding: 6px 10px; background: #682535; color: #fff; font-size: 12px; }
 .overlay-tools .overlay-lock { border-color: var(--brand); background: var(--brand); color: var(--accent-fg); }
 .overlay-lines { position: relative; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; padding: 6px 10px; overflow: hidden; }
-.overlay-line { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px rgb(0 0 0 / 80%); overflow-wrap: anywhere; }
+.overlay-line { flex: none; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px rgb(0 0 0 / 80%); overflow-wrap: anywhere; }
 .mode-list .overlay-line { animation: overlay-in 160ms ease-out, overlay-out 1.2s ease-in calc(var(--ov-fade) - 1.2s) forwards; }
 @keyframes overlay-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes overlay-out { to { opacity: 0; } }
@@ -39,11 +39,23 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .overlay-sc { overflow: hidden; border-radius: 6px; text-shadow: none; font-size: 0.9em; }
 .overlay-sc-head { display: flex; justify-content: space-between; gap: 8px; padding: 1px 8px; background: var(--sc-head); color: #333; font-weight: 600; }
 .overlay-sc-body { display: block; padding: 2px 8px 4px; background: var(--sc-body); color: #fff; }
-.mode-scroll .overlay-lines { display: block; padding: 4px 0; }
-.overlay-fly { position: absolute; left: 100%; white-space: nowrap; animation: overlay-fly linear forwards; will-change: transform; }
+.mode-scroll .overlay-lines { display: block; padding: 0; }
+.overlay-fly { position: absolute; left: 0; display: flex; align-items: center; width: max-content; height: 2.5em;
+  white-space: nowrap; animation: overlay-fly linear both; will-change: transform; }
+.overlay-fly[data-measure] { visibility: hidden; animation: none; }
+.overlay-fly .overlay-emote { width: 2em; object-fit: contain; }
 .overlay-fly .overlay-sc { display: inline-flex; }
 .overlay-fly .overlay-sc-body { display: inline; }
-@keyframes overlay-fly { to { transform: translateX(calc(-100vw - 100%)); } }
+@keyframes overlay-fly {
+  from { transform: translateX(var(--ov-start)); }
+  to { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-list .overlay-line { animation: none !important; }
+  /* The media query applies immediately, before React receives the preference change. */
+  .mode-scroll .overlay-lines { display: flex; padding: 6px 10px; }
+  .overlay-fly { position: static; display: block; width: auto; height: auto; white-space: normal; animation: none !important; }
+}
 .overlay-empty { margin: auto; color: rgb(255 255 255 / 75%); font-size: 12.5px; text-align: center; text-shadow: 0 1px 2px #000; }
 .overlay-hint { position: absolute; left: 50%; top: 10px; max-width: calc(100% - 20px); padding: 6px 12px; border-radius: 8px; transform: translateX(-50%);
   background: rgb(0 0 0 / 78%); color: #fff; font-size: 12px; line-height: 1.5; text-align: center; animation: overlay-in 160ms ease-out; }

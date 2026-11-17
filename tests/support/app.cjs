@@ -11,7 +11,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
   const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
   const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],
     emoticons: [sticker, { ...sticker, id: 'inline:[笑]', name: '笑', kind: 'inline', text: '[笑]' }, { ...sticker, id: 'locked', name: '未解锁', allowed: false, unlockText: '需要舰长' }] })) }
-  const data = { rooms: new Set(), sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [],
+  const data = { rooms: new Set(), joins: [], sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [],
     sendOutcome: {}, emoteOutcome: {}, lotteries: [], lotteryPopup: false, postCount: 0, qualification: 'unknown',
     dictionary: { enabled: true, words: [], disabled: [], allow: [], sources: [] }, archivedRooms: [],
     historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false }
@@ -57,13 +57,15 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'room:emoticons': () => catalog, 'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
-    'history:context': () => ({ events: [], hitId: '' }),
+    'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
+    'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
+    'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
     'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'display:update': value => overlay.setDisplay(value),
-    'room:join': input => { const id = Number(input); data.rooms.add(id); return { ...room, roomId: id } },
-    'room:leave': id => { if (revenue.isPaying(id)) throw Error('付款正在处理'); data.rooms.delete(id); scheduler.leave(id); overlay.roomClosed(id) },
-    'room:send-config': async () => { await data.configGate; return { canSend: true, maxLength: 20 } },
+    'room:join': input => { const id = Number(input); data.joins.push(id); data.rooms.add(id); return { ...room, roomId: id } },
+    'room:leave': id => { if (id === data.failLeave) throw Error('模拟退出失败'); if (revenue.isPaying(id)) throw Error('付款正在处理'); data.rooms.delete(id); scheduler.leave(id); overlay.roomClosed(id) },
+    'room:send-config': async id => { await data.configGate; await data.readConfig?.(id); return { canSend: true, maxLength: 20 } },
     'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
     'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },
     'auto-send:list': () => scheduler.list(), 'auto-send:state': id => scheduler.state(id),
@@ -72,7 +74,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
     'revenue:catalog': (id, source, fresh) => revenue.catalog(id, source, fresh), 'revenue:prepare': value => revenue.prepare(value),
     'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
-    'ledger:get': () => ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
+    'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
     'overlay:close': () => overlay.close(), 'overlay:lock': locked => overlay.setLocked(locked), 'overlay:update': value => overlay.update(value),
@@ -82,8 +84,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'lottery:state': id => ({ roomId: id, lotteries: data.lotteries, icon: true, popup: data.lotteryPopup }),
     'room:open-page': id => { if (data.openPageFails) throw Error('没有默认浏览器'); data.openedPages.push(id) },
     'community:room': input => ({ ...room, roomId: Number(input) }),
-    'community:rank': (_id, kind) => { data.rankReads.push(kind); return { kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
-      ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] } },
+    'community:rank': (_id, kind) => { data.rankReads.push(kind); return Promise.resolve(data.readRank?.(kind)).then(() => ({ kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
+      ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },
     'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0 }] }),
   })) {
     channels.push(channel); ipcMain.handle(channel, async (_event, ...args) => {

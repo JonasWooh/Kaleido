@@ -116,3 +116,30 @@ test('history window stays bounded over repeated paging without mutating the ret
   expect(live).toHaveLength(1000)
   expect(prependHistory(view, view.events).events).toEqual(view.events)
 })
+
+test('a failed flush recovers a backlog of individual batches in order', async () => {
+  const { store } = fakeStore()
+  const errors: unknown[] = []
+  let fail = () => {}
+  store.append = () => new Promise((_, reject) => { fail = () => reject(Error('disk full')) })
+  const buffer = new BufferedArchive(store, error => errors.push(error))
+  buffer.enqueue([batch(0, 1)])
+  const initial = buffer.flush()
+  for (let i = 1; i <= MAX_PENDING; i++) buffer.enqueue([batch(i, 1)])
+  fail()
+  await expect(initial).rejects.toThrow('disk full')
+  const failed = buffer.flush()
+  fail()
+  await expect(failed).rejects.toThrow('disk full')
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toBeInstanceOf(ArchiveOverflowError)
+  expect((errors[0] as ArchiveOverflowError).dropped).toBe(1)
+  let written = 0
+  store.append = async batches => {
+    for (const item of batches) for (const event of item.events) {
+      if (event.id !== `e${++written}`) throw Error(`out of order at ${written}`)
+    }
+  }
+  await buffer.sync()
+  expect(written).toBe(MAX_PENDING)
+})

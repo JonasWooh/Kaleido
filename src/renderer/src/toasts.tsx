@@ -27,16 +27,35 @@ export function toast(text: string, tone: ToastTone = 'error', options: { durati
   // The same message again replaces the old one instead of stacking.
   const duration = options.duration ?? (tone === 'error' ? ERROR_DISMISS_MS : AUTO_DISMISS_MS)
   toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action, kind: options.kind, duration }].slice(-MAX_TOASTS)
+  for (const [id, clock] of clocks) {
+    if (!toasts.some(item => item.id === id)) { clearTimeout(clock.timer); clocks.delete(id) }
+  }
+  startTimer(id, { remaining: duration })
   emit()
-  startTimer(id, duration)
 }
 
-// Hovering holds a notice, so there is time to read a long error; the bar shows how long it stays.
-const timers = new Map<number, ReturnType<typeof setTimeout>>()
-const startTimer = (id: number, duration: number): void => { clearTimeout(timers.get(id)); timers.set(id, setTimeout(() => { timers.delete(id); dismissToast(id) }, duration)) }
-const holdToast = (id: number): void => { clearTimeout(timers.get(id)); timers.delete(id) }
+type ToastClock = { remaining: number; started?: number; timer?: ReturnType<typeof setTimeout>; hover?: boolean; focus?: boolean }
+const clocks = new Map<number, ToastClock>()
+function startTimer(id: number, clock: ToastClock): void {
+  clocks.set(id, clock)
+  clock.started = Date.now()
+  clock.timer = setTimeout(() => dismissToast(id), clock.remaining)
+}
+function holdToast(id: number, reason: 'hover' | 'focus', held: boolean): void {
+  const clock = clocks.get(id)
+  if (!clock) return
+  const wasHeld = clock.hover || clock.focus
+  clock[reason] = held
+  if (clock.hover || clock.focus) {
+    if (wasHeld) return
+    clearTimeout(clock.timer)
+    clock.remaining = Math.max(0, clock.remaining - (Date.now() - clock.started!))
+  } else if (wasHeld) startTimer(id, clock)
+}
 
 export function dismissToast(id: number): void {
+  clearTimeout(clocks.get(id)?.timer)
+  clocks.delete(id)
   if (!toasts.some((item) => item.id === id && !item.leaving)) return
   toasts = toasts.map((item) => item.id === id ? { ...item, leaving: true } : item)
   emit()
@@ -63,7 +82,10 @@ export function Toaster({ livePosition = DEFAULT_LIVE_REMINDERS.position }: { li
         return (
           <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}
             style={{ '--toast-life': `${item.duration}ms` } as CSSProperties}
-            onPointerEnter={() => holdToast(item.id)} onPointerLeave={() => startTimer(item.id, Math.min(item.duration, 3000))}>
+            onPointerEnter={() => holdToast(item.id, 'hover', true)} onPointerLeave={() => holdToast(item.id, 'hover', false)}
+            onFocus={() => holdToast(item.id, 'focus', true)} onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) holdToast(item.id, 'focus', false)
+            }}>
             <i className="toast-life" aria-hidden/>
             <Icon size={16} aria-hidden />
             <span>{item.text}{item.action && <button type="button" className="toast-action" onClick={() => { item.action?.run(); dismissToast(item.id) }}>{item.action.label}</button>}</span>

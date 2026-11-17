@@ -17,6 +17,22 @@ const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 const NEW_DIVIDER_MS = 4000
 /** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
 const SMOOTH_FOLLOW_MS = 700
+
+type Anchor = { id?: string; top: number; height: number; scroll: number }
+function readAnchor(list: HTMLUListElement): Anchor {
+  const top = list.getBoundingClientRect().top
+  const rows = list.children
+  // Rows and separators flow in vertical order. The loading skeleton is positioned over the list.
+  let low = rows[0]?.classList.contains('history-skeleton') ? 1 : 0, high = rows.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (rows[mid].getBoundingClientRect().bottom > top) high = mid
+    else low = mid + 1
+  }
+  let row = rows[low] as HTMLElement | undefined
+  while (row && !row.dataset.eventId) row = row.nextElementSibling as HTMLElement | undefined
+  return { id: row?.dataset.eventId, top: row?.getBoundingClientRect().top ?? top, height: list.scrollHeight, scroll: list.scrollTop }
+}
 /** Owns the frozen reading window, history paging, scroll anchoring and unread arrivals. */
 export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences, userScrollUntil: RefObject<number>) {
   const { info, events } = room
@@ -47,10 +63,12 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const historyBefore = useRef<number | undefined>(undefined)
   const historyLock = useRef(false)
   const historyGeneration = useRef(0)
-  const anchor = useRef<{ id?: string; top: number; height: number; scroll: number }>(undefined)
+  const anchor = useRef<Anchor>(undefined)
   const latestWindow = useMemo(() => liveWindow(events), [events])
   const displayed = reading?.events ?? latestWindow
   const filter = useMemo(() => displayFilter(preferences), [preferences])
+  const visibilityRules = useMemo(() => JSON.stringify([selfUid, preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)]), [selfUid, preferences])
+  const lastVisibilityRules = useRef(visibilityRules)
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
   const historicalCount = reading?.historicalCount ?? 0
   const { visible, visibleHistory } = useMemo(() => {
@@ -60,26 +78,49 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   }, [displayed, historicalCount, selfUid, filter])
   const received = room.received
   const seenCount = useRef(received)
+  const readingFrom = useRef(received)
   const stuckRef = useRef(true)
   // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
   // changes and large bursts do not. Recomputed only when lines arrive, so other renders never cut an animation short.
-  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received: room.received, ids: EMPTY_ARRIVALS })
-  if (fresh.current.received !== room.received) {
-    const added = room.received - fresh.current.received
-    const following = stuckRef.current && !reading
-    fresh.current = { received: room.received,
-      ids: following && added > 0 && added <= MAX_ANIMATED_ARRIVALS ? new Set(visible.slice(-added).map((e) => e.id)) : EMPTY_ARRIVALS }
+  const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received, ids: EMPTY_ARRIVALS })
+  const visibleArrivals = (since: number, source = events) => {
+    const added = received - since
+    return added > 0 ? source.slice(-added).filter(e => filter.event(e) && isListedEvent(e, selfUid)) : []
   }
+  if (fresh.current.received !== received) {
+    const following = stuckRef.current && !reading
+    const added = following ? visibleArrivals(fresh.current.received, latestWindow) : []
+    fresh.current = { received, ids: added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
+  }
+  const smoothFollow = useRef(false)
+  const smoothUntil = useRef(0)
+  const smoothTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const holdReading = (): void => {
     if (readingRef.current) return
+    readingFrom.current = seenCount.current
     const snapshot = { events: liveWindow(eventsRef.current).slice(), historicalCount: 0 }
     readingRef.current = snapshot
     setReading(snapshot)
   }
+  const pauseFollowing = (): void => {
+    if (smoothUntil.current) {
+      const el = listRef.current
+      smoothUntil.current = 0
+      clearTimeout(smoothTimer.current)
+      el?.scrollTo({ top: el.scrollTop, behavior: 'instant' })
+    }
+    stuckRef.current = false
+    setStuck(false)
+    holdReading()
+  }
   const followLatest = (): void => {
+    // Swapping a tall history window for a short live list generates its own upward scroll event.
+    // That layout change must not be mistaken for another user gesture and freeze the list again.
+    userScrollUntil.current = 0
     stuckRef.current = true
     setStuck(true)
     historyGeneration.current++
+    seenCount.current = received
     readingRef.current = null
     setReading(null)
     historyBefore.current = undefined
@@ -111,15 +152,13 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
         setHistoryMore(false)
         return
       }
-      const top = el.getBoundingClientRect().top
-      const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
-      anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top,
-        height: el.scrollHeight, scroll: el.scrollTop }
+      anchor.current = readAnchor(el)
       if (!fromMemory) historyBefore.current = page.before
       const next = fromMemory ? prependBuffered(snapshot, page.events) : prependHistory(snapshot, page.events)
       userScrollUntil.current = 0
       stuckRef.current = false
       setStuck(false)
+      if (!readingRef.current) readingFrom.current = seenCount.current
       readingRef.current = next
       setReading(next)
       setHistoryMore(fromMemory ? bufferedPage(next, eventsRef.current).length > 0 || diskMayHaveEarlier() : page.hasMore)
@@ -129,29 +168,26 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
 
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
+  const scrollActions = useRef({ pauseFollowing, followLatest, historyMore })
+  scrollActions.current = { pauseFollowing, followLatest, historyMore }
 
   // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
   // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
   // reading are marked by a divider for a few seconds.
-  const [newAfter, setNewAfter] = useState<string>()
-  const smoothFollow = useRef(false)
-  const smoothUntil = useRef(0)
+  const [newBefore, setNewBefore] = useState<string>()
   useEffect(() => {
-    if (!newAfter) return
-    const timer = setTimeout(() => setNewAfter(undefined), NEW_DIVIDER_MS)
+    if (!newBefore) return
+    const timer = setTimeout(() => setNewBefore(undefined), NEW_DIVIDER_MS)
     return () => clearTimeout(timer)
-  }, [newAfter])
+  }, [newBefore])
+  useEffect(() => () => clearTimeout(smoothTimer.current), [])
   const jumpToLatest = (): void => {
     const el = listRef.current
-    const lastSeen = readingRef.current?.events.at(-1)?.id
-    const live = eventsRef.current
-    if (unseen > 0 && lastSeen && live.at(-1)?.id !== lastSeen && live.some((e) => e.id === lastSeen)) setNewAfter(lastSeen)
+    if (unseen > 0) setNewBefore(visibleArrivals(readingFrom.current, latestWindow)[0]?.id)
     if (el) {
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
       if (!reduced && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
-        const top = el.getBoundingClientRect().top
-        const first = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((item) => item.getBoundingClientRect().bottom > top)
-        anchor.current = { id: first?.dataset.eventId, top: first?.getBoundingClientRect().top ?? top, height: el.scrollHeight, scroll: el.scrollTop }
+        anchor.current = readAnchor(el)
         smoothFollow.current = true
       } else {
         el.scrollTop = el.scrollHeight
@@ -185,51 +221,85 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     if (!el) return
     if (anchor.current) {
       const saved = anchor.current
-      const item = [...el.querySelectorAll<HTMLElement>('[data-event-id]')].find((node) => node.dataset.eventId === saved.id)
+      const item = saved.id && el.querySelector<HTMLElement>(`:scope > [data-event-id="${CSS.escape(saved.id)}"]`)
       el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
       anchor.current = undefined
       if (smoothFollow.current) {
         smoothFollow.current = false
         smoothUntil.current = performance.now() + SMOOTH_FOLLOW_MS
         el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+        clearTimeout(smoothTimer.current)
+        smoothTimer.current = setTimeout(() => {
+          smoothUntil.current = 0
+          if (stuckRef.current) el.scrollTop = el.scrollHeight
+        }, SMOOTH_FOLLOW_MS)
       }
-    } else if (stuckRef.current) el.scrollTop = el.scrollHeight
+    } else if (stuckRef.current && performance.now() >= smoothUntil.current) el.scrollTop = el.scrollHeight
   }, [displayed, historicalCount, selfUid, stuck, preferences])
 
   // Count messages that arrive while the user is reading history.
   useEffect(() => {
-    const delta = received - seenCount.current
     if (stuck) setUnseen(0)
-    else if (delta > 0) setUnseen((n) => n + delta)
+    else if (visibilityRules !== lastVisibilityRules.current) setUnseen(visibleArrivals(readingFrom.current).length)
+    else {
+      const delta = visibleArrivals(seenCount.current).length
+      if (delta) setUnseen(count => count + delta)
+    }
+    lastVisibilityRules.current = visibilityRules
     seenCount.current = received
-  }, [received, stuck])
+  }, [received, stuck, visibilityRules])
 
   useEffect(() => {
     const el = listRef.current
     if (!el) return
+    let previousScroll = el.scrollTop
+    let wheelDirection = 0
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey || !event.deltaY) return
+      userScrollUntil.current = performance.now() + 1000
+      wheelDirection = Math.sign(event.deltaY)
+      previousScroll = el.scrollTop
+      if (event.deltaY >= 0) return
+      // Detach before the browser scrolls, including small deltas within the bottom threshold.
+      // New arrivals and resize callbacks must not pull an upward gesture back to the bottom.
+      if (el.scrollHeight > el.clientHeight || scrollActions.current.historyMore) scrollActions.current.pauseFollowing()
+      if (el.scrollTop <= HISTORY_TRIGGER_PX && scrollActions.current.historyMore) {
+        // An initially short list has no native scroll range. Cancel that wheel so Chromium does not
+        // latch the gesture to an outer container while the asynchronous history page creates one.
+        if (el.scrollHeight <= el.clientHeight + 1) event.preventDefault()
+        void loadHistoryRef.current()
+      }
+    }
+    const resetWheelDirection = (): void => { wheelDirection = 0; previousScroll = el.scrollTop }
     const onScroll = (): void => {
+      const movement = el.scrollTop - previousScroll
+      previousScroll = el.scrollTop
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
       const byUser = performance.now() < userScrollUntil.current
-      if (atBottom && !historyLock.current && byUser) followLatest()
-      else if (!atBottom && byUser) {
-        stuckRef.current = false
-        setStuck(false)
-        holdReading()
+      if (atBottom && movement > 0 && wheelDirection >= 0 && !historyLock.current && byUser) scrollActions.current.followLatest()
+      else if (byUser && (!atBottom || movement < 0 || wheelDirection < 0)) {
+        scrollActions.current.pauseFollowing()
         // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
         if (el.scrollTop <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
       } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight
     }
     // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
     const observer = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('pointerdown', resetWheelDirection)
+    el.addEventListener('keydown', resetWheelDirection)
     el.addEventListener('scroll', onScroll, { passive: true })
     observer.observe(el)
     return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('pointerdown', resetWheelDirection)
+      el.removeEventListener('keydown', resetWheelDirection)
       el.removeEventListener('scroll', onScroll)
       observer.disconnect()
     }
   }, [])
 
-  return { listRef, visible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newAfter,
+  return { listRef, visible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore,
     stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear: () => setClearAsked(false), jumpToLatest }
 }

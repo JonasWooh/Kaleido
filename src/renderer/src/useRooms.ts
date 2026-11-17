@@ -1,3 +1,4 @@
+import { layoutPlan, type LayoutRoom } from '@shared/layouts'
 import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
@@ -207,24 +208,24 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
 
   /**
    * Switches to exactly `target` (a saved layout): closes rooms not in it, opens the missing ones in their slots and
-   * keeps rooms already open connected. Resolves with the rooms that failed to open.
+   * keeps rooms already open connected. If a close fails, keep the remaining rooms in their existing order.
    */
-  const replace = useCallback(async (target: readonly { roomId: number; label: string }[]) => {
-    setPending(list => list.filter(item => !item.error))
-    const ids = target.map((room) => room.roomId)
-    const open = openIds.current
-    if (open.some(roomId => !ids.includes(roomId) && isPaying(roomId))) throw new Error('有直播间正在付款，请等待结果后切换布局')
-    for (const roomId of open) {
-      if (ids.includes(roomId)) continue
-      await leave(roomId)
+  const replace = useCallback(async (target: LayoutRoom[]) => {
+    const ids = target.map(room => room.roomId)
+    const { close, open: missing } = layoutPlan(openIds.current, { rooms: target })
+    if (close.some(isPaying)) throw new Error('有直播间正在付款，请等待结果后切换布局')
+    const closed: number[] = []
+    for (const roomId of close) {
+      try { await leave(roomId); closed.push(roomId) }
+      catch (error) { return { closed, failedClose: { roomId, error }, failedOpen: [] } }
     }
-    saveOrder(ids)
-    const missing = target.filter((room) => !open.includes(room.roomId))
+    setPending(list => list.filter(item => !item.error))
+    if (ids.some((id, index) => id !== orderRef.current[index]) || ids.length !== orderRef.current.length) saveOrder(ids)
     const keys = missing.map((room) => `layout:${room.roomId}:${++joinSeq.current}`)
     // Callers only switch when nothing is opening, so no placeholder for these rooms exists yet.
     setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
     const results = await settledMap(missing, 3, (room, i) => join(String(room.roomId), keys[i]))
-    return missing.filter((_, i) => results[i].status === 'rejected')
+    return { closed, failedOpen: missing.filter((_, i) => results[i].status === 'rejected') }
   }, [join, leave, saveOrder])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */

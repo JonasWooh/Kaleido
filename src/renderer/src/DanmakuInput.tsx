@@ -6,6 +6,7 @@ import { markSent, useSendCooldown } from './sendCooldown'
 import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
 import type { ComposerInputState } from './RoomComposer'
+import { errorMessage } from './errorText'
 
 interface Props {
   roomId: number
@@ -22,9 +23,17 @@ const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽
 export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
+  const [configError, setConfigError] = useState<string>()
+  const [configAttempt, setConfigAttempt] = useState(0)
   const [text, setText] = useState('')
+  const draftRevision = useRef(0)
+  const composing = useRef(false)
+  const editDraft = (value: string): void => {
+    draftRevision.current++
+    setText(value)
+  }
   const [sending, setSending] = useState(false)
-  // Everything about a send fades out, sooner if the draft changes or the next send starts. Only "cannot load this room's config" stays: it is still true.
+  // Send feedback fades out; config failures stay in the composer until the next read.
   const [feedback, setFeedback] = useTransient<Feedback>(2400)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerMounted, setPickerMounted] = useState(false)
@@ -49,13 +58,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (historyOpen && recall.current) historyList.current?.children[recall.current.index]?.scrollIntoView({ block: 'nearest' })
   }, [historyOpen, text, historyPosition.maxHeight])
   const closeHistory = (restoreDraft = false): void => {
-    if (restoreDraft && recall.current) setText(recall.current.draft)
+    if (restoreDraft && recall.current) editDraft(recall.current.draft)
     recall.current = undefined; upStreak.current = 0; setHistoryOpen(false)
   }
   useEffect(() => { onStateChange?.({ hasDraft: Boolean(text), sending, feedback }) }, [Boolean(text), sending, feedback, onStateChange])
   useEffect(() => { if (collapsed) { setPickerOpen(false); closeHistory(true) } }, [collapsed])
   const selectHistory = (value: string): void => {
-    setText(value); closeHistory(); setFeedback(undefined)
+    editDraft(value); closeHistory(); setFeedback(undefined)
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(value.length, value.length) })
   }
   const watchEcho = (echoed: Promise<boolean>, success: string, seq: number): void => {
@@ -71,7 +80,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }
   const fitInput = useCallback(() => {
     const field = input.current
-    if (!field) return
+    if (!field || CSS.supports('field-sizing', 'content')) return
     field.style.overflowY = 'hidden'
     field.style.height = '0px'
     const max = Number.parseFloat(getComputedStyle(field).maxHeight)
@@ -97,7 +106,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }, [historyOpen])
   useLayoutEffect(() => {
     const field = input.current
-    if (!field) return
+    if (!field || CSS.supports('field-sizing', 'content')) return
     let width = field.getBoundingClientRect().width
     let frame = 0
     const schedule = (): void => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fitInput) }
@@ -123,14 +132,15 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   useEffect(() => {
     let cancelled = false
     setConfig(undefined)
+    setConfigError(undefined)
     window.api.rooms
       .sendConfig(roomId)
       .then((c) => !cancelled && setConfig(c))
-      .catch((err) => !cancelled && setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, true))
+      .catch((err) => !cancelled && setConfigError(errorMessage(err)))
     return () => {
       cancelled = true
     }
-  }, [roomId, loggedIn])
+  }, [roomId, selfUid, configAttempt])
 
   const length = [...text.trim()].length
   const maxLength = config?.maxLength ?? 20
@@ -142,9 +152,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (collapsed || !canSend || sendLock.current) return
+    if (collapsed || !canSend || sendLock.current || composing.current) return
     sendLock.current = true
     const seq = ++sendSeq.current
+    const revision = draftRevision.current
     setSending(true)
     setFeedback(undefined)
     try {
@@ -153,17 +164,15 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       const result = await window.api.rooms.sendDanmaku(roomId, text)
       markSent(roomId)
       rememberSent(roomId, text.trim())
-      recall.current = undefined
-      upStreak.current = 0; setHistoryOpen(false)
       if (!alive.current) return
-      setText('')
+      if (draftRevision.current === revision) { setText(''); closeHistory() }
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else watchEcho(echoed, '已出现在直播间', seq)
     } catch (err) {
-      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS)
+      if (alive.current) setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
     } finally {
       sendLock.current = false
-      setSending(false)
+      if (alive.current) setSending(false)
     }
   }
 
@@ -175,7 +184,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       const token = emoticon.text ?? ''
       const next = text.slice(0, start) + token + text.slice(end)
       if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, SEND_PROBLEM_MS); return }
-      setText(next)
+      editDraft(next)
       setFeedback(undefined)
       setPickerOpen(false)
       requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
@@ -216,13 +225,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       if (!history.length) return
       const index = walking ? Math.max(0, walking.index - 1) : history.length - 1
       recall.current = { index, draft: walking?.draft ?? text }
-      setText(history[index])
+      editDraft(history[index])
       if (++upStreak.current >= 3) { setPickerOpen(false); setHistoryOpen(true) }
     } else {
       if (!walking) return
       const index = walking.index + 1
-      if (index >= history.length) { recall.current = undefined; setText(walking.draft); setHistoryOpen(false) }
-      else { recall.current = { ...walking, index }; setText(history[index]) }
+      if (index >= history.length) { recall.current = undefined; editDraft(walking.draft); setHistoryOpen(false) }
+      else { recall.current = { ...walking, index }; editDraft(history[index]) }
     }
     e.preventDefault()
     animateRecall()
@@ -241,13 +250,17 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
             e.preventDefault()
             const next = Math.max(0, Math.min(history.length - 1, index + (e.key === 'ArrowUp' ? -1 : 1)))
-            recall.current = { index: next, draft: recall.current?.draft ?? text }; setText(history[next])
+            recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next])
             ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
           }}>{value}</button></li>)}
         </ul>
         <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿</p>
       </div>}
       {pickerMounted && loggedIn && <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />}
+      {configError && <div className="send-feedback error">
+        <span role="alert">读取发送配置失败：{configError}</span>{' '}
+        <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
+      </div>}
       {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
@@ -260,17 +273,19 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           rows={1}
           value={text}
           onChange={(e) => {
-            setText(e.target.value)
+            editDraft(e.target.value)
             recall.current = undefined
             upStreak.current = 0; setHistoryOpen(false)
             if (feedback && feedback.tone !== 'pending') setFeedback(undefined)
           }}
+          onCompositionStart={() => { composing.current = true; draftRevision.current++ }}
+          onCompositionEnd={() => { composing.current = false }}
           onKeyDown={onKeyDown}
           onPointerDown={() => closeHistory()}
           aria-controls={historyOpen ? historyId : undefined}
           aria-activedescendant={historyOpen && recall.current ? `${historyId}-${recall.current.index}` : undefined}
           disabled={disabled}
-          placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : '加载中…'}
+          placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : configError ? '发送配置读取失败' : '加载中…'}
           aria-label="弹幕内容"
           title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
         />

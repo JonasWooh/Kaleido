@@ -1,9 +1,15 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
-exports.run = async ({ ui, data, room, send, join, reload }) => {
+exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   room.historyBefore = 200; await join()
   await require('../room-timeline-integration.cjs')({ ui, send, setHistoryRead: read => { data.historyRead = read } })
+  await reload()
+  await require('../native-history-scroll-integration.cjs')({ ui, data, send, win })
+  await reload()
+  await require('../history-scroll-integration.cjs')({ ui, data, send, win, image })
+  await reload()
   room.historyBefore = 1
+  await require('../timeline-visibility-integration.cjs')({ ui, send, win })
   data.archivedRooms = [456, 457].map(roomId => ({ roomId, name: '房间' + roomId, count: 100, contentBytes: 100, lastTs: 0 }))
   await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
   await ui.fill('[aria-label=搜索内容]', '搜索内容'); await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
@@ -14,6 +20,28 @@ exports.run = async ({ ui, data, room, send, join, reload }) => {
   assert.deepEqual(data.historySearches[1], { text: '搜索内容', roomId: 457, kinds: ['superchat'] })
   await ui.click('.history-tools .community-more'); await ui.wait('document.querySelectorAll(".history-hit").length===2')
   assert.deepEqual(data.historySearches[2], { text: '搜索内容', roomId: 457, kinds: ['superchat'], before: 98 })
+  const contexts = new Map()
+  data.historyContext = (roomId, seq) => new Promise(resolve => contexts.set(seq, label => resolve({
+    hitId: label, events: [{ id: label, roomId, kind: 'danmaku', uid: 6, uname: '观众', text: label, ts: 1 }],
+  })))
+  await ui.click('.history-hits li:first-child .history-hit')
+  await ui.wait('document.querySelector(".history-hit[aria-expanded=true] + [role=status]")')
+  await ui.click('.history-hits li:nth-child(2) .history-hit')
+  await until(() => contexts.size === 2, 'two contexts in flight')
+  contexts.get(97)('第二项上下文')
+  await ui.wait('document.querySelector(".history-context .is-hit")?.textContent.includes("第二项上下文")')
+  contexts.get(98)('第一项迟到结果')
+  await ui.frames()
+  assert.equal(await ui.evaluate('document.querySelectorAll(".history-hit[aria-expanded=true]").length'), 1)
+  assert.equal(await ui.evaluate('document.querySelector(".history-context").textContent.includes("第二项上下文")'), true)
+  contexts.clear()
+  await ui.click('.history-hits li:first-child .history-hit')
+  await until(() => contexts.has(98), 'context in flight before collapse')
+  await ui.click('.history-hits li:first-child .history-hit')
+  contexts.get(98)('已收起的结果')
+  await ui.frames()
+  assert.equal(await ui.evaluate('document.querySelector(".history-context")'), null)
+
   let releaseSearch
   data.searchGate = new Promise(resolve => { releaseSearch = resolve })
   try {
@@ -24,5 +52,16 @@ exports.run = async ({ ui, data, room, send, join, reload }) => {
   } finally { releaseSearch() }
   await ui.frames(); assert.equal(await ui.evaluate('document.querySelectorAll(".history-hit").length'), 1)
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
-  await ui.wait('!document.querySelector(".floating-panel:not(.closing)")')
+  await ui.wait('!document.querySelector(".floating-panel")')
+  data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
+  await ui.click('[aria-label=打开设置]')
+  await ui.click('[data-settings-tab=storage]')
+  await ui.fill('.archive-search', '461')
+  await ui.wait('document.querySelectorAll(".archive-room").length === 1')
+  data.archivedRooms.pop()
+  await ui.click('[aria-label="清理房间 461 的历史"]')
+  await ui.click('[aria-label="清理房间 461 的历史"]')
+  await ui.wait('document.querySelector(".archive-empty")?.textContent === "没有匹配的直播间"')
+  await ui.fill('.archive-search', '')
+  await ui.wait('document.querySelectorAll(".archive-room").length === 5')
 }

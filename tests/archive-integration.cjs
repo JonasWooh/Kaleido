@@ -10,7 +10,7 @@ const { CookieJar } = require(join(built, 'main/bili/cookies.js'))
 const { ArchiveStore } = require(join(built, 'main/archive.js'))
 const { SettingsStore } = require(join(built, 'main/settings.js'))
 const { ArchiveClient } = require(join(built, 'main/archive-client.js'))
-const { BufferedArchive } = require(join(built, 'main/buffered-archive.js'))
+const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(built, 'main/buffered-archive.js'))
   let store = new ArchiveStore(join(dir, 'history.sqlite'))
   let background
   try {
@@ -81,14 +81,30 @@ const { BufferedArchive } = require(join(built, 'main/buffered-archive.js'))
     assert.equal(new Set([...pageOne.hits, ...pageTwo.hits].map(item => item.event.id)).size, 60)
     // Export: atomic, filtered, and nothing left behind when there is nothing to write.
     const exported = join(dir, 'export.csv')
-    assert.equal(tools.exportFile({ roomId: 10, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported), 3)
+    assert.equal(await tools.exportFile({ roomId: 10, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported), 3)
     const csv = readFileSync(exported, 'utf8')
     assert.ok(csv.startsWith('﻿时间,类型,昵称')); assert.ok(csv.includes('主播好厉害')); assert.ok(!csv.includes('另一个房间'))
     assert.equal(existsSync(`${exported}.part`), false)
     const missing = join(dir, 'empty.csv')
-    assert.throws(() => tools.exportFile({ roomId: 10, format: 'csv', kinds: ['guard'], includeUid: true }, missing), /没有符合条件/)
+    await assert.rejects(() => tools.exportFile({ roomId: 10, format: 'csv', kinds: ['guard'], includeUid: true }, missing), /没有符合条件/)
     assert.equal(existsSync(missing), false); assert.equal(existsSync(`${missing}.part`), false)
-    assert.equal(tools.exportFile({ roomId: 10, format: 'jsonl', kinds: ['danmaku'], includeUid: true, from: 2_000_000_002_000 }, join(dir, 'late.jsonl')), 2)
+    assert.equal(await tools.exportFile({ roomId: 10, format: 'jsonl', kinds: ['danmaku'], includeUid: true, from: 2_000_000_002_000 }, join(dir, 'late.jsonl')), 2)
+    const concurrentRoom = 13
+    const original = Array.from({ length: 4100 }, (_, i) => said(`c${i}`, concurrentRoom, `快照 ${i}`))
+    const client = new ArchiveClient(toolsFile, join(built, 'main/archive-worker.js'))
+    try {
+      await client.append([{ roomId: concurrentRoom, events: original }])
+      const path = join(dir, 'concurrent.jsonl')
+      const exporting = client.exportFile({ roomId: concurrentRoom, format: 'jsonl', kinds: ['danmaku'], includeUid: true }, path)
+      const append = client.append([{ roomId: concurrentRoom, events: [said('c9999', concurrentRoom, '之后才到的消息')] }])
+      const cleared = client.clear(concurrentRoom)
+      await Promise.all([append, cleared])
+      assert.equal((await client.page(concurrentRoom, { before: Number.MAX_SAFE_INTEGER })).events.length, 0)
+      assert.equal(await exporting, original.length, 'an in-flight export keeps its original snapshot across writes and clear')
+      const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean)
+      assert.equal(lines.length, original.length)
+      assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')
+    } finally { await client.close() }
     const sessions = tools.sessions(10)
     assert.equal(sessions.length, 1); assert.equal(sessions[0].danmaku, 3); assert.equal(sessions[0].senders, 2)
     // Clearing a room also clears what can be found.
@@ -165,6 +181,26 @@ const { BufferedArchive } = require(join(built, 'main/buffered-archive.js'))
     assert.equal(unlimitedReload.get().playbackLimit, null)
     await assert.rejects(unlimitedReload.update({ playbackLimit: 0 }))
     await assert.rejects(playbackReload.update({ playbackMode: 'invalid' }))
+    // Exercise the real V8 call-argument ceiling with individual queued batches.
+    let rejectWrite, written = 0
+    const errors = []
+    const flaky = { append: () => new Promise((_, reject) => { rejectWrite = reject }) }
+    const buffered = new BufferedArchive(flaky, error => errors.push(error))
+    buffered.enqueue([{ roomId: 1, events: [event(0)] }])
+    const firstWrite = buffered.flush()
+    for (let i = 1; i <= MAX_PENDING; i++) buffered.enqueue([{ roomId: 1, events: [event(i)] }])
+    rejectWrite(Error('disk full')); await assert.rejects(firstWrite, /disk full/)
+    const backlog = buffered.flush()
+    rejectWrite(Error('disk full')); await assert.rejects(backlog, /disk full/)
+    assert.equal(errors.length, 1)
+    assert.ok(errors[0] instanceof ArchiveOverflowError)
+    assert.equal(errors[0].dropped, 1)
+    flaky.append = async batches => {
+      for (const batch of batches) for (const saved of batch.events) assert.equal(saved.id, 'e' + ++written)
+    }
+    await buffered.sync()
+    assert.equal(written, MAX_PENDING)
+
     const backgroundFile = join(dir, 'background.sqlite')
     background = new BufferedArchive(new ArchiveClient(backgroundFile, join(built, 'main/archive-worker.js')))
     background.configure(30)

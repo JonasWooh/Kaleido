@@ -95,13 +95,53 @@ exports.run = async context => {
     await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
     await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
 
+    // A slow response must preserve any draft edited since submission.
+    for (const [draft, failure] of [['下一条草稿', false], ['等待回执', false], ['失败后保留', true]]) {
+      let release, reject
+      data.sendOutcome = new Promise((resolve, fail) => { release = resolve; reject = fail })
+      const count = data.sentDanmaku.length
+      await post('等待回执')
+      await until(() => data.sentDanmaku.length === count + 1, 'one pending send')
+      await ui.fill(field, '正在编辑', 'HTMLTextAreaElement')
+      await ui.fill(field, draft, 'HTMLTextAreaElement')
+      if (failure) reject(Error('延迟发送失败'))
+      else release({ warning: '延迟回执' })
+      await ui.wait(`document.querySelector('${feedback}.${failure ? 'error' : 'warn'}')`)
+      assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), draft)
+      assert.equal(data.sentDanmaku.at(-1), '等待回执')
+    }
+
+    let releaseComposition
+    data.sendOutcome = new Promise(resolve => { releaseComposition = resolve })
+    const sent = data.sentDanmaku.length
+    await post('组合输入前的发送')
+    await until(() => data.sentDanmaku.length === sent + 1, 'send before composition')
+    await ui.evaluate(`(() => {
+      const field = document.querySelector('${field}')
+      field.focus()
+      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))
+    })()`)
+    releaseComposition({ warning: '组合期间收到回执' })
+    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent === "组合期间收到回执"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '组合输入前的发送')
+    await ui.evaluate(`document.querySelector('${field}').dispatchEvent(new CompositionEvent('compositionend', { data: '中文', bubbles: true })); void 0`)
+    await ui.fill(field, '中文新草稿', 'HTMLTextAreaElement')
+    assert.equal(data.sentDanmaku.length, sent + 1)
+
     // Exiting sent history, including folding its composer, never submits the selection.
     await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
     const before = data.sentDanmaku.length
     for (const exit of ['Escape', 'Enter', 'click', 'fold']) {
       await ui.fill(field, '保留草稿', 'HTMLTextAreaElement')
       await ui.evaluate(`document.querySelector('${field}').focus();document.querySelector('${field}').setSelectionRange(0,0);void 0`)
-      for (const value of ['历史弹幕 129', '历史弹幕 128', '历史弹幕 127']) { await press('ArrowUp'); await ui.wait(`document.querySelector('${field}').value===${JSON.stringify(value)}`) }
+      for (const value of ['历史弹幕 129', '历史弹幕 128', '历史弹幕 127']) {
+        await press('ArrowUp')
+        await ui.wait(`document.querySelector('${field}').value===${JSON.stringify(value)}`).catch(async error => {
+          throw new Error(`Recall via ${exit}: expected ${value}, got ${await ui.evaluate(`document.querySelector('${field}').value`)}`, { cause: error })
+        })
+        await ui.frames()
+      }
       await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
       assert.equal(await ui.evaluate('document.querySelectorAll(".sent-history-picker [role=option]").length'), 120)
       if (exit === 'click') await ui.click('.sent-history-picker [role=option]')
@@ -126,4 +166,13 @@ exports.run = async context => {
     assert.equal(await ui.evaluate(`document.querySelector('${column} .composer-body > .send-feedback').textContent`), '本次加一被屏蔽')
     await clock.advance(8000); await ui.wait(`!document.querySelector('${column} .composer-body > .send-feedback')`)
   } finally { await clock.restore() }
+  const beforeRetry = data.sentDanmaku.length
+  data.readConfig = () => { throw Error('模拟发送配置读取失败') }
+  await context.reload()
+  await ui.wait(`document.querySelector('${column} .send-feedback [role=alert]')?.textContent.includes("模拟发送配置读取失败")`)
+  assert.equal(await ui.evaluate(`document.querySelector('${field}').placeholder`), '发送配置读取失败')
+  data.readConfig = undefined
+  await ui.button(`${column} .danmaku-input`, '重试读取')
+  await ui.wait(`!document.querySelector('${field}').disabled`)
+  assert.equal(data.sentDanmaku.length, beforeRetry)
 }

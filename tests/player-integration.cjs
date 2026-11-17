@@ -28,6 +28,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
   })
   let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
+  let popoutOpenFails = false, popoutCloseFails = false
   const playback = new PlaybackCoordinator(leases => { const owners = leases.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
   const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
@@ -43,6 +44,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
     'settings:get': () => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
+    'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
@@ -71,8 +73,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     'player:command': (event, command) => views.command(event.sender, command),
     'player:attach': (event, spec) => views.attach(uiWindow(event.sender), spec),
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
-    'popout:state': () => popout.state(), 'popout:open': (_event, id) => popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 }),
-    'popout:close': () => popout.close(), 'window:fullscreen': () => false,
+    'popout:state': () => popout.state(), 'popout:open': (_event, id) => {
+      if (popoutOpenFails) throw Error('模拟小窗打开失败')
+      return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
+    },
+    'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
   })) handle(channel, fn)
   const preload = join(built, 'preload/index.js')
   const watch = contents => { checks.push(trapErrors(contents)) }
@@ -118,7 +123,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await host.wait(`document.querySelector("video").videoWidth${sourceFactory || roundFixture ? '>0' : `===${fixture.width}`} && document.querySelector("video").currentTime>0`)
     await host.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const id = views.contents.id
-    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads }); return }
+    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow }); return }
     let initial = roomConnections.get(201)
     const same = async label => {
       assert.equal(views.contentsFor(201).id, id, label + ': same renderer')
@@ -257,9 +262,22 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.click('.community-backdrop:not([hidden]) [aria-label="关闭"]'); await until(() => views.state().effect === 'clear', 'clear restored')
     await ui.evaluate('window.api.player.command({roomId:201,action:"volume",value:0.25})')
     await host.wait('document.querySelector("video").volume===0.25')
+    popoutOpenFails = true
+    await ui.click('[aria-label=小窗播放]')
+    await ui.wait('document.querySelector(".player-transfer-error[role=alert]")?.textContent.includes("模拟小窗打开失败")')
+    await same('failed opening leaves playback in column')
+    assert.equal(popout.state().open, false)
+    popoutOpenFails = false
     await ui.click('[aria-label=小窗播放]'); await until(() => views.state().variant === 'popout', 'move into hidden picture')
     await same('popout'); assert.equal(await host.evaluate('document.querySelector("video").volume'), 0.25)
-    await ui.evaluate('window.api.popout.close()'); await until(() => views.state().variant === 'column', 'return'); await same('return')
+    popoutCloseFails = true
+    await ui.button('.player-placeholder', '收回到这里')
+    await ui.wait('document.querySelector(".player-placeholder [role=alert]")?.textContent.includes("模拟小窗收回失败")')
+    assert.equal(views.state().variant, 'popout')
+    await same('failed return leaves playback in popout')
+    popoutCloseFails = false
+    await ui.button('.player-placeholder', '收回到这里')
+    await until(() => views.state().variant === 'column', 'return'); await same('return')
     await until(() => host.evaluate(`document.querySelector("video").currentTime>${startTime + 0.1}`), 'video advances across moves')
 
     // The always-on-top window can host the same decoder under its messages, as an option.

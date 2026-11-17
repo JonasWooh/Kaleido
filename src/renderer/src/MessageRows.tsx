@@ -7,14 +7,17 @@ import { highlightMatcher } from './displayPreferences'
 import { foldRepeated, type MessageRow } from './foldRepeated'
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
-export const MessageRows = memo(function MessageRows({ older, live, fresh, newAfter, selfUid, repeat, repeating, preferences }: {
+export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, repeat, repeating, preferences }: {
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
-  /** After returning to the latest message: the id after which the messages are new to the reader. */
-  newAfter?: string
+  /** First visible arrival in the current window after returning to the latest message. */
+  newBefore?: string
   selfUid: number; repeat?: (message: RepeatMessage) => void; repeating: boolean; preferences: DisplayPreferences
 }) {
   const oldRows=useMemo(()=>foldRepeated(older,preferences,selfUid),[older,preferences,selfUid])
-  const liveRows=useMemo(()=>foldRepeated(live,preferences,selfUid),[live,preferences,selfUid])
+  const boundary = newBefore ? live.findIndex(item => item.id === newBefore) : -1
+  const liveRows = useMemo(() => foldRepeated(live, preferences, selfUid), [live, preferences, selfUid])
+  const newIds = boundary < 0 ? undefined : new Set(live.slice(boundary).map(event => event.id))
+  const divider = newIds ? liveRows.findIndex(item => newIds.has(item.lastId)) : -1
   const matcher=useMemo(()=>highlightMatcher(preferences),[preferences])
   // Keep unchanged React elements too, not just their memoized components. A two-line arrival used to allocate
   // thousands of JSX nodes and traverse their props again in every room, despite immutable message events.
@@ -35,11 +38,8 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newAf
     return element
   }
   const olderElements=oldRows.map(item=>row(item,false))
-  const liveElements:ReactElement[]=[]
-  for(let index=0;index<liveRows.length;index++) {
-    const item=liveRows[index];liveElements.push(row(item,true))
-    if(newAfter===item.lastId && index<liveRows.length-1)liveElements.push(<li className="new-divider" key="new-divider"><span>以下是新消息</span></li>)
-  }
+  const liveElements = liveRows.map(item => row(item, true))
+  if (divider >= 0) liveElements.splice(divider, 0, <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>)
   for(const id of cache.keys())if(!retained.has(id))cache.delete(id)
   return <>
     {olderElements}

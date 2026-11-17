@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 
 export interface PopMenuItem {
   label: string
@@ -23,16 +23,39 @@ export function PopMenu({ className, label, title, pressed, expandedLabel, child
 }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<CSSProperties>()
   const [open, setOpen] = useState(false)
   // Pressing the trigger while open light-dismisses the menu before `click` fires, so `click` alone cannot tell it was open.
   const openAtPress = useRef(false)
+  const positionMenu = useCallback((): void => {
+    const menu = panel.current, anchor = trigger.current
+    if (!menu?.matches(':popover-open') || !anchor) return
+    const rect = anchor.getBoundingClientRect()
+    const width = menu.offsetWidth, height = menu.scrollHeight + menu.offsetHeight - menu.clientHeight
+    const above = Math.max(0, rect.top - 14), below = Math.max(0, innerHeight - rect.bottom - 14)
+    const placeAbove = height > below && above > below
+    const available = placeAbove ? above : below
+    menu.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, rect.right - width))}px`
+    menu.style.top = `${Math.max(8, placeAbove ? rect.top - 6 - Math.min(height, available) : Math.min(rect.bottom + 6, innerHeight - 8))}px`
+    menu.style.maxHeight = `${available}px`
+    menu.style.transformOrigin = placeAbove ? 'bottom right' : 'top right'
+    menu.dataset.positioned = ''
+  }, [])
+  useLayoutEffect(() => {
+    if (!open) return
+    positionMenu()
+    panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    window.addEventListener('resize', positionMenu)
+    window.addEventListener('scroll', positionMenu, { capture: true, passive: true })
+    return () => { window.removeEventListener('resize', positionMenu); window.removeEventListener('scroll', positionMenu, true) }
+  }, [open, positionMenu])
+  useLayoutEffect(() => { if (open) positionMenu() }, [open, items.length, positionMenu])
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
     const buttons = [...(panel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    buttons[(at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus()
+    const next = at < 0 ? (event.key === 'ArrowDown' ? 0 : buttons.length - 1) : (at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length
+    buttons[next]?.focus()
   }
   return <>
     <button type="button" ref={trigger} className={className} aria-label={label} title={title} aria-pressed={pressed} aria-haspopup="menu" aria-expanded={open}
@@ -44,17 +67,10 @@ export function PopMenu({ className, label, title, pressed, expandedLabel, child
         if (wasOpen) { if (panel.current?.matches(':popover-open')) panel.current.hidePopover(); return }
         if (!onTriggerClick?.()) panel.current?.togglePopover()
       }}>{children}</button>
-    <div id={id} ref={panel} popover="auto" role="menu" aria-label={expandedLabel ?? label} className="pop-menu" style={position} onKeyDown={moveFocus}
-      onBeforeToggle={event => {
-        if (event.newState !== 'open' || !trigger.current) return
-        const r = trigger.current.getBoundingClientRect(), width = 220, height = 44 + items.length * 36
-        const above = r.bottom + height + 8 > innerHeight && r.top - height - 8 > 0
-        setPosition({ left: Math.max(8, Math.min(innerWidth - width - 8, r.right - width)), top: above ? r.top - height - 6 : r.bottom + 6, transformOrigin: above ? 'bottom right' : 'top right' })
-      }}
+    <div id={id} ref={panel} popover="auto" role="menu" aria-label={expandedLabel ?? label} className="pop-menu anchored-pop-menu" onKeyDown={moveFocus}
       onToggle={event => {
-        const nowOpen = event.newState === 'open'
-        setOpen(nowOpen)
-        if (nowOpen) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+        if (event.newState === 'closed') delete event.currentTarget.dataset.positioned
+        setOpen(event.newState === 'open')
       }}>
       {items.map((item, index) => <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} aria-label={item.ariaLabel}
         key={item.label} disabled={item.disabled} className={item.danger ? 'is-danger' : undefined} style={{ '--n': index } as CSSProperties}

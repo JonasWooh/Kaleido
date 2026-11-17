@@ -30,7 +30,7 @@ export function HistoryManager() {
   return <section className="archive-manager">
     <div className="settings-section-heading"><div><Database size={16}/><h3>已保存的直播间</h3>{rooms && <small>{rooms.length} 个 · {rooms.reduce((n,r)=>n+r.count,0).toLocaleString()} 条</small>}</div><button type="button" className="icon-btn" aria-label="刷新本地存储列表" disabled={loading||Boolean(deleting)} onClick={refresh}><RefreshCw size={15} className={loading?'spin':undefined}/></button></div>
     <p className="hint">包括已关闭的直播间，删除后立即生效。</p>
-    {rooms && rooms.length>5 && <input className="archive-search" aria-label="搜索已存储直播间" placeholder="搜索主播或房间号" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50)}}/>}
+    {rooms && (rooms.length>5 || query) && <input className="archive-search" aria-label="搜索已存储直播间" placeholder="搜索主播或房间号" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50)}}/>}
     {!rooms && loading && <p className="archive-empty"><LoaderCircle size={15} className="spin"/>加载中…</p>}
     {rooms && !visible.length && <p className="archive-empty">{query?'没有匹配的直播间':'暂无已保存的记录'}</p>}
     <div className="archive-room-list">{visible.slice(0,limit).map(room=><article className="archive-room" key={room.roomId} data-archive-room={room.roomId}>

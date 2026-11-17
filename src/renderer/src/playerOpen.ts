@@ -32,6 +32,10 @@ export function assignPlayers(rooms: readonly number[], players: readonly number
   for (const roomId of players) next.add(roomId)
   commit(next)
 }
+const subscribe = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } }
 export function usePlayerOpen(roomId: number): boolean {
-  return useSyncExternalStore(notify => { listeners.add(notify); return () => { listeners.delete(notify) } }, () => open.has(roomId))
+  return useSyncExternalStore(subscribe, () => open.has(roomId))
+}
+export function useOpenPlayers(): ReadonlySet<number> {
+  return useSyncExternalStore(subscribe, () => open)
 }

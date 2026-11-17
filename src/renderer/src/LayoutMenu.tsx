@@ -2,7 +2,7 @@ import { LayoutGrid, Pencil, Save, Trash2 } from '@icons'
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { isCurrentLayout, type LayoutRoom, layoutPlan, MAX_LAYOUT_NAME, type SavedLayout, useLayouts } from './layouts'
 import { isPaying } from './paymentGuard'
-import { isPlayerOpen } from './playerOpen'
+import { isPlayerOpen, useOpenPlayers } from './playerOpen'
 import { errorMessage, toast } from './toasts'
 import { validColumnWidth } from './useColumnWidths'
 
@@ -24,7 +24,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   widths: Record<string, number>
   /** True while rooms are still being opened; switching then would race those joins. */
   opening: boolean
-  apply: (layout: SavedLayout) => Promise<LayoutRoom[]>
+  apply: (layout: SavedLayout) => Promise<{ closed: number[]; failedOpen: LayoutRoom[]; failedClose?: { roomId: number; error: unknown } }>
 }) {
   const { layouts, save, overwrite, rename, remove } = useLayouts(validColumnWidth)
   const [open, setOpen] = useState(false)
@@ -32,9 +32,11 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   const [editing, setEditing] = useState<{ id: string; name: string }>()
   const [deleting, setDeleting] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const applying = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const openIds = openRooms.map((room) => room.roomId)
-  const current = layouts.find((layout) => isCurrentLayout(openIds, layout))
+  const players = useOpenPlayers()
+  const current = layouts.find((layout) => isCurrentLayout(openIds, layout, widths, id => players.has(id)))
 
   useEffect(() => {
     if (!open) { setEditing(undefined); setDeleting(undefined); return }
@@ -44,19 +46,26 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   }, [open])
 
   const run = async (layout: SavedLayout): Promise<void> => {
+    applying.current = true
     setBusy(true)
     try {
-      const failed = await apply(layout)
-      setOpen(false)
-      if (failed.length) toast(`已切换到「${layout.name}」，但这些直播间没能打开：${failed.map((room) => room.label).join('、')}`)
-      else toast(`已切换到「${layout.name}」`, 'ok')
+      const { closed, failedOpen, failedClose } = await apply(layout)
+      if (failedClose) {
+        const label = openRooms.find(room => room.roomId === failedClose.roomId)?.label ?? failedClose.roomId
+        const prefix = closed.length ? `已关闭 ${closed.length} 个直播间，切换布局中止` : '切换失败'
+        toast(`${prefix}：${label} 无法关闭（${errorMessage(failedClose.error)}）`)
+      } else {
+        setOpen(false)
+        if (failedOpen.length) toast(`布局「${layout.name}」部分完成，无法打开：${failedOpen.map(room => room.label).join('、')}`)
+        else toast(`已切换到「${layout.name}」`, 'ok')
+      }
     } catch (err) { toast(`切换失败：${errorMessage(err)}`) }
-    finally { setBusy(false) }
+    finally { applying.current = false; setBusy(false) }
   }
 
   const request = async (layout: SavedLayout): Promise<void> => {
-    if (busy) return
-    if (isCurrentLayout(openIds, layout)) { toast(`当前已是「${layout.name}」`, 'info'); return }
+    if (applying.current) return
+    if (isCurrentLayout(openIds, layout, widths, isPlayerOpen)) { toast(`当前已是「${layout.name}」`, 'info'); return }
     if (opening) { toast('还有直播间正在打开，请稍后再切换'); return }
     const plan = layoutPlan(openIds, layout)
     const label = (id: number): string => openRooms.find((room) => room.roomId === id)?.label ?? `直播间 ${id}`

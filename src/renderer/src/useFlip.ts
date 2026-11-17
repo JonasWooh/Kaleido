@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react'
-import { schedulePlayerLayout } from './playerLayout'
+import { watchPlayerMotion } from './playerLayout'
 
 const shifts = new WeakMap<HTMLElement, Animation>()
 export function stopShift(element: HTMLElement): void { shifts.get(element)?.cancel(); shifts.delete(element) }
@@ -9,7 +9,7 @@ export function animateShift(element: HTMLElement, distance: number, duration = 
   const animation = element.animate([{ transform: `translateX(${distance}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
   shifts.set(element, animation)
   animation.onfinish = () => { if (shifts.get(element) === animation) shifts.delete(element) }
-  schedulePlayerLayout()
+  watchPlayerMotion(element, animation)
 }
 
 /** Read current visual positions, then replace each old animation with one continuous move. */

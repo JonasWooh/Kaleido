@@ -5,6 +5,7 @@ const store = new ArchiveStore(workerData.file)
 const BACKFILL_DELAY_MS = 5000
 const BACKFILL_PAUSE_MS = 50
 let backfillTimer: ReturnType<typeof setTimeout> | undefined
+let exportsDone: Promise<void> = Promise.resolve()
 
 /** Older records are indexed in small steps, so saving and paging never wait long behind it. */
 function scheduleBackfill(delay: number): void {
@@ -16,7 +17,7 @@ function scheduleBackfill(delay: number): void {
 }
 scheduleBackfill(BACKFILL_DELAY_MS)
 
-parentPort!.on('message', ({ id, method, args }) => {
+parentPort!.on('message', async ({ id, method, args }) => {
   try {
     let data: unknown
     switch (method) {
@@ -29,8 +30,13 @@ parentPort!.on('message', ({ id, method, args }) => {
       case 'search': data = store.search(args[0]); break
       case 'context': data = store.context(args[0], args[1]); break
       case 'sessions': data = store.sessions(args[0]); break
-      case 'exportFile': data = store.exportFile(args[0], args[1]); break
-      case 'close': clearTimeout(backfillTimer); data = store.close(); break
+      case 'exportFile': {
+        const task = exportsDone.then(() => store.exportFile(args[0], args[1]))
+        exportsDone = task.then(() => {}, () => {})
+        data = await task
+        break
+      }
+      case 'close': clearTimeout(backfillTimer); await exportsDone; data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

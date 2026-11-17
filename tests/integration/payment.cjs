@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
-exports.run = async ({ ui, join, room, data, ledger, reservations }) => {
+exports.run = async ({ ui, join, room, data, ledger, reservations, send }) => {
   await join()
   await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]")')
   assert.equal(await ui.evaluate('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]").disabled'), true)
@@ -21,10 +21,60 @@ exports.run = async ({ ui, join, room, data, ledger, reservations }) => {
   await ui.wait('document.querySelector(".receipt-accepted")')
   await ui.button('.revenue-modal', '关闭'); await ui.wait('!document.querySelector(".revenue-modal")')
   await ui.click('.composer-toggle'); await ui.settled('.composer')
-  await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开消费账本]')
-  await ui.wait('document.querySelector(".ledger-row")?.textContent.includes("¥30")')
+  const openLedger = async () => {
+    await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开消费账本]')
+  }
+  let reads = 0
+  const snapshot = ledger.snapshot()
+  data.ledgerRead = () => {
+    if (++reads <= 2) throw Error('模拟账本读取失败')
+    const entry = { ...snapshot.entries[0], item: '模拟增量' }
+    send('ledger:update', { revision: snapshot.revision + 1, preferences: snapshot.preferences, entries: [entry] })
+    return snapshot
+  }
+  await openLedger()
+  await ui.wait('document.querySelector(".ledger-panel [role=alert]")?.textContent.includes("模拟账本读取失败")')
+  await ui.button('.ledger-panel', '重新读取')
+  await until(() => reads === 2, 'manual snapshot retry')
+  await ui.wait('document.querySelector(".ledger-panel [role=alert]")')
+  await ui.click('.floating-close'); await ui.wait('!document.querySelector(".ledger-panel")')
+  // Updates between attempts are covered by the next snapshot; updates during the read are merged.
+  send('ledger:update', { revision: snapshot.revision, preferences: snapshot.preferences, entries: [] })
+  await openLedger()
+  await ui.wait('document.querySelector(".ledger-row")?.textContent.includes("模拟增量")')
+  assert.equal(reads, 3)
+  assert.equal(data.postCount, 1, 'reading never submits another order')
   assert.equal(ledger.snapshot().entries[0].orderId, 'local-order')
   await ui.click('.floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+
+  await ui.evaluate(`(() => {
+    const originals = { setTimeout, setInterval }
+    window.reservationClock = { wakes: 0, restore: () => Object.assign(window, originals) }
+    for (const name of Object.keys(originals)) window[name] = (task, delay, ...args) =>
+      originals[name].call(window, typeof task === 'function' && delay >= 300 && delay <= 1200 ? (...values) => {
+        window.reservationClock.wakes++
+        task(...values)
+      } : task, delay, ...args)
+  })()`)
+  try {
+    const createdAt = Date.now(), at = createdAt + 8240
+    send('sc-reservation:changed', [{
+      id: 'display-only', revision: 1, action: 'danmaku', roomId: room.roomId, anchorUid: room.anchorUid,
+      anchorName: room.anchorName, uid: 123, tierId: 0, price: 0, totalGold: 0, text: '预约显示夹具',
+      trigger: { kind: 'time', at, requireLive: false }, createdAt, expiresAt: at, phase: 'waiting',
+    }])
+    await ui.wait('document.querySelector(".reserve-chip[aria-expanded=false]")')
+    await new Promise(resolve => setTimeout(resolve, 1150))
+    assert.equal(await ui.evaluate('window.reservationClock.wakes'), 0, 'a closed waiting reservation has no display timer')
+    await ui.click('.reserve-chip')
+    await ui.wait('document.querySelector(".reserve-status")?.textContent.includes("还有")')
+    const shown = await ui.evaluate('Number(document.querySelector(".reserve-status").textContent.match(/还有 (\\d+) 秒/)[1])')
+    assert.ok(Math.abs(shown - Math.ceil((at - Date.now()) / 1000)) <= 1)
+    await ui.wait('window.reservationClock.wakes > 0')
+    await ui.click('.reserve-chip')
+    send('sc-reservation:changed', [])
+    await ui.wait('!document.querySelector(".reserve-chip")')
+  } finally { await ui.evaluate('window.reservationClock.restore();void 0') }
 
   await ui.click('.action-sc'); await ui.click('.sc-tier[data-tier-id="30"]')
   await ui.fill('.revenue-modal textarea', '预约测试', 'HTMLTextAreaElement'); await ui.click('.sc-reserve')

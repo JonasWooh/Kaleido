@@ -23,8 +23,10 @@ export class ArchiveOverflowError extends Error {
 /** UI delivery and saving have separate clocks. Failed writes remain queued for the next attempt. */
 export class BufferedArchive {
   private pending: RoomEventBatch[] = []
+  private head = 0
   private count = 0
   private active?: Promise<void>
+  private clearing?: Promise<void>
   private retryAfter = 0
   private cancelTimer?: () => void
   /** Each flush gets a number; a room clear discards retries from flushes started before it. */
@@ -40,29 +42,34 @@ export class BufferedArchive {
   }
   enqueue(batches: RoomEventBatch[]): void {
     const retained = batches.map((b) => ({ roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
-    this.pending.push(...retained)
+    for (const batch of retained) this.pending.push(batch)
     this.count += retained.reduce((sum, b) => sum + b.events.length, 0)
     this.limit()
-    if (this.count >= PRESSURE_LIMIT && !this.active && Date.now() >= this.retryAfter) void this.flush().catch(this.onError)
+    if (this.count >= PRESSURE_LIMIT && !this.active && !this.clearing && Date.now() >= this.retryAfter) void this.flush().catch(this.onError)
   }
   private limit(): void {
     let excess = this.count - MAX_PENDING
     if (excess <= 0) return
     const dropped = excess
     while (excess > 0) {
-      const first = this.pending[0]
-      if (first.events.length <= excess) { this.pending.shift(); excess -= first.events.length }
-      else { this.pending[0] = { roomId: first.roomId, events: first.events.slice(excess) }; excess = 0 }
+      const first = this.pending[this.head]
+      if (first.events.length <= excess) { delete this.pending[this.head++]; excess -= first.events.length }
+      else { this.pending[this.head] = { roomId: first.roomId, events: first.events.slice(excess) }; excess = 0 }
+    }
+    if (this.head * 2 >= this.pending.length) {
+      this.pending = this.pending.slice(this.head)
+      this.head = 0
     }
     this.count = MAX_PENDING
     this.onError(new ArchiveOverflowError(dropped))
   }
   flush(): Promise<void> {
     if (this.active) return this.active
+    if (this.clearing) return this.clearing.then(() => this.flush())
     if (!this.count) return Promise.resolve()
     const started = ++this.flushes
-    const batches = this.pending
-    this.pending = []; this.count = 0
+    const batches = this.pending.slice(this.head)
+    this.pending = []; this.head = 0; this.count = 0
     const chunks: RoomEventBatch[][] = []
     let chunk: RoomEventBatch[] = [], remaining = WRITE_CHUNK
     for (const batch of batches) for (let offset = 0; offset < batch.events.length;) {
@@ -78,7 +85,8 @@ export class BufferedArchive {
         catch (error) {
           // Rooms cleared while this write was in flight must not get their old messages back.
           const retry = chunks.slice(i).flat().filter((b) => (this.clearedAt.get(b.roomId) ?? 0) < started)
-          this.pending.unshift(...retry)
+          this.pending = retry.concat(this.pending.slice(this.head))
+          this.head = 0
           this.count += retry.reduce((sum, b) => sum + b.events.length, 0)
           this.limit()
           this.retryAfter = Date.now() + 5000
@@ -93,13 +101,17 @@ export class BufferedArchive {
   async page(roomId: number, query: HistoryQuery): Promise<HistoryPage> { await this.sync(); return this.store.page(roomId, query) }
   async rooms(): Promise<ArchivedRoom[]> { await this.sync(); return this.store.rooms() }
   remember(roomId: number, name: string): Promise<void> { return this.store.remember(roomId, name) }
-  async clear(roomId: number): Promise<void> {
-    this.pending = this.pending.filter((b) => b.roomId !== roomId)
+  clear(roomId: number): Promise<void> {
+    this.pending = this.pending.slice(this.head).filter((b) => b.roomId !== roomId)
+    this.head = 0
     this.count = this.pending.reduce((sum, b) => sum + b.events.length, 0)
     this.clearedAt.set(roomId, this.flushes)
     // A failing in-flight write is reported to its own caller; it drops this room's retry and must not block the clear.
-    if (this.active) await this.active.catch(() => {})
-    await this.store.clear(roomId)
+    const before = this.clearing ?? this.active
+    const clear = (before ?? Promise.resolve()).catch(() => {}).then(() => this.store.clear(roomId))
+      .finally(() => { if (this.clearing === clear) this.clearing = undefined })
+    this.clearing = clear
+    return clear
   }
   async close(): Promise<void> { this.cancelTimer?.(); try { await this.sync() } finally { await this.store.close() } }
 }

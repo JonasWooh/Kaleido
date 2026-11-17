@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast } from './toasts'
-import { setLedgerSnapshot, useLedger } from './useLedger'
+import { readLedger, setLedgerSnapshot, useLedger } from './useLedger'
 
 const PAGE = 100
 const STATUS_LABEL: Record<LedgerStatus, string> = { paid: '已支出', unknown: '待核实', none: '未扣费' }
@@ -84,7 +84,7 @@ function Detail({ entry }: { entry: LedgerEntry }) {
 /** Local record of payments made from this app; it never contacts Bilibili. */
 export function LedgerPanel({ onClose }: { onClose: () => void }) {
   const titleId = useId()
-  const ledger = useLedger()
+  const { snapshot: ledger, error: readError } = useLedger()
   const [filter, setFilter] = useState<LedgerFilter>({})
   const [limit, setLimit] = useState(PAGE)
   const [expanded, setExpanded] = useState<string>()
@@ -143,7 +143,8 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
 
   return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="laplace.ledgerPanel.position" title="消费账本"
     subtitle="在本应用里的赠送和 SC，只保存在本机" onClose={onClose}>
-    {!ledger ? <p className="hint">正在读取…</p> : <>
+    {readError && <div className="revenue-warning"><p role="alert">读取账本失败：{readError}</p><button type="button" onClick={readLedger}>重新读取</button></div>}
+    {!ledger ? !readError && <p className="hint" role="status">正在读取…</p> : <>
       {!preferences?.enabled && <p className="revenue-warning">记账已关闭，新的付款不会记录。</p>}
       <div className="ledger-cards">
         <TotalCard label="今日" totals={view.today}/>

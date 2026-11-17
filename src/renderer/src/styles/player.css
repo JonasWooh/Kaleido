@@ -191,3 +191,8 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
   .topbar .playback-menu-trigger > .sound-bars { position: absolute; right: 1px; bottom: 2px; height: 8px; padding: 2px; border-radius: 3px; background: var(--surface-1); }
 }
 
+
+.player-transfer-error { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 40px; margin: 0;
+  padding: 4px 8px; border-radius: 6px; background: #682535; color: #fff; font-size: 12px; }
+.player-placeholder { flex-wrap: wrap; }
+.player-placeholder .error { flex-basis: 100%; text-align: center; }

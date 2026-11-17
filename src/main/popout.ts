@@ -35,7 +35,6 @@ export class PopoutService {
   state(): PopoutState { return { open: !!this.win, ...this.room } }
 
   open(room: { roomId: number; title: string; subtitle?: string; liveStatus?: LiveStatus }): PopoutState {
-    this.room = { ...room }
     if (!this.win) {
       const { workAreas, primary } = this.deps.displays()
       const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE))
@@ -55,6 +54,7 @@ export class PopoutService {
         this.publish()
       })
     }
+    this.room = { ...room }
     this.publish()
     return this.state()
   }

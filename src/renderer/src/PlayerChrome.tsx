@@ -1,8 +1,10 @@
-import { type CSSProperties, useId, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import { Ellipsis, FastForward, Headphones, Maximize, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
+import { queuePlayerLayoutWrite } from './playerLayout'
+import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerVolume } from './PlayerVolume'
 import { errorMessage, toast } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -26,20 +28,32 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const [morePosition, setMorePosition] = useState<CSSProperties>()
   const start = () => send({action:'play'})
   const catchUp = () => send({action:'catchup'})
-  const openPopout = () => { void window.api.popout.open(roomId).catch(() => {}) }
+  const transfer = usePlayerTransfer()
   const setLatency = (value: LatencyMode) => send({action:'latency',value})
   const setQn = (value: number) => send({action:'quality',value})
   const stage = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const cancelResize = useRef<() => void>(undefined)
+  useEffect(() => () => cancelResize.current?.(), [])
   /** Picture height in px, shared by all columns; CSS also caps it at 16:9 of the column width. */
   const [height, setHeight] = useState(readHeight)
   const heightRef = useRef(height)
   heightRef.current = height
-  const drag = useRef<{ y: number; height: number }>(undefined)
-  const resize = (next: number, save: boolean): void => {
+  const drag = useRef<{ pointer: number; y: number; height: number; moved: boolean }>(undefined)
+  const applyHeight = (next: number, save = false): void => {
     const value = Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, next)))
-    heightRef.current = value
-    setHeight(value)
-    if (save) try { localStorage.setItem(HEIGHT_KEY, String(value)) } catch { /* optional */ }
+    const element = root.current
+    if (element) cancelResize.current = queuePlayerLayoutWrite(element, () => element.style.setProperty('--player-h', `${value}px`))
+    if (save) {
+      heightRef.current = value
+      setHeight(value)
+      try { localStorage.setItem(HEIGHT_KEY, String(value)) } catch { /* optional */ }
+    }
+  }
+  const cancelDrag = (pointer: number): void => {
+    if (drag.current?.pointer !== pointer) return
+    drag.current = undefined
+    applyHeight(heightRef.current)
   }
 
   const showVideo = phase === 'playing' && !audioOnly
@@ -56,7 +70,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     else void stage.current?.requestFullscreen().catch(err => toast(`无法进入画面全屏：${errorMessage(err)}`))
   }
 
-  return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}`} data-room-id={roomId}
+  return <div ref={root} className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}`} data-room-id={roomId}
     style={{ '--player-h': `${height}px` } as CSSProperties}>
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
     <div className="live-player-stage" ref={stage}>
@@ -65,12 +79,13 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         <span>{overlay}</span>
         {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
           <button type="button" onClick={start}>{phase === 'error' ? <><RotateCw size={14}/>重试</> : <><Play size={14}/>播放</>}</button>}
-        {phase === 'popped' && <button type="button" onClick={() => void window.api.popout.close().catch(() => {})}>
+        {phase === 'popped' && <button type="button" disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}>
           <PictureInPicture2 size={14}/>收回到这里</button>}
       </div>}
       {liveStatus === 2 && phase === 'playing' && !starting && <span className="live-player-tag">轮播</span>}
       {starting && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>
+    {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <div className="live-player-bar">
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className="icon-btn" aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
@@ -100,7 +115,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>
       {variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
-        disabled={!live} onClick={openPopout}><PictureInPicture2 size={15}/></button>}
+        disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => window.api.popout.open(roomId))}><PictureInPicture2 size={15}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（双击画面也可以）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}</button>}
       <button type="button" ref={moreButton} className="icon-btn" aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
@@ -112,18 +127,30 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     {variant === 'column' && <div className="live-player-resize" role="separator" aria-orientation="horizontal" aria-label="调整画面高度" tabIndex={0}
       aria-valuemin={MIN_HEIGHT} aria-valuemax={MAX_HEIGHT} aria-valuenow={height} title="拖动调整画面高度，双击恢复默认"
       onPointerDown={(event) => {
+        if (event.button !== 0 || drag.current) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        // Start from the drawn height: the stage may be smaller than the saved one in a narrow column.
-        drag.current = { y: event.clientY, height: stage.current?.getBoundingClientRect().height ?? height }
+        // Start from the drawn height; a narrow column caps the saved height.
+        drag.current = { pointer: event.pointerId, y: event.clientY, height: stage.current?.getBoundingClientRect().height ?? height, moved: false }
       }}
-      onPointerMove={(event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.y, false) }}
-      onPointerUp={() => { if (drag.current) { drag.current = undefined; resize(heightRef.current, true) } }}
-      onPointerCancel={() => { drag.current = undefined }}
-      onDoubleClick={() => resize(DEFAULT_HEIGHT, true)}
+      onPointerMove={event => {
+        const start = drag.current
+        if (start?.pointer !== event.pointerId) return
+        start.moved = true
+        applyHeight(start.height + event.clientY - start.y)
+      }}
+      onPointerUp={event => {
+        const start = drag.current
+        if (start?.pointer !== event.pointerId) return
+        drag.current = undefined
+        if (start.moved || event.clientY !== start.y) applyHeight(start.height + event.clientY - start.y, true)
+      }}
+      onPointerCancel={event => cancelDrag(event.pointerId)}
+      onLostPointerCapture={event => cancelDrag(event.pointerId)}
+      onDoubleClick={() => applyHeight(DEFAULT_HEIGHT, true)}
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
           event.preventDefault()
-          resize(heightRef.current + (event.key === 'ArrowUp' ? -20 : 20), true)
+          applyHeight(heightRef.current + (event.key === 'ArrowUp' ? -20 : 20), true)
         }
       }}/>}
   </div>

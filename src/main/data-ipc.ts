@@ -64,12 +64,12 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
   handle(IPC.historySessions, async (roomId: number) => (await savedHistory()).sessions(roomId))
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {
     if (!validExportOptions(options)) throw new Error('无效的导出设置')
-    const store = await savedHistory()
     const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
       defaultPath: join(app.getPath('documents'), `LapChatNexus-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, dialogOptions) : await dialog.showSaveDialog(dialogOptions)
     if (picked.canceled || !picked.filePath) return null
+    const store = await savedHistory()
     return { path: picked.filePath, count: await store.exportFile(options, picked.filePath) }
   })
 }

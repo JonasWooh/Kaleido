@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
 import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
 import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
@@ -102,14 +103,23 @@ export class ArchiveStore {
   }
 
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
-  exportFile(options: HistoryExportOptions, path: string): number {
+  async exportFile(options: HistoryExportOptions, path: string): Promise<number> {
     this.checkRoom(options.roomId)
     const temporary = `${path}.part`, kinds = new Set<string>(options.kinds)
     const fd = openSync(temporary, 'w')
     let count = 0, closed = false
+    let reader: DatabaseSync | undefined
     try {
-      let chunk = exportHeader(options), inChunk = 0
-      for (const row of this.database().prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
+      this.database()
+      // The cursor owns one WAL snapshot while the primary connection services queued reads, writes and clears.
+      reader = new DatabaseSync(this.file, { readOnly: true })
+      let chunk = exportHeader(options), scanned = 0
+      for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
+        if (++scanned === EXPORT_CHUNK) {
+          if (chunk) writeSync(fd, chunk)
+          chunk = ''; scanned = 0
+          await yieldToWorker()
+        }
         let event: ChatEvent
         try { event = JSON.parse(String(row.payload)) as ChatEvent } catch { continue }
         const kind = historyKind(event)
@@ -118,7 +128,6 @@ export class ArchiveStore {
         const line = exportLine(event, options)
         if (!line) continue
         chunk += line; count++
-        if (++inChunk >= EXPORT_CHUNK) { writeSync(fd, chunk); chunk = ''; inChunk = 0 }
       }
       if (chunk) writeSync(fd, chunk)
       closeSync(fd); closed = true
@@ -129,7 +138,7 @@ export class ArchiveStore {
       if (!closed) closeSync(fd)
       rmSync(temporary, { force: true })
       throw error
-    }
+    } finally { reader?.close() }
   }
 
   boundary(roomId: number): number {

@@ -108,6 +108,9 @@
 .send-row:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .send-row.over { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 .send-row textarea { flex: 1; min-width: 0; min-height: 30px; max-height: min(136px, 20vh); padding: 4px 0; line-height: 22px; border: none; background: transparent; outline: none; resize: none; overflow-x: hidden; overflow-wrap: anywhere; }
+@supports (field-sizing: content) {
+  .send-row textarea { field-sizing: content; overflow-y: auto; }
+}
 .send-row textarea::placeholder { color: var(--text-3); }
 .send-row textarea:disabled { cursor: not-allowed; }
 .send-count { align-self: flex-end; padding-bottom: 8px; color: var(--text-3); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }

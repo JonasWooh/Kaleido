@@ -2,7 +2,7 @@ import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
 import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PlayerSurface } from './PlayerSurface'
 import { superChatTierStyle } from './superChats'
 import { OverlayVideoEditor } from './OverlayVideoEditor'
@@ -17,14 +17,15 @@ interface Line {
   emote?: string
   at: number
   /** Scroll mode only. */
-  lane?: number
-  duration?: number
+  flight?: { lane: number; start: number; width: number; at: number; duration: number }
 }
 
 const MAX_LIST = 50
 const MAX_FLYING = 60
-/** Seconds a line takes to cross the window in scroll mode. */
-const FLY_SECONDS = 9
+const FLY_SPEED = 90 // CSS pixels per second, independent of message length.
+const LANE_EM = 2.5
+const FLY_GAP = 24
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const GUARD = ['', '总督', '提督', '舰长']
 
 function toLine(event: ChatEvent, at: number): Line | undefined {
@@ -49,22 +50,41 @@ export function OverlayApp() {
   const draft = useRef<OverlayVideoPosition>(undefined)
   const previewFrame = useRef(0)
   const [error, setError] = useState<string>()
-  const lanes = useRef<number[]>([])
+  const lanes = useRef<NonNullable<Line['flight']>[]>([])
+  const viewport = useRef<HTMLDivElement>(null)
+  const [motion] = useState(() => matchMedia(REDUCED_MOTION))
+  const [reduced, setReduced] = useState(() => motion.matches)
+  const matchesDisplay = useRef<ReturnType<typeof displayFilter>['event']>(() => true)
   const prefs = useRef<OverlayPreferences>(undefined)
-  prefs.current = state?.preferences
   const locked = useRef<boolean>(undefined)
 
   useEffect(() => {
-    const offChanged = window.api.overlay.onChanged((next) => {
+    let rules = '', changed = false, alive = true
+    const receiveState = (next: OverlayState): void => {
       if (locked.current === false && next.locked) {
         setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
       }
       locked.current = next.locked
+      const previous = prefs.current
       prefs.current = next.preferences
       if (!next.videoPositionPreview) { cancelAnimationFrame(previewFrame.current); draft.current = undefined; setPositionDraft(undefined) }
-      setLines(list => list.filter(line => overlayShowsEvent(line.event, next.preferences) && displayFilter(next.display ?? DEFAULT_DISPLAY).event(line.event)))
+      const display = next.display ?? DEFAULT_DISPLAY
+      const nextRules = JSON.stringify([display.blockedKeywords, display.blockedUsers.map(user => user.uid)])
+      const displayChanged = rules !== nextRules
+      if (displayChanged) { rules = nextRules; matchesDisplay.current = displayFilter(display).event }
+      if (previous?.mode !== next.preferences.mode || previous.fontSize !== next.preferences.fontSize && next.preferences.mode === 'scroll') {
+        setLines([]); lanes.current = []
+      } else if (displayChanged || previous.showDanmaku !== next.preferences.showDanmaku ||
+        previous.showSuperChat !== next.preferences.showSuperChat || previous.showGift !== next.preferences.showGift) {
+        const allowed = matchesDisplay.current
+        setLines(list => {
+          const kept = list.filter(line => overlayShowsEvent(line.event, next.preferences) && allowed(line.event))
+          return kept.length === list.length ? list : kept
+        })
+      }
       setState(next)
-    })
+    }
+    const offChanged = window.api.overlay.onChanged(next => { changed = true; receiveState(next) })
     const offReset = window.api.overlay.onReset(() => { setLines([]); lanes.current = [] })
     const offEvents = window.api.overlay.onEvents((events) => {
       const p = prefs.current
@@ -72,26 +92,67 @@ export function OverlayApp() {
       const now = Date.now()
       const removed = new Set(events.flatMap(event => event.kind === 'superchat-delete' ? event.ids : []))
       if (removed.size) setLines(list => list.filter(line => line.event.kind !== 'superchat' || !removed.has(line.event.id)))
-      const incoming = events.filter(e => overlayShowsEvent(e, p) && (e.kind !== 'superchat' || !removed.has(e.id))).map((e) => toLine(e, now)).filter((l): l is Line => !!l)
+      const incoming = events.filter(e => overlayShowsEvent(e, p) && matchesDisplay.current(e) &&
+        (e.kind !== 'superchat' || !removed.has(e.id))).map(e => toLine(e, now)).filter((l): l is Line => !!l)
       if (!incoming.length) return
-      if (p.mode === 'list') { setLines((list) => [...list, ...incoming].slice(-MAX_LIST)); return }
-      const lineHeight = p.fontSize * 1.6
-      const count = Math.max(1, Math.floor((innerHeight - 8) / lineHeight))
-      const placed: Line[] = []
-      for (const line of incoming) {
-        // A lane is free once the previous line's tail has fully entered the window.
-        const width = (line.uname.length + line.text.length + 2) * p.fontSize + (line.price ? 60 : 0)
-        const speed = (innerWidth + width) / FLY_SECONDS
-        const lane = Array.from({ length: count }, (_, i) => i).find((i) => (lanes.current[i] ?? 0) <= now)
-        if (lane === undefined) continue // Busy: drop instead of piling up.
-        lanes.current[lane] = now + ((width + 24) / speed) * 1000
-        placed.push({ ...line, lane, duration: FLY_SECONDS })
-      }
-      if (placed.length) setLines((list) => [...list, ...placed].slice(-MAX_FLYING))
+      if (p.mode === 'scroll' && !motion.matches) {
+        setLines(list => list.filter(line => line.flight).concat([...list.filter(line => !line.flight), ...incoming].slice(-MAX_FLYING)))
+      } else setLines(list => [...list, ...incoming].slice(-MAX_LIST))
     })
-    void window.api.overlay.state().then((next) => { locked.current ??= next.locked; setState((current) => current ?? next) }).catch(() => {})
-    return () => { offChanged(); offReset(); offEvents() }
-  }, [])
+    const changeMotion = (): void => {
+      setReduced(motion.matches)
+      lanes.current = []
+      if (motion.matches) {
+        const at = Date.now()
+        setLines(list => list.slice(-MAX_LIST).map(line => ({ ...line, at, flight: undefined })))
+      }
+    }
+    motion.addEventListener('change', changeMotion)
+    void window.api.overlay.state().then(next => { if (alive && !changed) receiveState(next) }).catch(() => {})
+    return () => { alive = false; offChanged(); offReset(); offEvents(); motion.removeEventListener('change', changeMotion) }
+  }, [motion])
+
+  const flying = state?.preferences.mode === 'scroll' && !reduced
+  const fontSize = state?.preferences.fontSize ?? 16
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!flying || !el || lines.every(line => line.flight)) return
+    const count = Math.floor(el.clientHeight / (fontSize * LANE_EM))
+    const start = el.clientWidth
+    const now = Date.now()
+    const measuring = new Map([...el.querySelectorAll<HTMLElement>('[data-measure]')].map(node => [node.dataset.measure, node]))
+    const placed: Line[] = []
+    for (const line of lines) {
+      if (line.flight) { placed.push(line); continue }
+      let lane = 0
+      for (; lane < count; lane++) {
+        const tail = lanes.current[lane]
+        if (!tail || tail.start + tail.width - FLY_SPEED * (now - tail.at) / 1000 + FLY_GAP <= start) break
+      }
+      const node = measuring.get(line.key)
+      if (lane === count || !node) continue
+      const width = node.getBoundingClientRect().width
+      const flight = { lane, start, width, at: now, duration: (start + width) / FLY_SPEED }
+      lanes.current[lane] = flight
+      placed.push({ ...line, flight })
+    }
+    setLines(placed.slice(-MAX_FLYING))
+  }, [flying, fontSize, lines])
+
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!flying || !el) return
+    const observer = new ResizeObserver(() => {
+      const count = Math.floor(el.clientHeight / (fontSize * LANE_EM))
+      lanes.current = lanes.current.slice(0, count)
+      setLines(list => {
+        const kept = list.filter(line => !line.flight || line.flight.lane < count)
+        return kept.length === list.length ? list : kept
+      })
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [flying, fontSize])
 
   // Expired lines leave on a timer: list lines after the fade time, flying ones after crossing the window.
   useEffect(() => {
@@ -100,7 +161,7 @@ export function OverlayApp() {
       if (!p) return
       const now = Date.now()
       setLines((list) => {
-        const kept = list.filter((l) => now - l.at < (l.duration ?? p.fadeSeconds) * 1000)
+        const kept = list.filter((l) => l.flight ? now - l.flight.at < l.flight.duration * 1000 : now - l.at < p.fadeSeconds * 1000)
         return kept.length === list.length ? list : kept
       })
     }, 500)
@@ -113,7 +174,6 @@ export function OverlayApp() {
     return () => clearTimeout(timer)
   }, [hint])
 
-  useEffect(() => { setLines([]); lanes.current = [] }, [state?.preferences.mode])
   useEffect(() => () => { cancelAnimationFrame(previewFrame.current); if (draft.current) void window.api.overlay.previewVideoPosition(null).catch(() => {}) }, [])
   useEffect(() => {
     if (!positionDraft) return
@@ -137,7 +197,7 @@ export function OverlayApp() {
   const style = { '--ov-font': `${p.fontSize}px`, '--ov-bg': String(p.background), '--ov-fade': `${p.fadeSeconds}s` } as CSSProperties
 
   const video = p.showVideo && state.roomId !== undefined
-  return <div className={`overlay mode-${p.mode}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style}>
+  return <div className={`overlay mode-${flying ? 'scroll' : 'list'}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style}>
     {video && <div className="overlay-video"><PlayerSurface key={state.roomId} variant="overlay" roomId={state.roomId!} liveStatus={state.liveStatus} title={state.roomName}/></div>}
     {!state.locked && <header className="overlay-bar">
       <span className="overlay-title" title={state.roomName}>{state.roomName ?? '置顶弹幕'}</span>
@@ -168,11 +228,8 @@ export function OverlayApp() {
     </header>}
     {error && !state.locked && <p className="overlay-error" role="alert">{error}</p>}
     {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
-    <div className="overlay-lines" aria-live="off">
-      {p.mode === 'list'
-        ? lines.map((line) => <LineView key={line.key} line={line}/>)
-        : lines.map((line) => <div key={line.key} className="overlay-fly" style={{ top: (line.lane ?? 0) * p.fontSize * 1.6, animationDuration: `${line.duration}s` }}>
-          <LineView line={line}/></div>)}
+    <div ref={viewport} className="overlay-lines" aria-live="off">
+      {flying ? lines.map(line => <FlyingLine key={line.key} line={line}/>) : lines.map(line => <LineView key={line.key} line={line}/>)}
       {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖动标题栏移动，右下角调整大小，调好后点「锁定」。</p>}
     </div>
     {hint && <div className="overlay-hint" role="status">{hint}</div>}
@@ -180,7 +237,15 @@ export function OverlayApp() {
   </div>
 }
 
-function LineView({ line }: { line: Line }) {
+const FlyingLine = memo(function FlyingLine({ line }: { line: Line }) {
+  const flight = line.flight
+  const style = flight && {
+    top: `${flight.lane * LANE_EM}em`, '--ov-start': `${flight.start}px`, animationDuration: `${flight.duration}s`,
+  } as CSSProperties
+  return <div className="overlay-fly" style={style} data-measure={flight ? undefined : line.key}><LineView line={line}/></div>
+})
+
+const LineView = memo(function LineView({ line }: { line: Line }) {
   if (line.kind === 'superchat') {
     return <div className="overlay-line overlay-sc" style={superChatTierStyle(line.price ?? 0)}>
       <span className="overlay-sc-head">{line.uname}<b>¥{line.price}</b></span><span className="overlay-sc-body">{line.text}</span>
@@ -190,7 +255,7 @@ function LineView({ line }: { line: Line }) {
     <span className="overlay-name">{line.uname}</span>
     {line.emote ? <img className="overlay-emote" src={line.emote} alt={line.text} draggable={false}/> : <span className="overlay-text">{line.text}</span>}
   </div>
-}
+})
 
 function ModeButton({ mode, onChange }: { mode: OverlayMode; onChange: (mode: OverlayMode) => void }) {
   return mode === 'list'

@@ -7,5 +7,6 @@ export function focusRoomComposer(slot: Element | null, expand = false): void {
   if (expand) { composer.dispatchEvent(new Event(COMPOSER_FOCUS_INPUT)); return }
   const target = composer.querySelector<HTMLElement>('.composer-toggle[aria-expanded="false"]')
     ?? composer.querySelector<HTMLTextAreaElement>('.danmaku-input textarea:not(:disabled)')
+    ?? composer.querySelector<HTMLElement>('.composer-toggle')
   target?.focus({ preventScroll: true })
 }

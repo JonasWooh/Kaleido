@@ -61,15 +61,15 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
   const positionRef = useRef<Position | undefined>(undefined)
   const [closing, setClosing] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const drag = useRef<{ dx: number; dy: number; moved: boolean } | undefined>(undefined)
+  const drag = useRef<{ id: number; dx: number; dy: number; width: number; baseX: number; baseY: number; x: number; y: number; moved: boolean }>(undefined)
+  const frame = useRef(0)
   const closingRef = useRef(false)
   const mounted = useRef(true)
   const opener = useRef<Element | null>(null)
   const latest = useRef({ onClose, canClose })
   latest.current = { onClose, canClose }
 
-  const clamp = useCallback((value: Position): Position => {
-    const width = panel.current?.offsetWidth ?? 0
+  const clamp = useCallback((value: Position, width = panel.current?.offsetWidth ?? 0): Position => {
     const x = Math.round(Math.min(Math.max(MARGIN, value.x), Math.max(MARGIN, innerWidth - width - MARGIN)))
     return 'y' in value
       ? { x, y: Math.round(Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, innerHeight - MIN_VISIBLE))) }
@@ -95,12 +95,12 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
       // The entrance animation grows out of the button.
       setOrigin(`${Math.round((anchor.left + anchor.right) / 2 - next.x)}px ${'y' in next ? '0' : '100%'}`)
     } else place(clamp({ x: (innerWidth - width) / 2 + step, y: Math.max(MARGIN, innerHeight * 0.1) + step }))
-    return () => { mounted.current = false; openPanels--; host.remove() }
+    return () => { mounted.current = false; cancelAnimationFrame(frame.current); openPanels--; host.remove() }
     // `anchor` only decides the first placement of this instance, so it is not a dependency.
   }, [host, storageKey, clamp, place])
 
   useEffect(() => {
-    const keepInside = (): void => { if (positionRef.current) place(clamp(positionRef.current)) }
+    const keepInside = (): void => { if (!drag.current && positionRef.current) place(clamp(positionRef.current)) }
     addEventListener('resize', keepInside)
     return () => removeEventListener('resize', keepInside)
   }, [clamp, place])
@@ -132,24 +132,45 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
   }
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (event.button !== 0 || (event.target as Element).closest('button') || !panel.current) return
-    const rect = panel.current.getBoundingClientRect()
-    drag.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, moved: false }
+    const element = panel.current
+    if (event.button !== 0 || drag.current || (event.target as Element).closest('button') || !element) return
+    const opening = element.getAnimations().find(animation => animation instanceof CSSAnimation && animation.animationName === 'pop-in')
+    if (opening?.playState === 'running') opening.finish()
+    const rect = element.getBoundingClientRect()
+    drag.current = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top,
+      width: element.offsetWidth, baseX: element.offsetLeft, baseY: element.offsetTop,
+      x: event.clientX, y: event.clientY, moved: false }
     event.currentTarget.setPointerCapture(event.pointerId)
     setDragging(true)
   }
+  const dragPosition = (current: NonNullable<typeof drag.current>) =>
+    clamp({ x: current.x - current.dx, y: current.y - current.dy }, current.width) as SavedPosition
   const moveDrag = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (!drag.current) return
-    drag.current.moved = true
-    place(clamp({ x: event.clientX - drag.current.dx, y: event.clientY - drag.current.dy }))
+    const current = drag.current
+    if (current?.id !== event.pointerId) return
+    current.moved ||= event.clientX !== current.x || event.clientY !== current.y
+    current.x = event.clientX; current.y = event.clientY
+    if (frame.current || !current.moved) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0
+      if (!panel.current || drag.current !== current) return
+      const { x, y } = dragPosition(current)
+      panel.current.style.translate = `${x - current.baseX}px ${y - current.baseY}px`
+    })
   }
-  const endDrag = (): void => {
-    if (!drag.current) return
-    const { moved } = drag.current
+  const endDrag = (event: ReactPointerEvent<HTMLElement>, save: boolean): void => {
+    const current = drag.current
+    if (current?.id !== event.pointerId) return
     drag.current = undefined
+    cancelAnimationFrame(frame.current); frame.current = 0
+    if (panel.current) panel.current.style.translate = ''
     setDragging(false)
-    // A click on the title bar is not a choice of position: the panel keeps following its button.
-    if (moved && positionRef.current && 'y' in positionRef.current) savePosition(storageKey, positionRef.current)
+    if (save && (current.moved || event.clientX !== current.x || event.clientY !== current.y)) {
+      current.x = event.clientX; current.y = event.clientY
+      const next = dragPosition(current)
+      place(next)
+      savePosition(storageKey, next)
+    } else if (positionRef.current) place(clamp(positionRef.current))
   }
 
   const vertical = position && 'bottom' in position
@@ -161,7 +182,8 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
       style={{ left: position?.x ?? 0, visibility: position ? undefined : 'hidden', transformOrigin: origin, ...vertical }}
       onPointerDownCapture={raise} onFocusCapture={raise}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); requestClose() } }}>
-      <header className="floating-head" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+      <header className="floating-head" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={event => endDrag(event, true)}
+        onPointerCancel={event => endDrag(event, false)} onLostPointerCapture={event => endDrag(event, false)}>
         <div className="floating-title">
           <h2 id={titleId}>{title}</h2>
           {subtitle && <p>{subtitle}</p>}

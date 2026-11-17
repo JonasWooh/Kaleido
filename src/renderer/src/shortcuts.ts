@@ -35,7 +35,7 @@ export function useShortcuts(actions: {
       // Shortcuts forwarded from the video view arrive here without passing the guide's own key handling.
       if (document.querySelector('.tour')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them.
-      if (event.key === 'Escape' && document.querySelector(':popover-open')) return
+      if (event.key === 'Escape' && document.querySelector(':popover-open:not(.app-tooltip)')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainCtrl && event.code === 'KeyL') {

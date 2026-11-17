@@ -36,6 +36,8 @@
 
 下面的测量数字、旧命令、旧产物名和当时的问题只描述对应基线。它们不能代替当前使用说明，也不能直接认定旧问题仍存在。
 
+- 2026-11-17 [客户端修改建议](client-revision-plan-2026-11-17.md)：22 项功能、交互与流畅性发现，含代码位置、修改办法、验收条件和实测范围。
+
 - 发行快照：[0.2.0](release-0.2.0.md)、[0.2.1](release-0.2.1.md)、[0.2.4](release-0.2.4.md)、[0.2.5](release-0.2.5.md)。
 - 早期启动和性能：[启动测量](startup.md)、[高弹幕量测量](performance.md)、[修复前审计](audit-2026-10-31.md)、[运行修复](automation-and-runtime.md)、[播放与后台优化](runtime-optimization-2026-10-31.md)。
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。

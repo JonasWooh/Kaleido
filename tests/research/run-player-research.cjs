@@ -3,7 +3,7 @@ const { spawnSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
 const { mkdtempSync, rmSync, mkdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
-const root = resolve(__dirname, '../..'), mode = process.argv.find(a => ['navigation', 'enhancement', 'round', 'round-local'].includes(a)) || 'navigation'
+const root = resolve(__dirname, '../..'), mode = process.argv.find(a => ['navigation', 'enhancement', 'round', 'round-local', 'client-revision'].includes(a)) || 'navigation'
 if (!process.versions.electron) {
   const modules = ['player-view', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream']
   const build = spawnSync('bun', ['build', 'src/preload/index.ts', ...modules.map(n => `src/main/${n}.ts`), '--root=src', '--target=node', '--format=cjs', '--external=electron', '--outdir=test-results/player-research'], { cwd: root, stdio: 'inherit' })
@@ -26,7 +26,27 @@ if (!process.versions.electron) {
     let server, code = 0
     try {
       mkdirSync(join(root, 'test-results/player-research'), { recursive: true })
-      server = process.env.LAPCHAT_RESEARCH_PRODUCTION === '1' ? await require('./renderer-server.cjs')(root) : await devServer(root)
+      const baseline = mode === 'client-revision' && process.env.LAPCHAT_CLIENT_BASELINE
+      const overrides = new Map()
+      if (baseline) {
+        const { execFileSync } = require('node:child_process')
+        for (const name of ['playerLayout.ts', 'PlayerSurface.tsx', 'PlayerChrome.tsx', 'useFlip.ts', 'FloatingPanel.tsx',
+          'DanmakuInput.tsx', 'styles/composer.css', 'OverlayApp.tsx', 'styles/overlay.css']) {
+          const path = 'src/renderer/src/' + name
+          overrides.set(join(root, path).replaceAll('\\', '/'), execFileSync('git', ['show', `${baseline}:${path}`], { cwd: root, encoding: 'utf8' }))
+        }
+      }
+      const revisionProbe = mode === 'client-revision' && {
+        name: 'client-revision-probe', enforce: 'pre',
+        load: id => overrides.get(id),
+        transform(code, id) {
+          if (!id.endsWith('/src/shared/display.ts')) return
+          return code.replace('export function displayFilter(preferences: DisplayPreferences) {',
+            'export function displayFilter(preferences: DisplayPreferences) { window.__filterCompiles = (window.__filterCompiles ?? 0) + 1;')
+        },
+      }
+      server = process.env.LAPCHAT_RESEARCH_PRODUCTION === '1' && !revisionProbe ? await require('./renderer-server.cjs')(root)
+        : await devServer(root, revisionProbe)
       const url = server.resolvedUrls.local[0]
       session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (r, done) => done({ cancel: !r.url.startsWith(url) }))
       const roundSources = new Map()

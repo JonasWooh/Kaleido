@@ -2,6 +2,7 @@
    Chat list
    ============================================================ */
 .event-list {
+  position: relative;
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -48,8 +49,8 @@
 .message-actions button:hover { color: var(--text); background: var(--surface-hover); }
 .copy-result { font-size: 11px; }
 .message-actions button.is-done { color: var(--ok); }
-/* Shown at the top of the list while the next history page loads. */
-.history-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; }
+/* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. */
+.history-skeleton { position: absolute; top: 0; left: 6px; right: 6px; z-index: 1; pointer-events: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; background: var(--surface-1); }
 .history-skeleton > span, .skeleton {
   display: block;
   height: 12px;

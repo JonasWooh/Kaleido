@@ -1,5 +1,5 @@
 /* Styled tooltips replacing the browser's own title bubbles. */
-.app-tooltip { position: fixed; inset: auto; display: none; max-width: 300px; margin: 0; padding: 5px 9px; border: 0; border-radius: 8px; background: rgb(24 28 22 / 94%); color: #f4f7f0; font-size: 12px; line-height: 1.5; white-space: pre-line; text-align: center; pointer-events: none; opacity: 0; translate: -50% -100%; transform: translateY(4px) scale(0.97); transition: opacity 110ms var(--ease-out), transform 140ms var(--ease-out), display 110ms allow-discrete, overlay 110ms allow-discrete; }
+.app-tooltip { position: fixed; inset: auto; display: none; max-width: min(300px, calc(100vw - 16px)); margin: 0; padding: 5px 9px; border: 0; border-radius: 8px; background: rgb(24 28 22 / 94%); color: #f4f7f0; font-size: 12px; line-height: 1.5; white-space: pre-line; text-align: center; pointer-events: none; opacity: 0; translate: -50% -100%; transform: translateY(4px) scale(0.97); transition: opacity 110ms var(--ease-out), transform 140ms var(--ease-out), display 110ms allow-discrete, overlay 110ms allow-discrete; }
 .app-tooltip.is-below { translate: -50% 0; transform: translateY(-4px) scale(0.97); }
 .app-tooltip:popover-open { display: block; opacity: 1; transform: none; }
 @starting-style { .app-tooltip:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); } }
@@ -46,7 +46,7 @@
 /* Toasts show how long they stay; hovering holds them. */
 .toast { position: relative; overflow: hidden; }
 .toast-life { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: currentColor; opacity: 0.32; transform-origin: left; animation: toast-life var(--toast-life) linear forwards; }
-.toast:hover .toast-life { animation-play-state: paused; }
+.toast:is(:hover, :focus-within) .toast-life { animation-play-state: paused; }
 @keyframes toast-life { to { transform: scaleX(0); } }
 /* Lists settle in one after another instead of appearing as a block. */
 /* Rows past the visible part of the list share the last delay, so a long list does not keep arriving for seconds. */
@@ -55,7 +55,8 @@
 .rank-row:hover { background: var(--surface-hover); }
 .rank-row.is-self:hover { background: var(--accent-soft); }
 .history-hits > li, .archive-room { animation: fade-up 200ms var(--ease-out) backwards; }
-.history-context { animation: fade-up 160ms var(--ease-out); }
+.history-context { animation: context-in 120ms ease-out; }
+@keyframes context-in { from { opacity: 0; } }
 .stats-grid div { animation: fade-up 240ms var(--ease-out) backwards; }
 .stats-grid div:nth-child(2) { animation-delay: 40ms; }
 .stats-grid div:nth-child(3) { animation-delay: 80ms; }

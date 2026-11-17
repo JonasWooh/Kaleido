@@ -46,19 +46,22 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
   const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
   const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery }>()
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
-  const [context, setContext] = useState<HistoryContext & { seq: number }>()
+  const [context, setContext] = useState<{ seq: number; result?: HistoryContext; error?: string }>()
+  const contextRequest = useRef(0)
+  const selected = useRef<number>(undefined)
+  const closeContext = () => { contextRequest.current++; selected.current = undefined; setContext(undefined) }
   const generation = useRef(0)
   const reset = () => {
     generation.current++
-    setResult(undefined); setContext(undefined); setError(undefined); setBusy(false)
+    setResult(undefined); closeContext(); setError(undefined); setBusy(false)
   }
-  useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => () => { generation.current++; contextRequest.current++ }, [])
   const run = async (more: boolean) => {
     const query: HistorySearchQuery = more ? result!.query : { text: text.trim(), ...(roomId ? { roomId } : {}), ...(kinds === 'all' ? {} : { kinds: [kinds] }) }
     if (!query.text || busy) return
     const request = ++generation.current
     setBusy(true); setError(undefined)
-    if (!more) { setContext(undefined); setResult(undefined) }
+    if (!more) { closeContext(); setResult(undefined) }
     try {
       const next = await window.api.history.search({ ...query, ...(more ? { before: result!.before } : {}) })
       if (request === generation.current) setResult({ ...next, query, hits: more ? [...result!.hits, ...next.hits] : next.hits })
@@ -66,12 +69,14 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
     finally { if (request === generation.current) setBusy(false) }
   }
   const showContext = async (hitRoom: number, seq: number) => {
-    if (context?.seq === seq) { setContext(undefined); return }
-    const request = generation.current
+    if (selected.current === seq) { closeContext(); return }
+    selected.current = seq
+    const request = ++contextRequest.current
+    setContext({ seq })
     try {
-      const next = await window.api.history.context(hitRoom, seq)
-      if (request === generation.current) setContext({ ...next, seq })
-    } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
+      const result = await window.api.history.context(hitRoom, seq)
+      if (request === contextRequest.current) setContext({ seq, result })
+    } catch (err) { if (request === contextRequest.current) setContext({ seq, error: errorMessage(err) }) }
   }
   const words = useMemo(() => result?.query.text.split(/\s+/).filter(Boolean) ?? [], [result?.query.text])
   return <>
@@ -94,7 +99,10 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
           <small>{fullTime(hit.event.ts)} · {hit.roomName || `直播间 ${hit.roomId}`}</small>
           <span><b>{eventName(hit.event)}</b>：{highlightParts(eventText(hit.event), words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</span>
         </button>
-        {context?.seq === hit.seq && <ol className="history-context">{context.events.map(event => <li key={event.id} className={event.id === context.hitId ? 'is-hit' : undefined}>
+        {context?.seq === hit.seq && !context.result && (context.error
+          ? <p className="history-context error" role="alert">{context.error}</p>
+          : <p className="history-context" role="status">读取上下文…</p>)}
+        {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}
       </li>)}

@@ -128,8 +128,7 @@ export default function App() {
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
-      setPlayerOpen(roomId, false)
-      void leave(roomId).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
+      void leave(roomId).then(() => setPlayerOpen(roomId, false)).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
         setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
       })
     }
@@ -154,10 +153,14 @@ export default function App() {
   const layoutMenu = useRef<LayoutMenuHandle>(null)
   const applyLayout = async (layout: SavedLayout) => {
     reorder.capturePositions()
-    columnWidths.assign(layout.rooms.map((room) => room.roomId), layout.widths)
-    // Layouts saved by older versions say nothing about pictures, so those stay as they are.
-    if (layout.players) assignPlayers(layout.rooms.map((room) => room.roomId), layout.players)
-    return replace(layout.rooms)
+    const result = await replace(layout.rooms)
+    for (const id of result.closed) setPlayerOpen(id, false)
+    if (!result.failedClose) {
+      const ids = layout.rooms.map(room => room.roomId)
+      columnWidths.assign(ids, layout.widths)
+      if (layout.players) assignPlayers(ids, layout.players)
+    }
+    return result
   }
 
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
@@ -177,9 +180,10 @@ export default function App() {
     toggleFocus: (roomId) => setFocusRoom((current) => current !== undefined ? undefined : roomId),
     cycleRoom: (step) => {
       const ids = rooms.map((room) => room.info.roomId)
-      if (ids.length < 2) return
+      if (!ids.length) return
       const here = focused ?? Number((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
-      const next = ids[(ids.indexOf(here) + step + ids.length) % ids.length]
+      const index = ids.indexOf(here)
+      const next = index < 0 ? (step < 0 ? ids.at(-1)! : ids[0]) : ids[(index + step + ids.length) % ids.length]
       if (focused !== undefined) setFocusRoom(next)
       else spotlightRoom(next, { focusInput: true })
     },

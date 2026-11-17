@@ -22,13 +22,13 @@ function onInteractions(roomId: number, listener: InteractionListener): () => vo
 }
 
 /** One visible hint and one coalesced pending hint per room; no per-message animations or unbounded queue. */
-export const EntryHint = memo(function EntryHint({ roomId, preferences }: { roomId: number; preferences: DisplayPreferences }) {
+export const EntryHint = memo(function EntryHint({ roomId, preferences, inactive }: { roomId: number; preferences: DisplayPreferences; inactive?: boolean }) {
   const [item, setItem] = useState<{ notice: InteractionNotice; count: number }>()
   const [visible, setVisible] = useState(false)
   useEffect(() => {
     setItem(undefined)
     setVisible(false)
-    if (!preferences.entryHints) return
+    if (inactive || !preferences.entryHints) return
     const filter = displayFilter(preferences)
     let active = false, pending: {notice:InteractionNotice;count:number}|undefined, timer:ReturnType<typeof setTimeout>|undefined
     const show = (value: {notice:InteractionNotice;count:number}) => {
@@ -48,7 +48,7 @@ export const EntryHint = memo(function EntryHint({ roomId, preferences }: { room
       else show(value)
     })
     return ()=>{off();clearTimeout(timer)}
-  },[roomId,preferences])
+  },[roomId,preferences,inactive])
   const Icon=item?.notice.action==='follow'?Heart:Sparkles
   return <div className="entry-hint" hidden={!visible} aria-live="polite" role="status">
     {item && <><span className={`entry-hint-icon ${item.notice.action}`}><Icon size={16}/></span><span className="entry-hint-copy" key={item.notice.id}><strong>{item.notice.name}</strong><span>{item.notice.action==='follow'?'关注了直播间':'进入了直播间'}{item.count>1?` · 共 ${item.count} 条`:''}</span></span><i className="entry-hint-dot"/></>}

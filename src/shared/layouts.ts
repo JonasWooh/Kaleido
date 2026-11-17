@@ -38,7 +38,7 @@ export function normalizeLayouts(value: unknown, validWidth: (width: number) => 
     const widths: Record<string, number> = {}
     if (v.widths && typeof v.widths === 'object') {
       for (const [id, width] of Object.entries(v.widths)) {
-        if (ids.has(Number(id)) && typeof width === 'number' && Number.isFinite(width) && validWidth(width)) widths[id] = width
+        if (ids.has(Number(id)) && typeof width === 'number' && Number.isFinite(width) && validWidth(width)) widths[id] = Math.round(width)
       }
     }
     seen.add(v.id)
@@ -56,7 +56,10 @@ export function layoutPlan(open: readonly number[], layout: Pick<SavedLayout, 'r
   return { close: open.filter((id) => !target.has(id)), open: layout.rooms.filter((room) => !open.includes(room.roomId)) }
 }
 
-export function isCurrentLayout(open: readonly number[], layout: Pick<SavedLayout, 'rooms'>): boolean {
-  return open.length === layout.rooms.length && layout.rooms.every((room, i) => room.roomId === open[i])
+export function isCurrentLayout(open: readonly number[], layout: SavedLayout, widths: Readonly<Record<string, number>>,
+  playerOpen: (roomId: number) => boolean): boolean {
+  return open.length === layout.rooms.length && layout.rooms.every(({ roomId }, i) =>
+    roomId === open[i] && widths[roomId] === layout.widths[roomId] &&
+    (layout.players === undefined || playerOpen(roomId) === layout.players.includes(roomId)))
 }
 

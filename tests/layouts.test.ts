@@ -28,7 +28,13 @@ test('switching plan keeps shared rooms, closes the rest and opens missing ones 
 })
 
 test('a layout is current only with the same rooms in the same order', () => {
-  expect(isCurrentLayout([1, 2], layout('x', [1, 2]))).toBe(true)
-  expect(isCurrentLayout([2, 1], layout('x', [1, 2]))).toBe(false)
-  expect(isCurrentLayout([1, 2, 3], layout('x', [1, 2]))).toBe(false)
+  expect(isCurrentLayout([1, 2], layout('x', [1, 2]), {}, () => false)).toBe(true)
+  const visual = layout('visual', [1, 2], { widths: { 1: 720 }, players: [1] })
+  expect(isCurrentLayout([1, 2], visual, { 1: 360 }, () => false)).toBe(false)
+  expect(isCurrentLayout([1, 2], visual, { 1: 720 }, () => false)).toBe(false)
+  expect(isCurrentLayout([1, 2], visual, { 1: 720, 2: 360 }, id => id === 1)).toBe(false)
+  expect(isCurrentLayout([1, 2], visual, { 1: 720 }, id => id === 1)).toBe(true)
+  expect(isCurrentLayout([1, 2], layout('legacy', [1, 2]), {}, () => true)).toBe(true)
+  expect(isCurrentLayout([2, 1], layout('x', [1, 2]), {}, () => false)).toBe(false)
+  expect(isCurrentLayout([1, 2, 3], layout('x', [1, 2]), {}, () => false)).toBe(false)
 })
