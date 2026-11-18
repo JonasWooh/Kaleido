@@ -10,7 +10,8 @@ export function TitleTooltip() {
   const [tip, setTip] = useState<{ text: string; left: number; top: number; below: boolean }>()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    let current: HTMLElement | undefined, hovered: HTMLElement | undefined, focused: HTMLElement | undefined
+    let current: HTMLElement | undefined
+    let keyboard = true, fromFocus = false, shown = false
     let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, recentlyShown = -Infinity
     const targetOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
     const release = (): void => {
@@ -24,13 +25,25 @@ export function TitleTooltip() {
       else current.removeAttribute('aria-describedby')
       current = undefined
     }
-    const hide = (): void => { if (current) recentlyShown = performance.now(); release(); setTip(undefined) }
-    const show = (target: HTMLElement | undefined, keyboard = false): void => {
-      if (target === current && !keyboard) return
+    const hide = (): void => {
+      release()
+      fromFocus = false
+      if (shown) {
+        recentlyShown = performance.now()
+        shown = false
+        setTip(undefined)
+      }
+    }
+    const show = (target: HTMLElement | undefined, focus = false): void => {
+      if (target === current) {
+        fromFocus = Boolean(target && focus)
+        return
+      }
       hide()
       const text = target?.getAttribute('title')
       if (!target || !text?.trim()) return
       current = target
+      fromFocus = focus
       target.dataset.tipTitle = text
       target.removeAttribute('title')
       const draw = (): void => {
@@ -40,27 +53,38 @@ export function TitleTooltip() {
         const below = r.top < 56
         const descriptions = target.getAttribute('aria-describedby')
         target.setAttribute('aria-describedby', descriptions ? `${descriptions} ${id}` : id)
+        shown = true
         setTip({ text, left: r.left + r.width / 2, top: below ? r.bottom + 7 : r.top - 7, below })
       }
-      if (keyboard) frame = requestAnimationFrame(draw)
+      if (focus) frame = requestAnimationFrame(draw)
       else timer = setTimeout(draw, performance.now() - recentlyShown < 300 ? FOLLOW_DELAY_MS : SHOW_DELAY_MS)
     }
     const over = (event: PointerEvent): void => {
       if (event.pointerType === 'touch') return
-      hovered = targetOf(event.target)
-      show(hovered ?? focused, !hovered && Boolean(focused))
+      keyboard = false
+      show(targetOf(event.target))
     }
     const leave = (event: PointerEvent): void => {
-      if (event.pointerType === 'touch' || event.relatedTarget) return
-      hovered = undefined
-      show(focused, Boolean(focused))
+      if (event.pointerType === 'touch') return
+      const next = targetOf(event.relatedTarget)
+      if (next === targetOf(event.target)) return
+      keyboard = false
+      show(next)
     }
-    const focusIn = (event: FocusEvent): void => { focused = targetOf(event.target); show(focused, true) }
-    const focusOut = (): void => { focused = undefined; show(hovered) }
-    const keyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') hide() }
-    const scrolled = (): void => { if (!current || current !== focused) hide() }
+    // The pointer can start moving within the same element after keyboard navigation.
+    const move = (event: PointerEvent): void => { if (keyboard) over(event) }
+    const press = (): void => { keyboard = false; hide() }
+    const focusIn = (event: FocusEvent): void => { if (keyboard) show(targetOf(event.target), true) }
+    const focusOut = (): void => { if (fromFocus) hide() }
+    const keyDown = (event: KeyboardEvent): void => {
+      keyboard = true
+      if (event.key === 'Escape') hide()
+    }
+    const scrolled = (): void => { if (!fromFocus) hide() }
     document.addEventListener('pointerover', over, { passive: true })
     document.addEventListener('pointerout', leave, { passive: true })
+    document.addEventListener('pointermove', move, { passive: true })
+    document.addEventListener('pointerdown', press, { capture: true, passive: true })
     document.addEventListener('focusin', focusIn)
     document.addEventListener('focusout', focusOut)
     window.addEventListener('keydown', keyDown, true)
@@ -69,6 +93,8 @@ export function TitleTooltip() {
     return () => {
       document.removeEventListener('pointerover', over)
       document.removeEventListener('pointerout', leave)
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerdown', press, true)
       document.removeEventListener('focusin', focusIn)
       document.removeEventListener('focusout', focusOut)
       window.removeEventListener('keydown', keyDown, true)

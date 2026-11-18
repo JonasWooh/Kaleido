@@ -47,4 +47,38 @@ module.exports = async ({ ui, win, join, reload }) => {
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: '1', modifiers: ['alt'] }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: '1', modifiers: ['alt'] })
   await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='true' && document.activeElement===document.querySelector('${field}')`)
   await ui.settled(composer)
+
+  const emulation = win.webContents.debugger
+  emulation.attach()
+  try {
+    await emulation.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const points = await ui.evaluate(`(() => {
+      const input = document.querySelector('${field}').getBoundingClientRect()
+      const chat = document.querySelector('${column} .event-list').getBoundingClientRect()
+      return {
+        field: { x: Math.round(input.left + input.width / 2), y: Math.round(input.top + input.height / 2) },
+        blank: { x: Math.round(chat.left + 30), y: Math.round(chat.top + 30) },
+      }
+    })()`)
+    const move = point => win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+    await ui.pointerClick(field)
+    move(points.blank)
+    await ui.frames()
+    move(points.field)
+    await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent.includes("Shift+回车")')
+    move(points.blank)
+    await ui.frames()
+    move({ x: points.blank.x + 30, y: points.blank.y + 30 })
+    await ui.evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    assert.equal(await ui.evaluate(`document.activeElement === document.querySelector('${field}')`), true, 'keep the composer focused')
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".app-tooltip:popover-open"))'), false, 'leaving a focused field dismisses its mouse tooltip')
+    assert.equal(await ui.evaluate(`!document.querySelector('${field}').hasAttribute('aria-describedby')`), true, 'dismissal releases the tooltip association')
+
+    await ui.evaluate(`document.querySelector('${column} [aria-label=打开直播表情]').focus();void 0`)
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+    await ui.wait(`document.activeElement === document.querySelector('${field}') && document.querySelector('.app-tooltip:popover-open')?.textContent.includes('Shift+回车')`)
+    move({ x: points.blank.x + 32, y: points.blank.y + 32 })
+    await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+  } finally { emulation.detach() }
 }
