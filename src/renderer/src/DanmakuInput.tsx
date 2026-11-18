@@ -158,6 +158,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     const revision = draftRevision.current
     setSending(true)
     setFeedback(undefined)
+    // The submitted text stays with this request while the field holds the next draft.
+    setText('')
+    closeHistory()
     try {
       // Listen before sending: the copy can arrive while the send request is still returning.
       const echoed = waitForEcho(roomId, selfUid, { text })
@@ -165,11 +168,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       markSent(roomId)
       rememberSent(roomId, text.trim())
       if (!alive.current) return
-      if (draftRevision.current === revision) { setText(''); closeHistory() }
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else watchEcho(echoed, '已出现在直播间', seq)
     } catch (err) {
-      if (alive.current) setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
+      if (alive.current) {
+        if (draftRevision.current === revision) setText(text)
+        setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
+      }
     } finally {
       sendLock.current = false
       if (alive.current) setSending(false)
@@ -212,7 +217,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while an IME candidate window is open confirms the candidate, not the message.
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) { upStreak.current = 0; return }
+    if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) { upStreak.current = 0; return }
     if (e.key !== 'ArrowUp') upStreak.current = 0
     if (historyOpen && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeHistory(); return }
     if (e.key === 'Enter' && !e.shiftKey) { void submit(e); return }
@@ -241,7 +246,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const disabled = !config?.canSend
   return (
     <form className="danmaku-input" onSubmit={submit} ref={form} onKeyDown={e => {
-      if (historyOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); closeHistory(true); input.current?.focus() }
+      if (historyOpen && e.key === 'Escape' && !composing.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+        e.preventDefault(); closeHistory(true); input.current?.focus()
+      }
     }}>
       {historyOpen && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition}>
         <div className="sent-history-head"><strong>最近发送 <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>

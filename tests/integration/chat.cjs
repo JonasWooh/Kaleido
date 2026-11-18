@@ -89,14 +89,33 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${feedback}.pending')`)
     data.sendOutcome = new Error('本次发送失败'); await post('失败的文字')
     await ui.wait(`document.querySelector('${feedback}.error')?.textContent==="本次发送失败"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '失败的文字', 'restore a failed send to an untouched draft')
     send('room:events', [{ roomId: 456, events: [event('late-sticker', '房间表情', { emoteId: sticker.id, emoteUrl: image })] }])
     await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker]')`)
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次发送失败')
     await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
     await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
 
+    // Native typing appends to the field; replacing its whole value can hide a stale prefix.
+    let releaseTyping
+    data.sendOutcome = new Promise(resolve => { releaseTyping = resolve })
+    const beforeTyping = data.sentDanmaku.length
+    await post('刚发出的消息')
+    await until(() => data.sentDanmaku.length === beforeTyping + 1, 'send held while typing')
+    await ui.evaluate(`(() => {
+      const field = document.querySelector('${field}')
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    })()`)
+    await win.webContents.insertText('下一条')
+    await ui.wait(`document.querySelector('${field}').value.endsWith("下一条")`)
+    releaseTyping({ warning: '原消息回执' })
+    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent === "原消息回执"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '下一条')
+    assert.equal(data.sentDanmaku.at(-1), '刚发出的消息')
+
     // A slow response must preserve any draft edited since submission.
-    for (const [draft, failure] of [['下一条草稿', false], ['等待回执', false], ['失败后保留', true]]) {
+    for (const [draft, failure] of [['下一条草稿', false], ['等待回执', false], ['失败后保留', true], ['', true]]) {
       let release, reject
       data.sendOutcome = new Promise((resolve, fail) => { release = resolve; reject = fail })
       const count = data.sentDanmaku.length
@@ -116,18 +135,23 @@ exports.run = async context => {
     const sent = data.sentDanmaku.length
     await post('组合输入前的发送')
     await until(() => data.sentDanmaku.length === sent + 1, 'send before composition')
-    await ui.evaluate(`(() => {
-      const field = document.querySelector('${field}')
-      field.focus()
-      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))
-    })()`)
-    releaseComposition({ warning: '组合期间收到回执' })
-    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent === "组合期间收到回执"`)
-    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '组合输入前的发送')
-    await ui.evaluate(`document.querySelector('${field}').dispatchEvent(new CompositionEvent('compositionend', { data: '中文', bubbles: true })); void 0`)
-    await ui.fill(field, '中文新草稿', 'HTMLTextAreaElement')
-    assert.equal(data.sentDanmaku.length, sent + 1)
+    const emulation = win.webContents.debugger
+    emulation.attach()
+    try {
+      await emulation.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await ui.evaluate(`document.querySelector('${field}').focus(); void 0`)
+      await emulation.sendCommand('Input.imeSetComposition', { text: 'zhongwen', selectionStart: 0, selectionEnd: 0 })
+      await ui.wait(`document.querySelector('${field}').value === "zhongwen"`)
+      await press('ArrowUp')
+      releaseComposition({ warning: '组合期间收到回执' })
+      await ui.wait(`document.querySelector('${feedback}.warn')?.textContent === "组合期间收到回执"`)
+      await clock.advance(1500)
+      await press('Enter')
+      assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), 'zhongwen', 'candidate navigation leaves the composition intact')
+      await emulation.sendCommand('Input.insertText', { text: '中文' })
+      await ui.wait(`document.querySelector('${field}').value === "中文"`)
+      assert.equal(data.sentDanmaku.length, sent + 1)
+    } finally { emulation.detach() }
 
     // Exiting sent history, including folding its composer, never submits the selection.
     await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
