@@ -23,13 +23,33 @@ module.exports = async ({ ui, win, join, reload }) => {
   assert.deepEqual(await ui.evaluate(`({text:foldField.value,start:foldField.selectionStart,end:foldField.selectionEnd})`), { text: '折叠后保留这段草稿', start: 2, end: 5 })
   await ui.settled(composer)
 
-  await ui.click(`${column} [aria-label=打开直播表情]`)
-  await ui.wait(`${`document.querySelector('${column} .emoticon-grid button')`} && !document.querySelector('${column} .emoticon-grid button').disabled`)
-  await ui.frames()
-  assert.equal(await ui.evaluate(`(()=>{const el=document.querySelector('${column} .emoticon-grid button'),r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})()`), true, 'expanded picker is not clipped by the folding container')
-  await ui.evaluate(`document.querySelector('${toggle}').focus();void 0`)
-  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+  const picker = `${column} .danmaku-input > .emoticon-picker`
+  const originalFlex = await ui.evaluate(`document.querySelector('${column}').style.flex`)
+  await ui.evaluate(`document.querySelector('${column}').style.flex = '0 0 340px'; void 0`)
+  win.setSize(bounds.width, 480)
+  await ui.wait('innerHeight <= 500')
+  await ui.pointerClick(`${column} [aria-label=打开直播表情]`)
+  await ui.wait(`document.querySelector('${picker} .emoticon-grid button:not(:disabled)')`)
+  await ui.settled(picker)
+  const pickerLayout = await ui.evaluate(`(() => {
+    const panel = document.querySelector('${picker}')
+    const grip = document.querySelector('${toggle}')
+    const hit = element => {
+      const r = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    }
+    return {
+      aboveGrip: panel.getBoundingClientRect().bottom < grip.getBoundingClientRect().top,
+      closeReachable: hit(panel.querySelector('[aria-label=关闭表情面板]')),
+      stickerReachable: hit(panel.querySelector('.emoticon-grid button')),
+      hintReachable: hit(panel.querySelector('.emoticon-hint')),
+    }
+  })()`)
+  assert.deepEqual(pickerLayout, { aboveGrip: true, closeReachable: true, stickerReachable: true, hintReachable: true }, 'the picker fits above the collapse button in a narrow column at a short window height')
+  await ui.pointerClick(toggle)
   await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='false' && document.querySelector('${column} [aria-label=打开直播表情]').getAttribute('aria-expanded')==='false'`)
+  await ui.evaluate(`document.querySelector('${column}').style.flex = ${JSON.stringify(originalFlex)}; void 0`)
+  win.setBounds(bounds)
 
   await join(457)
   await ui.wait('document.querySelector(\'.room-slot[data-room-id="457"] .composer-toggle\').getAttribute("aria-expanded")==="true"')

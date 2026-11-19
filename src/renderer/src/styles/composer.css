@@ -1,9 +1,9 @@
 /* ============================================================
    Composer
    ============================================================ */
-.composer { position: relative; flex-shrink: 0; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
-.composer-seam { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; height: 28px; padding: 0 12px; }
-.composer:not(.is-collapsed) .composer-seam { position: absolute; inset: 9px 12px auto; padding: 0; z-index: 1; pointer-events: none; }
+.composer { --composer-gutter: 12px; position: relative; flex-shrink: 0; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.composer-seam { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; height: 28px; padding: 0 var(--composer-gutter); }
+.composer:not(.is-collapsed) .composer-seam { position: absolute; inset: 9px var(--composer-gutter) auto; padding: 0; z-index: 1; pointer-events: none; }
 .composer-toggle { pointer-events: auto; }
 .composer-toggle { justify-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 56px; min-height: 28px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--text-3); transition: color 120ms, background-color 120ms; }
 .composer-toggle:hover { background: var(--accent-soft); color: var(--accent); }
@@ -20,12 +20,12 @@
 .composer.is-collapsed .composer-reveal { grid-template-rows: 0fr; }
 .composer-clip { min-height: 0; overflow: hidden; }
 .composer:not(.is-collapsed) .composer-clip { overflow: visible; }
-.composer-body { padding: 10px 12px 12px; opacity: 1; transform: translateY(0); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+.composer-body { position: relative; padding: 10px var(--composer-gutter) 12px; opacity: 1; transform: translateY(0); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
 .composer.is-collapsed .composer-body { opacity: 0; transform: translateY(5px); }
 @media (prefers-reduced-motion: reduce) { .composer-reveal, .composer-body, .composer-toggle svg { transition: none; } }
 @media (pointer: coarse) { .composer-seam { height: 44px; } .composer-toggle { min-height: 44px; min-width: 64px; } }
 @media (pointer: coarse) { .composer:not(.is-collapsed) .composer-seam { top: 10px; } .composer .auto-send-toolbar { min-height: 44px; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); } }
-.danmaku-input { position: relative; margin: 0; }
+.danmaku-input { margin: 0; }
 .sent-history-picker { position: fixed; inset: auto; margin: 0; z-index: 6; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-3); box-shadow: var(--shadow-lg); }
 .sent-history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 .sent-history-head strong { font-size: 12px; }
@@ -72,7 +72,9 @@
 .self-bubble-inputs input[type='color'] { width: 42px; height: 34px; padding: 3px; border: 1px solid var(--border-strong); background: var(--surface-1); border-radius: 7px; }
 .self-bubble-inputs input[type='text'] { width: 100px; min-width: 0; padding: 8px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-1); color: var(--text); }
 .self-bubble-preview { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
-.emoticon-picker { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 6; width: min(360px, 100%); border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-3); box-shadow: var(--shadow-lg); overflow: hidden; opacity: 1; transform: translateY(0) scale(1); transform-origin: left bottom; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete; }
+/* Anchor the popup to the composer body so it clears the toolbar and collapse button. */
+.danmaku-input > .emoticon-picker { position: absolute; bottom: calc(100% + 8px); left: var(--composer-gutter); width: min(360px, calc(100% - 2 * var(--composer-gutter))); }
+.emoticon-picker { z-index: 6; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-3); box-shadow: var(--shadow-lg); overflow: hidden; opacity: 1; transform: translateY(0) scale(1); transform-origin: left bottom; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete; }
 .emoticon-picker[hidden] { display: none; opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; }
 @starting-style {
   .emoticon-picker:not([hidden]) { opacity: 0; transform: translateY(6px) scale(0.98); }
