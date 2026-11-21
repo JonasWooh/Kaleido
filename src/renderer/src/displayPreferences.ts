@@ -13,6 +13,16 @@ export function readDisplay(store?: Pick<Storage, 'getItem'>): DisplayPreference
     return normalizeDisplay({...legacy,entryHints:false})
   } catch { return { ...DEFAULT_DISPLAY } }
 }
+const RULE_LISTS = ['blockedKeywords', 'blockedUsers', 'highlightKeywords', 'highlightUsers'] as const
+/**
+ * Normalizing builds new arrays every time. A list whose contents did not change keeps its previous identity, so
+ * effects that depend on one list (the gift hint's subscription, for example) do not restart for another setting.
+ */
+export function keepUnchangedLists(previous: DisplayPreferences, next: DisplayPreferences): DisplayPreferences {
+  const result: DisplayPreferences = { ...next }
+  for (const key of RULE_LISTS) if (JSON.stringify(previous[key]) === JSON.stringify(next[key])) Object.assign(result, { [key]: previous[key] })
+  return result
+}
 export function saveDisplay(value: DisplayPreferences): void {
   try { localStorage.setItem(KEY, JSON.stringify(value)) } catch { /* optional local preference */ }
 }

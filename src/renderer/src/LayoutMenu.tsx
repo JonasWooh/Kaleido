@@ -5,6 +5,8 @@ import { isPaying } from './paymentGuard'
 import { isPlayerOpen, useOpenPlayers } from './playerOpen'
 import { errorMessage, toast } from './toasts'
 import { validColumnWidth } from './useColumnWidths'
+import { useDismissable } from './dismissStack'
+import { POPOVER_EXIT_MS, usePresence } from './usePresence'
 
 export interface LayoutMenuHandle { switchTo(index: number): void }
 
@@ -44,6 +46,9 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
+  // Escape with focus elsewhere: the same step back as inside (leave renaming first, then close).
+  useDismissable(open, () => { if (editing) setEditing(undefined); else setOpen(false) })
+  const presence = usePresence(open, POPOVER_EXIT_MS)
 
   const run = async (layout: SavedLayout): Promise<void> => {
     applying.current = true
@@ -96,7 +101,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
       onClick={() => setOpen((value) => !value)}>
       <LayoutGrid size={13} aria-hidden/><span className="layout-chip-label">{current?.name ?? '布局'}</span>
     </button>
-    {open && <div className="layout-popover" role="dialog" aria-label="布局方案">
+    {presence.mounted && <div className="layout-popover" role="dialog" aria-label="布局方案" data-closing={presence.closing || undefined} inert={presence.closing}>
       <div className="reserve-popover-head"><strong>布局方案</strong><span>切换时关闭方案外的房间，打开缺少的房间</span></div>
 
       {layouts.length ? <ul className="layout-list">

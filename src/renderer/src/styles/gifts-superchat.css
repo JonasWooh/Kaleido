@@ -137,22 +137,34 @@
   color: #fff;
   font: 700 12px var(--font-num);
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
-  background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
-  /* The drain runs continuously from the share already used (negative delay) instead of stepping each second. */
-  animation: pop-in var(--dur) var(--ease-spring), sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both;
+  /* Own stacking context: the layers below sit above this background and under the amount. */
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--chip-rest);
+  animation: pop-in var(--dur) var(--ease-spring);
 }
-@property --chip-ratio { syntax: '<number>'; inherits: false; initial-value: 1; }
-@keyframes sc-drain { from { --chip-ratio: 1; } to { --chip-ratio: 0; } }
-.sc-chip:hover:not(:disabled) { border-color: transparent; background: linear-gradient(90deg, var(--chip-fill) calc(var(--chip-ratio) * 100%), var(--chip-rest) 0); filter: brightness(1.08); }
-.sc-chip[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--chip-fill); }
+/*
+ * The time left is its own layer that shrinks by transform. It starts from the share already used (negative delay) and
+ * needs neither React nor the main thread: animating a gradient stop instead recalculated every chip's style on every
+ * frame for as long as an SC stayed pinned (up to two hours), even in a background window. `--chip-ratio` is the static
+ * value, used if the animation is not running.
+ */
+.sc-chip::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--chip-fill); transform-origin: left center; transform: scaleX(var(--chip-ratio, 1)); animation: sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both; }
+@keyframes sc-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* The hairline and the selected ring are drawn above both layers, still inside the button so the strip cannot clip them. */
+.sc-chip::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%); pointer-events: none; }
+.sc-chip:hover:not(:disabled) { border-color: transparent; background: var(--chip-rest); filter: brightness(1.08); }
+.sc-chip[aria-pressed='true']::after { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--chip-fill); }
 /* An ended or deleted SC shrinks out of the strip before moving to history. */
 .sc-chip.is-leaving { pointer-events: none; animation: sc-chip-out 220ms var(--ease-out) forwards; }
 @keyframes sc-chip-out { to { opacity: 0; transform: scale(0.6); } }
 .sc-history-toggle .sc-count { animation: count-bump 280ms var(--ease-spring); }
 /* Opening an SC or the history grows to its height (interpolate-size lets height transition from 0 to auto). */
-.sc-detail, .sc-history-panel { flex: 0 1 auto; min-height: 0; transition: height 200ms var(--ease-out), opacity 200ms var(--ease-out); }
+.sc-detail, .sc-history-panel { flex: 0 1 auto; min-height: 0; transition: height 200ms var(--ease-out), opacity 200ms var(--ease-out), padding 200ms var(--ease-out); }
 @starting-style { .sc-detail, .sc-history-panel { height: 0; opacity: 0; } }
+/* Closing folds the same way; the element stays mounted meanwhile (SC_FOLD_EXIT_MS in SuperChatBoard.tsx). */
+.sc-detail[data-closing], .sc-history-panel[data-closing] { height: 0; padding-block: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .sc-detail, .sc-history-list { margin: 0; padding: 0 8px 6px; overflow-y: auto; list-style: none; }
 .sc-detail { max-height: 30vh; }
 .sc-history-panel { display: flex; flex-direction: column; max-height: 34vh; overflow: hidden; border-top: 1px dashed var(--border); }
@@ -230,6 +242,9 @@
   transform: translateX(-50%);
   animation: jump-in var(--dur) var(--ease-spring);
 }
+/* Stays mounted for this fade (JUMP_EXIT_MS in RoomColumn.tsx). */
+.jump-latest.is-leaving { pointer-events: none; animation: jump-out 120ms var(--ease-out) forwards; }
+@keyframes jump-out { to { opacity: 0; transform: translate(-50%, 6px); } }
 .jump-latest:hover:not(:disabled) { background: var(--brand-strong); }
 .jump-latest:active:not(:disabled) { transform: translateX(-50%) scale(0.97); }
 

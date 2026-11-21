@@ -3,9 +3,12 @@ import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, 
 import { formatCny, SuperChatCard } from './ChatItem'
 import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
+import { usePresence } from './usePresence'
 
 /** Matches the sc-chip-out animation in styles.css. */
 const CHIP_EXIT_MS = 220
+/** Matches the height transition of `.sc-detail` and `.sc-history-panel`. */
+const SC_FOLD_EXIT_MS = 200
 const HISTORY_SORTS = [{ value: 'price', label: '金额', title: '金额大的在前' }, { value: 'time', label: '时间', title: '最新发送的在前' }] as const
 type HistorySort = typeof HISTORY_SORTS[number]['value']
 
@@ -43,12 +46,19 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
   const [openId, setOpenId] = useState<string>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const { active, history } = useMemo(() => splitSuperChats(superChats, now, { sortHistory: false }), [superChats, now])
-  const sortedHistory = useMemo(() => historyOpen ? sortSuperChatHistory(history, historySort) : [], [history, historySort, historyOpen])
+  // Both folds stay mounted while they close, so the chat below is not released in one jump.
+  const historyFold = usePresence(historyOpen && history.length > 0, SC_FOLD_EXIT_MS)
+  const sortedHistory = useMemo(() => historyFold.mounted ? sortSuperChatHistory(history, historySort) : [], [history, historySort, historyFold.mounted])
   const historyList = useRef<HTMLOListElement>(null)
   useHistoryReorder(historyList, historySort, sortedHistory.map(({ event }) => event.id).join(','), historyOpen)
   const hasActive = active.length > 0
   const activeIds = useMemo(() => new Set(active.map(({ event }) => event.id)), [active])
   const open = active.find((item) => item.event.id === openId)
+  const detailFold = usePresence(open !== undefined, SC_FOLD_EXIT_MS)
+  // The SC being folded away may already have left the strip (it ended); keep showing it until the fold is done.
+  const lastOpen = useRef(open)
+  if (open) lastOpen.current = open
+  const detail = open ?? (detailFold.closing ? lastOpen.current : undefined)
   // Chips that just left the active set stay briefly with an exit animation; the others then slide over (FLIP).
   // The removal timer is not cancelled by later changes, so a busy strip cannot keep a chip around.
   const [exiting, setExiting] = useState<PinnedSuperChat[]>([])
@@ -128,14 +138,14 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
         )}
       </div>
 
-      {open && (
-        <ol className="sc-detail">
-          <SuperChatCard event={open.event} mode="pinned" now={now} />
+      {detail && (
+        <ol className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
+          <SuperChatCard event={detail.event} mode="pinned" now={now} />
         </ol>
       )}
 
-      {historyOpen && history.length > 0 && (
-        <div className="sc-history-panel">
+      {historyFold.mounted && history.length > 0 && (
+        <div className="sc-history-panel" data-closing={historyFold.closing || undefined} inert={historyFold.closing}>
           {history.length > 1 && <div className="sc-sort-row">
             <span>排序</span>
             <div className="sc-sort" role="group" aria-label="历史 SC 排序" data-order={historySort}>

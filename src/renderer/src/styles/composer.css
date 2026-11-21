@@ -97,6 +97,7 @@
 .emoticon-hint, .emoticon-status { padding: 8px; color: var(--text-3); font-size: 11px; }
 .emoticon-hint { border-top: 1px solid var(--border); }
 .send-row {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -122,6 +123,11 @@
 .send-feedback.error { background: var(--danger-soft); color: var(--danger); }
 .send-feedback.warn { background: var(--warn-soft); color: var(--warn); }
 .send-feedback.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+/* Routine results (waiting for the echo, echo seen) sit on the input's top edge and take no layout space: showing and
+   clearing them on every send must not resize the chat list above. Opaque, because they cross the input's border. */
+.send-row > .send-status { position: absolute; left: 50%; bottom: calc(100% - 8px); z-index: 1; translate: -50% 0; max-width: calc(100% - 28px); margin: 0; padding: 1px 9px; border-radius: 999px; overflow: hidden; font-size: 11px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 0 0 1px var(--border); }
+.send-row > .send-status.ok { background: color-mix(in srgb, var(--ok) 14%, var(--surface-1)); }
+.send-row > .send-status.pending { gap: 6px; background: var(--surface-2); }
 /* The shared send interval drains around the button's icon instead of failing a send. */
 .cooldown-ring { flex-shrink: 0; transform: rotate(-90deg); }
 .cooldown-ring circle { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 100; animation: cooldown-ring linear both; }

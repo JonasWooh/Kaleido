@@ -16,6 +16,7 @@ import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
+import { usePresence } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
@@ -23,7 +24,7 @@ import { setPlayerOpen, usePlayerOpen } from './playerOpen'
 import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
 import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
-import { DanmakuInput } from './DanmakuInput'
+import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer } from './RoomComposer'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
 import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenueCatalog'
@@ -42,6 +43,8 @@ const CONN_TEXT: Record<ConnState, string> = {
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
+/** Matches the jump-out animation of `.jump-latest.is-leaving`. */
+const JUMP_EXIT_MS = 120
 
 const compactCount = (value: number): string =>
   value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
@@ -152,7 +155,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   const repeatSeq = useRef(0)
   useEffect(() => () => { repeatSeq.current++ }, [selfUid])
   // Every result fades on its own; only the wait for the echo stays until it ends.
-  const [repeatFeedback, setRepeatFeedback] = useTransient<{ tone: 'ok' | 'warn' | 'error'; text: string }>(2400)
+  const [repeatFeedback, setRepeatFeedback] = useTransient<Feedback>(2400)
   const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
     repeatLock.current = true
@@ -167,7 +170,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       markSent(info.roomId)
       if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else {
-        setRepeatFeedback({ tone: 'ok', text: '已发送 +1，等待回显…' }, true)
+        setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
         void echoed.then(seen => {
           if (seq !== repeatSeq.current) return
           if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
@@ -197,6 +200,10 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore,
     stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
+  // The button fades out after returning to the latest message, still showing what it said when it was pressed.
+  const jump = usePresence(!stuck, JUMP_EXIT_MS)
+  const jumpLabel = useRef('')
+  if (!stuck) jumpLabel.current = unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'
   const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
   const appliedWidth = width ?? fallbackWidth
   const live = status.liveStatus === 1
@@ -314,7 +321,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>
 
-      <ul className="event-list" ref={listRef} onContextMenu={event => {
+      <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
         const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
         const found = row && [...visible, ...visibleHistory].find(item => item.id === row.dataset.eventId)
         if (!found) return
@@ -323,25 +330,25 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
         setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} repeating={repeating} preferences={preferences} />
+        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} />
       </ul>
 
-      {!stuck && (
+      {jump.mounted && (
         <button
           type="button"
-          className="jump-latest"
+          className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
+          inert={jump.closing}
           onClick={jumpToLatest}
         >
           <ArrowDown size={14} aria-hidden />
-          {unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'}
+          {jumpLabel.current}
         </button>
       )}
 
       <RoomComposer key={info.roomId} roomId={info.roomId} onBeforeLayoutChange={() => { userScrollUntil.current = 0 }}>{({ collapsed, onInputState, onAutoSendState }) => <>
         <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
           extra={<DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={selfUid}/>} />
-        {repeatFeedback && <div className={`send-feedback ${repeatFeedback.tone}`} role="status">{repeatFeedback.text}</div>}
-        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit} collapsed={collapsed} onStateChange={onInputState}/>
+        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
         <div className="revenue-actions">
           <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
             <Gift size={14} aria-hidden />赠送礼物

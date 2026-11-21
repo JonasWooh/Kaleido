@@ -302,13 +302,18 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     const onWaiting = (): void => { if (Date.now() - jumpedAt.current > 1000) recordStall(state, Date.now()) }
     el.addEventListener('waiting', onWaiting)
     let ticks = 0
+    // The bar shows one decimal. Reporting only a changed figure spares an IPC round and a control bar render twice a second.
+    const report = (ahead: number, target: number): void => setBuffer(old => {
+      const next = { ahead: Math.round(ahead * 10) / 10, target: Math.round(target * 10) / 10 }
+      return old && old.ahead === next.ahead && old.target === next.target ? old : next
+    })
     const timer = setInterval(() => {
       const ahead = bufferAhead(el) ?? 0
       const now = Date.now()
       // Start-up hold (see latencyController.ts): pause until a small cushion exists, then play.
       if (holdAtStart(state, ahead, now)) {
         if (!el.paused) { holding.current = true; setStarting(true); el.pause() }
-        if (++ticks % 2 === 0) setBuffer({ ahead, target: START_BUFFER })
+        if (++ticks % 2 === 0) report(ahead, START_BUFFER)
         return
       }
       if (holding.current) { holding.current = false; setStarting(false); void el.play().catch(() => {}) }
@@ -319,7 +324,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         el.currentTime = el.buffered.end(el.buffered.length - 1) - decision.jumpTo
       }
       if (el.playbackRate !== decision.rate) el.playbackRate = decision.rate
-      if (++ticks % 2 === 0) setBuffer({ ahead, target: decision.target })
+      if (++ticks % 2 === 0) report(ahead, decision.target)
     }, 250)
     return () => {
       clearInterval(timer)

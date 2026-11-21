@@ -1,4 +1,5 @@
 import { layoutPlan, type LayoutRoom } from '@shared/layouts'
+import { parseRoomInput } from '@shared/roomInput'
 import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
@@ -97,12 +98,36 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
 const liveRooms = new Map<number, RoomView>()
 const subscribers = new Map<number, Set<() => void>>()
 export function liveMemorySample() { return sampleMessageMemory([...liveRooms.values()].map(room => room.events)) }
+/**
+ * While the window is minimized or fully covered nobody reads the columns, yet every 100 ms batch would still render
+ * each of them and force a layout. Messages keep arriving in the store (and in the archive and the overlay, which do
+ * not pass through here); the columns are told once a second, and at once when the window shows again. A timer rather
+ * than a full stop, so a wrong visibility report could only make the chat coarser, never freeze it.
+ */
+const HIDDEN_NOTIFY_MS = 1000
+const waitingRooms = new Set<number>()
+let hiddenTimer: ReturnType<typeof setTimeout> | undefined
+const windowHidden = (): boolean => typeof document !== 'undefined' && document.hidden
+function notifyRoom(roomId: number): void { subscribers.get(roomId)?.forEach(notify => notify()) }
+function flushWaitingRooms(): void {
+  clearTimeout(hiddenTimer)
+  hiddenTimer = undefined
+  const rooms = [...waitingRooms]
+  waitingRooms.clear()
+  for (const roomId of rooms) notifyRoom(roomId)
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) flushWaitingRooms() })
+
 function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
   if (next) liveRooms.set(roomId, next)
   else liveRooms.delete(roomId)
-  if (old !== next) subscribers.get(roomId)?.forEach(notify => notify())
+  if (old === next) return
+  if (action.type === 'events' && windowHidden()) {
+    waitingRooms.add(roomId)
+    hiddenTimer ??= setTimeout(flushWaitingRooms, HIDDEN_NOTIFY_MS)
+  } else notifyRoom(roomId)
 }
 export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false): RoomView {
   const subscribe = useCallback((notify: () => void) => {
@@ -137,6 +162,13 @@ function loadSavedRooms(): number[] {
   }
 }
 
+/** The open room an input (number, short number or link) refers to, if any. */
+export function openRoom(rooms: readonly RoomView[], input: string): RoomView | undefined {
+  let id: number
+  try { id = parseRoomInput(input) } catch { return undefined }
+  return rooms.find(room => room.info.roomId === id || (room.info.shortId > 0 && room.info.shortId === id))
+}
+
 /** A column shown while a room is being opened: in its saved slot when restoring, at the end when added. */
 export interface PendingRoom { error?: string; key: string; roomId?: number; label: string }
 export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
@@ -157,6 +189,8 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   const joinSeq = useRef(0)
   const openIds = useRef<number[]>([])
   openIds.current = rooms.map((r) => r.info.roomId)
+  const openRooms = useRef(rooms)
+  openRooms.current = rooms
   const saveOrder = useCallback((next: number[]) => {
     orderRef.current = next
     setSavedOrder(next)
@@ -174,8 +208,14 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
 
   /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
   const join = useCallback(async (input: string, placeholder?: string) => {
-    const key = placeholder ?? (openIds.current.includes(Number(input.trim())) ? undefined : `join:${++joinSeq.current}`)
-    if (key && !placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
+    if (!placeholder) {
+      // Asking again for an open room, by number, short number or link, means "show it to me": no placeholder column
+      // (it would squeeze the others) and no lookup to wait for.
+      const open = openRoom(openRooms.current, input)
+      if (open) return open.info
+    }
+    const key = placeholder ?? `join:${++joinSeq.current}`
+    if (!placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
     let failed = false
     if (placeholder) setPending(list => list.map(item => item.key === key ? { ...item, error: undefined } : item))
     try {
@@ -189,7 +229,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
       throw error
     } finally {
       // Removed in the same render that adds the room, so the real column takes the placeholder's place.
-      if (key && !failed) setPending((list) => list.filter((item) => item.key !== key))
+      if (!failed) setPending((list) => list.filter((item) => item.key !== key))
     }
   }, [saveOrder])
 

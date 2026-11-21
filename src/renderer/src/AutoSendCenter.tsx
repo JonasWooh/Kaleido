@@ -2,6 +2,8 @@ import type { AutoSendState } from '@shared/autoSend'
 import { Pause, Play, Repeat2, Square } from '@icons'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage, toast } from './toasts'
+import { useDismissable } from './dismissStack'
+import { POPOVER_EXIT_MS, usePresence } from './usePresence'
 
 const isActive = (state: AutoSendState): boolean => state.phase === 'running' || state.phase === 'paused'
 
@@ -34,6 +36,8 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
+  useDismissable(open, () => setOpen(false))
+  const presence = usePresence(open, POPOVER_EXIT_MS)
   const control = (roomId: number, action: 'pause' | 'resume' | 'stop'): void => {
     window.api.autoSend.control(roomId, action).catch(err => toast(`独轮车：${errorMessage(err)}`))
   }
@@ -42,7 +46,7 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
     <button type="button" className={`chip auto-send-chip${running ? ' is-running' : ''}`} aria-expanded={open} aria-label={`独轮车：${running} 个发送中，共 ${active.length} 个`} title="正在运行的独轮车" onClick={() => setOpen(value => !value)}>
       <Repeat2 size={13} aria-hidden/><span>独轮车 {active.length}</span>
     </button>
-    {open && <div className="reserve-popover" role="dialog" aria-label="独轮车任务">
+    {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="独轮车任务" data-closing={presence.closing || undefined} inert={presence.closing}>
       <div className="reserve-popover-head"><strong>独轮车</strong><span>关闭窗口或房间时会停止</span></div>
       <ul className="auto-send-tasks">
         {active.map(state => <li key={state.roomId} className={`auto-send-task phase-${state.phase}`}>

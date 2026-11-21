@@ -181,14 +181,14 @@ exports.run = async context => {
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
-    await ui.wait(`document.querySelector('${column} .composer-body > .send-feedback')?.textContent.includes('等待回显')`)
+    await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
-    await ui.wait(`document.querySelector('${column} .composer-body > .send-feedback.warn')`)
+    await ui.wait(`document.querySelector('${feedback}.warn')`)
     send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
-    assert.equal(await ui.evaluate(`document.querySelector('${column} .composer-body > .send-feedback').textContent`), '本次加一被屏蔽')
-    await clock.advance(8000); await ui.wait(`!document.querySelector('${column} .composer-body > .send-feedback')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
+    await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }

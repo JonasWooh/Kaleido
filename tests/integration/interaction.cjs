@@ -1,0 +1,160 @@
+// Interactions that only go wrong while a room is busy or focus is somewhere unexpected (review of 2026-11-20).
+const assert = require('node:assert/strict')
+const { ipcMain } = require('electron')
+const { setTimeout: delay } = require('node:timers/promises')
+
+exports.run = async ({ ui, win, send, data, join }) => {
+  const slot = id => `.room-slot[data-room-id="${id}"]`
+  const said = (roomId, id, uid = 9, text = '弹幕内容') => ({ roomId, id, ts: Date.now(), kind: 'danmaku', uid, uname: uid === 123 ? '测试账号' : `观众${uid}`, text, guardLevel: 0, isAdmin: false })
+  const rows = id => `document.querySelectorAll('${slot(id)} .event-list > [data-event-id]').length`
+  const fill = async (roomId, count, prefix) => {
+    for (let i = 0; i < count; i += 100) send('room:events', [{ roomId, events: Array.from({ length: Math.min(100, count - i) }, (_, k) => said(roomId, `${prefix}-${i + k}`, 10 + (i + k) % 40, `第 ${i + k} 条，带一点长度的内容`)) }])
+    await ui.wait(`document.querySelector('${slot(roomId)} [data-event-id="${prefix}-${count - 1}"]')`)
+  }
+  const one = async (roomId, id) => { send('room:events', [{ roomId, events: [said(roomId, id)] }]); await ui.wait(`document.querySelector('[data-event-id="${id}"]')`); await ui.frames() }
+  const escape = target => ui.evaluate(`(${target}).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));void 0`)
+  const key = (code, extra) => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',bubbles:true,cancelable:true,...${JSON.stringify(extra)}}));void 0`)
+  const focusMode = () => ui.evaluate('!!document.querySelector(".app.is-focus")')
+
+  await join(); await join(457)
+  await fill(456, 60, 'a'); await fill(457, 60, 'b'); await ui.settled()
+  await ui.wait(`document.querySelector('${slot(456)} textarea:not(:disabled)') && document.querySelector('${slot(457)} textarea:not(:disabled)')`)
+
+  // Tooltips: a followed chat scrolling elsewhere leaves them alone; the hovered row scrolling away ends its own.
+  const tooltip = () => ui.evaluate('document.querySelector(".app-tooltip:popover-open")?.textContent')
+  const hover = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));void 0`)
+  await hover('[aria-label="打开设置"]'); await ui.wait('document.querySelector(".app-tooltip:popover-open")')
+  await one(456, 'tip-1'); await one(457, 'tip-2')
+  assert.equal(await tooltip(), '设置（Ctrl+,）', 'new messages must not dismiss a tooltip outside the scrolling list')
+  await ui.evaluate('document.body.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));void 0'); await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+  send('room:events', [{ roomId: 456, events: [said(456, 'tip-3')] }])
+  await hover(`${slot(457)} .event-list > li:last-child .user-link`)
+  await ui.wait('document.querySelector(".app-tooltip:popover-open")', 'a tooltip still appears while another room keeps receiving')
+  await one(457, 'tip-4')
+  await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+
+  // Context menu: survives new messages in its own and other rooms; the user's wheel closes it.
+  const menu = () => ui.evaluate('!!document.querySelector(".message-menu:popover-open")')
+  await ui.evaluate(`(()=>{const row=document.querySelector('[data-event-id="a-59"]'),r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+8}))})()`)
+  await ui.wait('document.querySelector(".message-menu:popover-open")')
+  await one(456, 'menu-1'); await one(457, 'menu-2')
+  assert.equal(await menu(), true, 'new messages must not close the message menu')
+  await ui.evaluate(`document.querySelector('${slot(456)} .event-list').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-40}));void 0`)
+  await ui.wait('!document.querySelector(".message-menu")')
+
+  // +1 in flight is a state of the list: no row is touched, so none re-renders.
+  let releaseRepeat
+  data.sendOutcome = new Promise(resolve => { releaseRepeat = resolve })
+  await ui.evaluate(`(()=>{window.__rowChanges=0;window.__rowObserver=new MutationObserver(list=>{window.__rowChanges+=list.filter(m=>m.target.closest('[data-event-id]')).length});
+    window.__rowObserver.observe(document.querySelector('${slot(456)} .event-list'),{subtree:true,attributes:true,childList:true})})()`)
+  await ui.click(`${slot(456)} [data-event-id="a-59"] [aria-label=加一发送相同弹幕]`)
+  await ui.wait(`document.querySelector('${slot(456)} .event-list[data-repeating]')`)
+  assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')).pointerEvents`), 'none')
+  releaseRepeat({}); await ui.wait(`!document.querySelector('${slot(456)} .event-list[data-repeating]')`)
+  assert.equal(await ui.evaluate('window.__rowObserver.disconnect();window.__rowChanges'), 0, '+1 must not rewrite message rows')
+  data.sendOutcome = {}
+
+  // Routine send results take no layout space: the chat list keeps its height from submit to echo.
+  const listHeight = () => ui.evaluate(`document.querySelector('${slot(456)} .event-list').clientHeight`)
+  send('room:events', [{ roomId: 456, events: [said(456, 'repeat-echo', 123, '第 59 条，带一点长度的内容')] }])
+  await ui.wait(`document.querySelector('${slot(456)} .send-row > .send-status.ok')?.textContent==='+1 已出现在直播间'`); await ui.frames()
+  const before = await listHeight()
+  await ui.fill(`${slot(456)} .danmaku-input textarea`, '回显测试', 'HTMLTextAreaElement')
+  await ui.wait(`!document.querySelector('${slot(456)} [aria-label=发送弹幕]').disabled`)
+  await ui.evaluate(`document.querySelector('${slot(456)} .danmaku-input').requestSubmit();void 0`)
+  await ui.wait(`document.querySelector('${slot(456)} .send-row > .send-status.pending')`); await ui.frames()
+  assert.equal(await listHeight(), before, 'waiting for the echo must not resize the chat list')
+  send('room:events', [{ roomId: 456, events: [said(456, 'echo', 123, '回显测试')] }])
+  await ui.wait(`document.querySelector('${slot(456)} .send-row > .send-status.ok')`); await ui.frames()
+  assert.equal(await listHeight(), before, 'the arrived echo must not resize the chat list')
+
+  // Escape closes the topmost pop-up wherever keyboard focus is.
+  const pickerOpen = () => ui.evaluate(`document.querySelector('${slot(456)} .emoticon-toggle').getAttribute('aria-expanded')==='true'`)
+  await ui.click(`${slot(456)} .emoticon-toggle`); await ui.wait(`document.querySelector('${slot(456)} .emoticon-picker:not([hidden])')`)
+  await ui.evaluate(`document.querySelector('${slot(456)} .danmaku-input textarea').focus()`); await escape('document.activeElement')
+  await ui.wait(`document.querySelector('${slot(456)} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
+  await ui.click('[aria-label=布局方案]'); await ui.wait('document.querySelector(".layout-popover")')
+  await ui.evaluate('document.activeElement.blur()'); await escape('document.body')
+  await ui.wait('!document.querySelector(".layout-popover")')
+
+  // Re-opening an open room by link: no placeholder column, no lookup, just the spotlight.
+  const joins = data.joins.length, width = await ui.evaluate(`document.querySelector('${slot(456)}').getBoundingClientRect().width`)
+  await ui.evaluate(`(()=>{window.__placeholder=false;window.__placeholderObserver=new MutationObserver(()=>{if(document.querySelector('.room-placeholder'))window.__placeholder=true});
+    window.__placeholderObserver.observe(document.querySelector('.rooms'),{childList:true})})()`)
+  await ui.fill('.join-form input', 'https://live.bilibili.com/456'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
+  await ui.wait(`document.querySelector('${slot(456)}.is-spotlight')`); await ui.frames()
+  assert.equal(await ui.evaluate('window.__placeholderObserver.disconnect();window.__placeholder'), false, 'an open room asked for by link gets no placeholder column')
+  assert.equal(data.joins.length, joins); assert.equal(await ui.evaluate(`document.querySelector('${slot(456)}').getBoundingClientRect().width`), width)
+  await ui.settled()
+
+  // A column resized since the last reorder must not slide when a room is added.
+  await ui.evaluate(`document.querySelector('${slot(456)} .col-resizer').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));void 0`)
+  await ui.settled()
+  await ui.evaluate(`(()=>{window.__shift=0;const el=document.querySelector('${slot(457)}'),start=performance.now();
+    (function tick(){window.__shift=Math.max(window.__shift,Math.abs(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41));if(performance.now()-start<700)requestAnimationFrame(tick)})()})()`)
+  await join(458); await delay(450)
+  assert(await ui.evaluate('window.__shift') < 1, 'an unmoved column must not animate from a stale position')
+  await fill(458, 20, 'c'); await ui.settled()
+
+  // SC chips drain on the compositor, not through a per-frame style change of the button.
+  send('room:events', [{ roomId: 458, events: [{ roomId: 458, id: 'sc-drain', kind: 'superchat', ts: Date.now(), uid: 77, uname: '老板', text: '醒目留言', price: 30 }] }])
+  await ui.wait(`document.querySelector('${slot(458)} .sc-chip') && !document.querySelector('${slot(458)} .sc-chip').getAnimations().some(a=>a.playState==='running')`)
+  assert.deepEqual(await ui.evaluate(`(()=>{const chip=document.querySelector('${slot(458)} .sc-chip'),a=chip.getAnimations({subtree:true}).find(a=>a.animationName==='sc-drain');
+    return [a.effect.pseudoElement,a.effect.getKeyframes().map(k=>Object.keys(k).includes('transform')).every(Boolean)]})()`), ['::before', true])
+
+  // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.
+  await ui.click(`${slot(457)} .composer-toggle`); await ui.wait(`document.querySelector('${slot(457)} .composer.is-collapsed')`)
+  await ui.click(`${slot(456)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")')
+  // Hidden columns that kept receiving catch up in order and at the bottom when they come back.
+  for (let i = 0; i < 600; i += 100) send('room:events', [{ roomId: 458, events: Array.from({ length: 100 }, (_, k) => said(458, `late-${i + k}`, 30, `聚焦期间到达的第 ${i + k} 条`)) }])
+  await key('Digit3', { altKey: true })
+  await ui.wait(`document.querySelector('.room-slot.is-focused')?.dataset.roomId==='458' && document.activeElement===document.querySelector('${slot(458)} .danmaku-input textarea')`)
+  assert.equal(await ui.evaluate(`!!document.querySelector('${slot(457)} .composer.is-collapsed')`), true, 'a hidden room keeps its collapsed composer')
+  await ui.wait(`${rows(458)}===621`)
+  assert.deepEqual(await ui.evaluate(`(()=>{const list=document.querySelector('${slot(458)} .event-list'),ids=[...list.querySelectorAll(':scope > [data-event-id]')].map(el=>el.dataset.eventId);
+    return [ids.slice(0,20).every((id,i)=>id==='c-'+i),ids[20],ids.slice(21).every((id,i)=>id==='late-'+i),list.scrollHeight-list.scrollTop-list.clientHeight<2]})()`), [true, 'sc-drain', true, true])
+
+  // Escape in focus mode: the pop-up first, focus mode only after it. A modal dialog keeps Escape to itself.
+  await ui.click(`${slot(458)} .emoticon-toggle`); await ui.wait(`document.querySelector('${slot(458)} .emoticon-picker:not([hidden])')`)
+  await ui.evaluate(`document.querySelector('${slot(458)} .danmaku-input textarea').focus()`); await escape('document.activeElement')
+  await ui.wait(`document.querySelector('${slot(458)} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
+  assert.equal(await focusMode(), true, 'Escape closes the picker before it leaves focus mode')
+  assert.equal(await pickerOpen(), false)
+  await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+  await ui.wait('!document.querySelector(".settings-modal")')
+  assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+  await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
+
+  // A window nobody can see tells its columns once a second, and at once when it shows again.
+  const hidden = value => ui.evaluate(`(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>${value}});document.dispatchEvent(new Event('visibilitychange'))})()`)
+  const shownRows = await ui.evaluate(rows(457))
+  await hidden(true)
+  send('room:events', [{ roomId: 457, events: [said(457, 'hidden-1')] }]); await delay(250)
+  assert.equal(await ui.evaluate(rows(457)), shownRows, 'a hidden window does not render every batch')
+  await hidden(false); await ui.wait('document.querySelector("[data-event-id=hidden-1]")')
+  await ui.evaluate('delete document.hidden;void 0')
+
+  // The volume slider follows the hand; the level reported back by the player arrives later.
+  const commands = [], channels = ['player:attach', 'player:command']
+  const handle = (channel, fn) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, async (_event, ...args) => ({ ok: true, data: await fn(...args) })) }
+  try {
+    handle('player:attach', specs => specs.map(spec => ({ id: spec.id, state: { roomId: spec.roomId, surfaceId: spec.id, revision: Date.now(), variant: spec.variant, listening: true, requested: true, visible: true, effect: 'clear' } })))
+    handle('player:command', command => { commands.push(command) })
+    const report = volume => send('player:ui-changed', { roomId: 456, phase: 'playing', qualities: [], audioOnly: false, volume: { volume, muted: false }, latency: 'normal', starting: false, round: false })
+    await ui.click(`${slot(456)} .player-toggle`); await ui.wait(`document.querySelector('${slot(456)} .player-volume-trigger')`)
+    report(0.6); await ui.wait(`document.querySelector('${slot(456)} .player-volume-trigger').dataset.tipTitle?.includes('60%') || document.querySelector('${slot(456)} .player-volume-trigger').title.includes('60%')`)
+    await ui.evaluate(`document.querySelector('${slot(456)} .player-volume-trigger').click()`); await ui.wait('document.querySelector(".player-volume-panel:popover-open")')
+    const drag = value => ui.evaluate(`(()=>{const el=document.querySelector('.player-volume-panel:popover-open input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'${value}');el.dispatchEvent(new Event('input',{bubbles:true}));return el.value})()`)
+    assert.deepEqual([await drag(0.7), await drag(0.9)], ['0.7', '0.9'], 'the slider shows the chosen level without waiting for the report')
+    await require('../support/ui.cjs').until(() => commands.some(command => command.action === 'volume' && command.value === 0.9), 'volume command sent')
+    report(0.9); await ui.frames()
+    assert.equal(await ui.evaluate('document.querySelector(".player-volume-panel:popover-open input").value'), '0.9')
+    await ui.evaluate('document.querySelector(".player-volume-panel:popover-open").hidePopover()')
+  } finally {
+    // The fixture removes its own channels; `player:command` was added here.
+    ipcMain.removeHandler('player:command')
+    handle('player:attach', () => [])
+    void channels
+  }
+}

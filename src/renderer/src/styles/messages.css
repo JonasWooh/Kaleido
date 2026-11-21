@@ -47,6 +47,8 @@
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
 .message-actions button { display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
 .message-actions button:hover { color: var(--text); background: var(--surface-hover); }
+/* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
+.event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; pointer-events: none; }
 .copy-result { font-size: 11px; }
 .message-actions button.is-done { color: var(--ok); }
 /* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. */

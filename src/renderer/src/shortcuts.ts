@@ -5,7 +5,7 @@ import { focusRoomComposer } from './composerFocus'
 export const SHORTCUTS: [keys: string, action: string][] = [
   ['Ctrl+L', '定位到房间号输入框；聚焦模式下打开左侧直播导航'],
   ['Ctrl+Tab', '转到下一个直播间（Ctrl+Shift+Tab 转到上一个）；聚焦模式下切换聚焦的房间'],
-  ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框，收起时自动展开'],
+  ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框，收起时自动展开；聚焦模式下同时切换到那个房间'],
   ['↑ / ↓', '在弹幕输入框里调出刚发过的内容'],
   ['Ctrl+,', '打开设置'],
   ['Alt+R', '重新连接当前直播间'],
@@ -24,6 +24,8 @@ export function useShortcuts(actions: {
   toggleFocus: (roomId: number) => void
   cycleRoom: (step: 1 | -1) => void
   openSettings: () => void
+  /** Focuses the input of the room at `index` (expanding its composer); false when there is no such room. */
+  focusComposer: (index: number) => boolean
 }): void {
   const latest = useRef(actions)
   latest.current = actions
@@ -36,6 +38,9 @@ export function useShortcuts(actions: {
       if (document.querySelector('.tour')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them.
       if (event.key === 'Escape' && document.querySelector(':popover-open:not(.app-tooltip)')) return
+      // A modal dialog owns Escape too. Handling it here would close something behind the dialog (or leave focus
+      // mode) and, by preventing the default, keep the dialog itself open.
+      if (event.key === 'Escape' && document.querySelector('dialog:modal')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainCtrl && event.code === 'KeyL') {
@@ -61,8 +66,7 @@ export function useShortcuts(actions: {
       }
       const digit = plainAlt ? /^Digit([1-9])$/.exec(event.code) : null
       if (digit) {
-        const field = document.querySelectorAll<HTMLTextAreaElement>('.room-slot:not(.is-leaving) .danmaku-input textarea')[Number(digit[1]) - 1]
-        if (field) { event.preventDefault(); focusRoomComposer(field.closest('.room-slot'), true) }
+        if (latest.current.focusComposer(Number(digit[1]) - 1)) event.preventDefault()
         return
       }
       if (plainAlt && event.code === 'KeyF') {

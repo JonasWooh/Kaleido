@@ -5,6 +5,7 @@ import { isListedEvent, type RoomView } from './useRooms'
 import { displayFilter } from './displayPreferences'
 import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
+import { useStagedRows } from './useStagedRows'
 
 /** Pixels from the bottom within which the list keeps following new messages. */
 const STICK_THRESHOLD = 48
@@ -66,8 +67,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const anchor = useRef<Anchor>(undefined)
   const latestWindow = useMemo(() => liveWindow(events), [events])
   const displayed = reading?.events ?? latestWindow
-  const filter = useMemo(() => displayFilter(preferences), [preferences])
   const visibilityRules = useMemo(() => JSON.stringify([selfUid, preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)]), [selfUid, preferences])
+  // Keyed by the rules themselves: other preference changes must not re-filter (and so re-render) every row.
+  const filter = useMemo(() => displayFilter(preferences), [visibilityRules])
   const lastVisibilityRules = useRef(visibilityRules)
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
   const historicalCount = reading?.historicalCount ?? 0
@@ -77,6 +79,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     return { visibleHistory: displayed.slice(0, historicalCount).filter(allowed), visible: displayed.slice(historicalCount).filter(allowed) }
   }, [displayed, historicalCount, selfUid, filter])
   const received = room.received
+  // A column waking with a large backlog mounts its newest rows first and the rest over the following frames.
+  const shownVisible = useStagedRows(visible, received, stuck && !reading)
   const seenCount = useRef(received)
   const readingFrom = useRef(received)
   const stuckRef = useRef(true)
@@ -235,7 +239,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
         }, SMOOTH_FOLLOW_MS)
       }
     } else if (stuckRef.current && performance.now() >= smoothUntil.current) el.scrollTop = el.scrollHeight
-  }, [displayed, historicalCount, selfUid, stuck, preferences])
+  }, [displayed, shownVisible, historicalCount, selfUid, stuck, preferences])
 
   // Count messages that arrive while the user is reading history.
   useEffect(() => {
@@ -299,7 +303,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     }
   }, [])
 
-  return { listRef, visible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore,
+  return { listRef, visible: shownVisible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore,
     stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear: () => setClearAsked(false), jumpToLatest }
 }

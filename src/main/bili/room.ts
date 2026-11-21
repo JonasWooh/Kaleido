@@ -2,6 +2,7 @@ import type { LiveStatus, RoomInfo } from '@shared/types'
 import { biliData } from './http'
 import { parseSuperChat } from './parse'
 import { signWbi } from './wbi'
+import { parseRoomInput } from '../../shared/roomInput'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 
@@ -38,14 +39,8 @@ export function superChatCapability(data: Pick<InfoByRoom, 'super_chat_info' | '
   return 'unknown'
 }
 
-/** Accepts a bare room number or any live.bilibili.com room URL. */
-export function parseRoomInput(input: string): number {
-  const text = input.trim()
-  const match = /live\.bilibili\.com\/(?:h5\/|blanc\/)?(\d+)/.exec(text) ?? /^(\d+)$/.exec(text)
-  const id = match ? Number(match[1]) : Number.NaN
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请输入有效的直播间号或直播间链接')
-  return id
-}
+// The renderer recognises an already open room with the same rule, before asking for it again.
+export { parseRoomInput }
 
 export async function resolveRoom(input: string): Promise<RoomInfo> {
   const id = parseRoomInput(input)

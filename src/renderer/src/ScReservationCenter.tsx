@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useScReservations } from './scReservations'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast, type ToastTone } from './toasts'
+import { useDismissable } from './dismissStack'
+import { POPOVER_EXIT_MS, usePresence } from './usePresence'
 
 const PHASE_LABEL: Record<ScReservationPhase, string> = {
   waiting: '等待中', checking: '核对中', countdown: '即将发送', sending: '提交中', sent: '已发送', pending: '待派发',
@@ -85,6 +87,8 @@ export function ScReservationCenter() {
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   useEffect(() => { if (!list.length) setOpen(false) }, [list.length])
+  useDismissable(open, () => setOpen(false))
+  const presence = usePresence(open, POPOVER_EXIT_MS)
 
   const cancel = (id: string): void => {
     window.api.scReservations.cancel(id).catch((err) => toast(`取消预约失败：${errorMessage(err)}`))
@@ -98,7 +102,7 @@ export function ScReservationCenter() {
         aria-expanded={open} aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
         <AlarmClock size={13} aria-hidden/><span>预约 {active.length}</span>
       </button>
-      {open && <div className="reserve-popover" role="dialog" aria-label="预约列表">
+      {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="预约列表" data-closing={presence.closing || undefined} inert={presence.closing}>
         <div className="reserve-popover-head"><strong>预约</strong><span>弹幕和 SC · 保持应用运行时有效</span></div>
         <ul className="reserve-list">
           {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase} action-${item.action}`}

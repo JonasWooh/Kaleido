@@ -1,6 +1,7 @@
 import { DEFAULT_DISPLAY, displayFilter, normalizeDisplay } from '../shared/display'
 import type { DisplayPreferences } from '../shared/community'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Rectangle, WebContentsView } from 'electron'
 import type { UiWindow } from './layered-window'
@@ -12,6 +13,7 @@ import type { ChatEvent, LiveStatus, RoomEventBatch } from '../shared/types'
 
 /** How much of a saved window must still be on some display, otherwise it is placed again. */
 const MIN_VISIBLE = 80
+const SAVE_DELAY_MS = 500
 
 /**
  * Keeps the saved position when it is still on a display (monitors change); otherwise bottom-right of the primary one.
@@ -88,8 +90,7 @@ export class OverlayService {
       const remember = (): void => {
         if (win.isDestroyed()) return
         this.bounds = win.getBounds()
-        clearTimeout(this.saveTimer)
-        this.saveTimer = setTimeout(() => void this.save(), 500)
+        this.scheduleSave()
       }
       win.on('moved', remember)
       win.on('resized', remember)
@@ -134,7 +135,8 @@ export class OverlayService {
     if (!validOverlayPatch(patch)) throw new Error('无效的置顶弹幕窗设置')
     this.prefs = normalizeOverlayPreferences({ ...this.prefs, ...patch })
     if ('videoPosition' in patch || !this.prefs.showVideo) this.videoPositionPreview = undefined
-    void this.save()
+    // Dragging the background slider sends a patch per step; they share one write.
+    this.scheduleSave()
     this.publish()
     return this.state()
   }
@@ -173,8 +175,7 @@ export class OverlayService {
   }
 
   dispose(): void {
-    clearTimeout(this.saveTimer)
-    void this.save()
+    this.save()
     this.unregister()
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = undefined
@@ -197,10 +198,31 @@ export class OverlayService {
     }
   }
 
-  private async save(): Promise<void> {
+  private scheduleSave(): void {
+    clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS)
+    // `dispose` writes whatever is pending, so this timer alone never needs to keep the process alive.
+    this.saveTimer.unref?.()
+  }
+
+  /**
+   * Synchronous on purpose: the file is a few hundred bytes, writes can then never overlap or finish out of order, and
+   * the last change is on disk before the app exits. Written beside the file and renamed over it, so a failed write
+   * leaves the previous settings readable.
+   */
+  private save(): void {
+    clearTimeout(this.saveTimer)
+    this.saveTimer = undefined
+    const text = JSON.stringify({ preferences: this.prefs, bounds: this.bounds }, null, 2)
+    const temporary = `${this.deps.file}.tmp`
     try {
-      await mkdir(dirname(this.deps.file), { recursive: true })
-      await writeFile(this.deps.file, JSON.stringify({ preferences: this.prefs, bounds: this.bounds }, null, 2), 'utf8')
-    } catch (error) { console.warn('[overlay] settings not saved', error) }
+      mkdirSync(dirname(this.deps.file), { recursive: true })
+      writeFileSync(temporary, text, 'utf8')
+      renameSync(temporary, this.deps.file)
+    } catch (error) {
+      // Another program may briefly hold the file open on Windows, which fails the rename.
+      try { writeFileSync(this.deps.file, text, 'utf8') } catch { console.warn('[overlay] settings not saved', error) }
+      try { rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
+    }
   }
 }

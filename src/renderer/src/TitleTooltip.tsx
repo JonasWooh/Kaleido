@@ -80,7 +80,11 @@ export function TitleTooltip() {
       keyboard = true
       if (event.key === 'Escape') hide()
     }
-    const scrolled = (): void => { if (!fromFocus) hide() }
+    // A followed chat scrolls with every batch. Only a scroll that moves the described element ends its tooltip.
+    const scrolled = (event: Event): void => {
+      if (fromFocus || !current) return
+      if (event.target instanceof Node && event.target.contains(current)) hide()
+    }
     document.addEventListener('pointerover', over, { passive: true })
     document.addEventListener('pointerout', leave, { passive: true })
     document.addEventListener('pointermove', move, { passive: true })

@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'chat', 'history', 'rooms', 'payment', 'preferences', 'player', 'round']
+exports.background = ['storage', 'startup', 'shell', 'chat', 'history', 'rooms', 'interaction', 'payment', 'preferences', 'player', 'round']
 exports.options = (args, mode) => {
   let repeat = 1, suites = mode === 'desktop' ? ['desktop'] : [...exports.background]
   for (const arg of args.filter(arg => arg !== '--')) {

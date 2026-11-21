@@ -50,11 +50,15 @@ export function MessageMenu({ state, selfUid, preferences, onClose, onRepeat, on
     box.current!.showPopover()
     box.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [state])
+  // The menu holds the message itself, so a followed chat scrolling under it changes nothing. Only the user's own
+  // scrolling closes it; pressing elsewhere and Escape are the popover's light dismiss.
   useEffect(() => {
-    const scrolled = (): void => onClose()
-    window.addEventListener('scroll', scrolled, { capture: true, passive: true })
-    window.addEventListener('blur', scrolled)
-    return () => { window.removeEventListener('scroll', scrolled, { capture: true }); window.removeEventListener('blur', scrolled) }
+    const close = (): void => onClose()
+    // In a very short window the menu itself scrolls; that wheel belongs to it.
+    const wheel = (event: WheelEvent): void => { if (!(event.target instanceof Node && box.current?.contains(event.target))) onClose() }
+    window.addEventListener('wheel', wheel, { capture: true, passive: true })
+    window.addEventListener('blur', close)
+    return () => { window.removeEventListener('wheel', wheel, { capture: true }); window.removeEventListener('blur', close) }
   }, [onClose])
   const move = (keyboard: KeyboardEvent<HTMLDivElement>): void => {
     if (keyboard.key !== 'ArrowDown' && keyboard.key !== 'ArrowUp') return

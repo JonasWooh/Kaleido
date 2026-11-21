@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Volume2, VolumeX } from '@icons'
 import { errorMessage, toast } from './toasts'
+import { useDraftValue } from './useDraftValue'
 
 export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { volume: number; muted: boolean } }) {
   const id = useId(), button = useRef<HTMLButtonElement>(null)
@@ -8,6 +9,23 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
   const change = (action: 'volume' | 'mute', value = 0) => {
     const command = action === 'volume' ? { roomId, action, value } as const : { roomId, action } as const
     void window.api.player.command(command).catch(err => toast(errorMessage(err)))
+  }
+  // The level is applied in the player's own page and reported back; the slider must not wait for that round trip.
+  const [level, editLevel] = useDraftValue(volume.volume)
+  const queued = useRef<number | undefined>(undefined), frame = useRef(0)
+  const flush = (): void => {
+    frame.current = 0
+    const next = queued.current
+    queued.current = undefined
+    if (next !== undefined) change('volume', next)
+  }
+  const flushRef = useRef(flush); flushRef.current = flush
+  useEffect(() => () => { cancelAnimationFrame(frame.current); flushRef.current() }, [])
+  const setLevel = (next: number): void => {
+    editLevel(next)
+    // One command per frame is as fast as the sound can follow a drag.
+    queued.current = next
+    if (!frame.current) frame.current = requestAnimationFrame(() => flushRef.current())
   }
   useEffect(() => {
     const player = button.current?.closest('.live-player')
@@ -29,8 +47,8 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
   return <div className="player-volume-control">
     <button type="button" ref={button} className="icon-btn player-volume-trigger" popoverTarget={id} aria-label="调节音量" aria-expanded={open} title={`音量 ${Math.round(volume.volume * 100)}%${volume.muted ? ' · 静音' : ''}`}><Icon size={15}/></button>
     <div id={id} popover="auto" className={`player-volume-panel${narrow ? ' is-vertical' : ''}`} style={position} aria-label="音量调节" role="group" onBeforeToggle={e => setOpen(e.newState === 'open')}>
-      <output>{Math.round(volume.volume * 100)}<small>%</small></output>
-      <input type="range" className="live-player-volume" min={0} max={1} step={0.01} value={volume.volume} aria-label="音量" aria-orientation={narrow ? 'vertical' : 'horizontal'} onChange={e => change('volume', Number(e.target.value))}/>
+      <output>{Math.round(level * 100)}<small>%</small></output>
+      <input type="range" className="live-player-volume" min={0} max={1} step={0.01} value={level} aria-label="音量" aria-orientation={narrow ? 'vertical' : 'horizontal'} onChange={e => setLevel(Number(e.target.value))}/>
       <button type="button" className="icon-btn player-volume-mute" aria-label={volume.muted ? '收听直播间' : '静音直播间'} aria-pressed={!volume.muted} title={volume.muted ? '收听' : '静音'} onClick={() => change('mute')}><Icon size={16}/></button>
     </div>
   </div>

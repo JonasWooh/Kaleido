@@ -3,7 +3,7 @@ import { LoaderCircle } from '@icons'
 /** Occupies a column's slot while its room is being opened, so the row does not jump when it arrives. */
 export function RoomPlaceholder({ label, width, error, onRetry, onDismiss }: { label: string; width?: number; error?: string; onRetry?: () => void; onDismiss?: () => void }) {
   return (
-    <div className="room-placeholder" role="status" aria-label={`${error ? '打开失败：' : '正在打开'}${label}`}
+    <div className={`room-placeholder${error ? ' is-error' : ''}`} role="status" aria-label={`${error ? '打开失败：' : '正在打开'}${label}`}
       style={width ? { flex: `0 0 ${width}px`, width } : undefined}>
       <div className="room-placeholder-card">
         <div className="placeholder-head">

@@ -85,6 +85,8 @@
   background: var(--surface-1);
   box-shadow: var(--shadow-md);
 }
+/* A failed placeholder stays until it is retried or removed; nothing is loading, so its shimmer rests. */
+.room-placeholder.is-error .skeleton { animation: none; }
 .placeholder-head { display: flex; align-items: center; gap: 12px; }
 .skeleton-avatar { flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
 .placeholder-lines { display: flex; flex: 1; flex-direction: column; gap: 8px; }

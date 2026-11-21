@@ -4,7 +4,7 @@ import { ClipboardPaste, Database, Heart, History, LogOut, Medal, Monitor, Moon,
 import { type FormEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
-import { normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
+import { keepUnchangedLists, normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
 import { configureSentHistory } from './sentHistory'
 import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
@@ -22,6 +22,8 @@ import { useLiveMonitor } from './useLiveMonitor'
 import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
+import { dismissTop } from './dismissStack'
+import { focusRoomComposer } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { PopMenu } from './PopMenu'
 import { RoomStrip } from './RoomStrip'
@@ -77,10 +79,10 @@ export default function App() {
   const closeCard = useCallback(() => setCardOpen(false), [])
   const showCard = useCallback((roomId: number, uid: number) => { setCard({roomId,uid});setCardOpen(true) }, [])
   const openFilters = useCallback(() => openSettings('filters'), [openSettings])
-  const updateDisplay = useCallback((next: SetStateAction<DisplayPreferences>) => setPreferences(current => normalizeDisplay(typeof next === 'function' ? next(current) : next)), [])
-  const toggleBlock = useCallback((uid: number, name: string) => setPreferences(current => normalizeDisplay({ ...current,
+  const updateDisplay = useCallback((next: SetStateAction<DisplayPreferences>) => setPreferences(current => keepUnchangedLists(current, normalizeDisplay(typeof next === 'function' ? next(current) : next))), [])
+  const toggleBlock = useCallback((uid: number, name: string) => updateDisplay(current => ({ ...current,
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
-  })), [])
+  })), [updateDisplay])
   const [ledgerId, setLedgerId] = useState<number>()
   const [historyToolsId, setHistoryToolsId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
@@ -167,6 +169,13 @@ export default function App() {
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
+  /** Room whose input Alt+digit asked for while another room was focused. */
+  const composerAfterFocus = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    const roomId = composerAfterFocus.current
+    composerAfterFocus.current = undefined
+    if (roomId !== undefined && roomId === focused) focusRoomComposer(document.querySelector(`.room-slot[data-room-id="${roomId}"]`), true)
+  }, [focused])
 
   const joinInput = useRef<HTMLInputElement>(null)
   useShortcuts({
@@ -188,10 +197,20 @@ export default function App() {
       else spotlightRoom(next, { focusInput: true })
     },
     openSettings: () => { if (settings) openSettings() },
+    focusComposer: (index) => {
+      const roomId = rooms.filter(room => !leaving.has(room.info.roomId))[index]?.info.roomId
+      if (roomId === undefined) return false
+      // In focus mode the other columns are hidden: bring the room forward first, then focus its input once it shows.
+      if (focused !== undefined && focused !== roomId) { composerAfterFocus.current = roomId; setFocusRoom(roomId) }
+      else focusRoomComposer(document.querySelector(`.room-slot[data-room-id="${roomId}"]`), true)
+      return true
+    },
     // Topmost first: whatever Esc closes should be what is on top, wherever keyboard focus happens to be.
     closeTop: () => {
       if (cardOpen) { setCardOpen(false); return true }
       if (communityTab) { setCommunityTab(undefined); return true }
+      // Small pop-ups (emoticons, layouts, reservations, 独轮车) go before the panels they were opened over.
+      if (dismissTop()) return true
       if (closeTopPanel()) return true
       if (navigationOpen) { closeNavigation(); return true }
       if (focused !== undefined) { setFocusRoom(undefined); return true }

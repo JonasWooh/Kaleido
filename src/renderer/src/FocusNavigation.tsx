@@ -37,7 +37,7 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
       const user = (e.target as HTMLElement).closest<HTMLElement>('[data-user-uid]')
       if (user) onUserCard(snapshot.info.roomId, Number(user.dataset.userUid))
     }}>
-      <MessageRows older={EMPTY} live={events} fresh={FRESH} selfUid={selfUid} repeating={false} preferences={preferences}/>
+      <MessageRows older={EMPTY} live={events} fresh={FRESH} selfUid={selfUid} preferences={preferences}/>
     </ul>
     {reading && <button type="button" className="focus-preview-latest" onClick={() => {
       follow.current = true; setReading(false)

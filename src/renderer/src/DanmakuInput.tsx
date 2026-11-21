@@ -7,6 +7,7 @@ import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendE
 import { useTransient } from './useTransient'
 import type { ComposerInputState } from './RoomComposer'
 import { errorMessage } from './errorText'
+import { useDismissable } from './dismissStack'
 
 interface Props {
   roomId: number
@@ -15,12 +16,15 @@ interface Props {
   historyLimit: number
   collapsed?: boolean
   onStateChange?: (state: ComposerInputState) => void
+  /** The result of a +1 sent from the message list; shown in the same places as this input's own results. */
+  notice?: Feedback
 }
 
-type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
+export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
 const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
+const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [configError, setConfigError] = useState<string>()
@@ -128,6 +132,12 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     return () => document.removeEventListener('pointerdown', outside)
   }, [pickerOpen, historyOpen])
   const closePicker = () => { setPickerOpen(false); pickerButton.current?.focus() }
+  // Escape pressed with focus elsewhere (for example back in the text field) still closes the picker first.
+  useDismissable(pickerOpen, () => setPickerOpen(false))
+  // Waiting for the echo and its arrival happen on every send. They ride on the input's edge and take no layout space,
+  // so the chat above does not move; warnings and errors are rare and keep the full-width bar.
+  const problem = [feedback, notice].find(isProblem)
+  const routine = problem ? undefined : feedback ?? notice
 
   useEffect(() => {
     let cancelled = false
@@ -268,8 +278,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         <span role="alert">读取发送配置失败：{configError}</span>{' '}
         <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
       </div>}
-      {feedback && <div className={`send-feedback ${feedback.tone}`} role="status">{feedback.text}</div>}
+      {problem && <div className={`send-feedback ${problem.tone}`} role="status">{problem.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
+        {routine && <span className={`send-feedback send-status ${routine.tone}`} role="status">{routine.text}</span>}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}

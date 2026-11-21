@@ -7,6 +7,9 @@
 @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes slide-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes pop-out { to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+/* Top bar pop-ups stay mounted for this exit (POPOVER_EXIT_MS in usePresence.ts). */
+.layout-popover[data-closing], .reserve-popover[data-closing] { pointer-events: none; animation: pop-out 140ms var(--ease-out) forwards; }
 @keyframes pop { from { transform: scale(0.6); } to { transform: scale(1); } }
 @keyframes column-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes jump-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }

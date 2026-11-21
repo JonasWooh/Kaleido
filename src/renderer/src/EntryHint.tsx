@@ -25,6 +25,8 @@ function onInteractions(roomId: number, listener: InteractionListener): () => vo
 export const EntryHint = memo(function EntryHint({ roomId, preferences, inactive }: { roomId: number; preferences: DisplayPreferences; inactive?: boolean }) {
   const [item, setItem] = useState<{ notice: InteractionNotice; count: number }>()
   const [visible, setVisible] = useState(false)
+  // Only its own switch and the block rules restart the hint; other preference changes leave the shown one alone.
+  const rules = JSON.stringify([preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)])
   useEffect(() => {
     setItem(undefined)
     setVisible(false)
@@ -48,7 +50,7 @@ export const EntryHint = memo(function EntryHint({ roomId, preferences, inactive
       else show(value)
     })
     return ()=>{off();clearTimeout(timer)}
-  },[roomId,preferences,inactive])
+  },[roomId,preferences.entryHints,rules,inactive])
   const Icon=item?.notice.action==='follow'?Heart:Sparkles
   return <div className="entry-hint" hidden={!visible} aria-live="polite" role="status">
     {item && <><span className={`entry-hint-icon ${item.notice.action}`}><Icon size={16}/></span><span className="entry-hint-copy" key={item.notice.id}><strong>{item.notice.name}</strong><span>{item.notice.action==='follow'?'关注了直播间':'进入了直播间'}{item.count>1?` · 共 ${item.count} 条`:''}</span></span><i className="entry-hint-dot"/></>}
