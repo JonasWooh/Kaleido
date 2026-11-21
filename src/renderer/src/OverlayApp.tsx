@@ -6,6 +6,7 @@ import { type CSSProperties, type PointerEvent as ReactPointerEvent, memo, useEf
 import { PlayerSurface } from './PlayerSurface'
 import { superChatTierStyle } from './superChats'
 import { OverlayVideoEditor } from './OverlayVideoEditor'
+import { TitleTooltip } from './TitleTooltip'
 import { useDraftValue } from './useDraftValue'
 
 interface Line {
@@ -237,6 +238,7 @@ export function OverlayApp() {
     </div>
     {hint && <div className="overlay-hint" role="status">{hint}</div>}
     {!state.locked && <ResizeGrip/>}
+    <TitleTooltip/>
   </div>
 }
 

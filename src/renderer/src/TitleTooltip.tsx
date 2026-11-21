@@ -2,88 +2,140 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 const SHOW_DELAY_MS = 320
 const FOLLOW_DELAY_MS = 40
+/** A pointerover this soon after a scroll is the page moving under a resting pointer, not the hand moving. */
+const SCROLL_SETTLE_MS = 150
 const TITLE_SELECTOR = '[title], [data-tip-title]'
 
-/** One styled tooltip for native title attributes, available from both pointer and keyboard. */
+/**
+ * One styled tooltip for native title attributes, available from both pointer and keyboard.
+ *
+ * The browser draws its own bubble for any `title` under the pointer, so the described element's `title` is held in
+ * `data-tip-title` for as long as the pointer or focus stays on it, whether or not our bubble is showing. Giving it
+ * back any earlier (on a click, a scroll, Escape) lets the browser's bubble take over from ours.
+ */
 export function TitleTooltip() {
   const id = useId()
-  const [tip, setTip] = useState<{ text: string; left: number; top: number; below: boolean }>()
+  const [tip, setTip] = useState<{ text: string; left: number; top: number; below: boolean; open: boolean }>()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let current: HTMLElement | undefined
     let keyboard = true, fromFocus = false, shown = false
-    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, recentlyShown = -Infinity
-    const targetOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
-    const release = (): void => {
+    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, settle = 0, recentlyShown = -Infinity, scrolledAt = -Infinity
+    // Where the pointer last was, to find what a scroll brought under it.
+    let hovered: Element | undefined, point: { x: number; y: number } | undefined
+    const targetOf = (target: EventTarget | null | undefined) => target instanceof Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
+    const place = (target: HTMLElement, text: string): boolean => {
+      const r = target.getBoundingClientRect()
+      if (!r.width) return false
+      const below = r.top < 56, left = r.left + r.width / 2, top = below ? r.bottom + 7 : r.top - 7
+      shown = true
+      setTip(last => last?.open && last.text === text && last.left === left && last.top === top ? last : { text, left, top, below, open: true })
+      return true
+    }
+    /** Ends the bubble and any pending one. The element keeps its title held. */
+    const conceal = (): void => {
       clearTimeout(timer)
       cancelAnimationFrame(frame)
-      if (!current) return
-      if (!current.hasAttribute('title') && current.dataset.tipTitle !== undefined) current.setAttribute('title', current.dataset.tipTitle)
-      delete current.dataset.tipTitle
+      if (!current || !shown) return
       const descriptions = (current.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(token => token && token !== id)
       if (descriptions.length) current.setAttribute('aria-describedby', descriptions.join(' '))
       else current.removeAttribute('aria-describedby')
-      current = undefined
+      recentlyShown = performance.now()
+      shown = false
+      // The text and position stay for the exit transition.
+      setTip(last => last && { ...last, open: false })
     }
-    const hide = (): void => {
-      release()
+    // A title whose text changes is written back by React while we hold it. Take it again and show the new text.
+    const rewritten = new MutationObserver(() => {
+      const text = current?.getAttribute('title')
+      if (!current || text === null || text === undefined) return
+      current.dataset.tipTitle = text
+      current.removeAttribute('title')
+      rewritten.takeRecords()
+      if (!shown) return
+      if (!text.trim() || !place(current, text)) conceal()
+    })
+    /** The pointer or focus has left: the element gets its title back. */
+    const release = (): void => {
+      conceal()
+      rewritten.disconnect()
       fromFocus = false
-      if (shown) {
-        recentlyShown = performance.now()
-        shown = false
-        setTip(undefined)
-      }
+      if (!current) return
+      if (!current.hasAttribute('title') && current.dataset.tipTitle !== undefined) current.setAttribute('title', current.dataset.tipTitle)
+      delete current.dataset.tipTitle
+      current = undefined
     }
     const show = (target: HTMLElement | undefined, focus = false): void => {
       if (target === current) {
         fromFocus = Boolean(target && focus)
         return
       }
-      hide()
-      const text = target?.getAttribute('title')
-      if (!target || !text?.trim()) return
+      release()
+      const title = target?.getAttribute('title')
+      if (!target || !title?.trim()) return
       current = target
       fromFocus = focus
-      target.dataset.tipTitle = text
+      target.dataset.tipTitle = title
       target.removeAttribute('title')
+      rewritten.observe(target, { attributes: true, attributeFilter: ['title'] })
       const draw = (): void => {
-        if (target !== current || !target.isConnected) return
-        const r = target.getBoundingClientRect()
-        if (!r.width) return
-        const below = r.top < 56
+        const text = target.dataset.tipTitle
+        if (target !== current || !target.isConnected || !text?.trim() || !place(target, text)) return
         const descriptions = target.getAttribute('aria-describedby')
         target.setAttribute('aria-describedby', descriptions ? `${descriptions} ${id}` : id)
-        shown = true
-        setTip({ text, left: r.left + r.width / 2, top: below ? r.bottom + 7 : r.top - 7, below })
       }
+      const now = performance.now()
       if (focus) frame = requestAnimationFrame(draw)
-      else timer = setTimeout(draw, performance.now() - recentlyShown < 300 ? FOLLOW_DELAY_MS : SHOW_DELAY_MS)
+      // Rows passing under a resting pointer each wait the full delay, so a busy chat does not flash a bubble per batch.
+      else timer = setTimeout(draw, now - recentlyShown < 300 && now - scrolledAt > SCROLL_SETTLE_MS ? FOLLOW_DELAY_MS : SHOW_DELAY_MS)
+    }
+    const track = (event: PointerEvent, over: EventTarget | null): void => {
+      point = { x: event.clientX, y: event.clientY }
+      hovered = over instanceof Element ? over : undefined
     }
     const over = (event: PointerEvent): void => {
       if (event.pointerType === 'touch') return
       keyboard = false
+      track(event, event.target)
       show(targetOf(event.target))
     }
     const leave = (event: PointerEvent): void => {
       if (event.pointerType === 'touch') return
+      track(event, event.relatedTarget)
+      if (!event.relatedTarget) point = undefined
       const next = targetOf(event.relatedTarget)
       if (next === targetOf(event.target)) return
       keyboard = false
       show(next)
     }
     // The pointer can start moving within the same element after keyboard navigation.
-    const move = (event: PointerEvent): void => { if (keyboard) over(event) }
-    const press = (): void => { keyboard = false; hide() }
+    const move = (event: PointerEvent): void => {
+      if (event.pointerType === 'touch') return
+      if (keyboard) over(event)
+      else track(event, event.target)
+    }
+    const press = (): void => { keyboard = false; conceal() }
     const focusIn = (event: FocusEvent): void => { if (keyboard) show(targetOf(event.target), true) }
-    const focusOut = (): void => { if (fromFocus) hide() }
+    const focusOut = (): void => { if (fromFocus) release() }
     const keyDown = (event: KeyboardEvent): void => {
       keyboard = true
-      if (event.key === 'Escape') hide()
+      if (event.key === 'Escape') conceal()
     }
-    // A followed chat scrolls with every batch. Only a scroll that moves the described element ends its tooltip.
+    // A followed chat scrolls with every batch. Only a scroll that moves what is under the pointer matters, and the
+    // pointer does not have to move for another row's title to arrive under it.
     const scrolled = (event: Event): void => {
-      if (fromFocus || !current) return
-      if (event.target instanceof Node && event.target.contains(current)) hide()
+      if (fromFocus || !point) return
+      if (hovered?.isConnected && !(event.target instanceof Node && event.target.contains(hovered))) return
+      scrolledAt = performance.now()
+      if (settle) return
+      settle = requestAnimationFrame(() => {
+        settle = 0
+        if (fromFocus || !point) return
+        hovered = document.elementFromPoint(point.x, point.y) ?? undefined
+        const target = targetOf(hovered)
+        if (target !== current) show(target)
+        else if (target && shown && !place(target, target.dataset.tipTitle ?? '')) conceal()
+      })
     }
     document.addEventListener('pointerover', over, { passive: true })
     document.addEventListener('pointerout', leave, { passive: true })
@@ -92,7 +144,7 @@ export function TitleTooltip() {
     document.addEventListener('focusin', focusIn)
     document.addEventListener('focusout', focusOut)
     window.addEventListener('keydown', keyDown, true)
-    window.addEventListener('blur', hide)
+    window.addEventListener('blur', conceal)
     window.addEventListener('scroll', scrolled, { capture: true, passive: true })
     return () => {
       document.removeEventListener('pointerover', over)
@@ -102,17 +154,19 @@ export function TitleTooltip() {
       document.removeEventListener('focusin', focusIn)
       document.removeEventListener('focusout', focusOut)
       window.removeEventListener('keydown', keyDown, true)
-      window.removeEventListener('blur', hide)
+      window.removeEventListener('blur', conceal)
       window.removeEventListener('scroll', scrolled, true)
+      cancelAnimationFrame(settle)
       release()
     }
   }, [id])
   useLayoutEffect(() => {
     const element = box.current
     if (!element) return
-    if (tip && !element.matches(':popover-open')) element.showPopover()
-    if (!tip && element.matches(':popover-open')) element.hidePopover()
-    if (!tip) return
+    const open = Boolean(tip?.open)
+    if (open && !element.matches(':popover-open')) element.showPopover()
+    if (!open && element.matches(':popover-open')) element.hidePopover()
+    if (!open) return
     element.style.marginLeft = ''
     const rect = element.getBoundingClientRect()
     const overflow = Math.max(0, rect.right - innerWidth + 8) - Math.max(0, 8 - rect.left)

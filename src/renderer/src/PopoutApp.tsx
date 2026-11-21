@@ -4,6 +4,7 @@ import { usePlayerTransfer } from './usePlayerTransfer'
 import { usePopoutState } from './usePopoutState'
 import { PlaybackMenu } from './PlaybackMenu'
 import { ListenButton } from './ListenButton'
+import { TitleTooltip } from './TitleTooltip'
 
 /** The always-on-top picture window (`#popout`): the player filling the window, with a title bar shown on hover. */
 export function PopoutApp() {
@@ -19,5 +20,6 @@ export function PopoutApp() {
     </header>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <PlayerSurface key={state.roomId} variant="popout" roomId={state.roomId} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle}/>
+    <TitleTooltip/>
   </div>
 }

@@ -33,6 +33,48 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await one(457, 'tip-4')
   await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
 
+  // The browser draws its own bubble for any `title` under the pointer. Ours keeps the title held until the pointer
+  // leaves: through a press, while the text changes, and when a scroll brings another row under a resting pointer.
+  const at = selector => ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+  const move = point => win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+  const nativeTitle = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest('[title]')?.getAttribute('title') ?? null`)
+  const rest = { x: 4, y: 300 }, shownText = `document.querySelector('.app-tooltip:popover-open')?.textContent`
+  // The short hint closest to the window's right edge stays on one line and is shifted inside the window.
+  await ui.evaluate(`(()=>{const edge=[...document.querySelectorAll('[title]')].filter(el=>el.title.length<=12&&!el.title.includes('\\n')&&el.getBoundingClientRect().width)
+    .sort((a,b)=>b.getBoundingClientRect().right-a.getBoundingClientRect().right)[0];edge.id='edge-hint';window.edgeHint=edge.title})()`)
+  move(rest); await ui.frames(); move(await at('#edge-hint')); await ui.wait(`${shownText}===window.edgeHint`)
+  const bubble = await ui.evaluate(`(()=>{const r=document.querySelector('.app-tooltip').getBoundingClientRect();return {height:r.height,right:r.right,width:innerWidth}})()`)
+  assert(bubble.height < 34 && bubble.right <= bubble.width - 7, `a bubble by the right edge keeps its width: ${JSON.stringify(bubble)}`)
+
+  const toggle = `${slot(456)} .player-toggle`, togglePoint = await at(toggle), toggleTitle = await ui.evaluate(`document.querySelector('${toggle}').title`)
+  move(togglePoint); await ui.wait(`${shownText}===${JSON.stringify(toggleTitle)}`)
+  await ui.evaluate(`document.querySelector('${toggle}').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));void 0`)
+  await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+  assert.equal(await ui.evaluate('document.querySelector(".app-tooltip").textContent'), toggleTitle, 'the bubble keeps its text while it fades out')
+  move({ x: togglePoint.x + 1, y: togglePoint.y }); await delay(450)
+  assert.equal(await nativeTitle(togglePoint), null, 'a pressed control must not hand its title back to the browser')
+  assert.equal(await ui.evaluate('!!document.querySelector(".app-tooltip:popover-open")'), false, 'a dismissed bubble stays away until the pointer leaves')
+  move(rest); await ui.wait(`document.querySelector('${toggle}').title===${JSON.stringify(toggleTitle)}`)
+
+  send('room:status', { roomId: 456, state: 'connected', watched: 5000 })
+  await ui.wait(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='5,000 人看过')`)
+  await ui.evaluate(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].find(chip=>chip.title==='5,000 人看过').id='watched-chip';void 0`)
+  const chipPoint = await at('#watched-chip')
+  move(chipPoint); await ui.wait(`${shownText}==='5,000 人看过'`)
+  send('room:status', { roomId: 456, state: 'connected', watched: 5001 })
+  await ui.wait(`${shownText}==='5,001 人看过'`)
+  assert.equal(await nativeTitle(chipPoint), null, 'a title that changes while hovered stays with the styled bubble')
+  move(rest); await ui.wait(`document.querySelector('#watched-chip').title==='5,001 人看过'`)
+
+  const namePoint = await at(`${slot(456)} .event-list > li:last-child .user-link`)
+  move(namePoint); await ui.wait(`${shownText}?.startsWith('查看')`)
+  for (const id of ['tip-5', 'tip-6']) {
+    await one(456, id); await ui.frames()
+    assert.equal(await nativeTitle(namePoint), null, 'a row scrolled under a resting pointer must not show the browser bubble')
+  }
+  await ui.wait(`${shownText}?.startsWith('查看')`, 'the row that came to rest under the pointer gets the styled bubble')
+  move(rest); await ui.wait('!document.querySelector(".app-tooltip:popover-open") && !document.querySelector("[data-tip-title]")')
+
   // Context menu: survives new messages in its own and other rooms; the user's wheel closes it.
   const menu = () => ui.evaluate('!!document.querySelector(".message-menu:popover-open")')
   await ui.evaluate(`(()=>{const row=document.querySelector('[data-event-id="a-59"]'),r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+8}))})()`)

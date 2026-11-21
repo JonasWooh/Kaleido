@@ -1,8 +1,12 @@
 /* Styled tooltips replacing the browser's own title bubbles. */
-.app-tooltip { position: fixed; inset: auto; display: none; max-width: min(300px, calc(100vw - 16px)); margin: 0; padding: 5px 9px; border: 0; border-radius: 8px; background: rgb(24 28 22 / 94%); color: #f4f7f0; font-size: 12px; line-height: 1.5; white-space: pre-line; text-align: center; pointer-events: none; opacity: 0; translate: -50% -100%; transform: translateY(4px) scale(0.97); transition: opacity 110ms var(--ease-out), transform 140ms var(--ease-out), display 110ms allow-discrete, overlay 110ms allow-discrete; }
+/* `left` is the control's centre, so without an explicit width the bubble would shrink to fit what is left of the window to its right. */
+.app-tooltip { position: fixed; inset: auto; display: none; width: max-content; max-width: min(300px, calc(100vw - 16px)); margin: 0; padding: 5px 9px; border: 0; border-radius: 8px; background: rgb(24 28 22 / 94%); color: #f4f7f0; font-size: 12px; line-height: 1.5; white-space: pre-line; text-align: center; pointer-events: none; opacity: 0; translate: -50% -100%; transform: translateY(4px) scale(0.97); transition: opacity 110ms var(--ease-out), transform 140ms var(--ease-out), display 110ms allow-discrete, overlay 110ms allow-discrete; }
 .app-tooltip.is-below { translate: -50% 0; transform: translateY(-4px) scale(0.97); }
 .app-tooltip:popover-open { display: block; opacity: 1; transform: none; }
-@starting-style { .app-tooltip:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); } }
+@starting-style {
+  .app-tooltip:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); }
+  .app-tooltip.is-below:popover-open { transform: translateY(-4px) scale(0.97); }
+}
 /* Finding a column. */
 /* Keep the halo separate: restoring .room-column's animation would replay column-in. */
 .room-slot.is-spotlight::after { content: ''; position: absolute; inset: 0; z-index: 5; border-radius: var(--radius-lg); pointer-events: none; animation: room-spotlight 1050ms var(--ease-out); }
