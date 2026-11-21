@@ -303,8 +303,9 @@
   - 再次输入已打开的房间（房间号、短号或链接）直接定位，不加占位栏、不发请求。
   - 休眠的栏（聚焦模式隐藏、横向滚出、窗口不可见）醒来时分步挂载：先最新的约两屏，其余在随后几帧补上。窗口不可见时各栏改为每秒通知一次而不是完全暂停，这样即使可见性判断出错，聊天也只会变粗而不会停住。
   - SC 金额条的排空改成独立一层按 `transform` 收缩。先试过把原来的渐变动画改成阶梯，重画少了，但每帧的样式重算还在，所以换了做法。
+  - 房间栏只为自己的房间渲染：房间号输入框拆成 `JoinForm.tsx`，`RoomColumn` 加 `memo`，`App` 传给它的回调都固定下来。代价是以后给房间栏加属性时不能随手写内联函数，否则所有栏又会跟着 `App` 渲染；回归场景里有断言守着。休眠的栏因此不再被别处的渲染顺带刷新，只在醒来或自己房间状态变化时更新。
 - **未验证**：真实显卡合成下的观感（滑块、退场动画、分步补齐）；主窗口最小化或被全屏程序完全遮住时 `document.hidden` 的实际取值。这两项隐藏窗口测不出来。
-- **主要代码**：`dismissStack.ts`、`usePresence.ts`、`useDraftValue.ts`、`useStagedRows.ts`、`shared/roomInput.ts`、`TitleTooltip.tsx`、`MessageMenu.tsx`、`DanmakuInput.tsx`、`useFlip.ts`、`useRooms.ts`、`tests/integration/interaction.cjs`。
+- **主要代码**：`dismissStack.ts`、`usePresence.ts`、`useDraftValue.ts`、`useStagedRows.ts`、`shared/roomInput.ts`、`JoinForm.tsx`、`TitleTooltip.tsx`、`MessageMenu.tsx`、`DanmakuInput.tsx`、`useFlip.ts`、`useRooms.ts`、`tests/integration/interaction.cjs`。
 
 ## 聚焦与全屏画面增强 🚧
 

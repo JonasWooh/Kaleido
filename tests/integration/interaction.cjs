@@ -105,6 +105,18 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.
   await ui.click(`${slot(457)} .composer-toggle`); await ui.wait(`document.querySelector('${slot(457)} .composer.is-collapsed')`)
   await ui.click(`${slot(456)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")')
+  // A column renders for its own room only. A hidden one is not subscribed to messages, so anything that rendered it
+  // would show: typing a room number and another room's status push must not; its own status still gets through.
+  const meta = id => `document.querySelector('${slot(id)} .room-meta').textContent`
+  await ui.settled(); await delay(150) // the hidden column's own last render: it has just learned that it is off screen
+  send('room:events', [{ roomId: 457, events: [said(457, 'asleep-1')] }]); await delay(150)
+  assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=asleep-1]")'), false, 'a hidden column sleeps')
+  // The top bar is out of sight in focus mode, but its input is still there and still reacts.
+  const typeRoom = text => ui.evaluate(`(()=>{const el=document.querySelector('.join-form input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(text)});el.dispatchEvent(new Event('input',{bubbles:true}));return document.querySelector('.join-form [type=submit]').disabled})()`)
+  assert.deepEqual([await typeRoom('45'), await typeRoom('')], [false, true], 'the join box keeps its own text')
+  send('room:status', { roomId: 456, state: 'connected', watched: 5021 }); await ui.wait(`${meta(456)}.includes('5,021')`); await ui.frames()
+  assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=asleep-1]")'), false, 'typing in the top bar and another room\'s status must not render a column')
+  send('room:status', { roomId: 457, state: 'connected', watched: 7043 }); await ui.wait(`${meta(457)}.includes('7,043')`, 'a hidden column still follows its own room status')
   // Hidden columns that kept receiving catch up in order and at the bottom when they come back.
   for (let i = 0; i < 600; i += 100) send('room:events', [{ roomId: 458, events: Array.from({ length: 100 }, (_, k) => said(458, `late-${i + k}`, 30, `聚焦期间到达的第 ${i + k} 条`)) }])
   await key('Digit3', { altKey: true })
@@ -128,6 +140,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
 
   // A window nobody can see tells its columns once a second, and at once when it shows again.
   const hidden = value => ui.evaluate(`(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>${value}});document.dispatchEvent(new Event('visibilitychange'))})()`)
+  // The column has only just come back from focus mode. Any render of its own shows what has arrived, so start from a
+  // column that is awake again (it shows a new message by itself) and has nothing left to settle.
+  await one(457, 'awake-1'); await delay(150); await ui.frames()
   const shownRows = await ui.evaluate(rows(457))
   await hidden(true)
   send('room:events', [{ roomId: 457, events: [said(457, 'hidden-1')] }]); await delay(250)

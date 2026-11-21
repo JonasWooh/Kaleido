@@ -64,6 +64,7 @@ WebSocket 消息
 | 功能 | 文件 |
 | --- | --- |
 | 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用 |
+| 顶栏的房间号输入框 | [JoinForm.tsx](../src/renderer/src/JoinForm.tsx)：输入的文字留在这个组件里，打字不经过 `App` |
 | 栏宽记忆 | [useColumnWidths.ts](../src/renderer/src/useColumnWidths.ts) |
 | 拖动和键盘排序 | [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)、[useFlip.ts](../src/renderer/src/useFlip.ts) |
 | 快捷键 | [shortcuts.ts](../src/renderer/src/shortcuts.ts) |
@@ -77,7 +78,7 @@ WebSocket 消息
 
 **房间数据有两份，用途不同**，这是最容易混淆的一点：
 
-- `useRooms` 里的 `useReducer` 只保存**房间列表和状态**（名字、标题、连接状态），消息数组始终是空的。它变化时整个 `App` 重新渲染。
+- `useRooms` 里的 `useReducer` 只保存**房间列表和状态**（名字、标题、连接状态），消息数组始终是空的。它变化时 `App` 重新渲染；`RoomColumn` 用了 `memo`，所以只有状态变了的那个房间的栏跟着渲染。
 - 模块级的 `liveRooms` Map 保存**每个房间的消息**。`room:events` 到达时只更新这个 Map 并通知订阅了这个房间的组件（`useRoomSnapshot`、`useRoomProjection`）。所以一条弹幕只让它所在的那一栏重新渲染，不经过 `App`。
 
 ### 3.2 一个房间栏：[RoomColumn.tsx](../src/renderer/src/RoomColumn.tsx)
@@ -101,7 +102,7 @@ WebSocket 消息
 
 ### 3.3 消息列表的工作逻辑
 
-1. **取数**：`useRoomSnapshot` 订阅这个房间的消息。栏被横向滚出窗口（[useColumnVisibility.ts](../src/renderer/src/useColumnVisibility.ts)）或被聚焦模式隐藏时暂停订阅。整个窗口不可见（最小化、被完全遮住）时，`useRooms` 把各栏的通知合并成每秒一次。回到视野后补齐：积压多时由 [useStagedRows.ts](../src/renderer/src/useStagedRows.ts) 先挂载最新的约两屏，其余在随后几帧补上。
+1. **取数**：`useRoomSnapshot` 订阅这个房间的消息。栏被横向滚出窗口（[useColumnVisibility.ts](../src/renderer/src/useColumnVisibility.ts)）或被聚焦模式隐藏时暂停订阅，这期间只有它自己房间的状态变化（标题、开播、观看人数）会让它渲染。整个窗口不可见（最小化、被完全遮住）时，`useRooms` 把各栏的通知合并成每秒一次。回到视野后补齐：积压多时由 [useStagedRows.ts](../src/renderer/src/useStagedRows.ts) 先挂载最新的约两屏，其余在随后几帧补上。
 2. **两种窗口**：跟随最新时显示内存里最近 1000 条（`LIVE_RENDER_LIMIT`）；一旦向上滚，冻结成“阅读窗口”，新消息只增加未读数。阅读窗口向上翻页时先取内存里更早的，再向主进程要磁盘记录，页面最多保留 2000 条。
 3. **过滤与合并**：屏蔽规则在 `useRoomTimeline` 里应用；重复弹幕合并和礼物连击在 `foldRepeated` 里计算。
 4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。每行有 `content-visibility: auto`，屏幕外的行不排版。
@@ -192,7 +193,7 @@ PlayerChrome  ──命令────────────────player
 这些地方一个文件承担了多个分区的衔接，改动最容易波及别处：
 
 1. **`main/index.ts` 的房间状态回调**。一次状态变化要通知八个服务，新增服务时容易漏掉其中一处（开房间、关房间、登录、退出各有一份清单）。
-2. **`App.tsx`**。25KB，持有十多个全局状态。输入框打字、任一房间的状态推送都会让它重新渲染，并带动所有房间栏（`RoomColumn` 没有用 `memo`，传给它的回调每次都是新的）。
+2. **`App.tsx`**。持有十多个全局状态，任一房间的状态推送、对话框开关都会让它重新渲染。`RoomColumn` 用 `memo` 挡住这些渲染，前提是传给它的每个属性在两次渲染之间保持不变：回调都以房间号为参数、用 `useCallback` 或 ref 固定（`closeRoomById`、`changeFocus`、`startReorder`、`reorderByKey`），聚焦工具栏那段元素用 `useMemo`。**给 `RoomColumn` 加新属性时，内联写一个箭头函数或对象就会让所有栏重新跟着 `App` 渲染**；`interaction` 场景里有一条断言会因此失败。
 3. **`RoomColumn.tsx`**。一栏的所有部分都在这一个组件里装配，每批消息到达都会整体重新渲染一次，再靠各子组件自己的 `memo` 挡住。
 4. **`room:events` 有五个独立订阅者**：`useRooms`（消息）、`GiftTicker`、`EntryHint`、`sendEcho`（回显）、置顶窗（经主进程）。它们对同一批事件各自过滤一遍，屏蔽规则因此在四处各编译一次。
 5. **视频位置依赖全局监听**。`playerLayout` 在 `window` 上捕获滚动、动画、样式变化来判断画面是否移动。任何新的会移动布局的动画都必须是它能观察到的，或者主动调用 `schedulePlayerLayout`。

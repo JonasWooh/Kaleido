@@ -11,7 +11,7 @@ import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
 import { EntryHint } from './EntryHint'
-import { lazy, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
@@ -67,21 +67,27 @@ interface Props {
   fallbackWidth: number | undefined
   onResizeStart: () => void
   onWidthChange: (roomId: number, width: number | undefined) => void
-  onClose: () => void
+  onClose: (roomId: number) => void
   /** Force a fresh connection (and re-read room info). */
-  onRefresh: () => Promise<void>
+  onRefresh: (roomId: number) => Promise<void>
   dragging: boolean
   canReorder: boolean
-  onReorderStart: (event: ReactPointerEvent<HTMLElement>) => void
-  onReorderKey: (event: KeyboardEvent<HTMLElement>) => void
+  onReorderStart: (roomId: number, event: ReactPointerEvent<HTMLElement>) => void
+  onReorderKey: (roomId: number, event: KeyboardEvent<HTMLElement>) => void
   /** Focus mode: this room fills the window, picture on the left, this column as the chat on the right. */
   inactive?: boolean
   focused: boolean
-  onFocusChange: (focused: boolean) => void
+  onFocusChange: (roomId: number, focused: boolean) => void
   focusNavigation?: ReactNode
 }
 
-export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+/**
+ * Memoized: App renders for every room's status push and for its own dialogs, and a column holds up to a thousand rows.
+ * Callbacks therefore take the room id and must be the same function between App renders; a column renders for its own
+ * room (the `room` prop and its store subscription), not for its neighbours.
+ */
+export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+  const roomId = initialRoom.info.roomId
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
   const refresh = async (): Promise<void> => {
@@ -90,7 +96,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
     setRefreshError(undefined)
     const started = Date.now()
     try {
-      await onRefresh()
+      await onRefresh(roomId)
     } catch (err) {
       setRefreshError(`重新连接失败：${errorMessage(err)}`)
     } finally {
@@ -100,7 +106,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
   }
   const slotRef = useRef<HTMLDivElement>(null)
   const onScreen = useColumnVisibility(slotRef)
-  const room = useRoomSnapshot(initialRoom.info.roomId, initialRoom, inactive || !onScreen)
+  const room = useRoomSnapshot(roomId, initialRoom, inactive || !onScreen)
   const { info, status } = room
   /** The two folds share one row and one panel; only one opens at a time. */
   const [fold, setFold] = useState<'history' | 'rank' | null>(null)
@@ -216,7 +222,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       style={appliedWidth && !focused ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
     {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
     {focused && <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
-      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(false), navigation: focusNavigation }}/></Suspense>}
+      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
@@ -226,12 +232,12 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       <header className="room-header" onDoubleClick={(event) => {
         // Double-clicking the header's empty space (not a button, link or the drag grip) toggles focus mode.
         if ((event.target as HTMLElement).closest('button, a, input, select')) return
-        onFocusChange(!focused)
+        onFocusChange(roomId, !focused)
       }}>
         <div className="room-identity">
           {canReorder && (
             <button type="button" className="icon-btn drag-grip" aria-label="拖动调整直播间顺序"
-              title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={onReorderStart} onKeyDown={onReorderKey}>
+              title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
               <GripVertical size={16} />
             </button>
           )}
@@ -249,7 +255,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
             <div className="room-sub" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</div>
           </div>
           <div className="room-actions">
-            <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(!focused)}
+            <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(roomId, !focused)}
               title={focused ? '退出聚焦（Esc）' : '聚焦：画面在左、弹幕在右，占满窗口（Alt+F，或双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
@@ -262,7 +268,7 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
               title="重新连接（Alt+R）" aria-label="刷新直播间连接">
               <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
             </button>
-            <button type="button" className="icon-btn danger" onClick={onClose} title="关闭直播间" aria-label="关闭直播间">
+            <button type="button" className="icon-btn danger" onClick={() => onClose(roomId)} title="关闭直播间" aria-label="关闭直播间">
               <X size={16} />
             </button>
           </div>
@@ -367,4 +373,4 @@ export function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, reco
       onPointerDown={startResize} onDoubleClick={() => applyWidth(undefined)} onKeyDown={resizeByKey} />
     </div>
   )
-}
+})
