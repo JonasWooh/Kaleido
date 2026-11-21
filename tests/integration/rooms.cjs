@@ -314,9 +314,33 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(favorites))});void 0`)
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
-  await ui.evaluate('document.querySelector(".community-body").scrollTop=400;void 0')
+  // The directory scrolls the whole drawer. Its 收藏 / B 站关注 row replaces the heading at the top and brings a close
+  // button with it; pressing the page you are on goes back to the top, like the footer's button.
+  const drawer = 'document.querySelector(".community-panel.scrolls-heading")', scrollDown = () => ui.evaluate(`${drawer}.scrollTop=400;void 0`)
+  const pinnedRow = () => ui.evaluate(`(()=>{const panel=${drawer}.getBoundingClientRect(),row=document.querySelector('.directory-modes').getBoundingClientRect();
+    return [Math.round(row.top-panel.top),document.querySelector('.community-heading').getBoundingClientRect().bottom<=panel.top+1]})()`)
+  await scrollDown()
   await ui.wait('document.querySelector(".directory-footer button")?.disabled===false')
-  await ui.click('.directory-footer button'); await ui.wait('document.querySelector(".community-body").scrollTop===0')
+  await ui.wait('document.querySelector(".directory-modes.is-pinned .directory-close")')
+  assert.deepEqual(await pinnedRow(), [0, true], 'the mode row sits where the heading was')
+  await ui.click('.directory-footer button'); await ui.wait(`${drawer}.scrollTop===0`)
+  await ui.wait('!document.querySelector(".directory-modes.is-pinned") && !document.querySelector(".directory-close")')
+  await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
+  await ui.click('.directory-modes [aria-pressed=true]'); await ui.wait(`${drawer}.scrollTop===0`)
+  assert.equal(await ui.evaluate('document.querySelector(".directory-modes [aria-pressed=true]").textContent.includes("我的收藏")'), true, 'pressing the current page does not leave it')
+  // Switching pages while pinned keeps the row pinned and starts the other list from its first card.
+  const { ipcMain } = require('electron')
+  ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 0,
+    rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: 1, area: '分区' })) } }))
+  try {
+    await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
+    await ui.click('.directory-modes [aria-pressed=false]'); await ui.wait('document.querySelector(".following-name")?.textContent==="关注0"')
+    assert.deepEqual(await pinnedRow(), [0, true], 'the row stays pinned across the switch')
+    assert.equal(await ui.evaluate(`(()=>{const row=document.querySelector('.directory-modes').getBoundingClientRect(),search=document.querySelector('.community-search').getBoundingClientRect();return Math.round(search.top-row.bottom)})()`), 6,
+      'the other list starts right under the pinned row')
+    await ui.click('.directory-close'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
+  } finally { ipcMain.removeHandler('community:following') }
+  await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
   await ui.click('.following-card'); await ui.wait('document.querySelector(".following-card.is-opened")')
   await ui.click('.following-card.is-opened'); await ui.wait('!document.querySelector(".room-slot[data-room-id=\\"98000\\"]")')
   await ui.click('.community-heading .icon-btn')

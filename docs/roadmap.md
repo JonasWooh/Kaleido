@@ -307,6 +307,19 @@
 - **未验证**：真实显卡合成下的观感（滑块、退场动画、分步补齐）；主窗口最小化或被全屏程序完全遮住时 `document.hidden` 的实际取值。这两项隐藏窗口测不出来。
 - **主要代码**：`dismissStack.ts`、`usePresence.ts`、`useDraftValue.ts`、`useStagedRows.ts`、`shared/roomInput.ts`、`JoinForm.tsx`、`TitleTooltip.tsx`、`MessageMenu.tsx`、`DanmakuInput.tsx`、`useFlip.ts`、`useRooms.ts`、`tests/integration/interaction.cjs`。
 
+### 直播列表的固定行（2026-11-20）
+
+- **目的**：直播列表抽屉里，「我的收藏／B 站关注」的切换比顶部「直播列表／粉丝牌」频繁得多，但向下滚动后固定在顶部的是后者。改成前者固定。
+- **设计**：
+  - 直播列表页整个抽屉一起滚动，标题行随内容滚走，「收藏／关注」一行顶上去固定。粉丝牌页不变。
+  - 再点一次当前所在的页签回到顶部，和列表底部的「回到顶部」一样。
+  - 固定状态下切换页签，另一个列表从第一张卡片开始，这一行保持固定；列表还在加载时先留出一段空白高度，避免标题行跳回来再跳走。
+- **关键取舍**：
+  - 抽屉自带的关闭按钮在标题行里，会一起滚走。所以固定行在固定时多出一个关闭按钮；Esc 和点击遮罩照常可用。
+  - 固定行的尺寸在固定前后不变，只多一道阴影，避免固定的一瞬间下面的内容跳动。
+  - 聚焦模式的直播导航里用的是同一个列表，同样固定这一行（那里没有关闭按钮）。
+- **主要代码**：`LiveDirectory.tsx`、`CommunityOverlay.tsx`（`scrollHeading`）、`styles/activity.css`、`styles/community.css`。
+
 ## 聚焦与全屏画面增强 🚧
 
 - **目的**：单个画面占满大区域时，低分辨率内容会显得模糊，尤其是二次元画面。提供一个可选的本地增强，随时能关掉对比原画。

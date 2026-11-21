@@ -2,12 +2,15 @@ import { usePlayerPresentation } from './playerPresentation'
 import { X } from '@icons'
 import { type ReactNode, useEffect, useRef } from 'react'
 
-export function CommunityOverlay({ open, title, header, kind = 'drawer', side='right', onClose, children }: {
+export function CommunityOverlay({ open, title, header, kind = 'drawer', side='right', scrollHeading = false, onClose, children }: {
   open: boolean
   /** Accessible name; also shown as the heading unless `header` replaces it. */
   title: string
   header?: ReactNode
-  kind?: 'drawer' | 'profile'; side?: 'left'|'right'; onClose: () => void; children: ReactNode
+  kind?: 'drawer' | 'profile'; side?: 'left'|'right'
+  /** The heading scrolls away with the content instead of staying on top; the content brings its own pinned row. */
+  scrollHeading?: boolean
+  onClose: () => void; children: ReactNode
 }) {
   usePlayerPresentation('blur', open)
   const panel = useRef<HTMLElement>(null), close = useRef<HTMLButtonElement>(null)
@@ -19,7 +22,7 @@ export function CommunityOverlay({ open, title, header, kind = 'drawer', side='r
   }, [open])
   return <div className={`community-backdrop ${kind}-backdrop side-${side}`} hidden={!open} inert={!open}
     onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-    <aside className={`community-panel ${kind}-panel`} role="dialog" aria-modal="true" aria-label={title} ref={panel}
+    <aside className={`community-panel ${kind}-panel${scrollHeading ? ' scrolls-heading' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={panel}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.stopPropagation(); onClose() }
         if (e.key !== 'Tab') return

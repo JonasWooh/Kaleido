@@ -25,6 +25,13 @@
 .community-tabs button { flex: 1; min-width: 0; gap: 6px; padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; }
 .community-tabs button[aria-pressed='true'] { background: var(--surface-1); color: var(--accent); box-shadow: var(--shadow-sm); }
 .community-body { flex: 1; min-height: 0; padding: 18px 22px 24px; overflow-y: auto; overscroll-behavior: contain; }
+/* The live directory scrolls the whole panel, heading included: its 收藏 / B 站关注 row then takes the heading's place. */
+.community-panel.scrolls-heading { overflow-y: auto; overscroll-behavior: contain; }
+.community-panel.scrolls-heading::-webkit-scrollbar-track { margin-block: 16px; }
+.scrolls-heading > .community-heading { flex: none; }
+.scrolls-heading > .community-body { flex: 1 0 auto; min-height: auto; overflow: visible; }
+/* The panel has no padding of its own, so the footer needs no offset to reach its edge. */
+.scrolls-heading .directory-footer { bottom: 0; }
 .community-search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text-3); }
 .community-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .community-search input { width: 100%; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12px; }

@@ -70,7 +70,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
     if (alive.current && generation===loadGeneration.current) setMedals({ ...next, items: [...new Map([...medals.items, ...next.items].map(m => [m.id, m])).values()] })
   })
   const current = medals?.items.find(m => m.wearing)
-  return <CommunityOverlay open={active} title={labels[tab ?? 'following']} side={side} onClose={onClose} header={
+  return <CommunityOverlay open={active} title={labels[tab ?? 'following']} side={side} scrollHeading={tab === 'following'} onClose={onClose} header={
     <nav className="community-tabs" aria-label="面板">
       {(['following','medals'] as const).map((name, i) => {
         const Icon = [Heart, Medal][i]
@@ -78,7 +78,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
       })}
     </nav>}>
     <div className="community-body">
-      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onCloseRoom={onCloseRoom} onLogin={onLogin}/>}
+      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>
           {rooms.length ? <div className="community-toolbar"><label className="community-room-select">直播间<select value={roomId} disabled={busy} onChange={e => setRoomId(Number(e.target.value))}>{rooms.map(r=><option key={r.roomId} value={r.roomId}>{r.name} · {r.roomId}</option>)}</select></label>

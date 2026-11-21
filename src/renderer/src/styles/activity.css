@@ -137,7 +137,13 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .archive-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 15px; color: var(--text-3); font-size: 12px; }
 .archive-confirm { display: flex; align-items: center; gap: 8px; padding: 10px; margin-top: 8px; border-radius: 10px; color: var(--danger); background: var(--danger-soft); font-size: 11px; line-height: 1.7; }
 .archive-confirm button { flex: none; font-size: 11px; }
-.directory-modes { display: flex; gap: 6px; margin: -3px 0 14px; }
+/* Pinned to the top of whatever scrolls the directory, as a solid bar across its full width. It sticks one pixel past
+   the edge: being above the edge is how the script knows it is pinned. Its size never changes, so pinning shifts nothing. */
+.directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; gap: 6px; margin: -14px -22px 6px; padding: 11px 22px 8px; background: var(--surface-1); }
+.directory-modes.is-pinned { box-shadow: 0 1px 0 var(--border), 0 10px 14px -12px rgb(0 0 0 / 45%); }
+.directory-close { animation: fade-in 160ms; }
+/* This box scrolls itself and has padding, which sticky offsets do not include. */
+.focus-navigation-directory .directory-modes { --directory-stick: -13px; margin-inline: -12px; padding-inline: 12px; }
 .directory-modes button { flex: 1; gap: 6px; font-size: 11px; padding: 7px; border-radius: 10px; }
 .directory-modes .icon-btn { flex: none; }
 .directory-modes [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }

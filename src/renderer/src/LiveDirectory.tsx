@@ -2,30 +2,71 @@ import type { FavoriteRoom, FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Check, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
-import { useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
 import type { RoomContext } from './CommunityPanel'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
-/** Stays pinned to the bottom of the scrolling list, as a solid bar, so it never sits on top of a row's own buttons. */
-function DirectoryFooter({shown,live}:{shown:number;live:number}) {
-  const bar=useRef<HTMLDivElement>(null),[scrolled,setScrolled]=useState(false)
+/** What scrolls the directory: the whole drawer in the toolbox, its own box in the focus navigation. */
+function scrollParent(node:HTMLElement|null):HTMLElement|null {
+  for(let element=node?.parentElement??null;element;element=element.parentElement){
+    const overflow=getComputedStyle(element).overflowY
+    if(overflow==='auto'||overflow==='scroll')return element
+  }
+  return null
+}
+const toTop=(node:HTMLElement|null):void=>scrollParent(node)?.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+/** `scrolled`: away from the top. `pinned`: `row` has reached the top edge and is held there by `position: sticky`. */
+function useDirectoryScroll(anchor:RefObject<HTMLElement|null>,row?:RefObject<HTMLElement|null>) {
+  const [state,setState]=useState({scrolled:false,pinned:false})
   useEffect(()=>{
-    const scroller=bar.current?.parentElement
+    const scroller=scrollParent(anchor.current)
     if(!scroller)return
-    const read=()=>setScrolled(scroller.scrollTop>4)
+    const read=()=>{
+      const scrolled=scroller.scrollTop>4
+      // The row sticks one pixel past the edge (see `.directory-modes`), so being above the edge means it is pinned.
+      const pinned=!!row?.current&&row.current.getBoundingClientRect().top<scroller.getBoundingClientRect().top+scroller.clientTop
+      setState(current=>current.scrolled===scrolled&&current.pinned===pinned?current:{scrolled,pinned})
+    }
     read()
     scroller.addEventListener('scroll',read,{passive:true})
     return()=>scroller.removeEventListener('scroll',read)
-  },[])
+  },[anchor,row])
+  return state
+}
+
+/** Stays pinned to the bottom of the scrolling list, as a solid bar, so it never sits on top of a row's own buttons. */
+function DirectoryFooter({shown,live}:{shown:number;live:number}) {
+  const bar=useRef<HTMLDivElement>(null),{scrolled}=useDirectoryScroll(bar)
   return <div ref={bar} className="directory-footer"><small>{shown} 个直播间 · {live} 个直播中</small>
-    <button type="button" className={scrolled?'is-scrolled':undefined} disabled={!scrolled} onClick={()=>bar.current?.parentElement?.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}><ArrowUpToLine size={13} aria-hidden/>回到顶部</button>
+    <button type="button" className={scrolled?'is-scrolled':undefined} disabled={!scrolled} onClick={()=>toTop(bar.current)}><ArrowUpToLine size={13} aria-hidden/>回到顶部</button>
   </div>
 }
 
-export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin,preview=false}:{uid:number;rooms:RoomContext[];liveRooms:Record<number,LiveRoomSnapshot>;onAddRoom:(roomId:number)=>Promise<void>;onCloseRoom?:(roomId:number)=>void;onLogin:()=>void;preview?:boolean}) {
+export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin,onClose,preview=false}:{uid:number;rooms:RoomContext[];liveRooms:Record<number,LiveRoomSnapshot>;onAddRoom:(roomId:number)=>Promise<void>;onCloseRoom?:(roomId:number)=>void;onLogin:()=>void
+  /** Closes the surrounding drawer. Its own close button scrolls away with the heading, so the pinned row offers one. */
+  onClose?:()=>void;preview?:boolean}) {
   const [mode,setMode]=useState<'favorites'|'following'>('favorites')
+  const modes=useRef<HTMLDivElement>(null),{scrolled,pinned}=useDirectoryScroll(modes,modes)
+  /** Set when the list is switched while the row is pinned: the other list then starts right under the row. */
+  const keepPinned=useRef(false)
+  /** Blank height kept under a list that is still loading, so there is enough to scroll for the row to stay pinned. */
+  const [hold,setHold]=useState<number>()
+  const choose=(next:'favorites'|'following'):void=>{
+    // The page you are already on: the button takes you back to its top.
+    if(next===mode){toTop(modes.current);return}
+    keepPinned.current=pinned
+    if(pinned)setHold(scrollParent(modes.current)?.clientHeight)
+    setMode(next);setQuery('')
+  }
+  useLayoutEffect(()=>{
+    if(!keepPinned.current)return
+    keepPinned.current=false
+    const row=modes.current,below=row?.nextElementSibling,scroller=scrollParent(row)
+    // Without this the other list would open wherever the previous one happened to be scrolled to.
+    if(row&&below&&scroller)scroller.scrollTop+=below.getBoundingClientRect().top-row.getBoundingClientRect().bottom-parseFloat(getComputedStyle(row).marginBottom)
+  },[mode])
   const favorites=useFavorites(),[following,setFollowing]=useState<FollowingList>()
   const [statuses,setStatuses]=useState<Record<number,RoomInfo|undefined>>({}),[failures,setFailures]=useState<number[]>([])
   const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('')
@@ -46,7 +87,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   useEffect(()=>{
     const current=++generation.current,forced=force.current;force.current=false
     setError('');setFailures([])
-    if(mode==='following' && !uid){setLoading(false);return}
+    if(mode==='following' && !uid){setLoading(false);setHold(undefined);return}
     setLoading(true);loadingRef.current=true
     const work=async()=>{
       if(mode==='following'){
@@ -68,7 +109,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
         }))
       }
     }
-    work().catch(e=>{if(current===generation.current)setError(errorText(e))}).finally(()=>{if(current===generation.current){setLoading(false);loadingRef.current=false}})
+    work().catch(e=>{if(current===generation.current)setError(errorText(e))}).finally(()=>{if(current===generation.current){setLoading(false);setHold(undefined);loadingRef.current=false}})
     return()=>{generation.current++;loadingRef.current=false}
   },[mode,uid,favoriteContext,revision])
   const commit=(next:FavoriteRoom[])=>{saveFavorites(next);setRemoveId(undefined)}
@@ -103,9 +144,15 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
       face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
   })
   const visible=items.filter(r=>`${r.name} ${r.title} ${r.roomId}`.toLowerCase().includes(query.toLowerCase()))
+  const listed=items.length>0
+  // A list that is already there needs no blank space to hold the scroll position.
+  useEffect(()=>{if(listed)setHold(undefined)},[listed,mode])
   return <>
-    <div className="directory-modes"><button type="button" aria-pressed={mode==='favorites'} disabled={busy} onClick={()=>{setMode('favorites');setQuery('')}}><Star size={14}/>我的收藏 <small>{favorites.length}</small></button><button type="button" aria-pressed={mode==='following'} disabled={busy} onClick={()=>{setMode('following');setQuery('')}}><Heart size={14}/>B 站关注</button>
-      <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={15} className={loading?'spin':undefined}/></button></div>
+    <div ref={modes} className={`directory-modes${pinned?' is-pinned':''}`}>
+      <button type="button" aria-pressed={mode==='favorites'} disabled={busy} title={mode==='favorites'&&scrolled?'回到顶部':undefined} onClick={()=>choose('favorites')}><Star size={14}/>我的收藏 <small>{favorites.length}</small></button>
+      <button type="button" aria-pressed={mode==='following'} disabled={busy} title={mode==='following'&&scrolled?'回到顶部':undefined} onClick={()=>choose('following')}><Heart size={14}/>B 站关注</button>
+      <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={15} className={loading?'spin':undefined}/></button>
+      {pinned&&onClose&&<button type="button" className="icon-btn directory-close" aria-label="关闭" title="关闭（Esc）" onClick={onClose}><X size={16}/></button>}</div>
     <label className="community-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
     {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={13}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
@@ -131,6 +178,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     </>}
     {removeId && <p className="community-caption" role="status">再点一次 ✓ 移除收藏（不影响 B 站关注）</p>}
     {error && <div className="community-error" role="alert">{error}</div>}
+    {hold!==undefined && <div aria-hidden style={{height:hold}}/>}
     {visible.length>0 && <DirectoryFooter shown={visible.length} live={visible.filter(room=>room.liveStatus===1).length}/>}
   </>
 }
