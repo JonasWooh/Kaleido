@@ -1,9 +1,11 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { markTourSeen, tourCardPlace, tourSteps } from './onboarding'
 import { usePlayerPresentation } from './playerPresentation'
 
 const SPOTLIGHT_PADDING = 6
+/** Matches the `.tour[data-leaving]` fade in styles/onboarding.css. */
+const TOUR_EXIT_MS = 160
 
 /**
  * Lights up one control at a time. The full-window layer takes every click and key, so nothing behind it can be
@@ -18,13 +20,24 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
   const card = useRef<HTMLDivElement>(null)
   const skip = useRef<HTMLButtonElement>(null)
   const previousFocus = useRef(document.activeElement as HTMLElement | null)
-  const step = steps[index]
+  // Past the last step the guide fades out still showing it.
+  const ended = index >= steps.length
+  const step = steps[Math.min(index, steps.length - 1)]
+  const [leaving, setLeaving] = useState(false)
+  const leavingRef = useRef(false)
+  const finish = useCallback(() => {
+    if (leavingRef.current) return
+    leavingRef.current = true
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { onClose(); return }
+    setLeaving(true)
+    setTimeout(onClose, TOUR_EXIT_MS)
+  }, [onClose])
 
   // Closing the window halfway also counts as seen: this guide must never come back by itself.
   useEffect(() => markTourSeen(), [])
 
   useLayoutEffect(() => {
-    if (!step) { onClose(); return }
+    if (ended || !step) { finish(); return }
     const target = document.querySelector<HTMLElement>(step.target)
     const measure = (): void => {
       const box = target?.getBoundingClientRect()
@@ -41,7 +54,7 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
     if (target) observer?.observe(target)
     addEventListener('resize', measure)
     return () => { observer?.disconnect(); removeEventListener('resize', measure) }
-  }, [index, step, onClose])
+  }, [index, ended, step, finish])
 
   useEffect(() => {
     root.current?.focus({ preventScroll: true })
@@ -52,8 +65,8 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
       const onSkip = document.activeElement === skip.current
       if ((event.key === 'Enter' || event.key === ' ') && onSkip) return // The focused button handles it as a click.
       event.preventDefault()
-      if (event.repeat) return
-      if (event.key === 'Escape') onClose()
+      if (event.repeat || leavingRef.current) return
+      if (event.key === 'Escape') finish()
       else if (event.key === 'Tab') (onSkip ? root.current : skip.current)?.focus({ preventScroll: true })
       else if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') setIndex(current => current + 1)
     }
@@ -62,19 +75,20 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
       window.removeEventListener('keydown', onKey, true)
       if (previousFocus.current?.isConnected) previousFocus.current.focus({ preventScroll: true })
     }
-  }, [onClose])
+  }, [finish])
 
   if (!step) return null
-  const last = index === steps.length - 1
+  const shown = Math.min(index, steps.length - 1), last = shown === steps.length - 1
   return createPortal(
-    <div ref={root} className="tour" role="dialog" aria-modal="true" aria-label="新手引导" tabIndex={-1} onClick={() => setIndex(current => current + 1)}>
+    <div ref={root} className="tour" role="dialog" aria-modal="true" aria-label="新手引导" tabIndex={-1} data-leaving={leaving || undefined}
+      onClick={() => { if (!leavingRef.current) setIndex(current => current + 1) }}>
       {layout && <div className="tour-spotlight" style={layout.spotlight} aria-hidden/>}
       <div ref={card} className="tour-card" style={layout?.card ?? { visibility: 'hidden' }}>
         <div className="tour-card-head">
-          <span className="tour-progress">第 {index + 1} / {steps.length} 步</span>
-          <button type="button" ref={skip} className="tour-skip" onClick={event => { event.stopPropagation(); onClose() }}>跳过全部</button>
+          <span className="tour-progress">第 {shown + 1} / {steps.length} 步</span>
+          <button type="button" ref={skip} className="tour-skip" onClick={event => { event.stopPropagation(); finish() }}>跳过全部</button>
         </div>
-        <div key={index} className="tour-card-body" aria-live="polite">
+        <div key={shown} className="tour-card-body" aria-live="polite">
           <h2>{step.title}</h2>
           <p>{step.body}</p>
         </div>

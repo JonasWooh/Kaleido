@@ -42,6 +42,8 @@
 
 .account { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; }
 .account-hint { color: var(--text-3); font-size: 12px; }
+/* Logging in or out swaps these in place. */
+.account-chip, .account-hint, .account-hint + .primary { animation: fade-in var(--dur) var(--ease-out); }
 .account-chip {
   display: flex;
   align-items: center;

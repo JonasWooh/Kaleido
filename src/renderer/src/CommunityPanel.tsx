@@ -3,6 +3,7 @@ import { Check, Heart, LoaderCircle, Medal, QrCode, RefreshCw } from '@icons'
 import { type CSSProperties, memo, useEffect, useRef, useState } from 'react'
 import { CommunityOverlay } from './CommunityOverlay'
 import { LiveDirectory } from './LiveDirectory'
+import { useSwapIn } from './useSwapIn'
 import type { LiveRoomSnapshot } from '@shared/live'
 import type { LiveStatus } from '@shared/types'
 
@@ -30,6 +31,10 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
   const refresh = () => { forceReload.current=true;setRevision(n=>n+1) }
   const active = Boolean(tab)
   const context = tab==='medals' ? roomId : 0
+  // Switching pages fades the new one in. Closing (no tab) is the drawer's own exit, not a switch.
+  const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab)
+  if (tab) shownTab.current = tab
+  useSwapIn(body, shownTab.current, 0)
   useEffect(() => { alive.current = true; return () => { alive.current = false; loadGeneration.current++ } }, [])
   useEffect(() => { if (!rooms.some(r => r.roomId === roomId)) setRoomId(rooms[0]?.roomId ?? 0) }, [rooms, roomId])
   useEffect(() => {
@@ -77,7 +82,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
         return <button type="button" key={name} aria-pressed={tab === name} disabled={busy} onClick={() => onTab(name)}><Icon size={16} />{labels[name]}</button>
       })}
     </nav>}>
-    <div className="community-body">
+    <div className="community-body" ref={body}>
       {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>

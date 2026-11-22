@@ -46,8 +46,10 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
   </section>
 }
 
-export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, onJoin, onFocus, onClose, onLogin, onUserCard }: {
+export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, leaving, onJoin, onFocus, onClose, onLogin, onUserCard }: {
   rooms: RoomView[]; focused: number; uid: number; preferences: DisplayPreferences; liveRooms: Record<number, LiveRoomSnapshot>
+  /** Closed, and sliding out before it unmounts. */
+  leaving?: boolean
   inputRef: RefObject<HTMLInputElement | null>; onJoin: (input: string) => Promise<RoomInfo>
   onFocus: (roomId: number) => void; onClose: () => void; onLogin: () => void; onUserCard: (roomId: number, uid: number) => void
 }) {
@@ -65,7 +67,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     } catch (err) { setError(errorMessage(err)) }
     finally { setBusy(false) }
   }
-  return <aside id="focus-navigation" className="focus-navigation" aria-label="聚焦模式直播导航">
+  return <aside id="focus-navigation" className="focus-navigation" aria-label="聚焦模式直播导航" data-leaving={leaving || undefined} inert={leaving}>
     <header className="focus-navigation-header"><strong><Radio size={16}/>直播导航</strong><button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={17}/></button></header>
     <form className="focus-navigation-join" onSubmit={e => { e.preventDefault(); if (!busy && input.trim()) void visit(input) }}>
       <Search size={15}/><input ref={inputRef} autoFocus aria-label="预览直播间号或链接" placeholder="输入房间号或链接" value={input} onChange={e => setInput(e.target.value)} maxLength={2048}/>

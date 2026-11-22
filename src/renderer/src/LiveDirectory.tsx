@@ -5,6 +5,7 @@ import { ArrowUpRight, ArrowUpToLine, Check, Heart, LoaderCircle, Pencil, Plus, 
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
 import type { RoomContext } from './CommunityPanel'
+import { useSwapIn } from './useSwapIn'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -49,6 +50,9 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   onClose?:()=>void;preview?:boolean}) {
   const [mode,setMode]=useState<'favorites'|'following'>('favorites')
   const modes=useRef<HTMLDivElement>(null),{scrolled,pinned}=useDirectoryScroll(modes,modes)
+  // The other list fades in. Nothing moves: the pinned row and the scroll position are worked out from its layout.
+  const cards=useRef<HTMLDivElement>(null)
+  useSwapIn(cards,mode,0)
   /** Set when the list is switched while the row is pinned: the other list then starts right under the row. */
   const keepPinned=useRef(false)
   /** Blank height kept under a list that is still loading, so there is enough to scroll for the row to stay pinned. */
@@ -161,7 +165,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
       <button type="submit" className="primary" disabled={busy||!input.trim()}>{busy?'查询中…':'保存'}</button></form>}
     {mode==='following' && !uid?<div className="community-empty"><span><Heart size={26}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <p className="community-caption">{items.filter(r=>r.liveStatus===1).length} 个直播中，{Math.max(0,following.notLiveCount+items.filter(r=>r.liveStatus!==1).length-following.rooms.filter(r=>r.liveStatus!==1).length)} 个未开播</p>}
-      {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list">{visible.map(room=>{
+      {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
         const opened=rooms.some(r=>r.roomId===room.roomId),saved=favorites.some(f=>f.roomId===room.roomId)
         // Opened rooms toggle closed. The second half of a double click never does: it would undo the open it just caused.
         const closable=opened&&!preview&&onCloseRoom!==undefined

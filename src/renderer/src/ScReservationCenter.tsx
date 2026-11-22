@@ -5,7 +5,7 @@ import { useScReservations } from './scReservations'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast, type ToastTone } from './toasts'
 import { useDismissable } from './dismissStack'
-import { POPOVER_EXIT_MS, usePresence } from './usePresence'
+import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 
 const PHASE_LABEL: Record<ScReservationPhase, string> = {
   waiting: '等待中', checking: '核对中', countdown: '即将发送', sending: '提交中', sent: '已发送', pending: '待派发',
@@ -89,6 +89,8 @@ export function ScReservationCenter() {
   useEffect(() => { if (!list.length) setOpen(false) }, [list.length])
   useDismissable(open, () => setOpen(false))
   const presence = usePresence(open, POPOVER_EXIT_MS)
+  // The countdown banner fades out with its last line once nothing is about to be sent.
+  const banner = useLingering(urgent.length ? urgent : undefined)
 
   const cancel = (id: string): void => {
     window.api.scReservations.cancel(id).catch((err) => toast(`取消预约失败：${errorMessage(err)}`))
@@ -120,8 +122,8 @@ export function ScReservationCenter() {
         </ul>
       </div>}
     </div>
-    {urgent.length > 0 && <div className="reserve-banner" role="alert">
-      {urgent.map((item) => <div key={item.id} className="reserve-banner-item" style={superChatTierStyle(item.price)}>
+    {banner.value && <div className="reserve-banner" role="alert" data-leaving={banner.leaving || undefined} inert={banner.leaving}>
+      {banner.value.map((item) =><div key={item.id} className="reserve-banner-item" style={superChatTierStyle(item.price)}>
         <AlarmClock size={16} aria-hidden/>
         <span>{item.phase === 'sending'
           ? <>正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…</>

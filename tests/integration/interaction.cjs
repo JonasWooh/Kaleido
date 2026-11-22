@@ -178,6 +178,18 @@ exports.run = async ({ ui, win, send, data, join }) => {
   for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
   await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+
+  // What leaves stays for its exit, inert and still saying what it said, and is gone right after.
+  await ui.evaluate(`(()=>{window.leavers=[];new MutationObserver(list=>{for(const m of list)if(m.target.dataset.leaving!==undefined)window.leavers.push(m.target.className.split(' ').slice(0,2).join('.')+'|'+(m.target.inert?'inert|':'|')+m.target.textContent.slice(0,12))})
+    .observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-leaving']})})()`)
+  await ui.click('.focus-navigation-trigger'); await ui.wait('document.querySelector(".focus-navigation .focus-navigation-rooms")')
+  await ui.click('.focus-navigation [aria-label=收起直播导航]'); await ui.wait('!document.querySelector(".focus-navigation")')
+  send('room:status', { roomId: 458, state: 'reconnecting', message: '连接中断，正在重连' }); await ui.wait(`document.querySelector('${slot(458)} .room-warn') && document.querySelector('${slot(458)} .chip.conn')`)
+  send('room:status', { roomId: 458, state: 'connected' }); await ui.wait(`!document.querySelector('${slot(458)} .room-warn') && !document.querySelector('${slot(458)} .chip.conn')`)
+  const leavers = await ui.evaluate('window.leavers')
+  assert(leavers.some(item => item.startsWith('focus-navigation|inert|')), `the navigation panel slides out before it unmounts: ${leavers}`)
+  assert(leavers.includes('room-warn||连接中断，正在重连') && leavers.some(item => item.startsWith('chip.conn||')), `header notices fade out with their text: ${leavers}`)
+
   await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
 
   // A window nobody can see tells its columns once a second, and at once when it shows again.

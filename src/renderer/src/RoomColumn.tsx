@@ -16,7 +16,7 @@ import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
-import { usePresence } from './usePresence'
+import { useLingering, usePresence } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
@@ -210,6 +210,9 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const jump = usePresence(!stuck, JUMP_EXIT_MS)
   const jumpLabel = useRef('')
   if (!stuck) jumpLabel.current = unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'
+  // The header's trouble notices fade out with their last text instead of vanishing.
+  const warning = useLingering(refreshError ?? status.message)
+  const connection = useLingering(status.state !== 'connected' ? status.state : undefined)
   const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
   const appliedWidth = width ?? fallbackWidth
   const live = status.liveStatus === 1
@@ -275,7 +278,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         </div>
         <div className="room-meta">
           {/* Being connected is the normal case and says nothing; only trouble takes up room here. */}
-          {status.state !== 'connected' && <span className={`chip conn conn-${status.state}`}><span className="dot" />{CONN_TEXT[status.state]}</span>}
+          {connection.value && <span className={`chip conn conn-${connection.value}`} data-leaving={connection.leaving || undefined}><span className="dot" />{CONN_TEXT[connection.value]}</span>}
           {!focused && <ListenButton roomId={info.roomId}/>}
           {status.watched !== undefined && (
             <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden />{compactCount(status.watched)}</span>
@@ -286,7 +289,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
         </div>
-        {(refreshError ?? status.message) && <div className="room-warn" role="status">{refreshError ?? status.message}</div>}
+        {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}

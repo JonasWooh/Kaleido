@@ -6,6 +6,7 @@ import { type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, 
 import { FloatingPanel } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
+import { useSwapIn } from './useSwapIn'
 
 type Tab = 'search' | 'stats' | 'export'
 const KIND_LABEL: Record<HistoryKind, string> = { danmaku: '弹幕', superchat: 'SC', gift: '礼物', guard: '大航海' }
@@ -196,6 +197,8 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
   const [rooms, setRooms] = useState<ArchivedRoom[]>()
   const [error, setError] = useState<string>()
   useEffect(() => { window.api.history.rooms().then(setRooms).catch(err => setError(errorMessage(err))) }, [])
+  const page = useRef<HTMLDivElement>(null)
+  useSwapIn(page, tab)
   return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计和导出本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
     <div className="revenue-tabs" role="tablist" aria-label="工具">
       {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
@@ -203,6 +206,6 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
     {rooms && !rooms.length && <p className="hint">还没有本地记录。打开直播间并开启「本地记录」后，这里才有内容。</p>}
-    {rooms && rooms.length > 0 && (tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : <ExportTab rooms={rooms}/>)}
+    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : <ExportTab rooms={rooms}/>}</div>}
   </FloatingPanel>
 }

@@ -1,10 +1,16 @@
 /* Always-on-top danmaku window (`#overlay`). Its own fixed palette: light text with an outline reads on any background. */
 html.overlay-page, html.overlay-page body { background: transparent; overflow: hidden; }
 .overlay { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: 10px;
-  background: rgb(0 0 0 / var(--ov-bg)); color: #fff; font-size: var(--ov-font); line-height: 1.6; user-select: none; }
+  background: rgb(0 0 0 / var(--ov-bg)); color: #fff; font-size: var(--ov-font); line-height: 1.6; user-select: none;
+  animation: overlay-in-window 180ms var(--ease-out); }
+/* The window is transparent, so fading its page is fading the window. Not from zero: Chromium delivers no mouse input
+   to a page that has painted nothing visible yet, which made the resize corner dead for the length of the fade. */
+@keyframes overlay-in-window { from { opacity: 0.02; } }
+/* It closes when this ends (OVERLAY_EXIT_MS in OverlayApp.tsx). */
+.overlay[data-leaving] { pointer-events: none; animation: fade-out 140ms var(--ease-out) forwards; }
 .overlay.is-editing { outline: 1px dashed rgb(255 255 255 / 55%); outline-offset: -1px; }
 .overlay-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 6px 4px 10px; background: rgb(20 21 26 / 88%);
-  font-size: 12px; line-height: 1.4; -webkit-app-region: drag; cursor: move; }
+  font-size: 12px; line-height: 1.4; -webkit-app-region: drag; cursor: move; animation: fade-in 160ms var(--ease-out); }
 .overlay-title { flex: 1 0 6em; min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .overlay-tools { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px; margin-left: auto; -webkit-app-region: no-drag; }
 /* Title and close share the first row; the tools wrap below when the window is narrow. */

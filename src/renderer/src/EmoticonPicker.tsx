@@ -1,6 +1,7 @@
 import type { EmoticonCatalog, LiveEmoticon } from '@shared/types'
 import { LockKeyhole, RefreshCw, X } from '@icons'
 import { useEffect, useId, useRef, useState } from 'react'
+import { useSwapIn } from './useSwapIn'
 
 interface Props {
   roomId: number
@@ -68,6 +69,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
   useEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [activeId])
   useEffect(() => { if (open) tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus() }, [open, Boolean(catalog)])
   const pack = catalog?.packs.find((p) => p.id === activeId)
+  useSwapIn(pane, activeId)
   const recent = pack?.recentIds.flatMap((id) => pack.emoticons.find((e) => e.id === id) ?? []) ?? []
   const renderItem = (emoticon: LiveEmoticon, prefix: string) => (
     <button type="button" key={`${prefix}-${emoticon.id}`} className={`emoticon-item ${!emoticon.allowed ? 'locked' : ''}`}

@@ -107,4 +107,8 @@ html.theme-changing *, html.theme-changing *::before, html.theme-changing *::aft
 ::view-transition-group(root) { animation: none; }
 ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { animation: fade-in 220ms var(--ease-out) both; mix-blend-mode: normal; }
+/* A layout switch (crossFade.ts): the picture's transparent area is in a different place before and after, so the old
+   snapshot has to fade out as well, or it would cover the picture's new place until the very end. */
+html.view-switching::view-transition-old(root) { animation: fade-out 180ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
+html.view-switching::view-transition-new(root) { animation: fade-in 180ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
 

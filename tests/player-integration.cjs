@@ -141,8 +141,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     initial = roomConnections.get(201)
     await same('refresh preserves renderer and video')
     const startTime = await host.evaluate('document.querySelector("video").currentTime')
-    // Native decoding can lead the React chrome and column entrance. Sample pixels after the UI has painted it.
-    await ui.wait('document.querySelector(".player-surface.is-active .live-player.phase-playing") && !document.querySelector(".room-column").getAnimations().some(a=>a.playState==="running")')
+    // Native decoding can lead the React chrome, the column entrance and the fade of the stage's black cover. Sample
+    // pixels after every finite animation in the column has ended.
+    await ui.wait('document.querySelector(".player-surface.is-active .live-player.phase-playing") && !document.querySelector(".room-column").getAnimations({subtree:true}).some(a=>a.playState==="running"&&a.effect.getComputedTiming().iterations!==Infinity)')
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const center = await ui.evaluate('(()=>{const r=document.querySelector(".live-player-stage").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()')
     assert.equal((await ui.capture(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')

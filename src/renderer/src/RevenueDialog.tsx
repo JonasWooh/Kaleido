@@ -7,6 +7,7 @@ import type { RevenueFrame } from './RevenuePanel'
 import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
 import { beginPayment } from './paymentGuard'
 import { ScReservationSetup } from './ScReservationSetup'
+import { useSwapIn } from './useSwapIn'
 import { superChatTierStyle as tierStyle } from './superChats'
 
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -236,8 +237,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     } finally { lock.current = false; if (alive.current) setBusy(false) }
   }
 
+  // Each step of a payment, and each gift category, fades in where it stands. Nothing shifts under the pointer.
+  const content = useRef<HTMLDivElement>(null), giftGrid = useRef<HTMLDivElement>(null)
+  useSwapIn(content, receipt ? 'receipt' : quote ? 'quote' : reserving ? 'reserving' : 'choose', 0)
+  useSwapIn(giftGrid, `${source}:${page}`, 0)
+
   return (
-      <div className="revenue-content" aria-busy={loading || refreshing || busy} onKeyDown={(event) => {
+      <div className="revenue-content" ref={content} aria-busy={loading || refreshing || busy} onKeyDown={(event) => {
           // A payment always requires an intentional click (or Space); Enter never pays.
           if (event.key === 'Enter' && (event.target as HTMLElement).dataset.payment === 'true') event.preventDefault()
         }}>
@@ -330,7 +336,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     <div className="revenue-balance">电池余额：{formatGold(balance)}
                       <button type="button" disabled={busy || refreshing} aria-label="刷新余额" onClick={refresh}>{refreshing ? '刷新中…' : '刷新'}</button>
                     </div>
-                    <div className="gift-grid" role="group" aria-label={source === 'bag' ? '包裹' : goldTabs.find((tab) => tab.id === page)?.name ?? '礼物'}>
+                    <div className="gift-grid" ref={giftGrid} role="group" aria-label={source === 'bag' ? '包裹' : goldTabs.find((tab) => tab.id === page)?.name ?? '礼物'}>
                       {visibleGifts.map((item) => {
                         // 大航海 is never paid here: the card stays grey and clicking it hands over to the official page.
                         const guard = !!item.guardDescription

@@ -46,7 +46,7 @@
   box-shadow: var(--shadow-md);
   overflow: hidden;
   scroll-snap-align: start;
-  animation: column-in var(--dur-slow) var(--ease-out);
+  animation: column-in var(--dur) var(--ease-out);
 }
 .room-column::before {
   content: '';
@@ -72,7 +72,7 @@
 .room-slot.is-leaving .col-resizer { display: none; }
 @keyframes column-out { to { flex: 0 0 0px; width: 0; min-width: 0; margin-inline-end: calc(-1 * var(--rooms-gap)); } }
 /* Placeholder while a room is opened (or restored), in the slot the room will take. */
-.room-placeholder { display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; animation: fade-in var(--dur) var(--ease-out); }
+.room-placeholder { display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; animation: slot-in 240ms var(--ease-out); }
 .room-placeholder-card {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,7 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { schedulePlayerLayout } from './playerLayout'
 import { type RoomView, useRoomProjection } from './useRooms'
+import { FADE_EXIT_MS, usePresence } from './usePresence'
 
 // Include exactly 10% clipping despite IntersectionObserver's ratio rounding.
 const READABLE_RATIO = 0.9 + 1e-6
@@ -43,11 +44,11 @@ export function RoomStrip({ rooms, container, onSelect }: { rooms: RoomView[]; c
     mutation.observe(root, { childList: true })
     return () => { observer.disconnect(); mutation.disconnect() }
   }, [container, ids])
-  const shown = rooms.some(room => clipped.has(room.info.roomId))
+  const presence = usePresence(rooms.some(room => clipped.has(room.info.roomId)), FADE_EXIT_MS)
   // It moves the columns below it, video included.
-  useLayoutEffect(schedulePlayerLayout, [shown])
-  if (!shown) return null
-  return <nav className="room-strip" aria-label="已打开的直播间">
+  useLayoutEffect(schedulePlayerLayout, [presence.mounted])
+  if (!presence.mounted) return null
+  return <nav className="room-strip" aria-label="已打开的直播间" data-leaving={presence.closing || undefined} inert={presence.closing}>
     {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} onSelect={onSelect}/>)}
   </nav>
 }

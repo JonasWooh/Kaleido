@@ -31,6 +31,8 @@ import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
 import { spotlightRoom } from './spotlight'
 import { TitleTooltip } from './TitleTooltip'
+import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
+import { crossFade } from './crossFade'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -42,6 +44,18 @@ const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ 
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
 
+let panelsWarmed = false
+/**
+ * The panels opened from the top bar are separate chunks. They are fetched once the pointer or focus gets there, so a
+ * click opens the panel itself instead of a "正在打开面板…" line followed by the panel.
+ */
+const warmPanels = (): void => {
+  if (panelsWarmed) return
+  panelsWarmed = true
+  for (const load of [() => import('./CommunityPanel'), () => import('./SettingsDialog'), () => import('./LedgerPanel'), () => import('./HistoryToolsPanel'), () => import('./LoginDialog'), () => import('./UserCardDialog')]) void load().catch(() => {})
+}
+const warmNavigation = (): void => { void import('./FocusNavigation').catch(() => {}) }
+
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
 
@@ -52,6 +66,7 @@ export default function App() {
   const [tourOpen, setTourOpen] = useState(() => isFirstLaunch())
   const closeTour = useCallback(() => setTourOpen(false), [])
   const [storageStatus, setStorageStatus] = useState<SessionStorageStatus>()
+  const storageWarning = useLingering(storageStatus?.message)
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
@@ -92,9 +107,13 @@ export default function App() {
     setNavigationOpen(false)
     requestAnimationFrame(() => navigationTrigger.current?.focus())
   }, [])
+  // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
+  const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
+  /** Entering, leaving and switching focus by hand cross-fades; nothing in it moves. */
+  const switchFocus = useCallback((next: SetStateAction<number | undefined>) => crossFade(() => setFocusRoom(next)), [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
   const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
-  const changeFocus = useCallback((roomId: number, on: boolean) => setFocusRoom(on ? roomId : undefined), [])
+  const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
@@ -192,14 +211,14 @@ export default function App() {
         navigationInput.current?.focus(); navigationInput.current?.select()
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
-    toggleFocus: (roomId) => setFocusRoom((current) => current !== undefined ? undefined : roomId),
+    toggleFocus: (roomId) => switchFocus((current) => current !== undefined ? undefined : roomId),
     cycleRoom: (step) => {
       const ids = rooms.map((room) => room.info.roomId)
       if (!ids.length) return
       const here = focused ?? Number((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
       const index = ids.indexOf(here)
       const next = index < 0 ? (step < 0 ? ids.at(-1)! : ids[0]) : ids[(index + step + ids.length) % ids.length]
-      if (focused !== undefined) setFocusRoom(next)
+      if (focused !== undefined) switchFocus(next)
       else spotlightRoom(next, { focusInput: true })
     },
     openSettings: () => { if (settings) openSettings() },
@@ -207,7 +226,7 @@ export default function App() {
       const roomId = rooms.filter(room => !leaving.has(room.info.roomId))[index]?.info.roomId
       if (roomId === undefined) return false
       // In focus mode the other columns are hidden: bring the room forward first, then focus its input once it shows.
-      if (focused !== undefined && focused !== roomId) { composerAfterFocus.current = roomId; setFocusRoom(roomId) }
+      if (focused !== undefined && focused !== roomId) { composerAfterFocus.current = roomId; switchFocus(roomId) }
       else focusRoomComposer(document.querySelector(`.room-slot[data-room-id="${roomId}"]`), true)
       return true
     },
@@ -219,7 +238,7 @@ export default function App() {
       if (dismissTop()) return true
       if (closeTopPanel()) return true
       if (navigationOpen) { closeNavigation(); return true }
-      if (focused !== undefined) { setFocusRoom(undefined); return true }
+      if (focused !== undefined) { switchFocus(undefined); return true }
       return false
     },
   })
@@ -283,7 +302,7 @@ export default function App() {
   return (
     <AssetsProvider enabled={rooms.length > 0}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}`}>
-        <header className="topbar">
+        <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
           <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>
 
@@ -294,7 +313,7 @@ export default function App() {
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
             <ScReservationCenter />
             <AutoSendCenter names={(roomId) => contexts.find((room) => room.roomId === roomId)?.name ?? `直播间 ${roomId}`} onGoTo={(roomId) => {
-              if (focused !== undefined) setFocusRoom(roomId)
+              if (focused !== undefined) switchFocus(roomId)
               else spotlightRoom(roomId)
             }}/>
             <PopMenu className={`icon-btn tools-trigger${settings?.saveDanmaku ? ' is-recording' : ''}`} label="工具" title={settings?.saveDanmaku ? '工具（正在保存本地记录）' : '工具'} items={[
@@ -329,7 +348,7 @@ export default function App() {
           </div>
         </header>
 
-        {storageStatus?.message && <div className="session-storage-warning" role="alert">{storageStatus.message}</div>}
+        {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {focused === undefined && <RoomStrip rooms={rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {columns.length === 0 ? (
@@ -360,12 +379,12 @@ export default function App() {
         </main>
 
         {focused !== undefined && <>
-          <div className="focus-navigation-edge" hidden={navigationOpen}>
+          <div className="focus-navigation-edge" hidden={navigationOpen} onPointerEnter={warmNavigation} onFocus={warmNavigation}>
             <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
           </div>
-          {navigationOpen && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
-            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput}
-            onJoin={join} onFocus={id => { setFocusRoom(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
+          {navigation.mounted && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
+            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} leaving={navigation.closing}
+            onJoin={join} onFocus={id => { switchFocus(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
           /></Suspense>}
         </>}
 

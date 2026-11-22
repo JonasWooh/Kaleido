@@ -8,6 +8,7 @@ import { useTransient } from './useTransient'
 import type { ComposerInputState } from './RoomComposer'
 import { errorMessage } from './errorText'
 import { useDismissable } from './dismissStack'
+import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 
 interface Props {
   roomId: number
@@ -138,6 +139,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   // so the chat above does not move; warnings and errors are rare and keep the full-width bar.
   const problem = [feedback, notice].find(isProblem)
   const routine = problem ? undefined : feedback ?? notice
+  // Both leave with a short fade, still showing what they said.
+  const problemView = useLingering(problem), routineView = useLingering(routine)
+  // The list stays mounted while its popover plays the closing transition (styles/composer.css).
+  const historyPresence = usePresence(historyOpen, POPOVER_EXIT_MS)
 
   useEffect(() => {
     let cancelled = false
@@ -260,7 +265,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         e.preventDefault(); closeHistory(true); input.current?.focus()
       }
     }}>
-      {historyOpen && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition}>
+      {historyPresence.mounted && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition} inert={historyPresence.closing}>
         <div className="sent-history-head"><strong>最近发送 <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>
         <ul ref={historyList} id={historyId} role="listbox" aria-label="本房间最近发送的内容">
           {history.map((value, index) => <li key={value} role="presentation"><button type="button" role="option" id={`${historyId}-${index}`} aria-selected={recall.current?.index === index} tabIndex={recall.current?.index === index ? 0 : -1} onClick={() => selectHistory(value)} onKeyDown={e => {
@@ -278,9 +283,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         <span role="alert">读取发送配置失败：{configError}</span>{' '}
         <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
       </div>}
-      {problem && <div className={`send-feedback ${problem.tone}`} role="status">{problem.text}</div>}
+      {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
       <div className={`send-row ${tooLong ? 'over' : ''}`}>
-        {routine && <span className={`send-feedback send-status ${routine.tone}`} role="status">{routine.text}</span>}
+        {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}

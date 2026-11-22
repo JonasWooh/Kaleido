@@ -7,6 +7,10 @@ import { PlayerSurface } from './PlayerSurface'
 import { superChatTierStyle } from './superChats'
 import { OverlayVideoEditor } from './OverlayVideoEditor'
 import { TitleTooltip } from './TitleTooltip'
+import { FADE_EXIT_MS, usePresence } from './usePresence'
+
+/** Matches the `.overlay[data-leaving]` fade in styles/overlay.css. */
+const OVERLAY_EXIT_MS = 140
 import { useDraftValue } from './useDraftValue'
 
 interface Line {
@@ -190,6 +194,16 @@ export function OverlayApp() {
 
   // Applied by the main process and reported back; the slider follows the hand meanwhile.
   const [background, editBackground] = useDraftValue(state?.preferences.background ?? 0)
+  // The toolbar fades away when the window is locked, and the whole window fades before it closes.
+  const bar = usePresence(state !== undefined && !state.locked, FADE_EXIT_MS)
+  const [leaving, setLeaving] = useState(false)
+  const close = (): void => {
+    if (leaving) return
+    const done = (): void => { window.api.overlay.close().catch(() => setLeaving(false)) }
+    if (reduced) { done(); return }
+    setLeaving(true)
+    setTimeout(done, OVERLAY_EXIT_MS)
+  }
   if (!state) return null
   const p = state.preferences
   const fail = (err: unknown): void => { setError(err instanceof Error ? err.message : String(err)) }
@@ -201,9 +215,9 @@ export function OverlayApp() {
   const style = { '--ov-font': `${p.fontSize}px`, '--ov-bg': String(p.background), '--ov-fade': `${p.fadeSeconds}s` } as CSSProperties
 
   const video = p.showVideo && state.roomId !== undefined
-  return <div className={`overlay mode-${flying ? 'scroll' : 'list'}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style}>
+  return <div className={`overlay mode-${flying ? 'scroll' : 'list'}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style} data-leaving={leaving || undefined}>
     {video && <div className="overlay-video"><PlayerSurface key={state.roomId} variant="overlay" roomId={state.roomId!} liveStatus={state.liveStatus} title={state.roomName}/></div>}
-    {!state.locked && <header className="overlay-bar">
+    {bar.mounted && <header className="overlay-bar" data-leaving={bar.closing || undefined} inert={bar.closing}>
       <span className="overlay-title" title={state.roomName}>{state.roomName ?? '置顶弹幕'}</span>
       <div className="overlay-tools">
         <ModeButton mode={p.mode} onChange={(mode) => update({ mode })}/>
@@ -228,7 +242,7 @@ export function OverlayApp() {
         <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
           onClick={() => void window.api.overlay.setLocked(true)}><Lock size={13}/>锁定</button>
       </div>
-      <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={() => void window.api.overlay.close()}><X size={14}/></button>
+      <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={close}><X size={14}/></button>
     </header>}
     {error && !state.locked && <p className="overlay-error" role="alert">{error}</p>}
     {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
