@@ -17,10 +17,15 @@ module.exports = async ({ ui, win }) => {
       await ui.frames()
       await ui.wait(`${shown ? '' : '!'}document.querySelector('.room-strip')`)
     }
+    // The strip's row grows and closes; it is not switched on and off.
+    await ui.evaluate(`(()=>{window.stripMoves=[];window.stripListener=e=>{if(e.target.classList?.contains('room-strip-fold')&&e.propertyName==='grid-template-rows')window.stripMoves.push((e.target.dataset.leaving===undefined?'open':'close')+(e.target.inert?' inert':''))};document.addEventListener('transitionrun',window.stripListener,true)})()`)
     await viewport(0.95, false)
     await viewport(0.9, true)
     await viewport(0.91, false)
     await viewport(0.89, true)
+    assert.deepEqual(await ui.evaluate('window.stripMoves'), ['open', 'close inert', 'open'], 'the strip opens and closes as a movement')
+    await ui.settled('.room-strip-fold')
+    assert.equal(await ui.evaluate(`(()=>{const fold=document.querySelector('.room-strip-fold'),strip=fold.querySelector('.room-strip');return fold.getBoundingClientRect().height===strip.getBoundingClientRect().height&&strip.getBoundingClientRect().height>20})()`), true, 'an open strip is its full height')
 
     await ui.evaluate('document.querySelector(".rooms").style.width="502px";document.querySelector(".rooms").scrollLeft=251;void 0')
     await ui.wait('document.querySelector(".room-strip") && !document.querySelector(".room-chip.is-visible")')
@@ -50,7 +55,7 @@ module.exports = async ({ ui, win }) => {
     win.setBounds(bounds)
     await ui.wait('innerWidth>1000 && !document.querySelector(".room-strip")')
   } finally {
-    await ui.evaluate('window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
+    await ui.evaluate('document.removeEventListener("transitionrun",window.stripListener,true);delete window.stripListener;delete window.stripMoves;window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
     win.setBounds(bounds)
     await ui.evaluate(`(()=>{const root=document.querySelector('.rooms');${original === null ? 'root.removeAttribute("style")' : `root.setAttribute('style',${JSON.stringify(original)})`};document.getElementById('strip-test-layout').remove();root.scrollLeft=0})()`)
     await ui.frames()

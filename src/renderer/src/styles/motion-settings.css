@@ -15,7 +15,7 @@
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes fade-out-up { to { opacity: 0; transform: translateY(-4px); } }
 .room-warn[data-leaving], .chip.conn[data-leaving], .send-feedback[data-leaving], .session-storage-warning[data-leaving] { pointer-events: none; animation: fade-out-up 130ms var(--ease-out) forwards; }
-.room-strip[data-leaving], .reserve-banner[data-leaving], .overlay-bar[data-leaving] { pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
+.reserve-banner[data-leaving], .overlay-bar[data-leaving] { pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
 @keyframes pop { from { transform: scale(0.6); } to { transform: scale(1); } }
 /* A new room enters once: its placeholder slides into the slot, and the column then fades in where the placeholder was. */
 @keyframes slot-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }

@@ -11,14 +11,25 @@
 /* Keep the halo separate: restoring .room-column's animation would replay column-in. */
 .room-slot.is-spotlight::after { content: ''; position: absolute; inset: 0; z-index: 5; border-radius: var(--radius-lg); pointer-events: none; animation: room-spotlight 1050ms var(--ease-out); }
 @keyframes room-spotlight { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 75%, transparent); } 35% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
-.room-strip { flex: none; display: flex; gap: 4px; padding: 5px 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--topbar-bg); animation: room-strip-in 180ms var(--ease-out); }
+/* The strip opens and closes as one movement: its row grows out from under the top bar and the columns move down with
+   it, then back. The chips ride on the row's lower edge, so they slide out with it rather than being uncovered in
+   place. Transitions, not keyframes: a strip asked for again while it is closing turns round from where it is. */
+.room-strip-fold { flex: none; display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease-out); }
+.room-strip-clip { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; overflow: hidden; opacity: 1; transition: opacity 200ms var(--ease-out); }
+@starting-style {
+  .room-strip-fold { grid-template-rows: 0fr; }
+  .room-strip-clip { opacity: 0; }
+}
+/* Stays mounted for this exit (STRIP_EXIT_MS in RoomStrip.tsx). */
+.room-strip-fold[data-leaving] { grid-template-rows: 0fr; pointer-events: none; transition-duration: 160ms; }
+.room-strip-fold[data-leaving] .room-strip-clip { opacity: 0; transition-duration: 120ms; }
+.room-strip { flex: none; display: flex; gap: 4px; padding: 5px 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--topbar-bg); }
 .room-strip > :first-child { margin-left: auto; }
 .room-strip > :last-child { margin-right: auto; }
 .enhanced-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .enhancement-control { display: flex; align-items: center; gap: 5px; }
 .enhancement-control > span { font-size: 11px; color: rgb(255 255 255 / 80%); white-space: nowrap; }
 .live-player.variant-focus .live-player-bar, .live-player-stage:fullscreen .live-player-bar { flex-wrap: wrap; row-gap: 4px; }
-@keyframes room-strip-in { from { opacity: 0; } }
 .room-chip { flex: none; position: relative; gap: 5px; max-width: 170px; min-height: 24px; padding: 1px 9px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; animation: fade-up 200ms var(--ease-out) backwards; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .room-chip:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
 .room-chip.is-visible { background: var(--accent-soft); color: var(--accent); }

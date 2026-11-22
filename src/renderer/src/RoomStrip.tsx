@@ -1,10 +1,12 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { schedulePlayerLayout } from './playerLayout'
+import { addLayoutMotion, schedulePlayerLayout } from './playerLayout'
 import { type RoomView, useRoomProjection } from './useRooms'
-import { FADE_EXIT_MS, usePresence } from './usePresence'
+import { usePresence } from './usePresence'
 
 // Include exactly 10% clipping despite IntersectionObserver's ratio rounding.
 const READABLE_RATIO = 0.9 + 1e-6
+/** Matches the closing transition of `.room-strip-fold[data-leaving]` in styles/activity.css. */
+const STRIP_EXIT_MS = 160
 
 const RoomChip = memo(function RoomChip({ room, visible, onSelect }: { room: RoomView; visible: boolean; onSelect: (roomId: number) => void }) {
   const roomId = room.info.roomId
@@ -44,11 +46,22 @@ export function RoomStrip({ rooms, container, onSelect }: { rooms: RoomView[]; c
     mutation.observe(root, { childList: true })
     return () => { observer.disconnect(); mutation.disconnect() }
   }, [container, ids])
-  const presence = usePresence(rooms.some(room => clipped.has(room.info.roomId)), FADE_EXIT_MS)
-  // It moves the columns below it, video included.
-  useLayoutEffect(schedulePlayerLayout, [presence.mounted])
+  const presence = usePresence(rooms.some(room => clipped.has(room.info.roomId)), STRIP_EXIT_MS)
+  const fold = useRef<HTMLDivElement>(null)
+  // It moves the columns below it, video included. While its row is growing or closing, the pictures are placed again
+  // every frame, in the frame that moved them; a resize observer alone would follow one frame behind.
+  useLayoutEffect(() => {
+    schedulePlayerLayout()
+    const moving = fold.current?.getAnimations() ?? []
+    if (!moving.length) return
+    const stop = addLayoutMotion(() => {})
+    void Promise.allSettled(moving.map(animation => animation.finished)).then(() => { stop(); schedulePlayerLayout() })
+    return stop
+  }, [presence.mounted, presence.closing])
   if (!presence.mounted) return null
-  return <nav className="room-strip" aria-label="已打开的直播间" data-leaving={presence.closing || undefined} inert={presence.closing}>
-    {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} onSelect={onSelect}/>)}
-  </nav>
+  return <div className="room-strip-fold" ref={fold} data-leaving={presence.closing || undefined} inert={presence.closing}><div className="room-strip-clip">
+    <nav className="room-strip" aria-label="已打开的直播间">
+      {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} onSelect={onSelect}/>)}
+    </nav>
+  </div></div>
 }
