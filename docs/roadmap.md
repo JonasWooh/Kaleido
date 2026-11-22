@@ -365,6 +365,13 @@
   - 面板预加载的效果。开发版里第一次打开抽屉原本要等约 320ms；改动后没有重测，正式包里那行“正在打开面板…”原本是否看得到也没有测过。
 - **主要代码**：`usePresence.ts`（`useLingering`）、`useSwapIn.ts`、`crossFade.ts`、`App.tsx`、`RoomColumn.tsx`、`RoomStrip.tsx`、`FocusNavigation.tsx`、`OnboardingTour.tsx`、`OverlayApp.tsx`、`DanmakuInput.tsx`、`ScReservationCenter.tsx`、`CommunityPanel.tsx`、`LiveDirectory.tsx`、`EmoticonPicker.tsx`、`RevenueDialog.tsx`、`HistoryToolsPanel.tsx`、`styles/motion-settings.css`、`styles/base.css`。
 
+### 定位到最右一栏时留出栏宽手柄（2026-11-22）
+
+- **目的**：栏数超出窗口时，从房间切换条点最右边的房间，那一栏会滚到右边缘正好贴住窗口边缘。调栏宽的手柄在栏右侧的间隙里，于是落在窗口外面，抓不到。
+- **设计**：横向滚动的容器加 `scroll-padding-inline`，值等于栏间距。把一栏带进视野的所有方式（切换条、Ctrl+Tab、键盘焦点移进去）都因此停在离边缘一个间距的位置，手柄正好露出来；最左一栏同样留出左边的间距。
+- **关键取舍**：没有改手柄的位置。它放在间隙里是为了避开栏自己的滚动条；改滚动的停靠位置对其余栏没有任何影响。
+- **主要代码**：`styles/rooms.css`、`tests/room-strip-integration.cjs`。
+
 ### 聚焦模式进出：原地移动加拼合（2026-11-22）
 
 - **目的**：上一条给进出聚焦加的是整窗交叉淡化，不生硬了，但看不出“这一栏变成了聚焦画面”。改成一次连续的移动：已经在屏幕上的东西移到新位置，新出现的东西从自己的边缘补齐。在聚焦中换房间仍用交叉淡化。

@@ -9,6 +9,9 @@
   display: flex;
   gap: var(--rooms-gap);
   padding: 14px;
+  /* A column brought into view (room strip, Ctrl+Tab, keyboard focus) stops a gap short of the edge. Flush against
+     it, the resize handle, which lives in the gap to the column's right, would be outside the window. */
+  scroll-padding-inline: var(--rooms-gap);
   overflow-x: auto;
   min-height: 0;
 }

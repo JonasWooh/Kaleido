@@ -34,6 +34,16 @@ module.exports = async ({ ui, win }) => {
     assert.equal(await ui.evaluate('window.navigationEntryAnimations'), 0, 'finishing the spotlight must not replay the column entrance animation')
     assert.equal(await ui.evaluate('window.navigationColumn===document.querySelector(".room-slot:last-child .room-column")'), true, 'navigation keeps the existing column')
 
+    // Going to the last room leaves its resize handle, which sits in the gap to its right, inside the window and on top.
+    await ui.evaluate('document.querySelector(".rooms").style.width="640px";document.querySelector(".rooms").scrollLeft=0;void 0')
+    await ui.wait('document.querySelector(".room-strip") && !document.querySelector(".room-chip:last-child.is-visible")')
+    await ui.click('.room-chip:last-child')
+    await ui.wait('document.querySelector(".room-chip:last-child.is-visible")')
+    const handle = `(()=>{const root=document.querySelector('.rooms').getBoundingClientRect(),el=document.querySelector('.room-slot:last-child .col-resizer'),r=el.getBoundingClientRect()
+      return {inside:r.right<=root.right+0.5&&r.left>=root.left,onTop:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el,past:Math.round(r.right-root.right)}})()`
+    await ui.wait(`(${handle}).inside`, 'the last column stops a gap short of the edge')
+    assert.deepEqual(await ui.evaluate(handle), { inside: true, onTop: true, past: 0 })
+
     await ui.evaluate('document.querySelector(".rooms").style.width="";document.querySelector(".rooms").scrollLeft=0;void 0')
     win.setSize(900, bounds.height)
     await ui.wait('innerWidth<1000 && document.querySelector(".room-strip")')
