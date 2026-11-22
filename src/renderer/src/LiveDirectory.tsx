@@ -1,7 +1,7 @@
 import type { FavoriteRoom, FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
-import { ArrowUpRight, ArrowUpToLine, Check, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
+import { ArrowUpRight, ArrowUpToLine, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
 import type { RoomContext } from './CommunityPanel'
@@ -170,7 +170,9 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
         const opened=rooms.some(r=>r.roomId===room.roomId),saved=favorites.some(f=>f.roomId===room.roomId)
         // Opened rooms toggle closed. The second half of a double click never does: it would undo the open it just caused.
         const closable=opened&&!preview&&onCloseRoom!==undefined
-        return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable?' is-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
+        // In the focus navigation an open room's card leads to its preview instead; nothing is closed from there.
+        const previewable=opened&&preview
+        return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable||previewable?' is-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
           aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭这个直播间':undefined}
           onClick={event=>{
             if(closable){if(event.detail<2)onCloseRoom?.(room.roomId);return}
@@ -181,7 +183,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
           <span className="following-avatar">{room.face?<img src={room.face} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
           <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><X size={15}/><small>关闭</small></span></span>
-            :<span className="following-enter">{opened?<Check size={15}/>:<ArrowUpRight size={16}/>}<small>{preview?'预览':opened?'已打开':'打开'}</small></span>}
+            :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><Eye size={15}/><small>预览</small></span></span>
+            :<span className="following-enter">{opened?<Check size={15}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
         </button><div className="favorite-tools">{mode==='favorites'?<><button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={13}/></button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={13}/>:<Trash2 size={13}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={15}/></button>}</div></article>
       })}</div>}
       {!visible.length && !loading && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'还没有收藏':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}</div>}

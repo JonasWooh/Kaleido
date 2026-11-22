@@ -5,9 +5,7 @@ import { DanmakuReservationButton } from './DanmakuReservation'
 import { OverlayControl } from './OverlayControl'
 import { PlayerSurface } from './PlayerSurface'
 import { ListenButton } from './ListenButton'
-
-const compact = (value: number): string =>
-  value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
+import { compactCount as compact } from './compactCount'
 
 /**
  * The left side of focus mode: a room bar, the picture filling the space, and an action row. The room's own column

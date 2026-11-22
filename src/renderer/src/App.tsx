@@ -10,7 +10,7 @@ import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { useColumnWidths } from './useColumnWidths'
-import { type RoomView, useRooms } from './useRooms'
+import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { isFirstLaunch } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -210,6 +210,11 @@ export default function App() {
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
+  // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
+  // focused one until another took its place.
+  const inFocus = focused !== undefined
+  useEffect(() => { if (inFocus) for (const roomId of roomOrder.current) markRoomSeen(roomId) }, [inFocus])
+  useEffect(() => focused === undefined ? undefined : () => markRoomSeen(focused), [focused])
   /** Room whose input Alt+digit asked for while another room was focused. */
   const composerAfterFocus = useRef<number | undefined>(undefined)
   useEffect(() => {

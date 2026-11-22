@@ -241,6 +241,24 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.button('.focus-navigation-tabs', '收藏与关注'); await ui.button('.directory-modes', 'B 站关注')
     await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
     await ui.evaluate('document.querySelectorAll(".focus-navigation .following-card")[1].click()')
+    // A room opened from the directory leaves the directory showing, so several can be opened in a row.
+    await ui.wait('document.querySelectorAll(".focus-navigation .following-card.is-opened").length===2')
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".focus-navigation-directory"))'), true, 'opening from the directory stays there')
+    await ui.click('.focus-navigation-tabs button')
+    await ui.wait(`document.querySelector('[data-preview-room="203"][aria-pressed=true]')`)
+    // The room in focus is listed, but its chat is already on screen: nothing to preview.
+    assert.equal(await ui.evaluate(`!document.querySelector('[data-preview-room="201"]') && document.querySelector('.focus-room[data-current] .focus-room-tag').textContent`), '聚焦中')
+    // Room 202 was put away when the directory opened; what arrives after that is counted on its row.
+    broadcast('room:events', [{ roomId: 202, events: [chat(121), chat(122)] }])
+    await ui.wait(`document.querySelector('[data-preview-room="202"]').closest('.focus-room').querySelector('.focus-room-unseen')?.textContent==='+2'`)
+    await ui.fill('.focus-navigation-join input', '203')
+    await ui.wait('document.querySelectorAll(".focus-navigation-rooms .focus-room").length===1')
+    await ui.fill('.focus-navigation-join input', '')
+    await ui.wait('document.querySelectorAll(".focus-navigation-rooms .focus-room").length===3')
+    // The arrow keys move the preview from the input, skipping the room in focus.
+    await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}))')
+    await ui.wait(`document.querySelector('[data-preview-room="202"][aria-pressed=true]')`)
+    await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowUp",bubbles:true}))')
     await ui.wait(`document.querySelector('[data-preview-room="203"][aria-pressed=true]')`)
     assert.equal(await ui.evaluate('document.querySelector(".room-slot.is-focused").dataset.roomId'), '201', 'preview preserves main room')
     assert.equal(views.state().effect, 'clear', 'sidebar does not blur or conceal playback')
@@ -252,13 +270,15 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:true,bubbles:true}))')
     await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
-    await ui.button('.focus-preview-heading', '切换聚焦')
+    // With nothing typed, Enter takes the previewed room into focus.
+    assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").textContent.startsWith("切换聚焦到")'), true)
+    await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')
     await ui.wait('document.querySelector(".room-slot.is-focused").dataset.roomId==="202" && !document.querySelector(".focus-navigation")')
     await until(() => views.state().roomId === 202, 'explicit focus switch changes player room')
     // Return through the same navigation for the remaining player transition checks.
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 2, y: 84 })
     await ui.wait('getComputedStyle(document.querySelector(".focus-navigation-trigger")).opacity==="1"')
-    await ui.click('.focus-navigation-trigger'); await ui.click('[data-preview-room="201"]'); await ui.button('.focus-preview-heading', '切换聚焦')
+    await ui.click('.focus-navigation-trigger'); await ui.click('[data-preview-room="201"]'); await ui.click('.focus-navigation-action button')
     await until(() => views.state().roomId === 201 && views.uiState()?.roomId === 201 && views.uiState()?.phase === 'playing', 'return to main room')
     // Switching rooms intentionally starts new streams; subsequent layout moves preserve this stream.
     assert.equal(views.contents.id, id)

@@ -33,6 +33,7 @@ import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
 import { morphPlayer } from './focusMorph'
+import { compactCount } from './compactCount'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -45,9 +46,6 @@ const CONN_TEXT: Record<ConnState, string> = {
 const FOLD_CLOSE_MS = 200
 /** Matches the jump-out animation of `.jump-latest.is-leaving`. */
 const JUMP_EXIT_MS = 120
-
-const compactCount = (value: number): string =>
-  value >= 1e8 ? `${(value / 1e8).toFixed(1)}亿` : value >= 1e4 ? `${(value / 1e4).toFixed(1)}万` : value.toLocaleString('zh-CN')
 
 interface Props {
   room: RoomView

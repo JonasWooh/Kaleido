@@ -122,7 +122,7 @@ function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
   if (next) liveRooms.set(roomId, next)
-  else liveRooms.delete(roomId)
+  else { liveRooms.delete(roomId); seenAt.delete(roomId) }
   if (old === next) return
   if (action.type === 'events' && windowHidden()) {
     waitingRooms.add(roomId)
@@ -151,6 +151,19 @@ export function useRoomProjection<T extends string | number | boolean>(roomId: n
     return () => { listeners.delete(notify); if (!listeners.size) subscribers.delete(roomId) }
   }, [roomId])
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
+}
+
+/**
+ * Focus mode shows one room; its navigation counts what arrived in the others since each was last on screen. Read on
+ * demand rather than subscribed to, so a busy hidden room costs nothing between reads.
+ */
+const seenAt = new Map<number, number>()
+export function markRoomSeen(roomId: number): void { seenAt.set(roomId, liveRooms.get(roomId)?.received ?? 0) }
+export function unseenMessages(roomId: number): number {
+  const received = liveRooms.get(roomId)?.received ?? 0
+  const seen = seenAt.get(roomId)
+  if (seen === undefined) { seenAt.set(roomId, received); return 0 }
+  return Math.max(0, received - seen)
 }
 
 function loadSavedRooms(): number[] {

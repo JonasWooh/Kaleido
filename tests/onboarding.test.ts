@@ -39,7 +39,7 @@ test('the safety statement says what the login relies on and does not present th
 })
 
 test('the room guide stays reference text and does not become steps with targets', () => {
-  expect(ROOM_GUIDE.map(item => item.title)).toEqual(['直播间按钮', '弹幕列表', '发送弹幕', '礼物和 SC'])
+  expect(ROOM_GUIDE.map(item => item.title)).toEqual(['直播间按钮', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '礼物和 SC'])
   expect(ROOM_GUIDE.every(item => !('target' in item))).toBe(true)
 })
 

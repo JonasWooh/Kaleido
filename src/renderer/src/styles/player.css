@@ -140,34 +140,67 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation { position: fixed; inset: 0 auto 0 0; z-index: 9; display: flex; flex-direction: column; width: min(380px, calc(100vw - 40px)); min-height: 0; border-right: 1px solid var(--border-strong); background: var(--surface-1); box-shadow: var(--shadow-lg); animation: focus-navigation-in 180ms var(--ease-out); }
 @keyframes focus-navigation-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 /* Its two pages replace each other in place. */
-.focus-navigation-directory, .focus-navigation-rooms, .focus-preview-heading { animation: fade-in 160ms var(--ease-out); }
+.focus-navigation-directory, .focus-navigation-rooms, .focus-preview-empty { animation: fade-in 160ms var(--ease-out); }
 /* Stays mounted for this exit (POPOVER_EXIT_MS in usePresence.ts). */
 .focus-navigation[data-leaving] { pointer-events: none; animation: focus-navigation-out 140ms var(--ease-out) forwards; }
 @keyframes focus-navigation-out { to { transform: translateX(-100%); } }
-.focus-navigation-header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 12px 14px; }
-.focus-navigation-header strong { display: flex; align-items: center; gap: 8px; }
-.focus-navigation-join { display: flex; flex: none; align-items: center; gap: 7px; margin: 0 12px 10px; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text-3); }
+/* One row: the input that filters the open rooms and opens new ones, then the close button. */
+.focus-navigation-header { display: flex; flex: none; align-items: center; gap: 6px; padding: 10px 8px 10px 12px; }
+.focus-navigation-join { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; padding: 3px 4px 3px 9px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text-3); transition: border-color var(--dur-fast); }
+.focus-navigation-join:focus-within { border-color: var(--accent); }
 .focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; }
-.focus-navigation-join button { flex: none; padding: 5px 8px; font-size: 12px; }
+.focus-navigation-join button { flex: none; min-height: 26px; padding: 3px 10px; font-size: 12px; }
 .focus-navigation > .community-error { flex: none; margin: 0 12px 10px; }
 .focus-navigation-tabs { display: flex; flex: none; gap: 6px; padding: 0 12px 10px; border-bottom: 1px solid var(--border); }
 .focus-navigation-tabs button { flex: 1; font-size: 12px; }
 .focus-navigation button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.focus-navigation-rooms { display: flex; flex: none; gap: 6px; overflow-x: auto; padding: 10px 12px; }
-.focus-navigation-rooms button { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 170px; padding: 7px 10px; }
-.focus-navigation-rooms button span { overflow: hidden; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
-.focus-navigation-rooms small { font-size: 11px; color: var(--text-3); }
-.focus-preview-heading { display: flex; flex: none; align-items: center; gap: 8px; padding: 4px 12px 10px; border-bottom: 1px solid var(--border); }
-.focus-preview-heading > span { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
-.focus-preview-heading strong, .focus-preview-heading small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.focus-preview-heading strong { font-size: 13px; }
-.focus-preview-heading small { color: var(--text-3); font-size: 11px; }
-.focus-preview-heading button { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 5px 8px; font-size: 11px; }
+/* The open rooms, one per row. The list takes what it needs up to a share of the panel, then scrolls, so the preview
+   below always keeps most of the height. */
+.focus-navigation-rooms { flex: none; max-height: 42%; margin: 0; padding: 6px; overflow-y: auto; list-style: none; border-bottom: 1px solid var(--border); }
+.focus-room { --directory-status: var(--room-offline); display: flex; align-items: center; gap: 8px; padding-right: 8px; border-radius: 10px; transition: background-color var(--dur-fast); }
+.focus-room[data-live-status='1'] { --directory-status: var(--room-live); }
+.focus-room[data-live-status='2'] { --directory-status: var(--room-round); }
+.focus-room:hover:not([data-current]) { background: var(--surface-hover); }
+.focus-room[data-selected] { background: var(--accent-soft); }
+.focus-navigation .focus-room-main { display: flex; flex: 1; min-width: 0; min-height: 0; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 0 7px 8px; border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; }
+/* The row carries the hover and selected looks; the button inside it stays plain. */
+.focus-navigation button.focus-room-main:is(:hover, :active, [aria-pressed='true']) { background: transparent; color: inherit; transform: none; }
+.focus-room .following-avatar { width: 34px; height: 34px; font-size: 14px; }
+.focus-room .following-avatar i { border-color: var(--surface-1); }
+.focus-room-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.focus-room-copy strong { overflow: hidden; color: var(--text); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.focus-room:not([data-live-status='1']) .focus-room-copy strong { color: var(--text-2); }
+.focus-room-copy small { display: flex; min-width: 0; color: var(--text-3); font-size: 11px; white-space: pre; }
+.focus-room-copy small span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.focus-room-copy small span + span { flex: none; }
+/* The count of new messages and the button that replaces it on hover share one cell, so the row never changes width. */
+.focus-room-end { display: grid; flex: none; grid-template-areas: 'only'; align-items: center; justify-items: end; }
+.focus-room-end > * { grid-area: only; }
+.focus-room-tag { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
+.focus-room-unseen { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; transition: opacity var(--dur-fast); }
+.focus-navigation .focus-room-go { min-height: 26px; padding: 3px 10px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast), background-color var(--dur-fast), border-color var(--dur-fast); }
+.focus-room:is(:hover, :focus-within, [data-selected]) .focus-room-go { opacity: 1; pointer-events: auto; }
+.focus-room:is(:hover, :focus-within, [data-selected]) .focus-room-unseen { opacity: 0; }
+.focus-room-none { padding: 14px 8px; color: var(--text-3); font-size: 12px; text-align: center; }
 .focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.focus-preview-caption { flex: none; margin: 0; padding: 8px 12px 2px; color: var(--text-3); font-size: 11px; }
+.focus-preview-caption { display: flex; flex: none; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px 2px; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.focus-preview-caption span:first-child { overflow: hidden; text-overflow: ellipsis; }
+/* A peek, so rows stay one line where they can: the time and the copy button float over the row's end on hover instead
+   of taking a line of their own. */
+.focus-chat-preview .ev-danmaku .message-end { display: none; }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; border-radius: 8px; background: var(--surface-3); }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
+.focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--text-3); text-align: center; }
+.focus-preview-empty svg { color: var(--accent); }
+.focus-preview-empty h3 { margin: 6px 0 0; color: var(--text-2); font-size: 13px; }
+.focus-preview-empty p { margin: 0; font-size: 11px; line-height: 1.8; }
+.focus-preview-empty button { margin-top: 8px; font-size: 12px; }
 .focus-navigation-directory { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
-.focus-navigation > footer { flex: none; padding: 8px 12px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 11px; }
+/* The panel ends in what it is for: taking the previewed room into focus. */
+.focus-navigation-action { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.focus-navigation-action button { flex: 1; min-width: 0; }
+.focus-navigation-action button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* The picture window (`#popout`): the player fills it; a title bar to drag and close shows on hover. */
 html.popout-root, html.popout-root body { background: #000; overflow: hidden; }

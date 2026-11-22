@@ -62,6 +62,7 @@
 .following-enter.is-toggle { grid-template-areas: 'only'; }
 .following-enter.is-toggle > span { grid-area: only; display: grid; justify-items: center; gap: 3px; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .following-enter.is-toggle .when-hover { color: var(--danger); opacity: 0; transform: scale(0.85); }
+.following-enter.is-preview .when-hover { color: var(--accent); }
 .following-card.is-opened:hover .when-idle, .following-card.is-opened:focus-visible .when-idle { opacity: 0; transform: scale(0.85); }
 .following-card.is-opened:hover .when-hover, .following-card.is-opened:focus-visible .when-hover { opacity: 1; transform: none; }
 /* Pinned under the list as a solid bar. Sticky offsets start at the scroller's padding, so the negative `bottom` and margins reach its real edges. */
