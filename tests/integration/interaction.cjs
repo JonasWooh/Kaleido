@@ -198,16 +198,39 @@ exports.run = async ({ ui, win, send, data, join }) => {
     window.focusPartsObserver.observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['data-focus-part']})})()`)
   assert.equal(await ui.evaluate('typeof document.startViewTransition'), 'function')
   const morphed = () => ui.evaluate('(()=>{const seen=[...window.focusParts].sort();window.focusParts.clear();return seen})()')
-  const leftovers = () => ui.evaluate(`[document.querySelectorAll('[data-focus-part],[data-focus-dest],.focus-still').length,document.documentElement.classList.contains('focus-morphing'),document.documentElement.style.getPropertyValue('--focus-morph-ms')]`)
+  // The measured values live in a style sheet of their own and never as custom properties on the root element:
+  // changing one of those restyles the whole document, every message row included.
+  const leftovers = () => ui.evaluate(`(()=>{const root=document.documentElement;return [document.querySelectorAll('[data-focus-part],[data-focus-dest],.focus-still').length,/focus-|view-/.test(root.className),document.querySelector('style[data-focus-morph]')?.textContent??'',[...root.style].filter(name=>/^--(focus|theme)/.test(name)).join()]})()`)
   await ui.click(`${slot(456)} .room-header .focus-toggle`)
   await ui.wait(`document.querySelector('${slot(456)}.is-focused .focus-player .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
   assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'entering focus moves the column, the name and the picture and brings in the bar and action row')
-  assert.deepEqual(await leftovers(), [0, false, ''], 'the transition leaves no names, frames or styles behind')
+  assert.deepEqual(await leftovers(), [0, false, '', ''], 'the transition leaves no names, frames, classes or styles behind')
   await ui.click(`${slot(456)} .focus-exit`)
   await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
   assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'leaving focus is the same movement back')
-  assert.deepEqual(await leftovers(), [0, false, ''])
-  await ui.evaluate('window.focusPartsObserver.disconnect();document.startViewTransition=undefined;void 0')
+  assert.deepEqual(await leftovers(), [0, false, '', ''])
+
+  // Opening and closing a column's picture involves that column alone: the rest of the window is neither captured into
+  // a fading copy nor stripped of the cut-outs other rooms' pictures show through.
+  await ui.evaluate(`window.localSeen=false;window.localObserver=new MutationObserver(()=>{if(document.documentElement.classList.contains('focus-local'))window.localSeen=true});window.localObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']});void 0`)
+  await ui.click(`${slot(456)} .player-toggle`)
+  await ui.wait(`document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
+  assert.deepEqual([await morphed(), await ui.evaluate('window.localSeen')], [['chat', 'video'], true], 'the picture grows out of its button while the column cross-fades')
+  assert.deepEqual(await leftovers(), [0, false, '', ''])
+  await ui.click(`${slot(456)} .player-toggle`)
+  await ui.wait(`!document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
+  assert.deepEqual(await morphed(), ['chat', 'video'], 'and shrinks back into it')
+  assert.deepEqual(await leftovers(), [0, false, '', ''])
+  await ui.evaluate('window.localObserver.disconnect();window.focusPartsObserver.disconnect();document.startViewTransition=undefined;void 0')
+
+  // A dialog opened from a control grows out of that control: its transform origin is the control's centre.
+  await ui.evaluate(`(()=>{const gear=document.querySelector('[aria-label="打开设置"]');gear.focus();gear.click()})()`)
+  await ui.wait('document.querySelector("dialog[open] .settings-modal")')
+  const grown = await ui.evaluate(`(()=>{const dialog=document.querySelector('dialog[open]'),panel=dialog.firstElementChild,gear=document.querySelector('[aria-label="打开设置"]').getBoundingClientRect(),box=dialog.getBoundingClientRect()
+    return {marked:dialog.dataset.origin!==undefined,origin:panel.style.transformOrigin,expected:Math.round(gear.left+gear.width/2-box.left-panel.offsetLeft)+'px '+Math.round(gear.top+gear.height/2-box.top-panel.offsetTop)+'px'}})()`)
+  assert.deepEqual([grown.marked, grown.origin], [true, grown.expected], 'the settings dialog grows out of the gear')
+  for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+  await ui.wait('!document.querySelector(".settings-modal")')
 
   // A window nobody can see tells its columns once a second, and at once when it shows again.
   const hidden = value => ui.evaluate(`(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>${value}});document.dispatchEvent(new Event('visibilitychange'))})()`)

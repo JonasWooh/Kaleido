@@ -6,6 +6,8 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 export type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = STORAGE_KEYS.theme
+/** Slower in the middle than the usual ease-out, which covers most of the window in its first frames. */
+const THEME_REVEAL_MS = 480
 const ORDER: ThemePreference[] = ['system', 'dark', 'light']
 
 function readPreference(): ThemePreference {
@@ -64,9 +66,22 @@ export function useTheme() {
     }
     if (previous && changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
       try {
+        // The new look opens as a circle from the control that asked for it, or from the top bar's button when the
+        // system switched; from the middle if neither is on screen. Only the new snapshot's mask is animated.
+        const focus = document.activeElement
+        const source = (focus instanceof HTMLElement && focus.closest<HTMLElement>('.theme-toggle, .theme-choice, .palette-choice')) || document.querySelector<HTMLElement>('.theme-toggle')
+        const box = source?.getBoundingClientRect()
+        const x = Math.round(box?.width ? box.left + box.width / 2 : innerWidth / 2), y = Math.round(box?.width ? box.top + box.height / 2 : innerHeight / 2)
+        const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))
+        // The centre and radius go straight into the animation. As custom properties on the root they would be two
+        // more restyles of the whole document, on top of the one the new theme needs anyway.
+        const reveal = (): void => {
+          root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+            { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.45, 0, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
+        }
         transition = document.startViewTransition(commit)
         // Chromium may skip a capture (for example while hidden). The DOM update still runs.
-        void transition.ready.catch(() => {})
+        void transition.ready.then(reveal, () => {})
         void transition.finished.then(restore, restore)
       } catch {
         commit()

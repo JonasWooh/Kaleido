@@ -31,7 +31,7 @@ import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
 import { spotlightRoom } from './spotlight'
 import { TitleTooltip } from './TitleTooltip'
-import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
+import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { crossFade } from './crossFade'
 import { morphFocus, warmFocusMorph } from './focusMorph'
 
@@ -110,8 +110,8 @@ export default function App() {
   }, [])
   // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
   const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
-  /** The room in focus as last rendered, for handlers that outlive a render. */
-  const focusedNow = useRef<number | undefined>(undefined)
+  /** The room in focus and the order of the open rooms as last rendered, for handlers that outlive a render. */
+  const focusedNow = useRef<number | undefined>(undefined), roomOrder = useRef<number[]>([])
   /**
    * Entering and leaving focus by hand is one movement (focusMorph.ts): the room's column, name and picture travel to
    * their new places. Going from one focused room to another moves nothing, so it cross-fades.
@@ -121,7 +121,8 @@ export default function App() {
     if (from === next) return
     if (from === undefined && next !== undefined) void morphFocus(next, true, () => setFocusRoom(next))
     else if (from !== undefined && next === undefined) void morphFocus(from, false, () => setFocusRoom(undefined))
-    else crossFade(() => setFocusRoom(next))
+    // Towards the room's side of the row: the next room comes in from the right, the previous one from the left.
+    else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
   }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
   const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
@@ -205,6 +206,8 @@ export default function App() {
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
   focusedNow.current = focused
+  roomOrder.current = rooms.map(room => room.info.roomId)
+  const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   /** Room whose input Alt+digit asked for while another room was focused. */
@@ -369,8 +372,9 @@ export default function App() {
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {focused === undefined && <RoomStrip rooms={rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
-          {columns.length === 0 ? (
-            <div className="empty-state">
+          {/* The empty state fades out over the first column's entrance instead of being cut. */}
+          {emptyState.mounted && (
+            <div className="empty-state" data-leaving={emptyState.closing || undefined} inert={emptyState.closing}>
               <div className="empty-art" aria-hidden>
                 <span className="bubble b1" />
                 <span className="bubble b2" />
@@ -388,12 +392,11 @@ export default function App() {
                 <li>顶栏的「布局」可以把一组直播间存成方案</li>
               </ul>
             </div>
-          ) : (
-            columns.map((column) => column.kind === 'pending'
-              ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} error={column.pending.error}
-                onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
-              : renderRoom(column.room))
           )}
+          {columns.map((column) => column.kind === 'pending'
+            ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} error={column.pending.error}
+              onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
+            : renderRoom(column.room))}
         </main>
 
         {focused !== undefined && <>

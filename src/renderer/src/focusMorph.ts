@@ -9,7 +9,6 @@ const STILL_FRESH_MS = 400
 const STAGE_LOAD_MS = 300
 /** Once loaded, the stage still mounts a tick after the state change. */
 const STAGE_WAIT_MS = 200
-const ENTER_MS = 340, EXIT_MS = 240
 const STILL_FADE_MS = 160
 
 /**
@@ -101,6 +100,24 @@ function belowList(slot: Element): number {
 }
 const centre = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
 
+let rules: HTMLStyleElement | undefined
+/**
+ * The two values a transition measures: the point a lone picture grows from or shrinks into (relative to its own box),
+ * and how far the old chat image is slid so its lines sit on the new one's. They go into a style sheet of their own.
+ * Custom properties on the root element would reach the view-transition pseudo-elements just as well, but changing an
+ * inherited property there makes the browser restyle the whole document, every message row of every room included.
+ * Called without arguments to clear them.
+ */
+function measured(origin?: { x: number; y: number }, chatShift = 0): void {
+  const text = [
+    origin && `html.focus-morphing::view-transition-new(focus-video):only-child, html.focus-morphing::view-transition-old(focus-video):only-child { transform-origin: ${Math.round(origin.x)}px ${Math.round(origin.y)}px; }`,
+    chatShift && `html.focus-morphing::view-transition-old(focus-chat) { object-position: left calc(100% + ${chatShift}px); }`,
+  ].filter(Boolean).join('\n')
+  if (!rules && !text) return
+  if (!rules) { rules = document.createElement('style'); rules.dataset.focusMorph = ''; document.head.append(rules) }
+  if (rules.textContent !== text) rules.textContent = text
+}
+
 /**
  * Runs `update` (the state change that enters or leaves focus mode for `roomId`) inside the transition. Without the
  * View Transition API, with reduced motion or in a hidden window it simply runs. A second call while the first is
@@ -143,8 +160,8 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     tag(slot.querySelector('.focus-bar .focus-avatar'), 'avatar'); tag(slot.querySelector('.focus-bar .focus-name'), 'name')
     tag(slot.querySelector('.focus-bar'), 'bar'); tag(slot.querySelector('.focus-actions'), 'actions')
   }
-  root.style.setProperty('--focus-morph-ms', `${entering ? ENTER_MS : EXIT_MS}ms`)
   root.classList.add('focus-morphing')
+  root.classList.remove('focus-local')
   root.classList.toggle('focus-leaving', !entering)
 
   // Whether this room's player is far enough along to draw its stage (rather than a "not playing" notice).
@@ -177,7 +194,7 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
       if (frame) { settle = new ResizeObserver(() => { if (frame.parentElement === to) place(to, frame) }); settle.observe(to); landing = to }
     } else frame?.remove()
     // The old column image is slid so that its lines sit on the new one's while they cross-fade.
-    root.style.setProperty('--focus-chat-shift', `${Math.round(gapBefore - belowList(slot))}px`)
+    const shift = Math.round(gapBefore - belowList(slot))
     if (entering) {
       tag(slot.querySelector('.focus-bar .focus-avatar'), 'avatar'); tag(slot.querySelector('.focus-bar .focus-name'), 'name')
       tag(slot.querySelector('.focus-bar'), 'bar'); tag(slot.querySelector('.focus-actions'), 'actions')
@@ -188,17 +205,14 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     // A picture with no counterpart grows out of, or shrinks into, the room's focus button.
     const lone = entering ? (!from && to ? to.getBoundingClientRect() : undefined) : (from && !to ? fromRect : undefined)
     const anchor = entering ? button : slot.querySelector('.room-header .focus-toggle')?.getBoundingClientRect()
-    if (lone && anchor?.width) {
-      const point = centre(anchor)
-      root.style.setProperty('--focus-origin', `${Math.round(point.x - lone.left)}px ${Math.round(point.y - lone.top)}px`)
-    } else root.style.removeProperty('--focus-origin')
+    measured(lone && anchor?.width ? { x: centre(anchor).x - lone.left, y: centre(anchor).y - lone.top } : undefined, shift)
   }
   const finish = (): void => {
     settle?.disconnect()
     if (turn !== generation) return
     if (frame && landing?.isConnected && frame.parentElement === landing) place(landing, frame)
-    root.classList.remove('focus-morphing', 'focus-leaving')
-    for (const name of ['--focus-morph-ms', '--focus-origin', '--focus-chat-shift']) root.style.removeProperty(name)
+    root.classList.remove('focus-morphing', 'focus-leaving', 'focus-local')
+    measured()
     clearParts(); clearDestination()
     for (const image of document.querySelectorAll<HTMLImageElement>('.focus-still')) {
       if (image !== frame) { image.remove(); continue }
@@ -213,6 +227,72 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     void transition.finished.then(finish, finish)
   } catch {
     await run()
+    finish()
+  }
+}
+
+/**
+ * Opening or closing a column's picture: the picture area grows out of, or shrinks into, the column's picture button
+ * while the column cross-fades to its new arrangement (its newest lines and its input do not move, so they simply
+ * stay). On the way out one captured frame shrinks in place of the picture.
+ *
+ * Only this column takes part (`html.focus-local`). The rest of the window is not turned into a fading snapshot and
+ * keeps its cut-outs, so the other rooms go on playing and scrolling untouched while this runs.
+ */
+export async function morphPlayer(roomId: number, opening: boolean, update: () => void): Promise<void> {
+  const slot = slotOf(roomId), root = document.documentElement
+  // Not on top of another transition, and not for a room that is laid out as the focus stage rather than a column.
+  const plain = (): boolean => !canMorphFocus() || !slot?.isConnected || root.classList.contains('focus-morphing') || slot.classList.contains('is-focused')
+  if (plain() || preparing || !slot) { update(); return }
+  preparing = true
+  let frame: HTMLImageElement | undefined
+  try {
+    const [still] = await Promise.all([
+      !opening && playingSurface(slot) ? Promise.race([requestStill(roomId), wait(STILL_WAIT_MS)]) : undefined,
+      opening ? Promise.race([loadStage(), wait(STAGE_LOAD_MS)]) : undefined,
+    ])
+    frame = still
+  } catch { /* No frame: the picture area shrinks black. */ }
+  finally { preparing = false }
+  requested.delete(roomId)
+  if (plain()) { update(); return }
+
+  const turn = ++generation
+  clearParts(); clearDestination()
+  for (const image of document.querySelectorAll('.focus-still')) image.remove()
+  const from = opening ? null : slot.querySelector<HTMLElement>('.room-column .player-surface'), fromRect = from?.getBoundingClientRect()
+  tag(slot.querySelector('.room-column'), 'chat')
+  if (from) cover(from, frame)
+  root.classList.add('focus-morphing', 'focus-local')
+  root.classList.toggle('focus-leaving', !opening)
+
+  let ran = false
+  const run = (): void => {
+    if (ran) return
+    ran = true
+    flushSync(update)
+    if (turn !== generation) return
+    clearParts()
+    const to = opening ? slot.querySelector<HTMLElement>('.room-column .player-surface') : null
+    tag(slot.querySelector('.room-column'), 'chat')
+    if (to) { to.dataset.focusDest = ''; cover(to, undefined) }
+    else frame?.remove()
+    const lone = to?.getBoundingClientRect() ?? fromRect, anchor = slot.querySelector('.room-header .player-toggle')?.getBoundingClientRect()
+    measured(lone && anchor?.width ? { x: centre(anchor).x - lone.left, y: centre(anchor).y - lone.top } : undefined)
+  }
+  const finish = (): void => {
+    if (turn !== generation) return
+    root.classList.remove('focus-morphing', 'focus-local', 'focus-leaving')
+    measured()
+    clearParts(); clearDestination()
+    for (const image of document.querySelectorAll('.focus-still')) image.remove()
+  }
+  try {
+    const transition = document.startViewTransition(run)
+    void transition.ready.catch(() => {})
+    void transition.finished.then(finish, finish)
+  } catch {
+    run()
     finish()
   }
 }

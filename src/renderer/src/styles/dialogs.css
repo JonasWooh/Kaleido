@@ -40,6 +40,10 @@
   .modal-dialog[open], .modal-dialog[open]::backdrop { opacity: 0; }
   .modal-dialog[open] > .modal { transform: translateY(8px) scale(0.96); }
 }
+/* Opened from a control: Modal.tsx puts the transform origin on it, so the panel grows out of that control and
+   shrinks back towards it. */
+.modal-dialog[data-origin]:not([open]) > .modal { transform: scale(0.92); }
+@starting-style { .modal-dialog[data-origin][open] > .modal { transform: scale(0.86); } }
 .modal {
   width: 340px;
   padding: 22px 24px;

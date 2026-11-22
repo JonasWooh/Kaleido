@@ -102,13 +102,25 @@ button.chip-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var
 
 /* Palette changes are atomic, while normal hover/focus transitions remain enabled. */
 html.theme-changing *, html.theme-changing *::before, html.theme-changing *::after { transition: none !important; }
-/* Fade just one root snapshot; do not interpolate colors on every message or animate page geometry. */
+/* A theme change touches one root snapshot; colors are not interpolated on every message and page geometry is not
+   animated. The new look is uncovered as a circle growing from the control that asked for it: theme.ts animates the
+   new snapshot's clip path, with the centre and the radius that reaches the farthest corner. Only the mask moves,
+   both snapshots are already drawn. Nothing is animated from here, so the new look simply appears if that fails. */
 ::view-transition { pointer-events: none; }
 ::view-transition-group(root) { animation: none; }
 ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { animation: fade-in 220ms var(--ease-out) both; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 /* A layout switch (crossFade.ts): the picture's transparent area is in a different place before and after, so the old
    snapshot has to fade out as well, or it would cover the picture's new place until the very end. */
 html.view-switching::view-transition-old(root) { animation: fade-out 180ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
 html.view-switching::view-transition-new(root) { animation: fade-in 180ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
+/* Going to the next or the previous of a row of things (another room while in focus mode) also shifts a little that way. */
+html.view-switching.view-forward::view-transition-old(root) { animation-name: view-out-left; }
+html.view-switching.view-forward::view-transition-new(root) { animation-name: view-in-right; }
+html.view-switching.view-back::view-transition-old(root) { animation-name: view-out-right; }
+html.view-switching.view-back::view-transition-new(root) { animation-name: view-in-left; }
+@keyframes view-out-left { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes view-out-right { to { opacity: 0; transform: translateX(28px); } }
+@keyframes view-in-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes view-in-left { from { opacity: 0; transform: translateX(-28px); } }
 

@@ -32,6 +32,7 @@ import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
+import { morphPlayer } from './focusMorph'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -261,7 +262,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
               title={focused ? '退出聚焦（Esc）' : '聚焦：画面在左、弹幕在右，占满窗口（Alt+F，或双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
-            <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => setPlayerOpen(info.roomId, !showPlayer)}
+            <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))}
               title={showPlayer ? '收起直播画面（停止拉流）' : '显示直播画面'} aria-label={showPlayer ? '收起直播画面' : '显示直播画面'}>
               <MonitorPlay size={16} />
             </button>

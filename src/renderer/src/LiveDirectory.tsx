@@ -6,6 +6,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 're
 import { useFavorites, saveFavorites } from './favorites'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
+import { flyToNewColumn } from './flyToNewColumn'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -171,7 +172,12 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
         const closable=opened&&!preview&&onCloseRoom!==undefined
         return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable?' is-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
           aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭这个直播间':undefined}
-          onClick={event=>{if(closable){if(event.detail<2)onCloseRoom?.(room.roomId)}else void run(()=>onAddRoom(room.roomId))}}>
+          onClick={event=>{
+            if(closable){if(event.detail<2)onCloseRoom?.(room.roomId);return}
+            // In the drawer the new column opens behind it; the card's avatar goes there to show where.
+            if(!preview&&!opened&&!lock.current)flyToNewColumn(event.currentTarget.querySelector('.following-avatar'),room.roomId)
+            void run(()=>onAddRoom(room.roomId))
+          }}>
           <span className="following-avatar">{room.face?<img src={room.face} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
           <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><X size={15}/><small>关闭</small></span></span>

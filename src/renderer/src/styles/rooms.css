@@ -17,6 +17,8 @@
 }
 
 .empty-state { margin: auto; max-width: 420px; text-align: center; animation: fade-up var(--dur-slow) var(--ease-out); }
+/* Leaving (FADE_EXIT_MS in usePresence.ts): out of the row's layout, in the same place, so the first column can take its slot. */
+.empty-state[data-leaving] { position: absolute; top: 50%; left: 50%; width: min(420px, calc(100% - 28px)); margin: 0; translate: -50% -50%; pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
 .empty-state h1 { margin: 22px 0 8px; font-size: 20px; }
 .auto-send-skip { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 10px; color: var(--text); font-size: 13px; line-height: 1.5; }
 .auto-send-skip input { flex: none; margin-top: 3px; }

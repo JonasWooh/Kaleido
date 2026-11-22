@@ -34,7 +34,20 @@ export function Modal({ ref, className, label, labelledBy, canClose = () => true
   useLayoutEffect(() => {
     const element = dialog.current!
     mounted.current = true
-    if (!element.open) element.showModal()
+    if (!element.open) {
+      // Opened from a control (the gear, a name in the chat): the panel grows out of it instead of out of the middle
+      // of the window. Keyboard shortcuts and anything without such a control keep the plain entrance.
+      const opener = document.activeElement
+      const from = opener instanceof HTMLElement && !element.contains(opener) && opener.matches('button, a, [role="button"]') ? opener.getBoundingClientRect() : undefined
+      if (from?.width) element.dataset.origin = ''
+      element.showModal()
+      const panel = element.firstElementChild
+      if (from?.width && panel instanceof HTMLElement) {
+        // Layout offsets, not the bounding box: the panel is already scaled for its entrance.
+        const box = element.getBoundingClientRect()
+        panel.style.transformOrigin = `${Math.round(from.left + from.width / 2 - box.left - panel.offsetLeft)}px ${Math.round(from.top + from.height / 2 - box.top - panel.offsetTop)}px`
+      }
+    }
     return () => { mounted.current = false; if (element.open) element.close() }
   }, [])
 
