@@ -1,4 +1,4 @@
-import { WebContentsView, type WebContents } from 'electron'
+import { WebContentsView, type Rectangle, type WebContents } from 'electron'
 import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
@@ -7,6 +7,17 @@ import { PlaybackPolicy } from './playback'
 import { canEnhancePlayer } from '../shared/player'
 
 const STILL_MAX_WIDTH = 1280
+/** Run in the player host: where the video's own pixels sit inside the page, in CSS pixels. */
+const PICTURE_RECT = `(() => {
+  const video = document.querySelector('video')
+  if (!video || !video.videoWidth || !video.videoHeight) return null
+  const box = video.getBoundingClientRect(), style = getComputedStyle(video)
+  if (style.objectFit !== 'contain') return { x: box.left, y: box.top, width: box.width, height: box.height }
+  const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight)
+  const width = video.videoWidth * scale, height = video.videoHeight * scale
+  const [px, py] = style.objectPosition.split(' ').map(value => value.endsWith('%') ? parseFloat(value) / 100 : 0.5)
+  return { x: box.left + (box.width - width) * px, y: box.top + (box.height - height) * py, width, height }
+})()`
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
   roomId: number; value: PlayerViewState; ui?: PlayerUiState; view?: WebContentsView; parent?: UiWindow
@@ -127,7 +138,16 @@ export class PlayerViewService {
   async still(roomId: number): Promise<string | undefined> {
     const s = this.sessions.get(roomId)
     if (this.disposed || !s?.view || s.visible !== true || s.view.webContents.isDestroyed()) return undefined
-    const image = await s.view.webContents.capturePage()
+    const contents = s.view.webContents
+    // Only the picture, not the view. The view is whatever shape its place in the layout is (a focus stage is much
+    // taller than 16:9), and a frame that carried the letterbox would show a smaller picture wherever it is fitted next.
+    let area: Rectangle | undefined
+    try {
+      const found = await contents.executeJavaScript(PICTURE_RECT) as Rectangle | null
+      if (found && found.width >= 2 && found.height >= 2) area = { x: Math.round(found.x), y: Math.round(found.y), width: Math.round(found.width), height: Math.round(found.height) }
+    } catch { /* The whole view is still better than nothing. */ }
+    if (contents.isDestroyed()) return undefined
+    const image = await (area ? contents.capturePage(area) : contents.capturePage())
     if (image.isEmpty()) return undefined
     // It is on screen for a third of a second, moving. A wide frame costs more to encode and send than it shows.
     const frame = image.getSize().width > STILL_MAX_WIDTH ? image.resize({ width: STILL_MAX_WIDTH, quality: 'good' }) : image
