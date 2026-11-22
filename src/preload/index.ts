@@ -127,6 +127,7 @@ const api: BiliApi = {
     onShortcut: listener => subscribe<PlayerShortcut>(IPC.playerShortcut, listener),
     attach: spec => invoke(IPC.playerAttach, spec),
     detach: id => invoke(IPC.playerDetach, id),
+    still: roomId => invoke(IPC.playerStill, roomId),
     viewState: roomId => invoke(IPC.playerViewState, roomId),
     onViewChanged: listener => subscribe<PlayerViewState>(IPC.playerViewChanged, listener),
     claim: (owner, roomId) => invoke(IPC.playerClaim, owner, roomId),

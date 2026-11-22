@@ -65,6 +65,11 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: playerView.attach(win, specs) }
     } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
   })
+  ipcMain.handle(IPC.playerStill, async (event, roomId: number) => {
+    // A missing frame only makes a transition plainer, so a failed capture is not an error to report.
+    try { return { ok: true, data: uiWindow(event.sender) ? await playerView.still(roomId) : undefined } }
+    catch { return { ok: true, data: undefined } }
+  })
   ipcMain.handle(IPC.playerDetach, (event, id: string) => {
     const win = uiWindow(event.sender)
     if (win) playerView.detach(win, id)

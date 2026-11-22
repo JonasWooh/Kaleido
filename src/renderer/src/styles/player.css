@@ -67,6 +67,54 @@
 .focus-actions .reserve-danmaku-trigger { border-color: var(--border-strong); }
 .focus-actions .overlay-toggle[aria-pressed='true'] { border-color: var(--accent); }
 
+/* Entering and leaving focus mode as one movement (focusMorph.ts). Each part is a view-transition group for the
+   length of one transition; nothing carries a name at rest. */
+[data-focus-part='chat'] { view-transition-name: focus-chat; }
+[data-focus-part='video'] { view-transition-name: focus-video; }
+[data-focus-part='avatar'] { view-transition-name: focus-avatar; }
+[data-focus-part='name'] { view-transition-name: focus-name; }
+[data-focus-part='bar'] { view-transition-name: focus-bar; }
+[data-focus-part='actions'] { view-transition-name: focus-actions; }
+[data-focus-part='topbar'] { view-transition-name: focus-topbar; }
+/* One captured frame stands in for the native picture while it travels. focusMorph.ts sizes it to the picture's own
+   rectangle inside its box, so it has the same shape on both sides and the letterbox stays with the layout behind. */
+.focus-still { position: absolute; z-index: 2; object-fit: fill; pointer-events: none; }
+/* Behind it, the stage is black, as it will be around the live picture. A box travelling without a frame is black too. */
+html.focus-morphing [data-focus-dest], html.focus-morphing [data-focus-dest] .live-player-stage, html.focus-morphing .focus-player .player-surface, html.focus-morphing [data-focus-part='video'] { background: #000; }
+/* The native picture jumps to its new place at once. Snapshots are taken without the cut-outs it shows through, or
+   the live picture would be visible around the travelling frame. */
+html.focus-morphing:not(.player-page):not(.overlay-page) body::before, html.focus-morphing .player-cutout-host::after { clip-path: none; }
+html.focus-morphing::view-transition-group(*) { animation-duration: var(--focus-morph-ms, 340ms); animation-timing-function: var(--ease-out); }
+/* Everything else: the old layout recedes as the new one fades in. Both are opaque, so the sum stays solid. */
+html.focus-morphing::view-transition-old(root) { animation: focus-recede var(--focus-morph-ms, 340ms) var(--ease-out) both; mix-blend-mode: plus-lighter; }
+html.focus-morphing::view-transition-new(root) { animation: fade-in var(--focus-morph-ms, 340ms) var(--ease-out) both; mix-blend-mode: plus-lighter; }
+@keyframes focus-recede { to { opacity: 0; transform: scale(0.985); } }
+/* The chat column moves; its text is not rescaled on the way, and stays anchored where the newest lines and the input are. */
+html.focus-morphing::view-transition-group(focus-chat) { z-index: 3; overflow: clip; background: var(--surface-1); }
+html.focus-morphing::view-transition-old(focus-chat), html.focus-morphing::view-transition-new(focus-chat) { width: 100%; height: 100%; object-fit: none; object-position: left bottom; }
+/* Focus mode drops the gift row under the input, so the two images are offset by its height; the old one is slid to match. */
+html.focus-morphing::view-transition-old(focus-chat) { object-position: left calc(100% + var(--focus-chat-shift, 0px)); }
+html.focus-morphing::view-transition-group(focus-video) { z-index: 4; }
+html.focus-morphing::view-transition-old(focus-video), html.focus-morphing::view-transition-new(focus-video) { width: 100%; height: 100%; object-fit: contain; }
+/* A picture with no counterpart on the other side grows out of, or shrinks into, the room's focus button. */
+html.focus-morphing::view-transition-new(focus-video):only-child { transform-origin: var(--focus-origin, 50% 50%); animation: focus-video-grow var(--focus-morph-ms, 340ms) var(--ease-out) both; }
+html.focus-morphing::view-transition-old(focus-video):only-child { transform-origin: var(--focus-origin, 50% 50%); animation: focus-video-shrink var(--focus-morph-ms, 240ms) var(--ease-out) both; }
+@keyframes focus-video-grow { from { opacity: 0.4; transform: scale(0.05); } }
+@keyframes focus-video-shrink { to { opacity: 0; transform: scale(0.05); } }
+html.focus-morphing::view-transition-group(focus-avatar), html.focus-morphing::view-transition-group(focus-name) { z-index: 5; }
+/* What exists on one side only arrives from, or leaves by, its own edge. */
+html.focus-morphing::view-transition-group(focus-bar), html.focus-morphing::view-transition-group(focus-actions) { z-index: 2; }
+html.focus-morphing::view-transition-group(focus-topbar) { z-index: 1; }
+html.focus-morphing::view-transition-new(focus-bar):only-child { animation: focus-from-top 260ms var(--ease-out) 70ms both; }
+html.focus-morphing::view-transition-new(focus-actions):only-child { animation: focus-from-bottom 260ms var(--ease-out) 110ms both; }
+html.focus-morphing::view-transition-new(focus-topbar):only-child { animation: focus-from-top 240ms var(--ease-out) 40ms both; }
+html.focus-morphing::view-transition-old(focus-bar):only-child, html.focus-morphing::view-transition-old(focus-topbar):only-child { animation: focus-to-top 180ms var(--ease-out) both; }
+html.focus-morphing::view-transition-old(focus-actions):only-child { animation: focus-to-bottom 180ms var(--ease-out) both; }
+@keyframes focus-from-top { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes focus-from-bottom { from { opacity: 0; transform: translateY(100%); } }
+@keyframes focus-to-top { to { opacity: 0; transform: translateY(-100%); } }
+@keyframes focus-to-bottom { to { opacity: 0; transform: translateY(100%); } }
+
 /* Nonmodal navigation paints above the native video without claiming or blurring its player. */
 .focus-navigation-toolbar[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
 .focus-navigation-edge { position: fixed; left: 0; top: 76px; bottom: 0; z-index: 9; width: 8px; }

@@ -192,6 +192,23 @@ exports.run = async ({ ui, win, send, data, join }) => {
 
   await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
 
+  // Entering and leaving focus by hand is one movement: the room's parts are named for the length of the transition
+  // and nothing is left behind. The fixture switches view transitions off; this stretch runs with them on.
+  await ui.evaluate(`(()=>{delete document.startViewTransition;window.focusParts=new Set();window.focusPartsObserver=new MutationObserver(list=>{for(const m of list)if(m.target.dataset.focusPart)window.focusParts.add(m.target.dataset.focusPart)})
+    window.focusPartsObserver.observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['data-focus-part']})})()`)
+  assert.equal(await ui.evaluate('typeof document.startViewTransition'), 'function')
+  const morphed = () => ui.evaluate('(()=>{const seen=[...window.focusParts].sort();window.focusParts.clear();return seen})()')
+  const leftovers = () => ui.evaluate(`[document.querySelectorAll('[data-focus-part],[data-focus-dest],.focus-still').length,document.documentElement.classList.contains('focus-morphing'),document.documentElement.style.getPropertyValue('--focus-morph-ms')]`)
+  await ui.click(`${slot(456)} .room-header .focus-toggle`)
+  await ui.wait(`document.querySelector('${slot(456)}.is-focused .focus-player .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
+  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'entering focus moves the column, the name and the picture and brings in the bar and action row')
+  assert.deepEqual(await leftovers(), [0, false, ''], 'the transition leaves no names, frames or styles behind')
+  await ui.click(`${slot(456)} .focus-exit`)
+  await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
+  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'leaving focus is the same movement back')
+  assert.deepEqual(await leftovers(), [0, false, ''])
+  await ui.evaluate('window.focusPartsObserver.disconnect();document.startViewTransition=undefined;void 0')
+
   // A window nobody can see tells its columns once a second, and at once when it shows again.
   const hidden = value => ui.evaluate(`(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>${value}});document.dispatchEvent(new Event('visibilitychange'))})()`)
   // The column has only just come back from focus mode. Any render of its own shows what has arrived, so start from a

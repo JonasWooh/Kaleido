@@ -81,6 +81,7 @@ export const IPC = {
   playerKey: 'player:key',
   playerShortcut: 'player:shortcut',
   playerDetach: 'player:detach',
+  playerStill: 'player:still',
   playerViewState: 'player:view-state',
   playerViewChanged: 'player:view-changed',
   playerClaim: 'player:claim',

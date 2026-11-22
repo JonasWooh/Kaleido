@@ -132,6 +132,8 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 聚焦不是另一个页面：被聚焦的那一栏的 `room-slot` 铺满窗口，左边插入 [FocusStage.tsx](../src/renderer/src/FocusStage.tsx)（房间条、画面、操作行），右边仍是原来的那一栏，所以草稿、滚动位置和播放都不会重建。其他栏保持连接但隐藏并暂停订阅。左侧的直播导航是 [FocusNavigation.tsx](../src/renderer/src/FocusNavigation.tsx)，可以预览其他房间最近 100 条弹幕。
 
+进出聚焦的动画在 [focusMorph.ts](../src/renderer/src/focusMorph.ts)：状态切换包在一次 View Transition 里，弹幕栏、头像和名字、画面是命名分组，从原位移到新位置。画面是原生图层，由主进程取的一帧（`PlayerViewService.still`）代替它移动。画面和聚焦舞台的代码经 [roomPlayerLoader.tsx](../src/renderer/src/roomPlayerLoader.tsx) 加载，已加载时直接渲染，不经过 `React.lazy` 的占位。
+
 ## 四、播放：一个画面涉及的全部代码
 
 ```

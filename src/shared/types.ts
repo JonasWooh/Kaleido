@@ -503,6 +503,8 @@ export interface BiliApi {
     onShortcut(listener: (key: PlayerShortcut) => void): () => void
     attach(specs: PlayerSurfaceSpec[]): Promise<PlayerSurfaceResult[]>
     detach(id: string): Promise<void>
+    /** One frame of the room's picture as a data URL, or nothing when it is not showing. */
+    still(roomId: number): Promise<string | undefined>
     viewState(roomId?: number): Promise<PlayerViewState>
     onViewChanged(listener: (state: PlayerViewState) => void): () => void
     claim(owner: string, roomId: number): Promise<void>

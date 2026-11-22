@@ -11,7 +11,7 @@ import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
 import { EntryHint } from './EntryHint'
-import { lazy, memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MessageRows } from './MessageRows'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
@@ -31,8 +31,7 @@ import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenue
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
-
-const RoomPlayer = lazy(() => import('./RoomPlayer').then(module => ({ default: module.RoomPlayer })))
+import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',

@@ -147,6 +147,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const center = await ui.evaluate('(()=>{const r=document.querySelector(".live-player-stage").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()')
     assert.equal((await ui.capture(center)).toBitmap()[3], 0, 'upper UI leaves video transparent')
+    // The focus transition moves one captured frame of the picture; a room without a player has none.
+    const still = await views.still(201), stillSize = require('electron').nativeImage.createFromDataURL(still ?? '').getSize()
+    assert(still?.startsWith('data:image/jpeg;base64,') && stillSize.width > 1 && stillSize.width <= 1280 && stillSize.height > 1, `a showing picture yields one frame: ${JSON.stringify(stillSize)}`)
+    assert.equal(await views.still(999), undefined)
     await ui.click('.composer-toggle')
     await ui.wait('document.querySelector(".composer-reveal").getBoundingClientRect().height<1')
     await same('collapsing composer')

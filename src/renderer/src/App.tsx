@@ -33,6 +33,7 @@ import { spotlightRoom } from './spotlight'
 import { TitleTooltip } from './TitleTooltip'
 import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { crossFade } from './crossFade'
+import { morphFocus, warmFocusMorph } from './focusMorph'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -109,8 +110,19 @@ export default function App() {
   }, [])
   // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
   const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
-  /** Entering, leaving and switching focus by hand cross-fades; nothing in it moves. */
-  const switchFocus = useCallback((next: SetStateAction<number | undefined>) => crossFade(() => setFocusRoom(next)), [])
+  /** The room in focus as last rendered, for handlers that outlive a render. */
+  const focusedNow = useRef<number | undefined>(undefined)
+  /**
+   * Entering and leaving focus by hand is one movement (focusMorph.ts): the room's column, name and picture travel to
+   * their new places. Going from one focused room to another moves nothing, so it cross-fades.
+   */
+  const switchFocus = useCallback((next: number | undefined) => {
+    const from = focusedNow.current
+    if (from === next) return
+    if (from === undefined && next !== undefined) void morphFocus(next, true, () => setFocusRoom(next))
+    else if (from !== undefined && next === undefined) void morphFocus(from, false, () => setFocusRoom(undefined))
+    else crossFade(() => setFocusRoom(next))
+  }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
   const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
@@ -192,6 +204,7 @@ export default function App() {
 
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
+  focusedNow.current = focused
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   /** Room whose input Alt+digit asked for while another room was focused. */
@@ -211,7 +224,7 @@ export default function App() {
         navigationInput.current?.focus(); navigationInput.current?.select()
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
-    toggleFocus: (roomId) => switchFocus((current) => current !== undefined ? undefined : roomId),
+    toggleFocus: (roomId) => switchFocus(focused !== undefined ? undefined : roomId),
     cycleRoom: (step) => {
       const ids = rooms.map((room) => room.info.roomId)
       if (!ids.length) return
@@ -301,7 +314,12 @@ export default function App() {
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
-      <div className={`app${focused !== undefined ? ' is-focus' : ''}`}>
+      <div className={`app${focused !== undefined ? ' is-focus' : ''}`} onPointerDownCapture={event => {
+        // The picture's frame for the focus transition is asked for as the press begins, so the click does not wait for it.
+        const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
+        const roomId = Number(control?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
+        if (control && roomId) warmFocusMorph(roomId)
+      }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
           <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>

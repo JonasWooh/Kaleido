@@ -6,6 +6,7 @@ import type { RoomInfo } from '../shared/types'
 import { PlaybackPolicy } from './playback'
 import { canEnhancePlayer } from '../shared/player'
 
+const STILL_MAX_WIDTH = 1280
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
   roomId: number; value: PlayerViewState; ui?: PlayerUiState; view?: WebContentsView; parent?: UiWindow
@@ -118,6 +119,19 @@ export class PlayerViewService {
   closeRoom(roomId: number): void {
     for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
     this.destroySession(roomId)
+  }
+  /**
+   * One frame of what the room's player shows now, as a JPEG data URL. The page animates this frame where the native
+   * view cannot follow (see focusMorph.ts). Nothing when the picture is not showing.
+   */
+  async still(roomId: number): Promise<string | undefined> {
+    const s = this.sessions.get(roomId)
+    if (this.disposed || !s?.view || s.visible !== true || s.view.webContents.isDestroyed()) return undefined
+    const image = await s.view.webContents.capturePage()
+    if (image.isEmpty()) return undefined
+    // It is on screen for a third of a second, moving. A wide frame costs more to encode and send than it shows.
+    const frame = image.getSize().width > STILL_MAX_WIDTH ? image.resize({ width: STILL_MAX_WIDTH, quality: 'good' }) : image
+    return `data:image/jpeg;base64,${frame.toJPEG(80).toString('base64')}`
   }
   /** Reconnect only an already requested player, preserving its view, quality, sound and paused state. */
   refresh(roomId: number): void {
