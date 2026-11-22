@@ -375,7 +375,8 @@ export default function App() {
         </header>
 
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
-        {focused === undefined && <RoomStrip rooms={rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
+        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (

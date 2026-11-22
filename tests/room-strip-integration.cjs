@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 
-module.exports = async ({ ui, win }) => {
+module.exports = async ({ ui, win, join }) => {
   const bounds = win.getBounds()
   const original = await ui.evaluate('document.querySelector(".rooms").getAttribute("style")')
   await ui.evaluate(`(()=>{
@@ -54,10 +54,24 @@ module.exports = async ({ ui, win }) => {
     await ui.wait('innerWidth<1000 && document.querySelector(".room-strip")')
     win.setBounds(bounds)
     await ui.wait('innerWidth>1000 && !document.querySelector(".room-strip")')
+
+    // A closing column folds to nothing with its chat clipped inside it. That is not a room that needs finding, so the
+    // strip stays away while it goes.
+    {
+      // The fixed test widths are `!important`, which would also hold the closing slot open.
+      await ui.evaluate('document.getElementById("strip-test-layout").remove()')
+      await ui.settled('.room-slot')
+      await ui.evaluate(`(()=>{window.stripSeen=0;window.stripWatch=new MutationObserver(()=>{if(document.querySelector('.room-strip'))window.stripSeen++});window.stripWatch.observe(document.querySelector('.app'),{childList:true})})()`)
+      await ui.click('.room-slot:last-child [aria-label=关闭直播间]')
+      await ui.wait('document.querySelectorAll(".room-slot").length===1')
+      await ui.frames(); await ui.frames()
+      assert.equal(await ui.evaluate('window.stripSeen'), 0, 'closing a room must not bring the strip out')
+      await join(457)
+    }
   } finally {
-    await ui.evaluate('document.removeEventListener("transitionrun",window.stripListener,true);delete window.stripListener;delete window.stripMoves;window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
+    await ui.evaluate('window.stripWatch?.disconnect();delete window.stripWatch;delete window.stripSeen;document.removeEventListener("transitionrun",window.stripListener,true);delete window.stripListener;delete window.stripMoves;window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
     win.setBounds(bounds)
-    await ui.evaluate(`(()=>{const root=document.querySelector('.rooms');${original === null ? 'root.removeAttribute("style")' : `root.setAttribute('style',${JSON.stringify(original)})`};document.getElementById('strip-test-layout').remove();root.scrollLeft=0})()`)
+    await ui.evaluate(`(()=>{const root=document.querySelector('.rooms');${original === null ? 'root.removeAttribute("style")' : `root.setAttribute('style',${JSON.stringify(original)})`};document.getElementById('strip-test-layout')?.remove();root.scrollLeft=0})()`)
     await ui.frames()
   }
 }

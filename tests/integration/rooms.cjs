@@ -45,7 +45,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   await ui.wait('document.querySelectorAll(".room-slot").length===1')
   assert.equal((await memory()).roomCount, 1); assert.equal((await memory()).currentMessages, 1)
   await join(457); assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=remove-layout],[data-event-id=remove-sc]")'), false)
-  await require('../room-strip-integration.cjs')({ ui, win })
+  await require('../room-strip-integration.cjs')({ ui, win, join })
 
   // Preserve actual rendering checks; tier arithmetic and catalog permutations are covered by logic tests.
   const lines = `document.querySelectorAll('${column} .gift-ticker-line')`
