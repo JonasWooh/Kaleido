@@ -237,9 +237,34 @@ exports.run = async ({ ui, win, send, data, join }) => {
     report(0.9); await ui.frames()
     assert.equal(await ui.evaluate('document.querySelector(".player-volume-panel:popover-open input").value'), '0.9')
     await ui.evaluate('document.querySelector(".player-volume-panel:popover-open").hidePopover()')
+
+    // Leaving focus lands the picture's frame on the column's stage. The column's player first mounts as a
+    // placeholder of another height; a frame sized for that stops short of the picture it stands in for.
+    const frame = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#246"/></svg>').toString('base64')
+    handle('player:still', () => frame)
+    const playing = surface => `document.querySelector('${surface} .player-surface.is-active .live-player.phase-playing')`
+    await ui.evaluate(`(()=>{delete document.startViewTransition;window.landing={};window.landingObserver=new MutationObserver(()=>{
+      if(document.documentElement.classList.contains('focus-morphing')){window.landing.seen=true;return}
+      if(!window.landing.seen||window.landing.still)return
+      const box=el=>{const r=el?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null}
+      window.landing.still=box(document.querySelector('.focus-still'));window.landing.stage=box(document.querySelector('${slot(456)} .room-column .live-player-stage'))})
+      window.landingObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']})})()`)
+    await ui.wait(playing(`${slot(456)} .room-column`))
+    // A picture height the user chose, unlike the placeholder's.
+    await ui.evaluate(`localStorage.setItem('player.height.v1','280');void 0`)
+    await ui.click(`${slot(456)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(456)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
+    report(0.9); await ui.wait(playing(`${slot(456)} .focus-player`))
+    await ui.evaluate('window.landing={};void 0')
+    await ui.click(`${slot(456)} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
+    const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;localStorage.removeItem("player.height.v1");return window.landing})()')
+    assert.equal(landing.stage?.[3], 280, 'the column shows the picture at the chosen height again')
+    assert(landing.still && landing.stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
+    const [stageX, stageY, stageW, stageH] = landing.stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
+    const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
+    assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
   } finally {
-    // The fixture removes its own channels; `player:command` was added here.
-    ipcMain.removeHandler('player:command')
+    // The fixture removes its own channels; `player:command` and `player:still` were added here.
+    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')
     handle('player:attach', () => [])
     void channels
   }

@@ -79,12 +79,20 @@ function cover(surface: HTMLElement, frame: HTMLImageElement | undefined): void 
   surface.style.animation = 'none'
   const box = surface.querySelector<HTMLElement>('.live-player-stage') ?? surface
   if (!frame) { tag(box, 'video'); return }
-  const { width, height } = box.getBoundingClientRect()
-  const scale = Math.min(width / frame.naturalWidth, height / frame.naturalHeight)
-  const w = frame.naturalWidth * scale, h = frame.naturalHeight * scale
-  Object.assign(frame.style, { left: `${(width - w) / 2}px`, top: `${(height - h) / 2}px`, width: `${w}px`, height: `${h}px` })
-  box.append(frame)
+  if (frame.parentElement !== surface) surface.append(frame)
   tag(frame, 'video')
+  place(surface, frame)
+}
+/**
+ * Sizes the frame to the picture's rectangle as the surface stands now. A surface that has just mounted is a
+ * placeholder of a fixed height until its player draws the stage at the height the user chose, so this runs again
+ * whenever the surface changes size; the frame stays a child of the surface and is never renamed or moved in the tree.
+ */
+function place(surface: HTMLElement, frame: HTMLImageElement): void {
+  const outer = surface.getBoundingClientRect(), box = (surface.querySelector('.live-player-stage') ?? surface).getBoundingClientRect()
+  const scale = Math.min(box.width / frame.naturalWidth, box.height / frame.naturalHeight)
+  const w = frame.naturalWidth * scale, h = frame.naturalHeight * scale
+  Object.assign(frame.style, { left: `${box.left - outer.left + (box.width - w) / 2}px`, top: `${box.top - outer.top + (box.height - h) / 2}px`, width: `${w}px`, height: `${h}px` })
 }
 /** How much of the column lies below its message list. Focus mode drops the gift row there, which moves every line. */
 function belowList(slot: Element): number {
@@ -139,7 +147,9 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
   root.classList.add('focus-morphing')
   root.classList.toggle('focus-leaving', !entering)
 
-  let ran = false
+  // Whether this room's player is far enough along to draw its stage (rather than a "not playing" notice).
+  const hadStage = Boolean(from?.querySelector('.live-player-stage'))
+  let ran = false, settle: ResizeObserver | undefined, landing: HTMLElement | undefined
   const run = async (): Promise<void> => {
     if (ran) return
     ran = true
@@ -152,10 +162,20 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     // After: name the same parts where they are now.
     clearParts()
     const to = slot.querySelector<HTMLElement>(entering ? '.focus-player .player-surface' : '.room-column .player-surface')
+    // The destination's player draws its stage a moment after it mounts, once it has heard back about the room's
+    // picture. Until then the surface is a placeholder of another height, and the picture would land at the wrong size.
+    if (to && hadStage) {
+      const deadline = performance.now() + STAGE_WAIT_MS
+      while (!to.querySelector('.live-player-stage') && performance.now() < deadline) await wait(8)
+    }
     tag(slot.querySelector('.room-column'), 'chat')
     // Where the picture lands is black from the first snapshot, whatever its player has drawn so far.
-    if (to) { to.dataset.focusDest = ''; cover(to, frame) }
-    else frame?.remove()
+    if (to) {
+      to.dataset.focusDest = ''
+      cover(to, frame)
+      // If the stage still arrives late, or changes height, the frame follows it.
+      if (frame) { settle = new ResizeObserver(() => { if (frame.parentElement === to) place(to, frame) }); settle.observe(to); landing = to }
+    } else frame?.remove()
     // The old column image is slid so that its lines sit on the new one's while they cross-fade.
     root.style.setProperty('--focus-chat-shift', `${Math.round(gapBefore - belowList(slot))}px`)
     if (entering) {
@@ -174,7 +194,9 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     } else root.style.removeProperty('--focus-origin')
   }
   const finish = (): void => {
+    settle?.disconnect()
     if (turn !== generation) return
+    if (frame && landing?.isConnected && frame.parentElement === landing) place(landing, frame)
     root.classList.remove('focus-morphing', 'focus-leaving')
     for (const name of ['--focus-morph-ms', '--focus-origin', '--focus-chat-shift']) root.style.removeProperty(name)
     clearParts(); clearDestination()
