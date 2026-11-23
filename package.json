@@ -8,6 +8,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "package": "bun run package:win",
+    "package:mac": "bun run build && node scripts/package-mac.cjs",
     "package:win": "bun run build && electron-builder --win --x64",
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
@@ -32,6 +33,16 @@
     ],
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "artifactName": "LapChatNexus-${version}-mac-${arch}.${ext}",
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.social-networking",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "13.0",
+      "electronLanguages": ["zh_CN", "en"]
+    },
     "win": {
       "executableName": "LapChat Nexus",
       "target": [{

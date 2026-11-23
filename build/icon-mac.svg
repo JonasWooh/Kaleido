@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#bfe88f"/>
+      <stop offset="1" stop-color="#74bb45"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <!-- A letter D whose lower-left corner is a speech-bubble tail. -->
+  <path transform="translate(100 100) scale(1.7166666666666667) translate(-16 -16)" fill-rule="evenodd" fill="#24400f" d="M128 104h126c94 0 158 62 158 146s-64 146-158 146h-42l-84 58V104z M204 172v156h46c52 0 86-32 86-78s-34-78-86-78z"/>
+</svg>
