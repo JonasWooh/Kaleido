@@ -192,9 +192,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   for (const mode of ['list', 'scroll']) {
     overlay.update({ mode, showDanmaku: true, showSuperChat: true, showGift: true })
-    await view.wait(`document.querySelector('.overlay.mode-${mode}')`); await view.frames()
+    const renderedMode = mode === 'scroll' && reducedMotion ? 'list' : mode
+    await view.wait(`document.querySelector('.overlay.mode-${renderedMode}')`); await view.frames()
     const events = [said(`toggle-${mode}`, 99, '开关测试'),
       { roomId: 456, ts: Date.now(), id: `toggle-sc-${mode}`, kind: 'superchat', uid: 2, uname: '观众', text: 'SC', price: 30 },
       gift(`toggle-gift-${mode}`), { roomId: 456, ts: Date.now(), id: `toggle-guard-${mode}`, kind: 'guard', uid: 3, uname: '观众', guardLevel: 3, num: 1, unit: '月' }]
