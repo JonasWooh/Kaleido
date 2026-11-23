@@ -2,7 +2,7 @@
 
 所有常规检查共用 `tests/run-tests.cjs`。日常修改使用快速检查，需要完整回归时使用一个命令：
 
-```powershell
+```bash
 bun run test          # 类型检查 + 逻辑测试，无窗口
 bun run test:all      # 上述检查 + 全部后台集成
 bun run dev          # 开发模式手动体验
@@ -12,7 +12,7 @@ bun run dev          # 开发模式手动体验
 
 ## 定向检查与稳定性复测
 
-```powershell
+```bash
 bun run test:integration -- --suite=chat,player
 bun run test:integration -- --suite=chat,player --repeat=20
 bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等于默认全部后台场景
@@ -46,13 +46,13 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 桌面操作单独运行，不重复整套后台播放器流程：
 
-```powershell
+```bash
 bun run test:desktop  # 会显示窗口、最小化/恢复三次并进入全屏
 ```
 
 压力运行也是按需专项，不进任何常规命令，只在想看高负载下有没有意外时手动跑：
 
-```powershell
+```bash
 bun tests/research/stress.cjs          # 约 22 分钟：15 秒突发、5 分钟持续、15 分钟长跑
 bun tests/research/stress.cjs --quick  # 约 2 分钟，只用来确认脚本本身能跑
 ```
@@ -72,3 +72,7 @@ GPU 增强、性能研究、真实公开源验证仍是按需专项，不属于�
 如果本机 Electron 目录存在 ACL 限制，可用 `LAPCHAT_TEST_ELECTRON` 指向可运行的独立 Electron；保持 Chromium 沙箱开启。
 
 场景实现和边界断言是覆盖范围的依据；旧审计、发行和性能记录中的测试数量/耗时是对应日期的样本。2026-11-11 为 0.2.6 打包执行的完整 Windows 检查（功能基线 `9130654`）为 340 项逻辑测试和 10 个后台场景通过；另从 ZIP 解压目录验证实际程序启动和设置重开。日志位于本机忽略提交的 `test-results/`；其他平台需重新运行并记录结果，包体验证范围见 [0.2.6 记录](release-0.2.6.md)。
+
+## macOS 验证
+
+Apple Silicon 使用项目锁定的 Bun 依赖及对应的 Electron 二进制。后台场景使用隔离资料目录和本机视频源。桌面专项会在当前桌面打开测试窗口，执行三次最小化恢复，进入及退出原生全屏空间，并检查退出聚焦后的窗口归属。让测试窗口自行完成过渡。运行命令为 `bun run test:all`、`bun run test:desktop`。用 `node tests/research/run-player-research.cjs enhancement` 可另外检查本机 GPU。硬件、运行结果和手测范围见 [Mac 发行记录](release-0.2.6-macos.md)。

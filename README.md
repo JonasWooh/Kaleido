@@ -67,14 +67,15 @@
 大航海、抽奖类礼物和其他特殊购买不走普通礼物发送流程。面板中的大航海卡片显示为灰色且不能选中，点击后在系统浏览器打开 B 站直播间，客户端内不处理这类支付。详见 [发送功能说明](docs/revenue.md)。
 
 ## 运行
-需要 [Bun](https://bun.sh)。以下日常命令在项目目录执行，打包命令当前面向 Windows x64。
+需要 [Bun](https://bun.sh)。以下命令在项目目录执行。Windows x64 和 Apple Silicon 各自在对应系统上打包。
 
 ```bash
-bun install
+bun install --frozen-lockfile
 bun node_modules/electron/install.js   # 首次：下载 Electron 二进制
 bun run dev                            # 开发模式
 bun run build                          # 构建到 out/
 bun run package                        # 编译并生成 Windows x64 ZIP 目录版和 Setup 安装版
+bun run package:mac                    # 在 Apple Silicon Mac 上生成自用 DMG
 bun run package:portable               # 可选：旧式单文件自解压版，启动较慢
 bun run typecheck
 bun run test                           # 日常：类型检查 + 快速逻辑测试，无窗口
@@ -88,10 +89,9 @@ bun run test:text 'G:/测试文本.txt'     # 可选：外部语料的 9 种字�
 
 测试入口、场景范围、重复运行和结果文件见 [本地测试](docs/testing.md)。
 
-日常修改后默认不编译生产版本、不生成应用包，而是提供本地测试命令。依赖已安装时，在 PowerShell 中运行：
+日常修改后默认不编译生产版本、不生成应用包，而是提供本地测试命令。依赖已安装时，在项目目录执行：
 
-```powershell
-Set-Location 'G:\Code_Repo\LaplaceChat'
+```bash
 bun run dev
 ```
 
@@ -103,13 +103,15 @@ bun run dev
 - 包内仅包含编译输出与运行依赖，不包含源码草稿、测试截图或本机登录信息。
 - 项目包名为 `lapchat-nexus`，应用名称为 `LapChat Nexus`（2026-11-05 由 Laplace Chat Nexus 更名）。为兼容旧版本，安装标识和本机数据目录 `%APPDATA%\laplace-chat-local` 保持不变。
 - 默认不再交付每次运行都自解压的单文件 portable；需要时可执行 `bun run package:portable`，文件名带 `-Portable.exe`。
-- 当前未配置代码签名或自动更新。
+- Windows 包未签名。Mac 自用包采用 ad-hoc 签名。
 
 ### 平台与发行状态
 
 当前版本为 `0.2.6`，已生成 Windows x64 ZIP 与 Setup，包含输入区折叠、浮窗拖动画面、排行与导航修复、直播列表状态配色及测试整合。检查与包体验证范围见 [0.2.6 发行记录](docs/release-0.2.6.md)；旧包的内容仍以对应历史发行记录为准。
 
-`package.json` 目前只配置 Windows x64 ZIP 和 Setup；`bun run package` 会显式使用 `--win --x64`，不是 macOS 打包命令。macOS 开发可从当前 `main` 继续，但尚无已验收的 Mac 发行配置或运行结果；透明分层窗口、拖动与缩放、全屏、快捷键、登录数据加密和签名/公证需要在 Mac 上分别验证。
+Apple Silicon 自用包从 macOS 13 起运行。执行 `bun run package:mac`，打开生成的 DMG，再把 LapChat Nexus 拖入“应用程序”。平台说明见 [Mac 使用与迁移](docs/macos.md)，实机结果见 [Mac 发行记录](docs/release-0.2.6-macos.md)。
+
+直播导航、设置和刷新在 Mac 上用 ⌘L、⌘,、⌘R，在 Windows 上用 Ctrl+L、Ctrl+,、Ctrl+R。切换房间和布局在两个平台上都用 Control，Mac 浮窗用 ⌃⌥L 锁定或解锁。“设置 → 快捷键”显示当前平台的完整对照。
 
 ### 启动优化（0.1.1）
 
@@ -163,7 +165,9 @@ src/shared/        主进程与界面共享的类型、IPC 通道名
 
 `styles.css` 按原有顺序导入各样式文件，Vite 会展开为同一份样式；没有改成 CSS Modules 或增加选择器作用域。主题变量在 `styles/tokens.css`，原生视频透明区域等末尾覆写在 `styles/integrations.css`。修改时优先找到所属功能文件，调整导入顺序需要复查深浅色、聚焦、小窗与置顶弹幕窗。
 
-登录信息保存在 `%APPDATA%\laplace-chat-local\session.bin`。
+Mac 的数据目录为 `~/Library/Application Support/laplace-chat-local/`，下列同名文件都在该目录中。
+
+Windows 登录信息保存在 `%APPDATA%\laplace-chat-local\session.bin`。
 
 消费账本保存在 `%APPDATA%\laplace-chat-local\ledger.sqlite`，只记录本应用发出的付款。置顶弹幕窗的位置和样式保存在同目录的 `overlay.json`，小窗播放的位置在 `popout.json`。
 
