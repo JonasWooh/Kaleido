@@ -283,11 +283,16 @@ exports.run = async ({ ui, win, send, data, join }) => {
     await ui.evaluate('window.landing={};void 0')
     await ui.click(`${slot(456)} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
     const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;localStorage.removeItem("player.height.v1");return window.landing})()')
-    assert.equal(landing.stage?.[3], 280, 'the column shows the picture at the chosen height again')
-    assert(landing.still && landing.stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
-    const [stageX, stageY, stageW, stageH] = landing.stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
-    const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
-    assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
+    const stage = reducedMotion
+      ? await ui.evaluate(`(()=>{const r=document.querySelector('${slot(456)} .room-column .live-player-stage')?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null})()`)
+      : landing.stage
+    assert.equal(stage?.[3], 280, 'the column shows the picture at the chosen height again')
+    if (!reducedMotion) {
+      assert(landing.still && stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
+      const [stageX, stageY, stageW, stageH] = stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
+      const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
+      assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
+    }
   } finally {
     // The fixture removes its own channels; `player:command` and `player:still` were added here.
     ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')
