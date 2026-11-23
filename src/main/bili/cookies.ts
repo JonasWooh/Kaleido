@@ -14,12 +14,13 @@ interface StoredSession {
  * Minimal cookie store for Bilibili requests. Domain/path scoping is ignored on purpose: every cookie we keep
  * belongs to `.bilibili.com` and is sent to all Bilibili hosts.
  *
- * Persisted with Electron `safeStorage` (DPAPI on Windows) so the login session never sits on disk in plain text.
+ * Persisted with Electron `safeStorage` (DPAPI on Windows, Keychain on macOS) so the login session never sits on disk in plain text.
  */
 export class CookieJar {
   loginRevision = 0
   private cookies = new Map<string, string>()
   /** Serialises writes so overlapping saves can't interleave on disk. */
+  private preserveUnreadableSession = false
   private writeQueue: Promise<void> = Promise.resolve()
   refreshToken: string | undefined
   private storage: SessionStorageStatus = { mode: 'unknown' }
@@ -68,6 +69,7 @@ export class CookieJar {
       }
     } catch (err) {
       this.cookies.clear()
+      this.preserveUnreadableSession = true
       this.report({ mode: 'error', message: '本地登录信息无法读取，请重新登录。原文件未删除。' })
       if (decryptError) {
         console.warn('[cookies] stored session could not be decrypted (encryption key changed?); please log in again', decryptError)
@@ -78,6 +80,9 @@ export class CookieJar {
   }
 
   save(): Promise<void> {
+    // Guest device cookies must not overwrite a login which the user declined to unlock.
+    if (this.preserveUnreadableSession && !this.get('SESSDATA')) return this.writeQueue
+    this.preserveUnreadableSession = false
     const json = JSON.stringify({
       cookies: Object.fromEntries(this.cookies),
       refreshToken: this.refreshToken,
@@ -141,6 +146,7 @@ export class CookieJar {
   }
 
   clearLogin(): Promise<void> {
+    this.preserveUnreadableSession = false
     this.loginRevision++
     for (const name of ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid']) this.cookies.delete(name)
     this.refreshToken = undefined
