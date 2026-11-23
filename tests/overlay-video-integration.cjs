@@ -40,6 +40,7 @@ module.exports = async ({ ui, host, win, views, roomId, same }) => {
       await ui.fill('[aria-label=背景不透明度]', String(value))
       await ui.wait(`document.querySelector('.overlay').style.getPropertyValue('--ov-bg')==='${value}'`)
       await host.wait(`document.querySelector('.live-player').style.getPropertyValue('--player-backdrop')==='${value}'`)
+      await host.wait('document.querySelector(".live-player-stage").getAnimations().every(animation=>animation.playState!=="running")')
       const alpha = (await host.capture({ ...padding, width: 1, height: 1 })).toBitmap()[3]
       assert(Math.abs(alpha - Math.round(value * 255)) <= 1, `${width}x${height}: video padding at ${value} must have matching alpha, got ${alpha}`)
       assert.equal((await host.capture({ x: Math.floor(width / 2), y: Math.floor(height / 2), width: 1, height: 1 })).toBitmap()[3], 255, 'the video itself stays opaque')
