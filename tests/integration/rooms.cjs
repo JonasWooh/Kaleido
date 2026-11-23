@@ -67,6 +67,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   const colors = {}
   for (const theme of ['light', 'dark']) {
     await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`)
+    await ui.wait(`[...document.querySelectorAll('${column} .gift-ticker-line')].every(el=>getComputedStyle(el).borderLeftColor===getComputedStyle(el.querySelector('b')).color)`)
     colors[theme] = await ui.evaluate(`[...${lines}].map(el=>({border:getComputedStyle(el).borderLeftColor,text:getComputedStyle(el.querySelector('b')).color}))`)
     assert.equal(new Set(colors[theme].map(style => style.text)).size, 3)
     assert(colors[theme].every(style => style.border === style.text))
