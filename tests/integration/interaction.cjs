@@ -277,7 +277,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
       window.landingObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']})})()`)
     await ui.wait(playing(`${slot(456)} .room-column`))
     // A picture height the user chose, unlike the placeholder's.
-    await ui.evaluate(`localStorage.setItem('player.height.v1','280');void 0`)
+    await ui.evaluate(`(()=>{const grip=document.querySelector('${slot(456)} .live-player-resize');grip.focus();for(let i=0;i<4;i++)grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));void 0})()`)
     await ui.click(`${slot(456)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(456)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
     report(0.9); await ui.wait(playing(`${slot(456)} .focus-player`))
     await ui.evaluate('window.landing={};void 0')
