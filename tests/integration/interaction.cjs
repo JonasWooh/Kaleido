@@ -16,6 +16,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const key = (code, extra) => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',bubbles:true,cancelable:true,...${JSON.stringify(extra)}}));void 0`)
   const focusMode = () => ui.evaluate('!!document.querySelector(".app.is-focus")')
 
+  const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   await join(); await join(457)
   await fill(456, 60, 'a'); await fill(457, 60, 'b'); await ui.settled()
   await ui.wait(`document.querySelector('${slot(456)} textarea:not(:disabled)') && document.querySelector('${slot(457)} textarea:not(:disabled)')`)
@@ -124,7 +125,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.evaluate(`(()=>{window.__placeholder=false;window.__placeholderObserver=new MutationObserver(()=>{if(document.querySelector('.room-placeholder'))window.__placeholder=true});
     window.__placeholderObserver.observe(document.querySelector('.rooms'),{childList:true})})()`)
   await ui.fill('.join-form input', 'https://live.bilibili.com/456'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
-  await ui.wait(`document.querySelector('${slot(456)}.is-spotlight')`); await ui.frames()
+  await ui.wait(`document.querySelector('${slot(456)}').classList.contains('is-spotlight')===${!reducedMotion}`); await ui.frames()
   assert.equal(await ui.evaluate('window.__placeholderObserver.disconnect();window.__placeholder'), false, 'an open room asked for by link gets no placeholder column')
   assert.equal(data.joins.length, joins); assert.equal(await ui.evaluate(`document.querySelector('${slot(456)}').getBoundingClientRect().width`), width)
   await ui.settled()
