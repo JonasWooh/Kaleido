@@ -16,6 +16,7 @@
 </p>
 
 <p>
+  <a href="#界面预览">预览</a> ·
   <a href="#功能">功能</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#快捷键">快捷键</a> ·
@@ -36,6 +37,31 @@ LapChat Nexus 是一个给**观众**用的本地直播工具（Electron + Vite +
 
 > [!NOTE]
 > 这是非官方的个人项目，与哔哩哔哩没有隶属关系。它依赖网页直播间的公开与内部接口，这些接口不是稳定协议，可能随 B 站调整而失效。
+
+## 界面预览
+
+<p align="center">
+  <img src="docs/images/overview.jpg" alt="三个直播间并排：两栏同时播放画面，一栏只看弹幕" width="100%">
+  <br>
+  <sub>多房间并排：每个直播间一栏，画面可以按栏打开或收起</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/focus.jpg" alt="深色主题下的聚焦模式：画面在左，弹幕在右">
+      <br>
+      <sub>聚焦模式（深色主题）：画面在左，弹幕在右</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/overlay.jpg" alt="透明的置顶弹幕窗叠在直播画面上">
+      <br>
+      <sub>置顶弹幕窗：透明、始终置顶，可盖在任意窗口上</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>截图在未登录状态下截取，所以部分用户名被 B 站打码。</sub>
 
 ## 功能
 
@@ -96,8 +122,6 @@ LapChat Nexus 是一个给**观众**用的本地直播工具（Electron + Vite +
 | [设置搬运](docs/settings-transfer.md) | 分组导出和导入本地 JSON，导入前自动备份；不包含登录凭证 |
 | [防误操作](docs/interaction.md) | 有预约或付款进行中时，关窗口和刷新会先确认；只允许一个实例 |
 | [首次启动引导](docs/onboarding.md) | 只在第一次打开时出现，之后可在「设置 → 使用说明」重看 |
-
-<!-- 截图位：建议放 2–3 张（多栏主界面、聚焦模式、置顶弹幕窗），图片存到 docs/images/ -->
 
 ## 快速开始
 
