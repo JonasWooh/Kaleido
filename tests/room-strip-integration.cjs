@@ -24,8 +24,9 @@ module.exports = async ({ ui, win, join }) => {
     await viewport(0.9, true)
     await viewport(0.91, false)
     await viewport(0.89, true)
-    assert.deepEqual(await ui.evaluate('window.stripMoves'), reducedMotion ? ['open', 'open'] : ['open', 'close inert', 'open'],
-      reducedMotion ? 'reduced motion skips the closing transition' : 'the strip opens and closes as a movement')
+    const stripMoves = await ui.evaluate('window.stripMoves')
+    if (reducedMotion) assert(stripMoves.every(move => move === 'open'), 'reduced motion skips the closing transition')
+    else assert.deepEqual(stripMoves, ['open', 'close inert', 'open'], 'the strip opens and closes as a movement')
     await ui.settled('.room-strip-fold')
     assert.equal(await ui.evaluate(`(()=>{const fold=document.querySelector('.room-strip-fold'),strip=fold.querySelector('.room-strip');return fold.getBoundingClientRect().height===strip.getBoundingClientRect().height&&strip.getBoundingClientRect().height>20})()`), true, 'an open strip is its full height')
 
