@@ -278,6 +278,10 @@ exports.run = async ({ ui, win, send, data, join }) => {
     await ui.wait(playing(`${slot(456)} .room-column`))
     // A picture height the user chose, unlike the placeholder's.
     await ui.evaluate(`(()=>{const grip=document.querySelector('${slot(456)} .live-player-resize');grip.focus();for(let i=0;i<4;i++)grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));void 0})()`)
+    const column = `${slot(456)} .room-column`
+    await ui.wait(`document.querySelector('${column} .live-player-resize')?.getAttribute('aria-valuenow') === '280'`)
+    const heightBeforeFocus = await ui.evaluate(`document.querySelector('${column} .live-player-stage').getBoundingClientRect().height`)
+    assert(heightBeforeFocus > 0, 'the column picture has a visible height before focus')
     await ui.click(`${slot(456)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(456)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
     report(0.9); await ui.wait(playing(`${slot(456)} .focus-player`))
     await ui.evaluate('window.landing={};void 0')
@@ -286,7 +290,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
     const stage = reducedMotion
       ? await ui.evaluate(`(()=>{const r=document.querySelector('${slot(456)} .room-column .live-player-stage')?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null})()`)
       : landing.stage
-    assert.equal(stage?.[3], 280, 'the column shows the picture at the chosen height again')
+    assert(stage, 'the column picture is mounted after leaving focus')
+    assert(Math.abs(stage[3] - heightBeforeFocus) < 1,
+      `the restored picture matches its height before focus: ${stage[3]} vs ${heightBeforeFocus}`)
     if (!reducedMotion) {
       assert(landing.still && stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
       const [stageX, stageY, stageW, stageH] = stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
