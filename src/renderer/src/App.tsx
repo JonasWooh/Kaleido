@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { isPaying } from './paymentGuard'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
 import { Database, Heart, History, LogOut, Medal, Monitor, Moon, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
@@ -79,6 +80,9 @@ export default function App() {
   const [settingsId, setSettingsId] = useState<number>()
   const [settingsSection, setSettingsSection] = useState<SettingsSection>()
   const openSettings = useCallback((section?: SettingsSection) => { setSettingsSection(section); setSettingsId(++dialogOpens.current) }, [])
+  useEffect(() => window.api.appWindow.onMenuCommand(command => {
+    if (command === 'settings' && settings && !tourOpen && !document.querySelector('.settings-layout[aria-busy="true"]')) openSettings()
+  }), [settings, tourOpen, openSettings])
   const communityOpened = useRef(false)
   const [communityTab, setCommunityTab] = useState<CommunityTab>()
   const [communitySide,setCommunitySide] = useState<'left'|'right'>('left')
@@ -125,7 +129,7 @@ export default function App() {
     else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
   }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
-  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
+  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
@@ -348,7 +352,7 @@ export default function App() {
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
               { label: '保存本地记录', ariaLabel: '切换本地弹幕记录', note: settings?.saveDanmaku ? '正在把收到的消息保存到本机' : '已暂停，已有记录不受影响', icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
             ]}><Wrench size={17} aria-hidden/></PopMenu>
-            <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
+            <button type="button" className="icon-btn" aria-label="打开设置" title={`设置（${keyLabel('settings')}）`} disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
               <ThemeIcon size={17} />
@@ -393,7 +397,7 @@ export default function App() {
                 {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={15} aria-hidden/>扫码登录</button>}
               </div>
               <ul className="empty-tips">
-                <li><kbd>Ctrl+L</kbd> 定位到房间号输入框</li>
+                <li><kbd>{keyLabel('join')}</kbd> 定位到房间号输入框</li>
                 <li>{auth && !auth.loggedIn ? '登录后才能发弹幕、送礼物和看到完整昵称' : '在弹幕上点右键，可以复制、+1、屏蔽或高亮'}</li>
                 <li>顶栏的「布局」可以把一组直播间存成方案</li>
               </ul>
@@ -407,7 +411,7 @@ export default function App() {
 
         {focused !== undefined && <>
           <div className="focus-navigation-edge" hidden={navigationOpen} onPointerEnter={warmNavigation} onFocus={warmNavigation}>
-            <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
+            <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
           </div>
           {navigation.mounted && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
             rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} leaving={navigation.closing}

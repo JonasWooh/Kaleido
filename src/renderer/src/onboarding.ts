@@ -1,3 +1,4 @@
+import { shortcutLabel } from '../../shared/keys'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { anchoredPosition, type PanelPosition } from './panelPosition'
 
@@ -16,8 +17,8 @@ export interface TourStep extends GuideItem {
 export const LOGIN_SAFETY = '这是 B 站官方的扫码登录：二维码由 B 站登录接口生成，在哔哩哔哩手机客户端上确认即可，不需要输入密码。登录凭证加密保存在本机，只用于访问 B 站；本软件没有自己的服务器，不会上传给开发者或其他第三方。'
 
 /** The only guide that appears by itself, once, on first launch. Settings → 使用说明 shows the same text. */
-export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴直播间链接，再点“添加直播间”。可以同时打开多个，Ctrl+L 能快速定位到这里。' },
+export const tourGuide = (platform: string): readonly TourStep[] => [
+  { target: '.join-form', title: '打开直播间', body: `输入房间号或粘贴直播间链接，再点“添加直播间”。可以同时打开多个，${shortcutLabel('join', platform)} 能快速定位到这里。` },
   { target: '.follow-trigger', title: '直播列表', body: '查看你的收藏和 B 站关注，可以直接从这里打开直播间。' },
   { target: '.account > button.primary', title: '扫码登录', body: `${LOGIN_SAFETY}登录后才能发弹幕、送礼物和看到完整昵称。`, loggedOutOnly: true },
   { target: '.layout-chip', title: '布局方案', body: '把一组直播间存成方案，之后可以一键切换。' },
@@ -26,15 +27,15 @@ export const TOUR_STEPS: readonly TourStep[] = [
 ]
 
 /** Reference only: appearing in the middle of watching a room would get in the way. */
-export const ROOM_GUIDE: readonly GuideItem[] = [
+export const roomGuide = (platform: string): readonly GuideItem[] => [
   { title: '直播间按钮', body: '房间标题右侧依次是聚焦、显示或收起画面、置顶弹幕窗、重新连接和关闭。置顶窗开启画面后，点“调整画面”直接拖动，再点“保存位置”；取消或按 Esc 恢复原位置。关闭弹幕、SC 或礼物开关会立即清除对应消息。' },
-  { title: '聚焦时切换直播间', body: '聚焦模式下按 Ctrl+L 或点左上角的图标打开直播导航。单击一个已打开的房间只预览它的弹幕，主画面不变；双击它、点行尾的“聚焦”或底部按钮才切换过去。输入框里打字可以筛选，输入房间号或链接回车则打开新房间；什么都不输入时回车切换到正在预览的房间。' },
-  { title: '弹幕列表', body: '在弹幕上右键，可以复制、+1、屏蔽或高亮。任一直播间的弹幕区有至少 10% 移出可视范围时，顶部会出现房间切换条；点击即可定位，也可用 Ctrl+Tab 切换。' },
-  { title: '发送弹幕', body: '回车发送，Shift+回车换行，↑ 调出最近发送。独轮车和预约同一行中央的把手可收起整个输入区，保留草稿和运行任务；每个房间独立记忆。Alt+1…9 会展开并定位相应输入框。' },
+  { title: '聚焦时切换直播间', body: `聚焦模式下按 ${shortcutLabel('join', platform)} 或点左上角的图标打开直播导航。单击一个已打开的房间只预览它的弹幕，主画面不变；双击它、点行尾的“聚焦”或底部按钮才切换过去。输入框里打字可以筛选，输入房间号或链接回车则打开新房间；什么都不输入时回车切换到正在预览的房间。` },
+  { title: '弹幕列表', body: `在弹幕上右键，可以复制、+1、屏蔽或高亮。任一直播间的弹幕区有至少 10% 移出可视范围时，顶部会出现房间切换条；点击即可定位，也可用 ${shortcutLabel('nextRoom', platform)} 切换。` },
+  { title: '发送弹幕', body: `回车发送，Shift+回车换行，↑ 调出最近发送。独轮车和预约同一行中央的把手可收起整个输入区，保留草稿和运行任务；每个房间独立记忆。${shortcutLabel('composer', platform)} 会展开并定位相应输入框。` },
   { title: '礼物和 SC', body: '在房间底部的“赠送礼物”和“发送 SC”，登录后可用，付款前都要确认。' },
 ]
 
-export const tourSteps = (loggedIn: boolean): TourStep[] => TOUR_STEPS.filter(step => !loggedIn || !step.loggedOutOnly)
+export const tourSteps = (loggedIn: boolean, platform: string): TourStep[] => tourGuide(platform).filter(step => !loggedIn || !step.loggedOutOnly)
 
 /** Any of these means the app has been used before this guide existed, so an upgrade does not interrupt anyone. */
 const EXISTING_USER_KEYS = [STORAGE_KEYS.display, STORAGE_KEYS.legacyDisplay, STORAGE_KEYS.favorites, STORAGE_KEYS.layouts]

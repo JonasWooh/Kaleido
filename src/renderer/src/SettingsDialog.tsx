@@ -9,7 +9,7 @@ import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
 import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
-import { SHORTCUTS } from './shortcuts'
+import { shortcuts } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
 import { liveMemorySample } from './useRooms'
@@ -287,7 +287,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </>}
 
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">
-            <dl className="shortcut-list">{SHORTCUTS.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
+            <dl className="shortcut-list">{shortcuts().map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
           </section>}
 
           {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}

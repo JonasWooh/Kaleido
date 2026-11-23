@@ -11,6 +11,8 @@ export function createPopoutWindow(bounds: Rectangle, options: { preload: string
     minHeight: POPOUT_MIN_SIZE.height,
     show: false,
     frame: false,
+    // A macOS panel can float over a different application's fullscreen Space.
+    ...(process.platform === 'darwin' ? { type: 'panel', acceptFirstMouse: true } : {}),
     // Opaque, so the system frame resizes it reliably (unlike the transparent overlay).
     backgroundColor: '#000000',
     resizable: true,
@@ -51,6 +53,8 @@ export function createOverlayWindow(bounds: Rectangle, options: { preload: strin
     minHeight: OVERLAY_MIN_SIZE.height,
     show: false,
     frame: false,
+    // A macOS panel can float over a different application's fullscreen Space.
+    ...(process.platform === 'darwin' ? { type: 'panel', acceptFirstMouse: true } : {}),
     transparent: true,
     backgroundColor: '#00000000',
     // Transparent windows resize unreliably through the system frame; the page has its own grip.
@@ -72,7 +76,7 @@ export function createOverlayWindow(bounds: Rectangle, options: { preload: strin
     },
   })
   // Frameless transparent windows can come out a few pixels off the constructor size on Windows; reopening would then
-  // creep wider every time. Apply the saved bounds exactly.
+  // creep wider every time. Apply the same saved bounds on both desktops.
   win.setBounds(bounds)
   // Above full-screen (borderless) games and players; exclusive full-screen apps still cover it.
   win.setAlwaysOnTop(true, 'screen-saver')

@@ -220,7 +220,7 @@ export class OverlayService {
       writeFileSync(temporary, text, 'utf8')
       renameSync(temporary, this.deps.file)
     } catch (error) {
-      // Another program may briefly hold the file open on Windows, which fails the rename.
+      // A Windows file lock can reject rename. On macOS a successful atomic rename finishes above.
       try { writeFileSync(this.deps.file, text, 'utf8') } catch { console.warn('[overlay] settings not saved', error) }
       try { rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
     }

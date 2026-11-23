@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
 import { ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from '@icons'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -26,15 +27,27 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
 }) {
   const live = status.liveStatus === 1
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
-  const [fullscreen, setFullscreen] = useState(false)
-  const fullscreenRef = useRef(false)
+  const [fullscreen, setFullscreen] = useState<boolean>()
+  const enteredHere = useRef(false)
+  useEffect(() => {
+    let useInitial = true
+    const off = window.api.appWindow.onFullscreenChanged(on => {
+      useInitial = false
+      if (!on) enteredHere.current = false
+      setFullscreen(on)
+    })
+    void window.api.appWindow.isFullscreen().then(on => { if (useInitial) setFullscreen(on) })
+    return () => {
+      useInitial = false
+      off()
+      if (enteredHere.current) void window.api.appWindow.fullscreen(false)
+    }
+  }, [])
   const toggleFullscreen = (): void => {
-    const next = !fullscreen
-    fullscreenRef.current = next
-    window.api.appWindow.fullscreen(next).then(setFullscreen).catch(() => {})
+    if (fullscreen === undefined) return
+    enteredHere.current = !fullscreen
+    void window.api.appWindow.fullscreen(!fullscreen)
   }
-  // Leaving focus also leaves the window full screen, but only one this stage entered (never on a mere remount).
-  useEffect(() => () => { if (fullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {}) }, [])
 
   return <div className="focus-stage" aria-label={`聚焦：${title}`}>
     <header className="focus-bar">
@@ -51,9 +64,9 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
       <span className="focus-spacer"/>
       {navigation}
       <ListenButton roomId={info.roomId}/>
-      <button type="button" className="icon-btn" aria-label="刷新直播间连接" title="重新连接（Alt+R）" disabled={refreshing} onClick={onRefresh}>
+      <button type="button" className="icon-btn" aria-label="刷新直播间连接" title={`重新连接（${keyLabel('reconnect')}）`} disabled={refreshing} onClick={onRefresh}>
         <RefreshCw size={16} className={refreshing ? 'spin' : undefined}/></button>
-      <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleFullscreen}>
+      <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} disabled={fullscreen === undefined} onClick={toggleFullscreen}>
         {fullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>
       <button type="button" className="focus-exit" aria-label="退出聚焦" title="退出聚焦（Esc）" onClick={onExit}><Minimize2 size={15}/>退出聚焦</button>
     </header>

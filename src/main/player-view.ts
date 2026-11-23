@@ -198,7 +198,7 @@ export class PlayerViewService {
       s.view.webContents.setAudioMuted(!s.value.listening)
       s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       s.view.webContents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
+        if (process.platform !== 'darwin' && input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
           event.preventDefault()
           if (s.parent) void reloadWindow(s.parent, input.shift)
         }

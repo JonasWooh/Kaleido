@@ -2,7 +2,7 @@ import { mkdir, open, rename as renameFile, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 
-/** Antivirus and search indexers briefly hold files open on Windows, which fails a rename over them. About 1 s in total. */
+/** Antivirus and search indexers briefly hold files open on Windows, which fails a rename over them. Other rename errors, including on macOS, propagate immediately. */
 const RENAME_RETRY_MS = [50, 100, 200, 300, 400]
 const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES'])
 

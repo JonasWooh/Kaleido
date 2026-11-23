@@ -1,3 +1,4 @@
+import { hasMod, isMac } from '../../shared/keys'
 import { useEffect, useState } from 'react'
 import type { PlayerViewState } from '@shared/player'
 import { LivePlayer } from './LivePlayer'
@@ -9,7 +10,12 @@ export function PlayerHostApp() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && document.fullscreenElement)) return
-      if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.code === 'Tab' || event.code === 'Comma' || event.shiftKey)) || event.key === 'Escape')) return
+      const platform = window.api.platform
+      const mod = hasMod(event, platform) && !event.shiftKey && !event.altKey
+      const navigation = mod && (event.code === 'KeyL' || (!isMac(platform) && event.code === 'Comma'))
+      const roomOrLayout = event.ctrlKey && !event.metaKey && !event.altKey && (event.code === 'Tab' || (event.shiftKey && /^Digit[1-9]$/.test(event.code)))
+      const option = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^(Key[RF]|Digit[1-9])$/.test(event.code)
+      if (!(navigation || roomOrLayout || option || event.key === 'Escape')) return
       event.preventDefault()
       void window.api.player.forwardKey({ key: event.key, code: event.code, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey }).catch(() => {})
     }

@@ -395,6 +395,7 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  readonly platform: string
   startup(stage: 'shell' | 'paint' | 'ready'): void
   riskDictionary: { get(): Promise<RiskDictionary>; preview(text: string, limit: number, mode: 'repeat' | 'split'): Promise<TextPlan>; update(value: RiskDictionary): Promise<RiskDictionary>; onChanged(listener: (value: RiskDictionary) => void): () => void }
   autoSend: {
@@ -519,7 +520,10 @@ export interface BiliApi {
   }
   appWindow: {
     /** Puts the main window in (or out of) full screen; resolves with the requested state. */
-    fullscreen(on: boolean): Promise<boolean>
+    onMenuCommand(listener: (command: 'settings') => void): () => void
+    fullscreen(on: boolean): Promise<void>
+    isFullscreen(): Promise<boolean>
+    onFullscreenChanged(listener: (on: boolean) => void): () => void
     /** Bilibili's own page for the room, in the system browser. */
     openRoomPage(roomId: number): Promise<void>
     info(): Promise<AppInfo>

@@ -24,6 +24,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  platform: process.platform,
   startup: stage => ipcRenderer.send(IPC.startup, stage),
   riskDictionary: { get: () => invoke(IPC.riskDictionaryGet), preview: (text, limit, mode) => invoke(IPC.riskDictionaryPreview, text, limit, mode), update: value => invoke(IPC.riskDictionaryUpdate, value), onChanged: listener => subscribe<RiskDictionary>(IPC.riskDictionaryChanged, listener) },
   autoSend: {
@@ -140,6 +141,9 @@ const api: BiliApi = {
     info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
   },
   appWindow: {
+    onMenuCommand: listener => subscribe(IPC.menuCommand, listener),
+    isFullscreen: () => invoke(IPC.windowIsFullscreen),
+    onFullscreenChanged: listener => subscribe(IPC.windowFullscreenChanged, listener),
     fullscreen: (on) => invoke(IPC.windowFullscreen, on),
     openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
     info: () => invoke(IPC.appInfo),

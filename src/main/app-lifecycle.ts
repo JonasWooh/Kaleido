@@ -1,6 +1,6 @@
-import { app, dialog, type Notification } from 'electron'
+import { app, dialog, type MessageBoxOptions, type Notification } from 'electron'
 import { setReloadGuard, type UiWindow } from './layered-window'
-import { describeActiveWork } from './exit-guard'
+import { needsExitConfirmation, describeActiveWork } from './exit-guard'
 import type { AutoSendService } from './auto-send'
 import type { ScReservationService } from './sc-reservations'
 import type { RevenueService } from './bili/revenue'
@@ -47,17 +47,26 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
    * `exitConfirmed` keeps the close and quit paths from asking twice.
    */
   let exitConfirmed = false
-  let asking: Promise<boolean> | undefined
-  const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
-    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() })
-    if (!lines.length) return Promise.resolve(true)
-    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'LapChat Nexus', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
-      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
-    return asking
+  let asking = false
+  const activeWork = () => describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() })
+  const confirmLeaving = async (action: string, proceed: string): Promise<boolean> => {
+    if (asking) return false
+    const lines = activeWork()
+    if (!lines.length) return true
+    const options: MessageBoxOptions = {
+      type: 'warning', title: 'LapChat Nexus', message: `${action}会中断正在进行的任务`,
+      detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
+      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true,
+    }
+    asking = true
+    try {
+      const result = await (mainWindow.isDestroyed() ? dialog.showMessageBox(options) : dialog.showMessageBox(mainWindow, options))
+      return result.response === 0
+    } finally { asking = false }
   }
   setReloadGuard(mainWindow, () => confirmLeaving('刷新窗口', '仍然刷新'))
   mainWindow.on('close', (event) => {
-    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) return
+    if (!needsExitConfirmation(exitConfirmed, activeWork())) return
     event.preventDefault()
     void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
       if (!leave || mainWindow.isDestroyed()) return
@@ -65,8 +74,7 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
       mainWindow.close()
     })
   })
-  // Reloads/crashes never leave a sender running without its visible controls.
-  // Reservations too: their countdown (the last chance to cancel) must always be on screen.
+  // The renderer owns the final countdown and control buttons for these tasks.
   mainWindow.webContents.on('did-navigate', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
   mainWindow.webContents.on('render-process-gone', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消') })
   mainWindow.on('closed', () => {
@@ -84,6 +92,12 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
     if (quitting) return
     event.preventDefault()
     if (closing) return
+    if (needsExitConfirmation(exitConfirmed, activeWork())) {
+      void confirmLeaving('退出应用', '仍然退出').then(leave => {
+        if (leave) { exitConfirmed = true; app.quit() }
+      })
+      return
+    }
     closing = true
     revenue.reset()
     autoSend.dispose()

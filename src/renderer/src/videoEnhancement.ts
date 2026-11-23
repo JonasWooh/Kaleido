@@ -29,7 +29,12 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
   let watchdog: ReturnType<typeof setTimeout> | undefined
   let initializing: ReturnType<typeof setTimeout> | undefined
   const dispose = () => { if (stopped) return; stopped = true; video.cancelVideoFrameCallback(callback); clearTimeout(watchdog); clearTimeout(initializing); textures.forEach(t => t.destroy()); textures = []; context?.unconfigure(); device?.destroy() }
-  const fail = () => { if (!stopped) { dispose(); failed() } }
+  const fail = (reason: unknown) => {
+    if (stopped) return
+    console.warn('[video enhancement]', reason)
+    dispose()
+    failed()
+  }
   const next = () => { if (!stopped) callback = video.requestVideoFrameCallback(() => { void draw().catch(fail) }) }
   const rebuild = async () => {
     const width = video.videoWidth, height = video.videoHeight
@@ -74,24 +79,25 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
     device.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [video.videoWidth, video.videoHeight])
     const encoder = device.createCommandEncoder(); run(encoder); present(encoder); device.queue.submit([encoder.finish()])
-    watchdog = setTimeout(fail, 200)
+    watchdog = setTimeout(() => fail('GPU submission timed out'), 200)
     await device.queue.onSubmittedWorkDone(); clearTimeout(watchdog)
     if (stopped) return
     if (first) { first = false; clearTimeout(initializing); ready(firstMessage) }
     next()
   }
-  initializing = setTimeout(fail, 10000)
+  initializing = setTimeout(() => fail('First enhanced frame timed out'), 10000)
   void (async () => {
     if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('WebGPU unavailable')
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter || stopped) { if (!stopped) fail(); return }
+    if (stopped) return
+    if (!adapter) throw Error('No WebGPU adapter')
     if (adapter.info.isFallbackAdapter) throw Error('Hardware GPU unavailable')
     const gpu = await adapter.requestDevice()
     if (stopped) { gpu.destroy(); return }
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('canvas')
-    device.addEventListener('uncapturederror', event => { event.preventDefault(); fail() })
-    void device.lost.then(() => { if (!stopped) fail() })
+    device.addEventListener('uncapturederror', event => { event.preventDefault(); fail(event.error.message) })
+    void device.lost.then(info => fail(info.message))
     next()
   })().catch(fail)
   return dispose

@@ -53,8 +53,7 @@ export interface OverlayState {
   shortcutRegistered: boolean
 }
 
-export const OVERLAY_SHORTCUT = 'CommandOrControl+Alt+L'
-export const OVERLAY_SHORTCUT_LABEL = 'Ctrl+Alt+L'
+export const OVERLAY_SHORTCUT = 'Control+Alt+L'
 export const OVERLAY_MIN_SIZE = { width: 240, height: 120 }
 
 export const DEFAULT_OVERLAY_PREFERENCES: OverlayPreferences = {

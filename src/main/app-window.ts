@@ -10,6 +10,7 @@ export function createWindow(): UiWindow {
   const stateFile = join(app.getPath('userData'), 'window-state.json')
   const saved = readWindowState(stateFile)
   const bounds = restoredBounds(saved, screen.getAllDisplays().map(d => d.workArea), screen.getPrimaryDisplay().workArea, MIN_WINDOW)
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-mac.png'))
   const win = createLayeredWindow({
     show: false,
     width: 1280,
@@ -19,8 +20,8 @@ export function createWindow(): UiWindow {
     minHeight: MIN_WINDOW.height,
     title: 'LapChat Nexus',
     backgroundColor: '#14151a',
-    // The packaged exe carries its own icon; while developing, the window would show Electron's.
-    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
+    // Packaged apps carry their own icon. macOS development uses the Dock icon above.
+    ...(app.isPackaged || process.platform === 'darwin' ? {} : { icon: join(__dirname, '../../build/icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

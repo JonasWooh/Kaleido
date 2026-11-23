@@ -21,11 +21,11 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
   ui.setBackgroundColor('#00000000')
   win.contentView.addChildView(ui)
   ui.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
+    if (process.platform !== 'darwin' && input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
       event.preventDefault()
       void reloadWindow(win, input.shift)
     }
-    // The application menu is removed, so developer tools need their own key while developing.
+    // Keep the development F12 shortcut on platforms without an application menu.
     if (input.type === 'keyDown' && input.code === 'F12' && !app.isPackaged) ui.webContents.toggleDevTools()
   })
   Object.defineProperties(win, {
@@ -55,14 +55,14 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
   const resize = () => {
     if (win.isDestroyed() || win.isMinimized() || contents.isDestroyed()) return
     const [width, height] = win.getContentSize()
-    // Windows can report an empty client area while minimizing. Keep the last usable UI surface.
+    // Windows can report an empty client area while minimizing. Preserve the last usable surface on both systems.
     if (width <= 0 || height <= 0) return
     ui.setBounds({ x: 0, y: 0, width, height })
   }
   let restoreFrame: ReturnType<typeof setImmediate> | undefined
   const restoreUi = () => {
     clearImmediate(restoreFrame)
-    // Native restore/show is emitted before Windows finishes updating the client area.
+    // Native restore/show can precede the final client bounds. Reconcile the view on the next event-loop turn.
     restoreFrame = setImmediate(() => {
       restoreFrame = undefined
       if (win.isDestroyed() || win.isMinimized() || contents.isDestroyed()) return

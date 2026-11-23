@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { LayoutGrid, Pencil, Save, Trash2 } from '@icons'
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { isCurrentLayout, type LayoutRoom, layoutPlan, MAX_LAYOUT_NAME, type SavedLayout, useLayouts } from './layouts'
@@ -97,7 +98,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     if (editing) setEditing(undefined)
     else setOpen(false)
   }}>
-    <button type="button" className="chip layout-chip" aria-expanded={open} aria-label="布局方案" title="布局方案（Ctrl+Shift+1…9 切换）"
+    <button type="button" className="chip layout-chip" aria-expanded={open} aria-label="布局方案" title={`布局方案（${keyLabel('layout')}1…9 切换）`}
       onClick={() => setOpen((value) => !value)}>
       <LayoutGrid size={13} aria-hidden/><span className="layout-chip-label">{current?.name ?? '布局'}</span>
     </button>
@@ -121,7 +122,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
               : <button type="button" className="layout-apply" disabled={busy} aria-current={active || undefined} onClick={() => void request(layout)}>
                 <span className="layout-name">{layout.name}{active && <small className="layout-badge">当前</small>}</span>
                 <small>{summary(layout)}</small>
-                {index < 9 && <kbd>Ctrl+Shift+{index + 1}</kbd>}
+                {index < 9 && <kbd>{keyLabel('layout')}{index + 1}</kbd>}
               </button>}
             {editing?.id !== layout.id && <div className="layout-tools">
               {deleting === layout.id

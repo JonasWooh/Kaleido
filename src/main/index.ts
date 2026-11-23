@@ -1,10 +1,12 @@
+import { bindWindowFullscreen } from './window-fullscreen'
+import { appMenuTemplate } from './app-menu'
 import { createWindow, loadRenderer } from './app-window'
 import { installAppLifecycle } from './app-lifecycle'
 import { createIpcHandler } from './ipc-handler'
 import { createPlayerRuntime } from './player-runtime'
 import { registerPreferencesIpc, registerHistoryIpc, registerLedgerIpc } from './data-ipc'
 import { traceStartup } from './startup'
-import { uiWindows, type UiWindow } from './layered-window'
+import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
 import type { DisplayPreferences } from '../shared/community'
 import { RiskDictionaryStore } from './risk-dictionary'
 import { RiskPlannerService } from './risk-planner'
@@ -57,11 +59,13 @@ app.setName('LapChat Nexus')
 
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
-app.on('second-instance', () => {
+function revealMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show(); mainWindow.focus()
-})
+}
+app.on('second-instance', revealMainWindow)
+app.on('activate', revealMainWindow)
 
 // Must run before `ready`: lets the renderer fetch/stream the proxied live video like an ordinary https resource.
 protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
@@ -74,8 +78,16 @@ const handle = createIpcHandler(() => sessionReady)
 
 app.whenReady().then(() => {
   traceStartup('Electron 就绪')
-  // Electron's default English menu would appear on Alt, and its Ctrl+W would close the window without any question.
-  Menu.setApplicationMenu(null)
+  if (process.platform === 'darwin') {
+    const focused = () => uiWindows().find(win => win.isFocused())
+    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({
+      settings: () => { revealMainWindow(); mainWindow?.webContents.send(IPC.menuCommand, 'settings') },
+      reload: ignoreCache => { const win = focused(); if (win) void reloadWindow(win, ignoreCache) },
+      devTools: () => focused()?.webContents.toggleDevTools(),
+    }, !app.isPackaged)))
+  } else {
+    Menu.setApplicationMenu(null)
+  }
   // Match the installer shortcut's AUMID; development uses Electron's executable identity.
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.laplace-chat.desktop' : process.execPath)
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
@@ -222,8 +234,7 @@ app.whenReady().then(() => {
       notifications.add(notification)
       notification.on('click', () => {
         if (!mainWindow || mainWindow.isDestroyed()) return
-        if (mainWindow.isMinimized()) mainWindow.restore()
-        mainWindow.show(); mainWindow.focus()
+        revealMainWindow()
         onClick?.()
       })
       const release = () => notifications.delete(notification)
@@ -430,11 +441,6 @@ app.whenReady().then(() => {
   })
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
   handle(IPC.playerInfo, (roomId: unknown, qn: unknown) => streams.info(roomId, qn))
-  handle(IPC.windowFullscreen, (on: unknown) => {
-    if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)
-    return on
-  })
   handle(IPC.popoutState, () => popout.state())
   handle(IPC.popoutOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
@@ -465,6 +471,12 @@ app.whenReady().then(() => {
   registerLedgerIpc(handle, () => mainWindow, ledger)
 
   mainWindow = createWindow()
+  const setFullscreen = bindWindowFullscreen(mainWindow)
+  handle(IPC.windowIsFullscreen, () => mainWindow?.isFullScreen() ?? false)
+  handle(IPC.windowFullscreen, (on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
+    setFullscreen(on)
+  })
   installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null }, manualSendRooms,
     autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger })
