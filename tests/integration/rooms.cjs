@@ -302,7 +302,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
       for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, ...point })
       await ui.wait(`document.querySelector('${chip}').getAttribute('aria-pressed')==='${selected}'`)
       // The ring is drawn by a layer above the draining fill, still inside the button so the strip cannot clip it.
-      assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')`), selected)
+      await ui.wait(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')===${selected}`)
     }
   }
   const ended = (id, price, minutes) => ({ roomId: 456, id, ts: Date.now() - minutes * 60000, kind: 'superchat', uid: 500, uname: '观众', price, seconds: 60, endsAt: Date.now() - minutes * 60000 + 60000, text: id })
