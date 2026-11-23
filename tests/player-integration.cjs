@@ -347,8 +347,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
       const pixel = await ui.evaluate(`(()=>{const r=document.querySelector('.room-slot[data-room-id="${roomId}"] .live-player-stage').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
       assert.equal((await ui.capture(pixel)).toBitmap()[3], 0, `room ${roomId}: transparent UI hole`)
     }
+    const resizeSecond = key => ui.evaluate(`document.querySelector('${second} .col-resizer').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
+    // Exercise the vertical volume control at a deliberately narrow column width.
+    await resizeSecond('ArrowLeft')
+    await resizeSecond('ArrowLeft')
     await ui.click(second + ' .player-volume-trigger')
-    await ui.wait('document.querySelector(".player-volume-panel:popover-open input").getAttribute("aria-orientation")==="vertical"')
+    await ui.wait('document.querySelector(".player-volume-panel:popover-open input")?.getAttribute("aria-orientation")==="vertical"')
     await ui.fill('.player-volume-panel:popover-open input', '0.23')
     await host2.wait('document.querySelector("video").volume===0.23')
     assert.equal(await host.evaluate('document.querySelector("video").volume'), 0.25, 'room volumes are independent')
@@ -360,6 +364,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await host2.wait('document.querySelector("video").volume>0.6')
     const secondVolume = await host2.evaluate('document.querySelector("video").volume')
     await escapePopover()
+    await resizeSecond('Home')
     await ui.click(second + ' .listen-toggle')
     await host.wait('document.querySelector("video").muted'); await host2.wait('!document.querySelector("video").muted')
     assert.equal(views.contentsFor(201).isAudioMuted(), true); assert.equal(views.contentsFor(202).isAudioMuted(), false)

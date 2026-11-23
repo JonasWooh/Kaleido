@@ -67,7 +67,8 @@ export class AuthService {
     if (generation !== this.generation) throw new Error('会话已变化，请重新连接')
     this.jar.set('buvid3', data.b_3)
     this.jar.set('buvid4', data.b_4)
-    await this.jar.save()
+    // The socket needs the device cookies in memory. A Keychain authorization dialog may stay open indefinitely.
+    void this.jar.save()
   }
 
   status(fresh = false): Promise<AuthStatus> {

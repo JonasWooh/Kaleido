@@ -12,6 +12,7 @@ module.exports = async ({ ui, win, join }) => {
     await ui.settled('.room-slot')
     const geometry = await ui.evaluate(`(()=>{const root=document.querySelector('.rooms'),chat=root.querySelector('.room-slot:last-child .event-list'),r=chat.getBoundingClientRect();return{offset:r.left-root.getBoundingClientRect().left,width:r.width}})()`)
     assert.equal(geometry.width, 500, 'use a chat width with an exact 10% pixel boundary')
+    const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
     const viewport = async (ratio, shown) => {
       await ui.evaluate(`document.querySelector('.rooms').style.width='${geometry.offset + geometry.width * ratio}px';void 0`)
       await ui.frames()
@@ -23,7 +24,9 @@ module.exports = async ({ ui, win, join }) => {
     await viewport(0.9, true)
     await viewport(0.91, false)
     await viewport(0.89, true)
-    assert.deepEqual(await ui.evaluate('window.stripMoves'), ['open', 'close inert', 'open'], 'the strip opens and closes as a movement')
+    const stripMoves = await ui.evaluate('window.stripMoves')
+    if (reducedMotion) assert(stripMoves.every(move => move === 'open'), 'reduced motion skips the closing transition')
+    else assert.deepEqual(stripMoves, ['open', 'close inert', 'open'], 'the strip opens and closes as a movement')
     await ui.settled('.room-strip-fold')
     assert.equal(await ui.evaluate(`(()=>{const fold=document.querySelector('.room-strip-fold'),strip=fold.querySelector('.room-strip');return fold.getBoundingClientRect().height===strip.getBoundingClientRect().height&&strip.getBoundingClientRect().height>20})()`), true, 'an open strip is its full height')
 
@@ -32,7 +35,8 @@ module.exports = async ({ ui, win, join }) => {
     await ui.evaluate(`(()=>{window.navigationColumn=document.querySelector('.room-slot:last-child .room-column');window.navigationEntryAnimations=0;window.navigationAnimationListener=e=>{if(e.target===window.navigationColumn&&e.animationName==='column-in')window.navigationEntryAnimations++};window.navigationColumn.addEventListener('animationstart',window.navigationAnimationListener)})()`)
     await ui.click('.room-chip:last-child')
     await ui.wait('document.querySelector(".room-chip:last-child.is-visible")')
-    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".room-slot:last-child"),"::after").animationName'), 'room-spotlight', 'navigation retains its halo on a separate decoration')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".room-slot:last-child"),"::after").animationName'),
+      reducedMotion ? 'none' : 'room-spotlight', 'navigation preserves its spotlight unless motion is reduced')
     assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".room-slot:last-child textarea")'), true, 'navigation still scrolls to and focuses the selected room')
     await ui.wait('!document.querySelector(".room-slot:last-child").classList.contains("is-spotlight")')
     await ui.frames()

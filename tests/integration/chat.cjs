@@ -48,7 +48,7 @@ exports.run = async context => {
   assert.deepEqual(data.stickers, [], 'selecting a scheduled sticker never sends early')
   await ui.fill('[aria-label=独轮车发送次数]', '1'); await ui.button('.auto-send-modal', '开始发送')
   await until(() => data.stickers.length === 1, 'scheduled sticker uses its sender')
-  await ui.wait('document.querySelector(".auto-send-status").textContent.includes("已完成")')
+  await ui.wait('document.querySelector(".auto-send-status")?.textContent.includes("已完成")')
   await ui.button('.auto-send-modal', '关闭面板')
 
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')

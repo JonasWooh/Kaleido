@@ -9,7 +9,7 @@ import { configureSentHistory } from './sentHistory'
 import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
-import { useColumnWidths } from './useColumnWidths'
+import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { isFirstLaunch } from './onboarding'
 import { JoinForm } from './JoinForm'
@@ -150,7 +150,7 @@ export default function App() {
   }, [join])
   const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
   const roomsRef = useRef<HTMLElement>(null)
-  const columnWidths = useColumnWidths(roomsRef)
+  const columnWidths = useColumnWidths()
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
   // The columns are memoized, so what they are handed has to stay the same function between renders.
   const reorderRef = useRef(reorder)
@@ -291,9 +291,10 @@ export default function App() {
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
 
-  const fallbackWidth = columnWidths.fallbackWidth(rooms.map((room) => room.info.roomId))
-  const renderRoom = (room: RoomView) => (
-    <Suspense key={room.info.roomId} fallback={<RoomPlaceholder label={room.info.anchorName || `直播间 ${room.info.roomId}`} width={fallbackWidth}/>}><RoomColumn
+  const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
+  const renderRoom = (room: RoomView) => {
+    const width = roomWidth(room.info.roomId)
+    return <Suspense key={room.info.roomId} fallback={<RoomPlaceholder label={room.info.anchorName || `直播间 ${room.info.roomId}`} width={width}/>}><RoomColumn
       room={room}
       leaving={leaving.has(room.info.roomId)}
       selfUid={auth?.loggedIn ? auth.user.uid : 0}
@@ -303,9 +304,7 @@ export default function App() {
       onDisplayChange={updateDisplay}
       onUserCard={showCard}
       onFilters={openFilters}
-      width={columnWidths.widths[room.info.roomId]}
-      fallbackWidth={fallbackWidth}
-      onResizeStart={columnWidths.freeze}
+      width={width}
       onWidthChange={columnWidths.setWidth}
       onClose={closeRoomById}
       onRefresh={refresh}
@@ -318,7 +317,7 @@ export default function App() {
       onReorderStart={startReorder}
       onReorderKey={reorderByKey}
     /></Suspense>
-  )
+  }
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
@@ -400,7 +399,7 @@ export default function App() {
             </div>
           )}
           {columns.map((column) => column.kind === 'pending'
-            ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={fallbackWidth} error={column.pending.error}
+            ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={roomWidth(column.pending.roomId)} error={column.pending.error}
               onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
             : renderRoom(column.room))}
         </main>

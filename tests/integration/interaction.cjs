@@ -16,6 +16,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const key = (code, extra) => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',bubbles:true,cancelable:true,...${JSON.stringify(extra)}}));void 0`)
   const focusMode = () => ui.evaluate('!!document.querySelector(".app.is-focus")')
 
+  const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   await join(); await join(457)
   await fill(456, 60, 'a'); await fill(457, 60, 'b'); await ui.settled()
   await ui.wait(`document.querySelector('${slot(456)} textarea:not(:disabled)') && document.querySelector('${slot(457)} textarea:not(:disabled)')`)
@@ -124,7 +125,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.evaluate(`(()=>{window.__placeholder=false;window.__placeholderObserver=new MutationObserver(()=>{if(document.querySelector('.room-placeholder'))window.__placeholder=true});
     window.__placeholderObserver.observe(document.querySelector('.rooms'),{childList:true})})()`)
   await ui.fill('.join-form input', 'https://live.bilibili.com/456'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
-  await ui.wait(`document.querySelector('${slot(456)}.is-spotlight')`); await ui.frames()
+  await ui.wait(`document.querySelector('${slot(456)}').classList.contains('is-spotlight')===${!reducedMotion}`); await ui.frames()
   assert.equal(await ui.evaluate('window.__placeholderObserver.disconnect();window.__placeholder'), false, 'an open room asked for by link gets no placeholder column')
   assert.equal(data.joins.length, joins); assert.equal(await ui.evaluate(`document.querySelector('${slot(456)}').getBoundingClientRect().width`), width)
   await ui.settled()
@@ -203,11 +204,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const leftovers = () => ui.evaluate(`(()=>{const root=document.documentElement;return [document.querySelectorAll('[data-focus-part],[data-focus-dest],.focus-still').length,/focus-|view-/.test(root.className),document.querySelector('style[data-focus-morph]')?.textContent??'',[...root.style].filter(name=>/^--(focus|theme)/.test(name)).join()]})()`)
   await ui.click(`${slot(456)} .room-header .focus-toggle`)
   await ui.wait(`document.querySelector('${slot(456)}.is-focused .focus-player .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'entering focus moves the column, the name and the picture and brings in the bar and action row')
+  const expectedFocusParts = reducedMotion ? [] : ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video']
+  assert.deepEqual(await morphed(), expectedFocusParts, 'focus entry respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''], 'the transition leaves no names, frames, classes or styles behind')
   await ui.click(`${slot(456)} .focus-exit`)
   await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
-  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'leaving focus is the same movement back')
+  assert.deepEqual(await morphed(), expectedFocusParts, 'focus exit respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
 
   // Opening and closing a column's picture involves that column alone: the rest of the window is neither captured into
@@ -215,11 +217,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.evaluate(`window.localSeen=false;window.localObserver=new MutationObserver(()=>{if(document.documentElement.classList.contains('focus-local'))window.localSeen=true});window.localObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']});void 0`)
   await ui.click(`${slot(456)} .player-toggle`)
   await ui.wait(`document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual([await morphed(), await ui.evaluate('window.localSeen')], [['chat', 'video'], true], 'the picture grows out of its button while the column cross-fades')
+  assert.deepEqual([await morphed(), await ui.evaluate('window.localSeen')], [reducedMotion ? [] : ['chat', 'video'], !reducedMotion],
+    'the player transition respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
   await ui.click(`${slot(456)} .player-toggle`)
   await ui.wait(`!document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual(await morphed(), ['chat', 'video'], 'and shrinks back into it')
+  assert.deepEqual(await morphed(), reducedMotion ? [] : ['chat', 'video'], 'the player close respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
   await ui.evaluate('window.localObserver.disconnect();window.focusPartsObserver.disconnect();document.startViewTransition=undefined;void 0')
 
@@ -274,17 +277,26 @@ exports.run = async ({ ui, win, send, data, join }) => {
       window.landingObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']})})()`)
     await ui.wait(playing(`${slot(456)} .room-column`))
     // A picture height the user chose, unlike the placeholder's.
-    await ui.evaluate(`localStorage.setItem('player.height.v1','280');void 0`)
+    await ui.evaluate(`(()=>{const grip=document.querySelector('${slot(456)} .live-player-resize');grip.focus();for(let i=0;i<4;i++)grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));void 0})()`)
+    await ui.wait(`document.querySelector('${slot(456)} .live-player-resize')?.getAttribute('aria-valuenow') === '280'`)
     await ui.click(`${slot(456)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(456)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
     report(0.9); await ui.wait(playing(`${slot(456)} .focus-player`))
     await ui.evaluate('window.landing={};void 0')
     await ui.click(`${slot(456)} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
     const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;localStorage.removeItem("player.height.v1");return window.landing})()')
-    assert.equal(landing.stage?.[3], 280, 'the column shows the picture at the chosen height again')
-    assert(landing.still && landing.stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
-    const [stageX, stageY, stageW, stageH] = landing.stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
-    const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
-    assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
+    const stage = reducedMotion
+      ? await ui.evaluate(`(()=>{const r=document.querySelector('${slot(456)} .room-column .live-player-stage')?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null})()`)
+      : landing.stage
+    assert(stage, 'the column picture is mounted after leaving focus')
+    const [, windowHeight] = win.getContentSize()
+    const expectedStageHeight = Math.min(280, stage[2] * 9 / 16, windowHeight * 0.7)
+    assert(Math.abs(stage[3] - expectedStageHeight) < 1, 'the restored picture height respects the column and window aspect caps')
+    if (!reducedMotion) {
+      assert(landing.still && stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
+      const [stageX, stageY, stageW, stageH] = stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
+      const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
+      assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
+    }
   } finally {
     // The fixture removes its own channels; `player:command` and `player:still` were added here.
     ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')

@@ -1,7 +1,8 @@
-import { type RefObject, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export const MIN_COLUMN_WIDTH = 340
 export const MAX_COLUMN_WIDTH = 1400
+export const DEFAULT_COLUMN_WIDTH = 500
 const STORAGE_KEY = 'columnWidths'
 type Widths = Record<string, number>
 
@@ -18,21 +19,11 @@ function readWidths(): Widths {
   } catch { return {} }
 }
 
-/** Keep neighbours still while a right-hand handle moves the chosen column's right edge. */
-export function useColumnWidths(container: RefObject<HTMLElement | null>) {
+export function useColumnWidths() {
   const [widths, setWidths] = useState<Widths>(readWidths)
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(widths)) } catch { /* optional preference */ }
   }, [widths])
-
-  const freeze = useCallback(() => {
-    const measured: Widths = {}
-    container.current?.querySelectorAll<HTMLElement>('.room-slot').forEach((slot) => {
-      // Snapshot every width before React changes flex sizing. No sibling gives up space to this drag.
-      measured[slot.dataset.roomId!] = clampColumnWidth(slot.getBoundingClientRect().width)
-    })
-    setWidths((current) => ({ ...current, ...measured }))
-  }, [container])
 
   const setWidth = useCallback((roomId: number, width: number | undefined) => {
     setWidths((current) => {
@@ -54,14 +45,5 @@ export function useColumnWidths(container: RefObject<HTMLElement | null>) {
       return next
     })
   }, [])
-  /**
-   * Width for open columns without their own. Once any open column has a width (a drag records every column's), an
-   * unsized one would otherwise take all the remaining space; it uses the average of the sized ones instead.
-   * With no sized columns, unsized ones keep sharing the row equally.
-   */
-  const fallbackWidth = useCallback((openIds: readonly number[]): number | undefined => {
-    const sized = openIds.map((id) => widths[id]).filter((w): w is number => w !== undefined)
-    return sized.length ? clampColumnWidth(Math.round(sized.reduce((sum, w) => sum + w, 0) / sized.length)) : undefined
-  }, [widths])
-  return { widths, freeze, setWidth, assign, fallbackWidth }
+  return { widths, setWidth, assign }
 }

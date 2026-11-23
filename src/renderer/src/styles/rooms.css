@@ -64,8 +64,7 @@
 
 .room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--accent-wash), transparent 85%); }
 
-/* Columns share the row; below the minimum the row scrolls horizontally instead of squeezing them. */
-.room-slot { position: relative; display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; }
+.room-slot { position: relative; display: flex; min-width: 340px; min-height: 0; }
 
 /* Reordering: grab the grip in a column header; the lifted column swaps with neighbours as it passes them. */
 .drag-grip { flex-shrink: 0; width: 22px; margin-left: -6px; cursor: grab; color: var(--text-3); opacity: 0.6; touch-action: none; }
@@ -77,7 +76,7 @@
 .room-slot.is-leaving .col-resizer { display: none; }
 @keyframes column-out { to { flex: 0 0 0px; width: 0; min-width: 0; margin-inline-end: calc(-1 * var(--rooms-gap)); } }
 /* Placeholder while a room is opened (or restored), in the slot the room will take. */
-.room-placeholder { display: flex; flex: 1 1 0; min-width: 340px; min-height: 0; animation: slot-in 240ms var(--ease-out); }
+.room-placeholder { display: flex; min-width: 340px; min-height: 0; animation: slot-in 240ms var(--ease-out); }
 .room-placeholder-card {
   display: flex;
   flex-direction: column;

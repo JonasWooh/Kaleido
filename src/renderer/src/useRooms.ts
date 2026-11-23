@@ -222,8 +222,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
   const join = useCallback(async (input: string, placeholder?: string) => {
     if (!placeholder) {
-      // Asking again for an open room, by number, short number or link, means "show it to me": no placeholder column
-      // (it would squeeze the others) and no lookup to wait for.
+      // Asking again for an open room means "show it to me": skip the placeholder and lookup.
       const open = openRoom(openRooms.current, input)
       if (open) return open.info
     }

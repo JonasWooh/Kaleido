@@ -60,10 +60,7 @@ interface Props {
   onDisplayChange: Dispatch<SetStateAction<DisplayPreferences>>
   onUserCard: (roomId: number, uid: number) => void
   onFilters: () => void
-  width: number | undefined
-  /** Used when this column has no width of its own but other columns do. */
-  fallbackWidth: number | undefined
-  onResizeStart: () => void
+  width: number
   onWidthChange: (roomId: number, width: number | undefined) => void
   onClose: (roomId: number) => void
   /** Force a fresh connection (and re-read room info). */
@@ -84,7 +81,7 @@ interface Props {
  * Callbacks therefore take the room id and must be the same function between App renders; a column renders for its own
  * room (the `room` prop and its store subscription), not for its neighbours.
  */
-export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, fallbackWidth, onResizeStart, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
   const roomId = initialRoom.info.roomId
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
@@ -198,7 +195,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
 
   const userScrollUntil = useRef(0)
   const { dragging, applyWidth, startResize, resizeByKey } = useRoomColumnResize({
-    roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onResizeStart, onWidthChange,
+    roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore,
@@ -212,7 +209,6 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const warning = useLingering(refreshError ?? status.message)
   const connection = useLingering(status.state !== 'connected' ? status.state : undefined)
   const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
-  const appliedWidth = width ?? fallbackWidth
   const live = status.liveStatus === 1
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
@@ -220,7 +216,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''} ${focused ? 'is-focused' : ''}`} data-room-id={info.roomId}
-      style={appliedWidth && !focused ? { flex: `0 0 ${appliedWidth}px`, width: appliedWidth } : undefined} inert={leaving}>
+      style={focused ? undefined : { flex: `0 0 ${width}px`, width }} inert={leaving}>
     {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
     {focused && <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
       onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense>}
@@ -370,7 +366,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
       aria-label="调整栏宽" title="拖动调整宽度，双击恢复默认"
-      aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={appliedWidth ? Math.round(appliedWidth) : undefined}
+      aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
       onPointerDown={startResize} onDoubleClick={() => applyWidth(undefined)} onKeyDown={resizeByKey} />
     </div>
   )

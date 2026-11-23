@@ -2,9 +2,12 @@ const assert = require('node:assert/strict')
 const { page, until } = require('../support/ui.cjs')
 exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join }) => {
   const column = '.room-slot[data-room-id="456"]'
+  const columnWidth = id => `document.querySelector('.room-slot[data-room-id="${id}"]')?.getBoundingClientRect().width`
+  const resizeColumn = key => ui.evaluate(`document.querySelector('${column} .col-resizer').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
   const said = (id, uid = 9, text = '重复内容') => ({ roomId: 456, id, ts: Date.now(), kind: 'danmaku', uid, uname: uid === 123 ? '测试账号' : `观众${uid}`, text, guardLevel: 0, isAdmin: false })
   const gift = (id, extra = {}) => ({ roomId: 456, id, ts: Date.now(), kind: 'gift', uid: 5, uname: '送礼的观众', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100, paidGold: 100, comboId: id, ...extra })
   await join()
+  assert.equal(await ui.evaluate(columnWidth(456)), 500, 'a single room starts at the default column width')
   send('room:events', [{ roomId: 456, events: [said('keep-layout')] }]); await ui.wait('document.querySelector("[data-event-id=keep-layout]")')
   await ui.click('[aria-label=布局方案]'); await ui.fill('[aria-label=新方案名称]', '只保留原房间')
   await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.click('[aria-label=布局方案]')
@@ -23,7 +26,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   await ui.wait('document.querySelector(".layout-chip-label")?.textContent === "只保留原房间" && !document.querySelector(".player-surface")')
   assert.deepEqual(data.joins, [456], 'same room keeps its chat connection')
 
+  await resizeColumn('ArrowRight')
+  await ui.wait(`${columnWidth(456)} === 540`)
   await join(457)
+  assert.equal(await ui.evaluate(columnWidth(457)), 500, 'a new room uses the default even beside a resized column')
+  assert.equal(await ui.evaluate(columnWidth(456)), 540, 'opening a room preserves the existing column width')
+  await resizeColumn('Home')
+  await ui.wait(`${columnWidth(456)} === 500`)
   await join(458)
   await ui.wait('document.querySelector(\'.room-slot[data-room-id="458"] textarea:not(:disabled)\')')
   await ui.evaluate('document.querySelector(".join-form input").focus(); window.dispatchEvent(new KeyboardEvent("keydown",{code:"Tab",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));void 0')
@@ -67,6 +76,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   const colors = {}
   for (const theme of ['light', 'dark']) {
     await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`)
+    await ui.wait(`[...document.querySelectorAll('${column} .gift-ticker-line')].every(el=>getComputedStyle(el).borderLeftColor===getComputedStyle(el.querySelector('b')).color)`)
     colors[theme] = await ui.evaluate(`[...${lines}].map(el=>({border:getComputedStyle(el).borderLeftColor,text:getComputedStyle(el.querySelector('b')).color}))`)
     assert.equal(new Set(colors[theme].map(style => style.text)).size, 3)
     assert(colors[theme].every(style => style.border === style.text))
@@ -191,9 +201,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   for (const mode of ['list', 'scroll']) {
     overlay.update({ mode, showDanmaku: true, showSuperChat: true, showGift: true })
-    await view.wait(`document.querySelector('.overlay.mode-${mode}')`); await view.frames()
+    const renderedMode = mode === 'scroll' && reducedMotion ? 'list' : mode
+    await view.wait(`document.querySelector('.overlay.mode-${renderedMode}')`); await view.frames()
     const events = [said(`toggle-${mode}`, 99, '开关测试'),
       { roomId: 456, ts: Date.now(), id: `toggle-sc-${mode}`, kind: 'superchat', uid: 2, uname: '观众', text: 'SC', price: 30 },
       gift(`toggle-gift-${mode}`), { roomId: 456, ts: Date.now(), id: `toggle-guard-${mode}`, kind: 'guard', uid: 3, uname: '观众', guardLevel: 3, num: 1, unit: '月' }]
@@ -299,7 +311,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
       for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, ...point })
       await ui.wait(`document.querySelector('${chip}').getAttribute('aria-pressed')==='${selected}'`)
       // The ring is drawn by a layer above the draining fill, still inside the button so the strip cannot clip it.
-      assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')`), selected)
+      await ui.wait(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')===${selected}`)
     }
   }
   const ended = (id, price, minutes) => ({ roomId: 456, id, ts: Date.now() - minutes * 60000, kind: 'superchat', uid: 500, uname: '观众', price, seconds: 60, endsAt: Date.now() - minutes * 60000 + 60000, text: id })

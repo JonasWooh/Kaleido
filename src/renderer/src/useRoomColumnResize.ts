@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { clampColumnWidth as clampWidth, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
+import { clampColumnWidth as clampWidth } from './useColumnWidths'
 
 interface Options {
   roomId: number
@@ -7,13 +7,12 @@ interface Options {
   columnRef: RefObject<HTMLElement | null>
   userScrollUntil: RefObject<number>
   leaving: boolean
-  width: number | undefined
-  onResizeStart: () => void
+  width: number
   onWidthChange: (roomId: number, width: number | undefined) => void
 }
 
 /** Keeps pointer listeners, frame-batched width updates and their cleanup together. */
-export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUntil, leaving, width, onResizeStart, onWidthChange }: Options) {
+export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUntil, leaving, width, onWidthChange }: Options) {
   // While the slot folds, the column keeps its width and is clipped, so its messages are not re-laid out per frame.
   useLayoutEffect(() => {
     const column = columnRef.current
@@ -38,7 +37,6 @@ export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUnti
     const startX = event.clientX
     const startWidth = slot.getBoundingClientRect().width
     const rooms = slot.parentElement
-    onResizeStart()
     handle.setPointerCapture(event.pointerId)
     setDragging(true)
     rooms?.classList.add('resizing')
@@ -75,11 +73,9 @@ export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUnti
   }
 
   const resizeByKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const current = width ?? slotRef.current?.getBoundingClientRect().width ?? MIN_WIDTH
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
-      onResizeStart()
-      applyWidth(clampWidth(current + (event.key === 'ArrowRight' ? 40 : -40)))
+      applyWidth(clampWidth(width + (event.key === 'ArrowRight' ? 40 : -40)))
     } else if (event.key === 'Home') {
       event.preventDefault()
       applyWidth(undefined)

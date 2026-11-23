@@ -3,7 +3,7 @@ export interface SavedLayout {
   id: string
   name: string
   rooms: LayoutRoom[]
-  /** Column widths by room ID; rooms without one share the row as usual. */
+  /** Custom column widths by room ID. Other rooms use the default width. */
   widths: Record<string, number>
   /** Rooms whose picture was open when saved; absent on layouts saved by older versions. */
   players?: number[]

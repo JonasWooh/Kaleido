@@ -43,7 +43,9 @@ test('playback ownership spans clients; old releases and delayed source reads ca
 test('WBI and buvid initializations share pending work and invalidate stale results', async () => {
   const { signWbi, invalidateWbiKey } = await import('../src/main/bili/wbi')
   const cookies = new Map<string,string>(); let saves=0, nav=0, spi=0
-  const jar = {get:(key:string)=>cookies.get(key),set:(key:string,value:string)=>cookies.set(key,value),header:()=>'',applySetCookie:()=>false,save:async()=>{saves++},clearLogin:async()=>{cookies.clear()}} as unknown as CookieJar
+  let finishSave!: () => void
+  const keychainDecision = new Promise<void>(resolve => { finishSave = resolve })
+  const jar = {get:(key:string)=>cookies.get(key),set:(key:string,value:string)=>cookies.set(key,value),header:()=>'',applySetCookie:()=>false,save:async()=>{saves++; await keychainDecision},clearLogin:async()=>{cookies.clear()}} as unknown as CookieJar
   initHttp(jar); invalidateWbiKey()
   const before=globalThis.fetch
   globalThis.fetch=(async (url: string) => {
@@ -55,6 +57,8 @@ test('WBI and buvid initializations share pending work and invalidate stale resu
     await Promise.all(Array.from({length:8},()=>signWbi({id:1})));expect(nav).toBe(1)
     const auth=new AuthService(jar)
     await Promise.all(Array.from({length:8},()=>auth.ensureBuvid()));expect(spi).toBe(1);expect(saves).toBe(1)
+    // Room joins can use the in-memory identity while persistent storage is still waiting for the user.
+    finishSave()
     cookies.clear();const stale=auth.ensureBuvid();await auth.logout();await expect(stale).rejects.toThrow('会话已变化');expect(cookies.has('buvid3')).toBe(false)
   } finally {globalThis.fetch=before;invalidateWbiKey()}
 })
