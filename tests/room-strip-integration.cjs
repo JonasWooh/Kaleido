@@ -12,6 +12,7 @@ module.exports = async ({ ui, win, join }) => {
     await ui.settled('.room-slot')
     const geometry = await ui.evaluate(`(()=>{const root=document.querySelector('.rooms'),chat=root.querySelector('.room-slot:last-child .event-list'),r=chat.getBoundingClientRect();return{offset:r.left-root.getBoundingClientRect().left,width:r.width}})()`)
     assert.equal(geometry.width, 500, 'use a chat width with an exact 10% pixel boundary')
+    const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
     const viewport = async (ratio, shown) => {
       await ui.evaluate(`document.querySelector('.rooms').style.width='${geometry.offset + geometry.width * ratio}px';void 0`)
       await ui.frames()
@@ -23,7 +24,8 @@ module.exports = async ({ ui, win, join }) => {
     await viewport(0.9, true)
     await viewport(0.91, false)
     await viewport(0.89, true)
-    assert.deepEqual(await ui.evaluate('window.stripMoves'), ['open', 'close inert', 'open'], 'the strip opens and closes as a movement')
+    assert.deepEqual(await ui.evaluate('window.stripMoves'), reducedMotion ? ['open', 'open'] : ['open', 'close inert', 'open'],
+      reducedMotion ? 'reduced motion skips the closing transition' : 'the strip opens and closes as a movement')
     await ui.settled('.room-strip-fold')
     assert.equal(await ui.evaluate(`(()=>{const fold=document.querySelector('.room-strip-fold'),strip=fold.querySelector('.room-strip');return fold.getBoundingClientRect().height===strip.getBoundingClientRect().height&&strip.getBoundingClientRect().height>20})()`), true, 'an open strip is its full height')
 
