@@ -58,6 +58,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
+    'window:is-fullscreen': () => false,
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
     'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),

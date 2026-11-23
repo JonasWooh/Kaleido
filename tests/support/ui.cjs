@@ -22,6 +22,17 @@ exports.page = contents => {
   const frames = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
   const ui = {
     evaluate,
+    // On macOS the native menu owns Command+comma. Other shortcuts enter through the renderer.
+    modShortcut: async code => {
+      if (process.platform === 'darwin' && code === 'Comma') {
+        contents.send('menu:command', 'settings')
+        // Flush this sender's messages before checking whether a busy dialog ignored the command.
+        await evaluate('void 0')
+      } else {
+        const modifier = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'
+        await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', {code:${JSON.stringify(code)},${modifier}:true,bubbles:true,cancelable:true}));void 0`)
+      }
+    },
     wait: expression => exports.until(() => evaluate(`Boolean(${expression})`), expression),
     click: selector => act(`document.querySelector(${JSON.stringify(selector)})`, 'el.click()', `click ready: ${selector}`),
     fill: (selector, value, kind = 'HTMLInputElement') => act(`document.querySelector(${JSON.stringify(selector)})`, `Object.getOwnPropertyDescriptor(${kind}.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))`, `fill ready: ${selector}`),

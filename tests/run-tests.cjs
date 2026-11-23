@@ -45,7 +45,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   if (mode !== 'quick') {
     const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
       'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue',
-      'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'playback', 'stream-proxy', 'popout']
+      'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'window-fullscreen', 'app-lifecycle', 'startup', 'player-view', 'playback', 'stream-proxy', 'popout']
     await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.includes('round') ? ['--mp4'] : []),
       'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)])
     const dir = resolve(mkdtempSync(join(tmpdir(), 'laplace-check-')))

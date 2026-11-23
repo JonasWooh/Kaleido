@@ -139,7 +139,7 @@ describe('OverlayService', () => {
     overlay.open(1, '甲')
     overlay.setLocked(true)
     expect(windows[0]).toMatchObject({ ignore: true, focusable: false })
-    shortcuts.get('CommandOrControl+Alt+L')!()
+    shortcuts.get('Control+Alt+L')!()
     expect(overlay.state().locked).toBe(false)
     expect(windows[0].ignore).toBe(false)
     overlay.setLocked(true)

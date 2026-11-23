@@ -112,7 +112,8 @@ module.exports = async ({ ui, host, win, views, roomConnections }) => {
   await until(()=>views.uiState(201)?.enhancement?.status==='unavailable','missing GPU fallback')
   await host.wait('getComputedStyle(document.querySelector("video")).visibility==="visible" && window.enhanceStats.created===window.enhanceStats.destroyed')
   assert.equal(views.uiState(201).phase,'playing','fallback preserves playback')
-  const report = { fullscreenSamples, samples, gpu: require('electron').app.getGPUFeatureStatus(), limits:'Actual app + decoded local 720p FLV, hidden GPU renderer. HTML fullscreen keeps native window resizing disabled in the background test. Frame intervals are decoder callbacks, not measured end-to-end live latency or visual-quality acceptance.' }
+  const adapter = await host.evaluate(`window.rawRequestAdapter().then(a=>a && ({vendor:a.info.vendor, architecture:a.info.architecture, software:a.info.isFallbackAdapter}))`)
+  const report = { adapter, fullscreenSamples, samples, gpu: require('electron').app.getGPUFeatureStatus(), limits:'Actual app + decoded local 720p FLV, hidden GPU renderer. HTML fullscreen keeps native window resizing disabled in the background test. Frame intervals are decoder callbacks, not measured end-to-end live latency or visual-quality acceptance.' }
   writeFileSync(join(__dirname, '../../test-results/player-research/enhancement.json'), JSON.stringify(report, null, 2))
   console.log('PASS enhancement', JSON.stringify(samples.map(({mode,readyMs,stats,canvas})=>({mode,readyMs,stats,canvas}))))
 }

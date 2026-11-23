@@ -276,7 +276,6 @@ app.whenReady().then(async () => {
     }
     /** An action that does not apply to this run (one room cannot be reordered); not a failure. */
     const skip = reason => Object.assign(Error(reason), { skip: true })
-    const key = (code, extra = {}) => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',bubbles:true,cancelable:true,...${JSON.stringify(extra)}}));void 0`)
     const nativeEscape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
     const order = () => ui.evaluate(`[...document.querySelectorAll('.room-slot')].map(el=>el.dataset.roomId).join()`)
     let sends = 0
@@ -331,7 +330,7 @@ app.whenReady().then(async () => {
         await ui.evaluate(`document.querySelector('${slot(id)} .col-resizer').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));void 0`); await delay(200)
       },
       async settings() {
-        await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await delay(600)
+        await ui.modShortcut('Comma'); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await delay(600)
         nativeEscape(); await ui.wait('!document.querySelector(".settings-modal")')
       },
       async ticker(id) {

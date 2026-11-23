@@ -21,15 +21,18 @@ const fail = error => {
 }
 process.on('uncaughtException', fail); process.on('unhandledRejection', fail)
 async function startup(context) {
+  for (const script of ['main-entry-integration.cjs', 'quit-integration.cjs']) await startChild(script, context)
+}
+async function startChild(script, context) {
   await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
+    const child = spawn(process.execPath, ['--mute-audio', join(__dirname, script)], {
       env: { ...process.env, LAPLACE_TEST_DIR: context.dir, LAPLACE_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = '', done = false
     const timer = setTimeout(() => { child.kill(); reject(Error('Main entry timed out\n' + output)) }, 35000)
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
     child.once('error', error => { clearTimeout(timer); reject(error) })
-    child.once('exit', code => { clearTimeout(timer); done = true; code === 0 && output.includes('PASS: actual main entry') ? resolve() : reject(Error(`Main entry exited ${code}\n${output}`)) })
+    child.once('exit', code => { clearTimeout(timer); done = true; code === 0 && output.includes(script === 'main-entry-integration.cjs' ? 'PASS: actual main entry' : 'PASS: guarded quit') ? resolve() : reject(Error(`${script} exited ${code}\n${output}`)) })
     cleanup = () => { if (!done) child.kill() }
   })
 }

@@ -6,6 +6,7 @@ const assert = require('node:assert/strict')
 const { page, until } = require('./support/ui.cjs')
 const dir = join(process.env.LAPLACE_TEST_DIR, 'main-entry')
 mkdirSync(dir)
+app.setAppPath(join(__dirname, '..'))
 app.setPath('userData', dir)
 app.setPath('sessionData', dir)
 app.disableHardwareAcceleration()
@@ -49,6 +50,18 @@ app.whenReady().then(async () => {
   assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方的扫码登录.*不会上传给开发者或其他第三方/)
   await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 17)
+  if (process.platform === 'darwin') {
+    const menu = require('electron').Menu.getApplicationMenu()
+    const item = menu.getMenuItemById('settings')
+    assert.equal(item.accelerator, 'Command+,')
+    // The menu reveals the main window (stub only for this hidden test).
+    const focus = win.focus
+    win.focus = () => {}
+    try { item.click({}, win) } finally { win.focus = focus }
+    await ui.wait('document.querySelector(".settings-modal")')
+    await ui.button('.settings-modal', '取消')
+    await ui.wait('!document.querySelector(".settings-modal")')
+  }
   const playback = await ui.evaluate('window.api.player.playbackState()')
   assert.equal(playback.mode, 'multi-mix'); assert.equal(playback.limit, 6)
   await ui.evaluate('window.api.player.setMode("single")')

@@ -28,6 +28,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
   })
   let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
+  let setFullscreen
   let popoutOpenFails = false, popoutCloseFails = false
   const playback = new PlaybackCoordinator(leases => { const owners = leases.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
   const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
@@ -77,30 +78,33 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
       if (popoutOpenFails) throw Error('模拟小窗打开失败')
       return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
     },
-    'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
+    'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:is-fullscreen': () => win.isFullScreen(),
+    'window:fullscreen': (_event, on) => setFullscreen(on),
   })) handle(channel, fn)
   const preload = join(built, 'preload/index.js')
   const watch = contents => { checks.push(trapErrors(contents)) }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('laplace-stream', request => proxy.handle(request))
-    views = new PlayerViewService({ preload, offscreen: true, room: id => rooms.get(id),
+    views = new PlayerViewService({ preload, offscreen: !desktop, room: id => rooms.get(id),
       load: view => { watch(view.webContents); void view.webContents.loadURL(url + '#player') },
       publish: state => { for (const c of webContents.getAllWebContents()) if (!c.isDestroyed() && views.roomFor(c) === undefined) c.send('player:view-changed', state) },
       publishPlayback: state => broadcast('player:playback-changed', state) })
     popout = new PopoutService({ file: join(dir, 'player-popout.json'),
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      createWindow: bounds => createPopoutWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
+      createWindow: bounds => createPopoutWindow(bounds, { offscreen: !desktop, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
       publish: state => broadcast('popout:changed', state) })
     overlay = new OverlayService({ file: join(dir, 'player-overlay.json'),
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
       shortcuts: { register: () => true, unregister: () => {} },
-      createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
+      createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen: !desktop, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
       publish: state => win.webContents.send('overlay:changed', state) })
     win = createLayeredWindow({ show: false, width: 1100, height: 820, webPreferences: {
-      preload, contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false,
+      preload, contextIsolation: true, sandbox: true, offscreen: !desktop, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
+    setFullscreen = load('window-fullscreen').bindWindowFullscreen(win)
+    if (desktop) win.show()
     watch(win.webContents)
     const ui = page(win.webContents)
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
@@ -268,7 +272,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
-    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:true,bubbles:true}))')
+    await ui.modShortcut('KeyL')
     await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
     // With nothing typed, Enter takes the previewed room into focus.
     assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").textContent.startsWith("切换聚焦到")'), true)

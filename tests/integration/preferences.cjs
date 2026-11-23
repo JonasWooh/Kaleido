@@ -42,7 +42,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   const finishBackup = holdBackup()
   await ui.button('.transfer-preview', '应用导入并关闭设置')
   await ui.wait('document.querySelector(".settings-layout").getAttribute("aria-busy")==="true"')
-  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:true,bubbles:true}));void 0')
+  await ui.modShortcut('Comma')
   assert.equal(await ui.evaluate('document.querySelector(".settings-layout").getAttribute("aria-busy")'), 'true', 'shortcut cannot reopen the dialog during an import')
   assert.equal(await ui.evaluate('document.querySelector("[data-settings-tab=appearance]").disabled'), true)
   finishBackup()
