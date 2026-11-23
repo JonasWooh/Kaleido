@@ -34,7 +34,8 @@ module.exports = async ({ ui, win, join }) => {
     await ui.evaluate(`(()=>{window.navigationColumn=document.querySelector('.room-slot:last-child .room-column');window.navigationEntryAnimations=0;window.navigationAnimationListener=e=>{if(e.target===window.navigationColumn&&e.animationName==='column-in')window.navigationEntryAnimations++};window.navigationColumn.addEventListener('animationstart',window.navigationAnimationListener)})()`)
     await ui.click('.room-chip:last-child')
     await ui.wait('document.querySelector(".room-chip:last-child.is-visible")')
-    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".room-slot:last-child"),"::after").animationName'), 'room-spotlight', 'navigation retains its halo on a separate decoration')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".room-slot:last-child"),"::after").animationName'),
+      reducedMotion ? 'none' : 'room-spotlight', 'navigation preserves its spotlight unless motion is reduced')
     assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".room-slot:last-child textarea")'), true, 'navigation still scrolls to and focuses the selected room')
     await ui.wait('!document.querySelector(".room-slot:last-child").classList.contains("is-spotlight")')
     await ui.frames()
