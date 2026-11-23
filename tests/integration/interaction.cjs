@@ -204,11 +204,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const leftovers = () => ui.evaluate(`(()=>{const root=document.documentElement;return [document.querySelectorAll('[data-focus-part],[data-focus-dest],.focus-still').length,/focus-|view-/.test(root.className),document.querySelector('style[data-focus-morph]')?.textContent??'',[...root.style].filter(name=>/^--(focus|theme)/.test(name)).join()]})()`)
   await ui.click(`${slot(456)} .room-header .focus-toggle`)
   await ui.wait(`document.querySelector('${slot(456)}.is-focused .focus-player .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'entering focus moves the column, the name and the picture and brings in the bar and action row')
+  const expectedFocusParts = reducedMotion ? [] : ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video']
+  assert.deepEqual(await morphed(), expectedFocusParts, 'focus entry respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''], 'the transition leaves no names, frames, classes or styles behind')
   await ui.click(`${slot(456)} .focus-exit`)
   await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
-  assert.deepEqual(await morphed(), ['actions', 'avatar', 'bar', 'chat', 'name', 'topbar', 'video'], 'leaving focus is the same movement back')
+  assert.deepEqual(await morphed(), expectedFocusParts, 'focus exit respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
 
   // Opening and closing a column's picture involves that column alone: the rest of the window is neither captured into
@@ -216,11 +217,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.evaluate(`window.localSeen=false;window.localObserver=new MutationObserver(()=>{if(document.documentElement.classList.contains('focus-local'))window.localSeen=true});window.localObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']});void 0`)
   await ui.click(`${slot(456)} .player-toggle`)
   await ui.wait(`document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual([await morphed(), await ui.evaluate('window.localSeen')], [['chat', 'video'], true], 'the picture grows out of its button while the column cross-fades')
+  assert.deepEqual([await morphed(), await ui.evaluate('window.localSeen')], [reducedMotion ? [] : ['chat', 'video'], !reducedMotion],
+    'the player transition respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
   await ui.click(`${slot(456)} .player-toggle`)
   await ui.wait(`!document.querySelector('${slot(456)} .room-column .player-surface') && !document.documentElement.classList.contains('focus-morphing')`)
-  assert.deepEqual(await morphed(), ['chat', 'video'], 'and shrinks back into it')
+  assert.deepEqual(await morphed(), reducedMotion ? [] : ['chat', 'video'], 'the player close respects the system motion preference')
   assert.deepEqual(await leftovers(), [0, false, '', ''])
   await ui.evaluate('window.localObserver.disconnect();window.focusPartsObserver.disconnect();document.startViewTransition=undefined;void 0')
 
