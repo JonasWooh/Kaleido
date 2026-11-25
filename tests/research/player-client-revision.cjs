@@ -103,11 +103,12 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections, overlay, o
       await until(() => ids.every(id => views.uiState(id)?.phase === 'playing'), 'local decoders playing')
       await until(async () => (await Promise.all(ids.map(id => page(views.contentsFor(id)).evaluate("document.querySelector('video')?.currentTime > 0")))).every(Boolean), 'decoded frames')
       const connections = ids.map(id => roomConnections.get(id))
-      broadcast('room:events', ids.map(roomId => ({
+      const batches = ids.map(roomId => ({
         roomId, events: Array.from({ length: 2400 }, () => ({ kind: 'danmaku', roomId, id: 'seed-' + ++seq, text: '历史测试 ' + seq, uid: 99, uname: '测试观众', ts: Date.now() })),
-      })))
-      await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length >= 1000')
+      }))
+      broadcast('room:events', batches)
       await ui.evaluate("document.querySelector('.rooms').scrollLeft=0;void 0")
+      await ui.wait(`document.querySelector('[data-event-id="${batches[0].events.at(-1).id}"]')`)
       await wait(250)
       const first = '.room-slot[data-room-id="201"]'
       await sample(ids, 'playing', () => wait(1000))

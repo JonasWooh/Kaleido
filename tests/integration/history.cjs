@@ -7,9 +7,9 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   await require('../native-history-scroll-integration.cjs')({ ui, data, send, win })
   await reload()
   await require('../history-scroll-integration.cjs')({ ui, data, send, win, image })
-  await reload()
   room.historyBefore = 1
-  await require('../timeline-visibility-integration.cjs')({ ui, send, win })
+  await reload()
+  await require('../timeline-visibility-integration.cjs')({ ui, data, send, win })
   data.archivedRooms = [456, 457].map(roomId => ({ roomId, name: '房间' + roomId, count: 100, contentBytes: 100, lastTs: 0 }))
   await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
   await ui.fill('[aria-label=搜索内容]', '搜索内容'); await ui.evaluate('document.querySelector(".history-search").requestSubmit()')

@@ -12,11 +12,14 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections }) => {
   await until(() => [201,202,203,204,205].every(id => views.uiState(id)?.phase === 'playing'), 'five 720p decoders')
   const connections = [...roomConnections.entries()]
   let seq = 0
-  const send = (count) => broadcast('room:events', [201,202,203,204,205].map(roomId => ({ roomId, events: Array.from({ length: count }, () => ({kind:'danmaku', id:`perf-${roomId}-${++seq}`, roomId, uid:seq, uname:`观众${seq}`, text:`多房间导航与累计消息负载 ${seq}`, ts:Date.now()})) })))
-  send(5000)
-  for (const id of [201,202,203,204,205]) {
+  const send = count => {
+    const batches = [201,202,203,204,205].map(roomId => ({ roomId, events: Array.from({ length: count }, () => ({kind:'danmaku', id:`perf-${roomId}-${++seq}`, roomId, uid:seq, uname:`观众${seq}`, text:`多房间导航与累计消息负载 ${seq}`, ts:Date.now()})) }))
+    broadcast('room:events', batches)
+    return batches
+  }
+  for (const { roomId: id, events } of send(5000)) {
     await ui.evaluate(`document.querySelector('.room-slot[data-room-id="${id}"]').scrollIntoView({inline:'nearest',behavior:'instant'})`)
-    await ui.wait(`document.querySelectorAll('.room-slot[data-room-id="${id}"] .event-list > [data-event-id]').length===1000`)
+    await ui.wait(`document.querySelector('[data-event-id="${events.at(-1).id}"]')`)
   }
   await ui.evaluate("document.querySelector('.rooms').scrollLeft=0;void 0")
   await ui.fill('.room-slot[data-room-id="205"] .danmaku-input textarea','导航草稿','HTMLTextAreaElement')
@@ -43,7 +46,7 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections }) => {
     const top = profile.nodes.filter(n=>n.hitCount).sort((a,b)=>b.hitCount-a.hitCount).slice(0,15).map(n=>({name:n.callFrame.functionName,url:n.callFrame.url.split('/').at(-1),hits:n.hitCount}))
     console.log(JSON.stringify({top}))
     const file = join(__dirname, '../../test-results/player-research', `navigation-${label}.json`)
-    writeFileSync(file, JSON.stringify({ ...result, gpu: require('electron').app.getGPUFeatureStatus(), limits: 'Hidden GPU-enabled app, five local 720p decoders, 5000 cached/1000 rendered messages per room, 10 Hz batches. No account/network streams; not a reproduction of prolonged real-source decoding.' }, null, 2))
+    writeFileSync(file, JSON.stringify({ ...result, gpu: require('electron').app.getGPUFeatureStatus(), limits: 'Hidden GPU-enabled app, five local 720p decoders, 5000 cached messages per room, current live window, 10 Hz batches. No account/network streams.' }, null, 2))
     console.log(JSON.stringify(result))
     clearInterval(timer)
     assert.equal(await ui.evaluate(`(()=>{const nav=document.querySelector('.room-strip'),buttons=[...nav.children],a=buttons[0].getBoundingClientRect(),b=buttons.at(-1).getBoundingClientRect(),r=nav.getBoundingClientRect();return Math.abs((a.left+b.right-r.left-r.right)/2)<1})()`),true,'room strip is centered when it fits')

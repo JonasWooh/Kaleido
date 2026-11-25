@@ -54,9 +54,9 @@
 .send-feedback.pending { display: flex; align-items: center; gap: 7px; background: var(--surface-2); color: var(--text-2); }
 .send-feedback.pending::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brand-strong); animation: echo-wait 900ms ease-in-out infinite alternate; }
 @keyframes echo-wait { from { opacity: 0.3; transform: scale(0.75); } to { opacity: 1; transform: scale(1.1); } }
-.ev-danmaku.self.ev-new { animation: self-arrive 620ms var(--ease-out) both; }
+.ev-danmaku.self.ev-new { animation: self-arrive 620ms var(--ease-out); }
 @keyframes self-arrive { 0% { opacity: 1; transform: none; box-shadow: inset 3px 0 0 var(--accent); } 30% { opacity: 1; transform: none; box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px color-mix(in srgb, var(--brand) 60%, transparent); } 100% { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 0 transparent; } }
-.ev-highlight.ev-new { animation: ev-in var(--dur) var(--ease-out) both; }
+.ev-highlight.ev-new { animation: ev-in var(--dur) var(--ease-out); }
 .chip.conn { animation: fade-up 200ms var(--ease-out); }
 /* Toasts show how long they stay; hovering holds them. */
 .toast { position: relative; overflow: hidden; }

@@ -24,7 +24,7 @@
   transition: background-color var(--dur-fast);
 }
 /* Only rows that just arrived while following the chat animate; history, restores and bursts appear at once. */
-.ev-new { animation: ev-in var(--dur) var(--ease-out) both; }
+.ev-new { animation: ev-in var(--dur) var(--ease-out); }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
 .ev:hover { background: var(--surface-hover); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }

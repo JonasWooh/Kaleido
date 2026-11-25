@@ -26,20 +26,28 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
   // Keep unchanged React elements too, not just their memoized components. A two-line arrival used to allocate
   // thousands of JSX nodes and traverse their props again in every room, despite immutable message events.
   // "A +1 is being sent" is a state of the list (see `data-repeating`), not of each of its rows.
-  const cache=useMemo(()=>new Map<string, { item: MessageRow; arrived: boolean; element: ReactElement }>(),[selfUid,repeat,matcher])
+  const appearance = useMemo(() => ({ selfUid, repeat, matcher }), [selfUid, repeat, matcher])
+  const cache = useMemo(() => new Map<string, {
+    item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement
+  }>(), [])
   const retained=new Set<string>()
-  // A combo that grows moves to the bottom and bumps its count instead of replaying the row's entrance.
   const row = (item: MessageRow, live: boolean) => {
     const combo = Boolean(item.gift && item.gift.sends > 1)
     const arrived = live && fresh.has(item.lastId)
     retained.add(item.event.id)
-    const prior=cache.get(item.event.id), old=prior?.item
-    if(prior && old && old.event===item.event && old.count===item.count && old.endTs===item.endTs && prior.arrived===arrived &&
-      old.gift?.num===item.gift?.num && old.gift?.totalCoin===item.gift?.totalCoin && old.gift?.sends===item.gift?.sends) return prior.element
-    const element=<ChatItem key={item.event.id} event={item.event} fresh={arrived && !combo} bump={arrived && combo} gift={item.gift}
+    const cached = cache.get(item.event.id)
+    const prior = cached?.item.event === item.event && cached.live === live ? cached : undefined
+    // Keep the entrance class for this mounted row. The animation releases its styles when it finishes.
+    const entrance = prior?.entrance ?? (arrived && !combo)
+    // The keyed count can animate for each new send, independently of the row's entrance.
+    const bump = combo && (prior?.item.lastId === item.lastId ? prior.bump : arrived)
+    if (prior?.appearance === appearance && prior.bump === bump && prior.item.count === item.count && prior.item.endTs === item.endTs &&
+      prior.item.gift?.num === item.gift?.num && prior.item.gift?.totalCoin === item.gift?.totalCoin &&
+      prior.item.gift?.sends === item.gift?.sends) return prior.element
+    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} bump={bump} gift={item.gift}
       selfUid={selfUid} onRepeat={repeat} mergedCount={item.count} mergedEndTs={item.endTs}
       highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
-    cache.set(item.event.id,{item,arrived,element})
+    cache.set(item.event.id, { item, live, entrance, bump, appearance, element })
     return element
   }
   const olderElements=oldRows.map(item=>row(item,false))

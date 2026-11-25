@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 
-module.exports = async ({ ui, send, win }) => {
+module.exports = async ({ ui, data, send, win }) => {
   const say = (id, text) => ({ kind: 'danmaku', id, roomId: 456, text, uid: 12, uname: '观众', ts: Date.now() })
   const forward = events => send('room:events', [{ roomId: 456, events }])
   const hideWord = async word => {
@@ -17,9 +17,30 @@ module.exports = async ({ ui, send, win }) => {
   })()`)
   await hideWord('屏蔽样本')
   forward(Array.from({ length: 1000 }, (_, i) => say(`full-${i}`, `填满窗口 ${i}`)))
-  await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 1000')
+  await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 500')
+  assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), 'full-500')
+  assert.equal(await ui.evaluate('document.querySelector(".tools-trigger").classList.contains("is-recording")'), false)
+  const originalRead = data.historyRead
+  let diskReads = 0
+  data.historyRead = (...args) => { diskReads++; return originalRead(...args) }
+  try {
+    const top = await ui.evaluate(`(() => {
+      const list = document.querySelector('.event-list')
+      list.scrollTop = 0
+      const top = list.querySelector('[data-event-id="full-500"]').getBoundingClientRect().top
+      list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true }))
+      return top
+    })()`)
+    await ui.wait('document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-400"')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), 600)
+    const anchored = await ui.evaluate('document.querySelector("[data-event-id=full-500]").getBoundingClientRect().top')
+    assert(Math.abs(anchored - top) < 2, 'paging from memory preserves the row being read')
+    assert.equal(diskReads, 0, 'the smaller live window still pages from memory with recording disabled')
+    await ui.click('.jump-latest')
+    await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-500"`)
+  } finally { data.historyRead = originalRead }
   forward([say('blocked-while-following', '屏蔽样本')])
-  await ui.wait('!document.querySelector("[data-event-id=full-0]")')
+  await ui.wait('!document.querySelector("[data-event-id=full-500]")')
   assert.equal(await ui.evaluate('document.querySelector("[data-event-id=full-999]").classList.contains("ev-new")'), false)
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')
@@ -82,5 +103,56 @@ module.exports = async ({ ui, send, win }) => {
     await ui.click('.jump-latest')
     await ui.wait(bottom)
     assert.equal(await ui.evaluate('document.querySelector("[data-event-id=after-upward-gesture]") !== null'), true)
+
+    await reduced('no-preference')
+    const watchAnimation = (key, selector, name) => ui.evaluate(`(() => {
+      window.rowAnimations ??= {}
+      function started(event) {
+        if (event.animationName !== ${JSON.stringify(name)} || !event.target.matches(${JSON.stringify(selector)})) return
+        const effect = event.target.getAnimations().find(animation => animation.animationName === event.animationName)
+        if (!effect) return
+        effect.pause()
+        effect.currentTime = 40
+        window.rowAnimations[${JSON.stringify(key)}] = effect
+        document.removeEventListener('animationstart', started, true)
+      }
+      document.addEventListener('animationstart', started, true)
+    })()`)
+    const row = id => `[data-event-id="${id}"]`
+    const stillRunning = (key, selector) => ui.evaluate(
+      `document.querySelector(${JSON.stringify(selector)}).getAnimations().includes(window.rowAnimations.${key})`)
+    const finish = key => ui.evaluate(`(async () => {
+      const animation = window.rowAnimations.${key}
+      animation.play()
+      await animation.finished
+      return animation.playState
+    })()`)
+
+    await watchAnimation('entrance', row('arrival-first'), 'ev-in')
+    forward([say('arrival-first', '第一条入场')])
+    await ui.wait('window.rowAnimations.entrance')
+    forward([say('arrival-next', '下一批到达')])
+    await ui.wait('document.querySelector("[data-event-id=arrival-next]")')
+    assert.equal(await stillRunning('entrance', row('arrival-first')), true, 'the next batch keeps the same entrance animation')
+    assert.equal(await finish('entrance'), 'finished')
+    assert.equal(await stillRunning('entrance', row('arrival-first')), false, 'a completed entrance releases its animation styles')
+
+    const gift = id => ({ ...say(id, ''), uid: 123, kind: 'gift', giftName: '测试礼物', giftId: 1, comboId: 'arrival-combo',
+      action: '赠送', num: 1, coinType: 'gold', totalCoin: 100 })
+    const count = `${row('arrival-gift')} .gift-count`
+    forward([gift('arrival-gift')])
+    await ui.wait('document.querySelector("[data-event-id=arrival-gift]")')
+    await watchAnimation('bump', count, 'count-bump')
+    forward([gift('arrival-gift-2')])
+    await ui.wait('window.rowAnimations.bump')
+    forward([say('arrival-between', '连击之间')])
+    await ui.wait('document.querySelector("[data-event-id=arrival-between]")')
+    assert.equal(await stillRunning('bump', count), true, 'an unrelated batch does not stop the gift bump')
+    await watchAnimation('nextBump', count, 'count-bump')
+    forward([gift('arrival-gift-3')])
+    await ui.wait('window.rowAnimations.nextBump')
+    assert.equal(await ui.evaluate('window.rowAnimations.nextBump !== window.rowAnimations.bump'), true, 'the next combo count starts its own animation')
+    assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(count)}).textContent`), '×3')
+    assert.equal(await finish('nextBump'), 'finished')
   } finally { emulation.detach() }
 }

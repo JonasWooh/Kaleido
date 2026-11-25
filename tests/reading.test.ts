@@ -29,10 +29,11 @@ test('retention estimates scale with counts, rooms and actual message size while
 test('a large live cache pages entirely in memory with bounded rendering and preserves disk lookup anchors', () => {
   const buffer = Array.from({length:50000}, (_, i) => event(i))
   let view = { events: liveWindow(buffer), historicalCount: 0 }
-  expect(view.events).toHaveLength(1000); expect(view.events[0].id).toBe('d49000')
-  for (let i = 0; i < 490; i++) {
+  expect(view.events).toHaveLength(500); expect(view.events[0].id).toBe('d49500')
+  const bufferedCount = buffer.length - view.events.length
+  for (let i = 0; i < bufferedCount; i += 100) {
     const older = bufferedPage(view, buffer)
-    expect(older).toHaveLength(100)
+    expect(older).toHaveLength(Math.min(100, bufferedCount - i))
     view = prependBuffered(view, older)
     expect(view.events.length).toBeLessThanOrEqual(MAX_READING_EVENTS)
   }

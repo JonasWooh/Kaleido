@@ -3,7 +3,7 @@ import type { ChatEvent } from './types'
 export const DEFAULT_LIVE_MESSAGE_LIMIT = 5000
 export const MIN_LIVE_MESSAGE_LIMIT = 100
 export const MAX_LIVE_MESSAGE_LIMIT = 50_000
-export const LIVE_RENDER_LIMIT = 1000
+export const LIVE_RENDER_LIMIT = 500
 export const MAX_RENDERED_HISTORY_EVENTS = 2000
 export const MAX_HISTORY_WINDOW_IDS = MAX_LIVE_MESSAGE_LIMIT + MAX_RENDERED_HISTORY_EVENTS
 export const validLiveMessageLimit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= MIN_LIVE_MESSAGE_LIMIT && value <= MAX_LIVE_MESSAGE_LIMIT

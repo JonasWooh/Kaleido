@@ -413,7 +413,7 @@ app.whenReady().then(async () => {
     started = performance.now()
     // Rooms open, nothing arriving: what the hidden software-rendered window costs by itself.
     phase = 'idle'; await delay(11000)
-    phase = 'warm-up'; rate = 200; await delay(6000); rate = 0; await delay(1500); await collected('after warm-up (about 1000 rows a room)')
+    phase = 'warm-up'; rate = 200; await delay(6000); rate = 0; await delay(1500); await collected('after warm-up (full live windows)')
     const everything = ['focus', 'menu', 'send', 'read', 'fold', 'wake', 'plusOne', 'resize', 'settings', 'rank', 'ticker', 'reorder', 'picker', 'theme', 'reopen']
     await runPhase('burst', options.burstSeconds, options.burstRate, 500, ['focus', 'read', 'menu', 'wake'])
     await runPhase('sustained', options.sustainSeconds, options.rate, 1200, everything)
