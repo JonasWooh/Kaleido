@@ -11,7 +11,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
   const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
   const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],
     emoticons: [sticker, { ...sticker, id: 'inline:[笑]', name: '笑', kind: 'inline', text: '[笑]' }, { ...sticker, id: 'locked', name: '未解锁', allowed: false, unlockText: '需要舰长' }] })) }
-  const data = { rooms: new Set(), joins: [], sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [],
+  const data = { rooms: new Set(), joins: [], sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [], catalogReads: [], emoticonReads: [],
     sendOutcome: {}, emoteOutcome: {}, lotteries: [], lotteryPopup: false, postCount: 0, qualification: 'unknown',
     dictionary: { enabled: true, words: [], disabled: [], allow: [], sources: [] }, archivedRooms: [],
     historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false }
@@ -54,7 +54,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,
     'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),
-    'room:emoticons': () => catalog, 'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
+    'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
+    'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
@@ -72,7 +73,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'auto-send:start': value => scheduler.start(value), 'auto-send:control': (id, action) => scheduler.control(id, action),
     'risk-dictionary:get': () => data.dictionary, 'risk-dictionary:preview': (text, limit, mode) => planner.preview(text, limit, data.dictionary, mode),
     'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
-    'revenue:catalog': (id, source, fresh) => revenue.catalog(id, source, fresh), 'revenue:prepare': value => revenue.prepare(value),
+    'revenue:catalog': (id, source, fresh) => { data.catalogReads.push({ id, source }); return revenue.catalog(id, source, fresh) },
+    'revenue:prepare': value => revenue.prepare(value),
     'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
     'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),

@@ -1,7 +1,12 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
 exports.run = async ({ ui, join, room, data, ledger, reservations, send }) => {
+  await ui.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: false }); void 0")
   await join()
+  await ui.evaluate('new Promise(resolve => setTimeout(resolve, 950))')
+  assert.deepEqual(data.catalogReads, [], 'mounting a visible room does not request payment catalogs')
+  await ui.evaluate("document.querySelector('.action-sc').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); void 0")
+  await until(() => data.catalogReads.some(read => read.id === room.roomId && read.source === 'superchat'), 'hover warms the SC catalog')
   await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]")')
   assert.equal(await ui.evaluate('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]").disabled'), true)
   await ui.click('.sc-tier[data-tier-id="30"]'); await ui.fill('.revenue-modal textarea', '本地测试', 'HTMLTextAreaElement')

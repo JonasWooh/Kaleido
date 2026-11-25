@@ -416,7 +416,7 @@ app.whenReady().then(() => {
     return () => { if (!rooms.has(roomId) || manualSendRooms.get(roomId) !== room) throw new Error('直播间已关闭，未发送弹幕') }
   }
   handle(IPC.roomSendDanmaku, (roomId: number, text: string) => sender.send(roomId, text, sendRoomCheck(roomId)))
-  handle(IPC.roomEmoticons, (roomId: number) => sender.getEmoticons(roomId))
+  handle(IPC.roomEmoticons, (roomId: number, refresh?: boolean) => sender.getEmoticons(roomId, refresh === true))
   handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId)))
   handle(IPC.assetsGet, () => assets.get())
   handle(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))

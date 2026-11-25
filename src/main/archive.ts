@@ -1,6 +1,6 @@
 import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
 import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
@@ -15,6 +15,8 @@ const EXPORT_CHUNK = 2000
 /** Lazy, indexed local storage. Arrival sequence (not remote timestamps) defines paging. */
 export class ArchiveStore {
   private db?: DatabaseSync
+  private appendStatements?: { insert: StatementSync; index: StatementSync }
+  private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync }
   constructor(private readonly file: string) {}
 
   private database(): DatabaseSync {
@@ -167,8 +169,10 @@ export class ArchiveStore {
   append(batches: RoomEventBatch[]): void {
     if (!batches.some((b) => b.events.some((e) => e.kind !== 'superchat-delete'))) return
     const db = this.database()
-    const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
-    const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
+    const { insert, index } = this.appendStatements ??= {
+      insert: db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)'),
+      index: db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)'),
+    }
     db.exec('BEGIN')
     try {
       for (const { roomId, events } of batches) for (const event of events) {
@@ -185,21 +189,24 @@ export class ArchiveStore {
     this.checkRoom(roomId)
     if (!query || !Number.isSafeInteger(query.before) || query.before! < 1) throw new Error('无效的历史记录游标')
     const db = this.database()
+    const statements = this.pageStatements ??= {
+      first: db.prepare('SELECT MIN(seq) AS seq FROM events WHERE room = ? AND id IN (SELECT value FROM json_each(?))'),
+      byId: db.prepare('SELECT seq FROM events WHERE room = ? AND id = ?'),
+      page: db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq < ? ORDER BY seq DESC LIMIT ?'),
+    }
     let before = query.before!
     const ids = Array.isArray(query.windowIds) ? query.windowIds.filter((id) => typeof id === 'string').slice(0, MAX_WINDOW_IDS) : []
     if (ids.length) {
       // Every record that arrived after the window's first message is part of the window, so anything stored
       // before the window's oldest saved message is older than the whole window. Unsaved windows read from the newest record.
-      const row = db.prepare('SELECT MIN(seq) AS seq FROM events WHERE room = ? AND id IN (SELECT value FROM json_each(?))')
-        .get(roomId, JSON.stringify(ids))
+      const row = statements.first.get(roomId, JSON.stringify(ids))
       before = row?.seq == null ? Number.MAX_SAFE_INTEGER : Number(row.seq)
     } else if (typeof query.beforeId === 'string') {
-      const matched = db.prepare('SELECT seq FROM events WHERE room = ? AND id = ?').get(roomId, query.beforeId)
+      const matched = statements.byId.get(roomId, query.beforeId)
       if (matched) before = Number(matched.seq)
     }
     const count = Math.max(1, Math.min(100, Math.trunc(limit)))
-    const rows = db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
-      .all(roomId, before, count + 1)
+    const rows = statements.page.all(roomId, before, count + 1)
     const selected = rows.slice(0, count)
     return { events: selected.map((r) => JSON.parse(String(r.payload)) as ChatEvent).reverse(),
       before: Number(selected.at(-1)?.seq ?? before), hasMore: rows.length > count }
@@ -216,7 +223,12 @@ export class ArchiveStore {
     } catch (error) { db.exec('ROLLBACK'); throw error }
   }
 
-  close(): void { this.db?.close(); this.db = undefined }
+  close(): void {
+    this.db?.close()
+    this.db = undefined
+    this.appendStatements = undefined
+    this.pageStatements = undefined
+  }
   private checkRoom(id: number): void {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('无效的房间号')
   }

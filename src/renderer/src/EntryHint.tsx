@@ -2,24 +2,7 @@ import type { DisplayPreferences, InteractionNotice } from '@shared/community'
 import { Heart, Sparkles } from '@icons'
 import { memo, useEffect, useState } from 'react'
 import { displayFilter } from './displayPreferences'
-
-type InteractionListener = (notices: InteractionNotice[]) => void
-const listeners = new Map<number, Set<InteractionListener>>()
-let unsubscribe: (() => void) | undefined
-/** One shared IPC subscription routes interactions to the hint of each room, however many columns are open. */
-function onInteractions(roomId: number, listener: InteractionListener): () => void {
-  let room = listeners.get(roomId)
-  if (!room) listeners.set(roomId, room = new Set())
-  room.add(listener)
-  unsubscribe ??= window.api.rooms.onEvents((batches) => {
-    for (const batch of batches) if (batch.interactions?.length) listeners.get(batch.roomId)?.forEach((fn) => fn(batch.interactions!))
-  })
-  return () => {
-    room.delete(listener)
-    if (!room.size && listeners.get(roomId) === room) listeners.delete(roomId)
-    if (!listeners.size) { unsubscribe?.(); unsubscribe = undefined }
-  }
-}
+import { onRoomEvents } from './roomEvents'
 
 /** One visible hint and one coalesced pending hint per room; no per-message animations or unbounded queue. */
 export const EntryHint = memo(function EntryHint({ roomId, preferences, inactive }: { roomId: number; preferences: DisplayPreferences; inactive?: boolean }) {
@@ -41,14 +24,15 @@ export const EntryHint = memo(function EntryHint({ roomId, preferences, inactive
         else{active=false;setVisible(false)}
       },3200)
     }
-    const off = onInteractions(roomId, received=>{
-      const notices=received.filter(n=>Math.abs(Date.now()-n.ts)<15000 && filter.interaction(n))
+    const off = onRoomEvents(({ interactions })=>{
+      if (!interactions?.length) return
+      const notices=interactions.filter(n=>Math.abs(Date.now()-n.ts)<15000 && filter.interaction(n))
       if(!notices.length)return
       const notice=notices.findLast(n=>n.action==='follow') ?? notices.at(-1)!
       const value={notice,count:Math.min(999,(pending?.count??0)+notices.length)}
       if(active)pending=value
       else show(value)
-    })
+    }, roomId)
     return ()=>{off();clearTimeout(timer)}
   },[roomId,preferences.entryHints,rules,inactive])
   const Icon=item?.notice.action==='follow'?Heart:Sparkles

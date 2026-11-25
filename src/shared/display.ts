@@ -80,11 +80,21 @@ export function highlightParts(text: string, words: readonly string[]): { text: 
 }
 export function displayFilter(preferences: DisplayPreferences) {
   const blocked = new Set(preferences.blockedUsers.map(u => u.uid)), words = preferences.blockedKeywords.map(s => s.toLowerCase())
-  const includes = (value: string): boolean => words.length > 0 && words.some(word => value.toLowerCase().includes(word))
+  const textMatches = words.length ? new WeakMap<ChatEvent, boolean>() : undefined
+  const includes = (value: string): boolean => {
+    if (!words.length) return false
+    const lower = value.toLowerCase()
+    return words.some(word => lower.includes(word))
+  }
   return {
     event(event: ChatEvent): boolean {
       if ('uid' in event && event.uid && blocked.has(event.uid)) return false
-      return (event.kind !== 'danmaku' && event.kind !== 'superchat') || !includes(event.text)
+      if (!textMatches || (event.kind !== 'danmaku' && event.kind !== 'superchat')) return true
+      const known = textMatches.get(event)
+      if (known !== undefined) return known
+      const allowed = !includes(event.text)
+      textMatches.set(event, allowed)
+      return allowed
     },
     interaction(notice: InteractionNotice): boolean { return !blocked.has(notice.uid) && !includes(notice.name) },
   }

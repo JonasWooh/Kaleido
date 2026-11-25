@@ -8,6 +8,8 @@ import { parseEmoticonPacks } from './emoticons'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 const DEFAULT_MAX_LENGTH = 20
+const EMOTICON_CATALOG_TTL_MS = 60_000
+const MAX_EMOTICON_CATALOGS = 32
 /** Shared by manual sends and explicitly started text schedules. */
 const MIN_SEND_INTERVAL_MS = DANMAKU_SEND_INTERVAL_MS
 
@@ -21,8 +23,16 @@ interface DanmuSettings {
   mode: number
 }
 
+interface EmoticonRead {
+  uid: number
+  revision: number
+  promise: Promise<EmoticonCatalog>
+  result?: { catalog: EmoticonCatalog; expiresAt: number }
+}
+
 export class DanmakuSender {
   private readonly settings = new Map<number, DanmuSettings>()
+  private readonly emoticonReads = new Map<number, EmoticonRead>()
   private readonly lastSent = new Map<number, number>()
   private readonly busyRooms = new Set<number>()
   private generation = 0
@@ -38,18 +48,51 @@ export class DanmakuSender {
   reset(): void {
     this.generation++
     this.settings.clear()
+    this.emoticonReads.clear()
   }
 
-  async getEmoticons(roomId: number): Promise<EmoticonCatalog> {
+  async getEmoticons(roomId: number, refresh = false): Promise<EmoticonCatalog> {
     this.checkRoom(roomId)
     const generation = this.generation
     await this.auth.ensureChecked()
+    if (generation !== this.generation) throw new Error('登录账号已变化，请重新打开表情面板')
     const uid = this.auth.uid
     if (!uid || !this.jar.get('bili_jct')) throw new Error('登录后才能获取账号的直播表情')
+    const revision = this.jar.loginRevision
+    const prior = this.emoticonReads.get(roomId)
+    if (prior?.uid === uid && prior.revision === revision &&
+      (!prior.result || (!refresh && prior.result.expiresAt > Date.now()))) return prior.promise
+
+    const promise = this.loadEmoticons(roomId, uid).then(catalog => {
+      if (generation !== this.generation || uid !== this.auth.uid || revision !== this.jar.loginRevision) {
+        throw new Error('登录账号已变化，请重新打开表情面板')
+      }
+      if (this.emoticonReads.get(roomId) === read) {
+        read.result = { catalog, expiresAt: Date.now() + EMOTICON_CATALOG_TTL_MS }
+        if (this.emoticonReads.size > MAX_EMOTICON_CATALOGS) {
+          const oldest = [...this.emoticonReads].find(([, entry]) => entry.result)
+          if (oldest) this.emoticonReads.delete(oldest[0])
+        }
+      }
+      return catalog
+    }).catch(error => {
+      if (this.emoticonReads.get(roomId) === read) this.emoticonReads.delete(roomId)
+      throw error
+    })
+    const read: EmoticonRead = { uid, revision, promise }
+    this.emoticonReads.delete(roomId)
+    this.emoticonReads.set(roomId, read)
+    return promise
+  }
+
+  private async loadEmoticons(roomId: number, uid: number): Promise<EmoticonCatalog> {
     const query = await signWbi({ platform: 'pc', room_id: roomId, web_location: '444.8' })
     const data = await biliData<unknown>(`${LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons?${query}`, { referer: `https://live.bilibili.com/${roomId}` })
-    if (generation !== this.generation || uid !== this.auth.uid) throw new Error('登录账号已变化，请重新打开表情面板')
     return { roomId, uid, packs: parseEmoticonPacks(data) }
+  }
+
+  private invalidateEmoticons(catalog: EmoticonCatalog): void {
+    if (this.emoticonReads.get(catalog.roomId)?.result?.catalog === catalog) this.emoticonReads.delete(catalog.roomId)
   }
 
   sendEmoticon(roomId: number, unique: string, beforePost?: () => void): Promise<SendDanmakuResult> {
@@ -87,10 +130,14 @@ export class DanmakuSender {
     this.busyRooms.add(roomId)
     try {
       let text: string
+      let catalog: EmoticonCatalog | undefined
       if (unique) {
-        const catalog = await this.getEmoticons(roomId)
+        catalog = await this.getEmoticons(roomId)
         const emoticon = catalog.packs.flatMap((p) => p.emoticons).find((e) => e.id === unique && e.kind === 'standalone')
-        if (!emoticon || !emoticon.allowed) throw new Error(emoticon?.unlockText ?? '该表情未解锁或已不可用，请刷新表情列表')
+        if (!emoticon || !emoticon.allowed) {
+          this.invalidateEmoticons(catalog)
+          throw new Error(emoticon?.unlockText ?? '该表情未解锁或已不可用，请刷新表情列表')
+        }
         text = emoticon.id
       } else {
         if (typeof rawText !== 'string') throw new Error('无效的弹幕内容')
@@ -116,6 +163,7 @@ export class DanmakuSender {
       if (res.code !== 0) {
         // Failed sends don't count towards the local cooldown.
         this.lastSent.delete(roomId)
+        if (catalog) this.invalidateEmoticons(catalog)
         throw new Error(`${res.message || '发送失败'} [${res.code}]`)
       }
       // code 0 with message "f"/"k" means the server accepted it but filtered it for everyone else.

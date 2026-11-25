@@ -27,7 +27,7 @@ import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer } from './RoomComposer'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
-import { RevenueCatalogCache, warmCatalogs, type CachedCatalog } from './revenueCatalog'
+import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
@@ -184,14 +184,12 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const columnRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!selfUid || inactive || leaving) return
-    let alive = true
-    const active = () => {
+    const timer = setTimeout(() => {
       const rect = columnRef.current?.getBoundingClientRect()
-      return alive && !document.hidden && !!rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth
-    }
-    const timer = setTimeout(() => { if (active()) { preloadRevenuePanel(); warmCatalogs(revenueCache, active) } }, 800)
-    return () => { alive = false; clearTimeout(timer) }
-  }, [revenueCache, selfUid, inactive, leaving])
+      if (!document.hidden && rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth) preloadRevenuePanel()
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [selfUid, inactive, leaving])
 
   const userScrollUntil = useRef(0)
   const { dragging, applyWidth, startResize, resizeByKey } = useRoomColumnResize({

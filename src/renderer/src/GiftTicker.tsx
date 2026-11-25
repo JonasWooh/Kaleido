@@ -2,30 +2,8 @@ import type { DisplayPreferences } from '@shared/community'
 import type { GiftEvent } from '@shared/types'
 import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { displayFilter } from './displayPreferences'
+import { onRoomEvents } from './roomEvents'
 import { ageLines, enqueue, mergeIntoLines, nextAgeAt, pushLine, TICKER_PUSH_MS, tickerLine, type TickerLine } from './giftTickerLines'
-
-type Listener = (gifts: GiftEvent[]) => void
-const listeners = new Map<number, Set<Listener>>()
-let unsubscribe: (() => void) | undefined
-/** One shared IPC subscription serves every column. */
-function onGifts(roomId: number, listener: Listener): () => void {
-  let room = listeners.get(roomId)
-  if (!room) listeners.set(roomId, room = new Set())
-  room.add(listener)
-  unsubscribe ??= window.api.rooms.onEvents(batches => {
-    for (const batch of batches) {
-      const targets = listeners.get(batch.roomId)
-      if (!targets) continue
-      const gifts = batch.events.filter((event): event is GiftEvent => event.kind === 'gift')
-      if (gifts.length) targets.forEach(fn => fn(gifts))
-    }
-  })
-  return () => {
-    room.delete(listener)
-    if (!room.size && listeners.get(roomId) === room) listeners.delete(roomId)
-    if (!listeners.size) { unsubscribe?.(); unsubscribe = undefined }
-  }
-}
 
 /**
  * Other viewers' gifts, floating over the top of the chat. It never takes clicks or layout space, is capped at about
@@ -58,7 +36,9 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
       commit(pushLine(current.current, { ...next, expiresAt: lastPush + seconds * 1000 }))
       if (waiting.length) turn = setTimeout(pump, TICKER_PUSH_MS)
     }
-    const off = onGifts(roomId, gifts => {
+    const off = onRoomEvents(({ events }) => {
+      const gifts = events.filter((event): event is GiftEvent => event.kind === 'gift')
+      if (!gifts.length) return
       const now = Date.now()
       let next = current.current
       for (const gift of gifts) {
@@ -69,7 +49,7 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
       }
       commit(next)
       pump()
-    })
+    }, roomId)
     return () => { off(); clearTimeout(turn) }
   }, [roomId, selfUid, enabled, includeFree, seconds, blockedKeywords, blockedUsers, commit])
 

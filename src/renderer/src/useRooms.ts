@@ -5,6 +5,7 @@ import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
+import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
 /** Per-room cap on events kept in memory; older ones are dropped. */
@@ -37,6 +38,10 @@ type Action =
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
   | { type: 'limit'; limit: number }
+
+function sameRoomSummary(a: RoomStatus, b: RoomStatus): boolean {
+  return a.state === b.state && a.liveStatus === b.liveStatus && a.title === b.title && a.message === b.message
+}
 
 function reducer(rooms: RoomView[], action: Action): RoomView[] {
   switch (action.type) {
@@ -81,22 +86,22 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
     }
     case 'limit':
       return rooms.map(r => r.limit === action.limit ? r : { ...r, limit: action.limit, events: r.events.length > action.limit ? r.events.slice(-action.limit) : r.events })
-    case 'status':
-      return rooms.map((r) =>
-        r.info.roomId === action.status.roomId
-          ? {
-              ...r,
-              // Patches only carry what changed, so keep previously known counters.
-              status: { ...r.status, message: undefined, ...stripUndefined(action.status) },
-              info: action.status.title ? { ...r.info, title: action.status.title } : r.info,
-            }
-          : r,
-      )
+    case 'status': {
+      const room = rooms.find(r => r.info.roomId === action.status.roomId)
+      if (!room) return rooms
+      // Missing counters mean "unchanged"; a missing message clears the previous warning.
+      const status: RoomStatus = { ...room.status, message: undefined, ...stripUndefined(action.status) }
+      const { title } = action.status
+      const info = title && title !== room.info.title ? { ...room.info, title } : room.info
+      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.watched === status.watched) return rooms
+      return rooms.map(r => r === room ? { ...r, status, info } : r)
+    }
   }
 }
 
 const liveRooms = new Map<number, RoomView>()
 const subscribers = new Map<number, Set<() => void>>()
+const inactiveSubscribers = new Map<number, Set<() => void>>()
 export function liveMemorySample() { return sampleMessageMemory([...liveRooms.values()].map(room => room.events)) }
 /**
  * While the window is minimized or fully covered nobody reads the columns, yet every 100 ms batch would still render
@@ -128,14 +133,19 @@ function applyLive(action: Action, roomId: number): void {
     waitingRooms.add(roomId)
     hiddenTimer ??= setTimeout(flushWaitingRooms, HIDDEN_NOTIFY_MS)
   } else notifyRoom(roomId)
+  if (action.type !== 'events') inactiveSubscribers.get(roomId)?.forEach(notify => notify())
 }
+
+function subscribeToRoom(roomId: number, notify: () => void, inactive = false): () => void {
+  const table = inactive ? inactiveSubscribers : subscribers
+  const listeners = table.get(roomId) ?? new Set<() => void>()
+  table.set(roomId, listeners)
+  listeners.add(notify)
+  return () => { listeners.delete(notify); if (!listeners.size) table.delete(roomId) }
+}
+
 export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false): RoomView {
-  const subscribe = useCallback((notify: () => void) => {
-    if (inactive) return () => {}
-    const listeners = subscribers.get(roomId) ?? new Set()
-    subscribers.set(roomId, listeners); listeners.add(notify)
-    return () => { listeners.delete(notify); if (!listeners.size) subscribers.delete(roomId) }
-  }, [roomId, inactive])
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
   return useSyncExternalStore(subscribe, () => liveRooms.get(roomId) ?? fallback)
 }
 
@@ -144,12 +154,8 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
 }
 
 /** Primitive projections let navigation ignore message changes which do not change its displayed summary. */
-export function useRoomProjection<T extends string | number | boolean>(roomId: number, fallback: RoomView, project: (room: RoomView) => T): T {
-  const subscribe = useCallback((notify: () => void) => {
-    const listeners = subscribers.get(roomId) ?? new Set<() => void>()
-    subscribers.set(roomId, listeners); listeners.add(notify)
-    return () => { listeners.delete(notify); if (!listeners.size) subscribers.delete(roomId) }
-  }, [roomId])
+export function useRoomProjection<T extends string | number | boolean | undefined>(roomId: number, fallback: RoomView, project: (room: RoomView) => T): T {
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify), [roomId])
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
 }
 
@@ -211,8 +217,16 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   }, [])
 
   useEffect(() => {
-    const offEvents = window.api.rooms.onEvents(batches => { for (const batch of batches) applyLive({ type: 'events', batches: [batch] }, batch.roomId) })
-    const offStatus = window.api.rooms.onStatus(status => { applyLive({ type: 'status', status }, status.roomId); dispatch({ type: 'status', status }) })
+    const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch] }, batch.roomId))
+    const offStatus = window.api.rooms.onStatus(status => {
+      const { roomId, state, title, liveStatus, message } = status
+      const previous = liveRooms.get(roomId)
+      applyLive({ type: 'status', status }, roomId)
+      const next = liveRooms.get(roomId)
+      if (previous && next && (previous.info !== next.info || !sameRoomSummary(previous.status, next.status))) {
+        dispatch({ type: 'status', status: { roomId, state, title, liveStatus, message } })
+      }
+    })
     return () => {
       offEvents()
       offStatus()

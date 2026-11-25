@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fitBounds, OverlayService, overlayEvents } from '../src/main/overlay'
+import { fitBounds, OverlayService } from '../src/main/overlay'
 import { PopoutService } from '../src/main/popout'
+import { DEFAULT_DISPLAY } from '../src/shared/display'
+import { IPC } from '../src/shared/ipc'
 import { DEFAULT_OVERLAY_PREFERENCES, normalizeOverlayPreferences, validOverlayPatch } from '../src/shared/overlay'
 import type { ChatEvent } from '../src/shared/types'
 
@@ -18,7 +20,9 @@ describe('overlay helpers', () => {
     expect(fitBounds(undefined, [primary], primary).width).toBe(380)
   })
 
-  test('only shown kinds pass; free gifts never do', () => {
+  test('forwarding preserves order and uses the current room, overlay switches and display rules', () => {
+    const { overlay, windows } = service()
+    overlay.open(1, '主播')
     const base = { roomId: 1, ts: 0 }
     const events = [
       { ...base, kind: 'danmaku', id: 'd', uid: 1, uname: 'a', text: 'hi', guardLevel: 0, isAdmin: false },
@@ -27,8 +31,20 @@ describe('overlay helpers', () => {
       { ...base, kind: 'superchat', id: 's', uid: 1, uname: 'a', text: 'sc', price: 30 },
       { ...base, kind: 'system', id: 'x', text: '系统' },
     ] as ChatEvent[]
-    expect(overlayEvents(events, DEFAULT_OVERLAY_PREFERENCES).map((e) => e.id)).toEqual(['d', 'g2', 's'])
-    expect(overlayEvents(events, { ...DEFAULT_OVERLAY_PREFERENCES, showDanmaku: false, showGift: false }).map((e) => e.id)).toEqual(['s'])
+    const forward = () => overlay.forward([
+      { roomId: 1, events: events.slice(0, 3) },
+      { roomId: 2, events: [] },
+      { roomId: 1, events: events.slice(3) },
+    ])
+    const delivered = () => windows[0].sent.filter(([name]) => name === IPC.overlayEvents)
+      .map(([, payload]) => (payload as ChatEvent[]).map(e => e.id))
+    forward()
+    overlay.setDisplay({ ...DEFAULT_DISPLAY, blockedKeywords: ['HI'] })
+    forward()
+    overlay.update({ showDanmaku: false, showGift: false })
+    forward()
+    expect(delivered()).toEqual([['d', 'g2', 's'], ['g2', 's'], ['s']])
+    overlay.dispose()
   })
 
   test('preferences are clamped to known values', () => {

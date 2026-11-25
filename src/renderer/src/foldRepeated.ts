@@ -15,7 +15,15 @@ export interface MessageRow {
 /** A later send of the same gift by the same sender within this gap continues the combo. */
 export const GIFT_COMBO_GAP_MS = 5000
 
-const single = (event: ChatEvent): MessageRow => ({ event, count: 1, endTs: event.ts, lastId: event.id })
+const singleRows = new WeakMap<ChatEvent, MessageRow>()
+function single(event: ChatEvent): MessageRow {
+  let row = singleRows.get(event)
+  if (!row) {
+    row = { event, count: 1, endTs: event.ts, lastId: event.id }
+    singleRows.set(event, row)
+  }
+  return row
+}
 
 /**
  * Only the account's own gifts reach the list. They become one row that moves to the latest send, like the web's combo
@@ -24,9 +32,10 @@ const single = (event: ChatEvent): MessageRow => ({ event, count: 1, endTs: even
  */
 function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
   const rows: (MessageRow | null)[] = []
-  const open = new Map<string, number>()
+  let open: Map<string, number> | undefined
   for (const event of events) {
     if (event.kind !== 'gift' || event.uid <= 0) { rows.push(single(event)); continue }
+    open ??= new Map()
     const key = `${event.uid}:${event.giftId ?? event.giftName}:${event.coinType}`
     const at = open.get(key)
     const previous = at === undefined ? null : rows[at]
@@ -43,14 +52,20 @@ function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
       open.set(key, rows.push({ ...single(event), gift: { num: event.num, totalCoin: event.totalCoin, sends: 1 } }) - 1)
     }
   }
-  return rows.filter((row): row is MessageRow => row !== null)
+  return open ? rows.filter((row): row is MessageRow => row !== null) : rows as MessageRow[]
 }
 
+const repeatKeys = new WeakMap<ChatEvent, string>()
 /** Stable sticker ids survive CDN URL changes; inline images keep distinct artwork apart. */
 function repeatKey(event: Extract<ChatEvent, { kind: 'danmaku' }>): string {
+  const known = repeatKeys.get(event)
+  if (known !== undefined) return known
   const image = (url: string) => url.split(/[?#]/, 1)[0]
-  if (event.emoteId || event.emoteUrl) return JSON.stringify([event.roomId, 'sticker', event.emoteId || image(event.emoteUrl!)])
-  return JSON.stringify([event.roomId, 'text', event.text, Object.entries(event.emots ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([token, emot]) => [token, image(emot.url)])])
+  const key = event.emoteId || event.emoteUrl
+    ? JSON.stringify([event.roomId, 'sticker', event.emoteId || image(event.emoteUrl!)])
+    : JSON.stringify([event.roomId, 'text', event.text, Object.entries(event.emots ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([token, emot]) => [token, image(emot.url)])])
+  repeatKeys.set(event, key)
+  return key
 }
 
 /**

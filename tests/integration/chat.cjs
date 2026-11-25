@@ -39,6 +39,8 @@ exports.run = async context => {
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=打开直播表情]").getAttribute("aria-expanded")'), 'false')
   releaseConfig(); data.configGate = undefined; await opening
   await ui.wait('document.querySelectorAll(".emoticon-picker:not([hidden]) [role=tab]").length===18')
+  await ui.click('.emoticon-picker:not([hidden]) [aria-label=刷新表情]')
+  await until(() => data.emoticonReads.at(-1)?.refresh === true, 'manual refresh bypasses the catalog cache')
   const point = await ui.evaluate('(()=>{const el=document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs");el.scrollIntoView({block:"nearest"});const r=el.getBoundingClientRect();return{x:Math.round(r.left+20),y:Math.round(r.top+20)}})()')
   win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -120, canScroll: true })
   await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs").scrollLeft>0')

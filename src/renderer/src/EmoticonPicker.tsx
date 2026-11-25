@@ -25,6 +25,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
   const fetchedAt = useRef(0)
+  const manualRefresh = useRef(false)
   const pane = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
   const scope = useId()
@@ -32,7 +33,9 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
     let cancelled = false
     setLoading(true)
     setError(undefined)
-    window.api.rooms.emoticons(roomId).then((value) => {
+    const refresh = manualRefresh.current
+    manualRefresh.current = false
+    window.api.rooms.emoticons(roomId, refresh).then((value) => {
       if (cancelled) return
       fetchedAt.current = Date.now()
       setCatalog(value)
@@ -59,7 +62,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
     return () => strip.removeEventListener('wheel', wheel)
   }, [open, Boolean(catalog)])
   // The account-scoped composer keeps this picker mounted. Reopening uses its catalog and images immediately.
-  // Only a stale reopen refreshes in the background; the sender still verifies permissions on every send.
+  // Only a stale reopen refreshes in the background. The main process shares its shorter cache with the sender.
   useEffect(() => {
     if (open && fetchedAt.current && Date.now() - fetchedAt.current >= CACHE_TTL) {
       fetchedAt.current = 0
@@ -86,7 +89,10 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
     }}>
       <header className="emoticon-picker-head">
         <span>{pack ? pack.name : '表情'}</span>
-        <button type="button" className="icon-btn" disabled={loading || busy} aria-label="刷新表情" onClick={() => setRevision((n) => n + 1)}><RefreshCw size={13} className={loading ? 'spin' : undefined} /></button>
+        <button type="button" className="icon-btn" disabled={loading || busy} aria-label="刷新表情" onClick={() => {
+          manualRefresh.current = true
+          setRevision(n => n + 1)
+        }}><RefreshCw size={13} className={loading ? 'spin' : undefined} /></button>
         <button type="button" className="icon-btn" aria-label="关闭表情面板" onClick={onClose}><X size={14} /></button>
       </header>
       {error && (

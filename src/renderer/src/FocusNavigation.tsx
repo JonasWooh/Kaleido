@@ -8,7 +8,7 @@ import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
 import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
-import { type RoomView, markRoomSeen, unseenMessages, useRoomSnapshot } from './useRooms'
+import { type RoomView, markRoomSeen, unseenMessages, useRoomProjection, useRoomSnapshot } from './useRooms'
 import { errorMessage } from './toasts'
 
 const EMPTY: never[] = []
@@ -24,7 +24,8 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
   room: RoomView; selfUid: number; preferences: DisplayPreferences; onUserCard: (roomId: number, uid: number) => void
 }) {
   const snapshot = useRoomSnapshot(room.info.roomId, room)
-  const events = useMemo(() => snapshot.events.slice(-100).filter(displayFilter(preferences).event), [snapshot.events, preferences])
+  const filter = useMemo(() => displayFilter(preferences), [preferences.blockedKeywords, preferences.blockedUsers])
+  const events = useMemo(() => snapshot.events.slice(-100).filter(filter.event), [snapshot.events, filter])
   const list = useRef<HTMLUListElement>(null)
   const follow = useRef(true)
   const [reading, setReading] = useState(false)
@@ -58,7 +59,8 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   room: RoomView; face?: string; current: boolean; selected: boolean; unseen: number
   onSelect: (roomId: number) => void; onFocus: (roomId: number) => void
 }) {
-  const roomId = room.info.roomId, name = roomName(room), liveStatus = liveStatusOf(room), watched = room.status.watched
+  const roomId = room.info.roomId, name = roomName(room), liveStatus = liveStatusOf(room)
+  const watched = useRoomProjection(roomId, room, snapshot => snapshot.status.watched)
   const body = <>
     <span className="following-avatar">{face ? <img src={face} alt="" loading="lazy"/> : name.slice(0, 1)}<i aria-hidden/></span>
     <span className="focus-room-copy"><strong>{name}</strong>

@@ -22,13 +22,22 @@ function setup() {
   invalidateWbiKey()
   let active = 0, peak = 0
   const posts: { room: number; text: string; at: number }[] = []
+  const catalogReads: number[] = []
   let submit = async (_text: string): Promise<Reply> => ({ code: 0, message: 'OK' })
+  let loadCatalog = async () => {}
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/nav')) return Response.json({ code: 0, data: { wbi_img: {
       img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
     } } })
     if (url.pathname.endsWith('/getInfoByUser')) return Response.json({ code: 0, data: { property: { danmu: { length: 100 } } } })
+    if (url.pathname.endsWith('/GetEmoticons')) {
+      catalogReads.push(Number(url.searchParams.get('room_id')))
+      await loadCatalog()
+      return Response.json({ code: 0, data: { data: [{ pkg_id: 1, pkg_type: 4, emoticons: [
+        { emoticon_unique: 'sticker', emoji: '表情', perm: 1, url: 'https://i0.hdslb.com/bfs/live/sticker.png' },
+      ] }] } })
+    }
     if (!url.pathname.endsWith('/msg/send')) throw new Error('Unexpected mocked endpoint: ' + url.pathname)
     expect(init?.method).toBe('POST')
     const form = new URLSearchParams(String(init?.body))
@@ -36,8 +45,8 @@ function setup() {
     active++; peak = Math.max(peak, active)
     try { return Response.json({ ...await submit(form.get('msg')!), data: {} }) } finally { active-- }
   }) as typeof fetch
-  return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts,
-    peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler } }
+  return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, catalogReads,
+    peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler }, onCatalog: (handler: typeof loadCatalog) => { loadCatalog = handler } }
 }
 
 test('different rooms send at the same time: a slow POST holds up no other room, and each room keeps its own cooldown', async () => {
@@ -117,4 +126,42 @@ test('API failures release room cooldown; accepted filtered sends keep their war
   s.onSubmit(async () => ({ code: 0, message: 'f' }))
   expect(await s.sender.send(101, 'filtered')).toEqual({ warning: '弹幕可能含屏蔽词，只有你自己能看到' })
   expect(s.sender.availableIn(101)).toBeGreaterThan(0)
+})
+
+test('sticker sends reuse the room catalog, while manual refresh, expiry and a rejected send fetch it again', async () => {
+  let now = 10_000
+  Date.now = () => now
+  const s = setup()
+  await Promise.all([s.sender.getEmoticons(101), s.sender.getEmoticons(101)])
+  for (let i = 0; i < 5; i++) {
+    await s.sender.sendEmoticon(101, 'sticker')
+    now += 1500
+  }
+  expect(s.catalogReads).toEqual([101])
+  await s.sender.getEmoticons(102)
+  await s.sender.getEmoticons(101, true)
+  now += 60_000
+  s.onSubmit(async () => ({ code: -1, message: '表情不可用' }))
+  await expect(s.sender.sendEmoticon(101, 'sticker')).rejects.toThrow('表情不可用')
+  await s.sender.getEmoticons(101)
+  expect(s.catalogReads).toEqual([101, 102, 101, 101, 101])
+  expect(s.posts).toHaveLength(6)
+})
+
+test('a stale catalog response cannot be cached or served after switching accounts', async () => {
+  const s = setup(), started = deferred<void>(), unblock = deferred<void>()
+  s.onCatalog(async () => { started.resolve(); await unblock.promise })
+  const old = s.sender.getEmoticons(101).catch((error: Error) => error)
+  await started.promise
+  s.auth.uid = 456
+  s.sender.reset()
+  s.onCatalog(async () => {})
+  const current = await s.sender.getEmoticons(101)
+  unblock.resolve()
+  const stale = await old
+  expect(stale).toBeInstanceOf(Error)
+  expect((stale as Error).message).toContain('登录账号已变化')
+  expect(current.uid).toBe(456)
+  expect(await s.sender.getEmoticons(101)).toBe(current)
+  expect(s.catalogReads).toEqual([101, 101])
 })

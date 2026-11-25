@@ -460,7 +460,7 @@ export interface BiliApi {
     refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>
     sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
-    emoticons(roomId: number): Promise<EmoticonCatalog>
+    emoticons(roomId: number, refresh?: boolean): Promise<EmoticonCatalog>
     sendEmoticon(roomId: number, unique: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void
     onStatus(listener: (status: RoomStatus) => void): () => void

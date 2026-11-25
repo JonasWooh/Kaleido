@@ -78,8 +78,8 @@ WebSocket 消息
 
 **房间数据有两份，用途不同**，这是最容易混淆的一点：
 
-- `useRooms` 里的 `useReducer` 只保存**房间列表和状态**（名字、标题、连接状态），消息数组始终是空的。它变化时 `App` 重新渲染；`RoomColumn` 用了 `memo`，所以只有状态变了的那个房间的栏跟着渲染。
-- 模块级的 `liveRooms` Map 保存**每个房间的消息**。`room:events` 到达时只更新这个 Map 并通知订阅了这个房间的组件（`useRoomSnapshot`、`useRoomProjection`）。所以一条弹幕只让它所在的那一栏重新渲染，不经过 `App`。
+- `useRooms` 里的 `useReducer` 保存**房间列表和摘要状态**（名字、标题、直播和连接状态、提示文字），消息数组始终是空的。它变化时 `App` 重新渲染；`RoomColumn` 用 `memo` 隔离其他栏。
+- 模块级的 `liveRooms` Map 保存每个房间的消息和完整状态。弹幕、观看人数和心跳计数通过按房间订阅更新（`useRoomSnapshot`、`useRoomProjection`）。休眠栏仅接收自己的状态更新；聚焦导航直接订阅各房间的观看人数。
 
 ### 3.2 一个房间栏：[RoomColumn.tsx](../src/renderer/src/RoomColumn.tsx)
 
@@ -91,7 +91,7 @@ WebSocket 消息
 | 画面 | [RoomPlayer.tsx](../src/renderer/src/RoomPlayer.tsx) → [PlayerSurface.tsx](../src/renderer/src/PlayerSurface.tsx) 或 [FocusStage.tsx](../src/renderer/src/FocusStage.tsx) | 见第四节。 |
 | SC 条 | [SuperChatBoard.tsx](../src/renderer/src/SuperChatBoard.tsx)、[superChats.ts](../src/renderer/src/superChats.ts) | 金额条按剩余时间排空；到期后移入本场历史。只在下一条 SC 到期时唤醒 React。 |
 | 折叠抽屉 | `RoomColumn.tsx`、[SessionRankPanel.tsx](../src/renderer/src/SessionRankPanel.tsx) | “本地记录”和“本场排行”共用一行，同时只开一个。 |
-| 浮动提示 | [GiftTicker.tsx](../src/renderer/src/GiftTicker.tsx)、[giftTickerLines.ts](../src/renderer/src/giftTickerLines.ts)、[EntryHint.tsx](../src/renderer/src/EntryHint.tsx)、[LotteryBadges.tsx](../src/renderer/src/LotteryBadges.tsx) | 他人礼物、进场和关注、抽奖。它们各自订阅 `room:events`，不经过消息列表。 |
+| 浮动提示 | [GiftTicker.tsx](../src/renderer/src/GiftTicker.tsx)、[giftTickerLines.ts](../src/renderer/src/giftTickerLines.ts)、[EntryHint.tsx](../src/renderer/src/EntryHint.tsx)、[LotteryBadges.tsx](../src/renderer/src/LotteryBadges.tsx) | 他人礼物、进场和关注、抽奖。礼物与进场提示通过共享订阅接收各房间的批次。 |
 | 消息列表 | [useRoomTimeline.ts](../src/renderer/src/useRoomTimeline.ts)、[chatWindow.ts](../src/renderer/src/chatWindow.ts)、[MessageRows.tsx](../src/renderer/src/MessageRows.tsx)、[foldRepeated.ts](../src/renderer/src/foldRepeated.ts)、[ChatItem.tsx](../src/renderer/src/ChatItem.tsx)、[Badges.tsx](../src/renderer/src/Badges.tsx)、[styleAssets.tsx](../src/renderer/src/styleAssets.tsx) | 见下文。 |
 | 右键菜单 | [MessageMenu.tsx](../src/renderer/src/MessageMenu.tsx) | 复制、+1、资料、高亮、屏蔽。 |
 | 输入区 | [RoomComposer.tsx](../src/renderer/src/RoomComposer.tsx)、[composerFocus.ts](../src/renderer/src/composerFocus.ts)、[DanmakuInput.tsx](../src/renderer/src/DanmakuInput.tsx)、[EmoticonPicker.tsx](../src/renderer/src/EmoticonPicker.tsx)、[sendEcho.ts](../src/renderer/src/sendEcho.ts)、[sendCooldown.ts](../src/renderer/src/sendCooldown.ts)、[sentHistory.ts](../src/renderer/src/sentHistory.ts) | 折叠只改布局，不销毁草稿和任务。发送后监听自己的回显，6 秒没有收到就提示。 |
@@ -195,9 +195,9 @@ PlayerChrome  ──命令────────────────player
 这些地方一个文件承担了多个分区的衔接，改动最容易波及别处：
 
 1. **`main/index.ts` 的房间状态回调**。一次状态变化要通知八个服务，新增服务时容易漏掉其中一处（开房间、关房间、登录、退出各有一份清单）。
-2. **`App.tsx`**。持有十多个全局状态，任一房间的状态推送、对话框开关都会让它重新渲染。`RoomColumn` 用 `memo` 挡住这些渲染，前提是传给它的每个属性在两次渲染之间保持不变：回调都以房间号为参数、用 `useCallback` 或 ref 固定（`closeRoomById`、`changeFocus`、`startReorder`、`reorderByKey`），聚焦工具栏那段元素用 `useMemo`。**给 `RoomColumn` 加新属性时，内联写一个箭头函数或对象就会让所有栏重新跟着 `App` 渲染**；`interaction` 场景里有一条断言会因此失败。
+2. **`App.tsx`**。持有十多个全局状态，房间摘要变化和对话框开关会让它重新渲染。`RoomColumn` 用 `memo` 挡住这些渲染，前提是传给它的每个属性在两次渲染之间保持不变：回调都以房间号为参数、用 `useCallback` 或 ref 固定（`closeRoomById`、`changeFocus`、`startReorder`、`reorderByKey`），聚焦工具栏那段元素用 `useMemo`。**给 `RoomColumn` 加新属性时，内联写一个箭头函数或对象就会让所有栏重新跟着 `App` 渲染**；`interaction` 场景里有一条断言会因此失败。
 3. **`RoomColumn.tsx`**。一栏的所有部分都在这一个组件里装配，每批消息到达都会整体重新渲染一次，再靠各子组件自己的 `memo` 挡住。
-4. **`room:events` 有五个独立订阅者**：`useRooms`（消息）、`GiftTicker`、`EntryHint`、`sendEcho`（回显）、置顶窗（经主进程）。它们对同一批事件各自过滤一遍，屏蔽规则因此在四处各编译一次。
+4. **`room:events` 在主界面只过桥一次**。[roomEvents.ts](../src/renderer/src/roomEvents.ts) 把批次分发给消息存储、礼物提示、进场提示和发送回显。各订阅者按自己的显示或匹配规则处理，发送回显使用原始事件。置顶窗由主进程单独转发。
 5. **视频位置依赖全局监听**。`playerLayout` 在 `window` 上捕获滚动、动画、样式变化来判断画面是否移动。任何新的会移动布局的动画都必须是它能观察到的，或者主动调用 `schedulePlayerLayout`。
 6. **滚动事件的全局捕获**。提示气泡、弹出菜单、音量面板、发送历史都在 `window` 上捕获 `scroll`。消息列表自动跟随时会不断触发滚动事件，这些监听都会被叫到。所以这类监听只能用来重新定位，或者像提示气泡那样先确认滚动的容器包含自己所指的元素；不能一听到滚动就关闭自己（右键菜单曾经这样做，已改为只听用户的滚轮）。
 7. **退场时长常量**。脚本里的毫秒数与 CSS 里的时长靠注释对应，没有单一来源（`COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`、`POPOVER_EXIT_MS`、`SC_FOLD_EXIT_MS`、`JUMP_EXIT_MS`）。

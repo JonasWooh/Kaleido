@@ -41,22 +41,3 @@ export class RevenueCatalogCache {
     }
   }
 }
-
-// Warm visible rooms sequentially; opening a panel can bypass this background queue immediately.
-const queue: Array<{ cache: RevenueCatalogCache; source: RevenueSource; active: () => boolean }> = []
-let warming = false
-async function drain(): Promise<void> {
-  if (warming) return
-  warming = true
-  try {
-    while (queue.length) {
-      const task = queue.shift()!
-      if (!task.active() || task.cache.fresh(task.source)) continue
-      try { await task.cache.read(task.source) } catch { /* Opening the panel shows a retryable error. */ }
-    }
-  } finally { warming = false }
-}
-export function warmCatalogs(cache: RevenueCatalogCache, active: () => boolean): void {
-  for (const source of ['gold', 'superchat'] as const) queue.push({ cache, source, active })
-  void drain()
-}

@@ -33,11 +33,6 @@ export function fitBounds(saved: Partial<Rectangle> | undefined, workAreas: Rect
   return { x: primary.x + primary.width - width - 24, y: primary.y + primary.height - height - 24, width, height }
 }
 
-/** Only what the overlay shows; everything else stays in the main window. */
-export function overlayEvents(events: readonly ChatEvent[], prefs: OverlayPreferences): ChatEvent[] {
-  return events.filter(e => overlayShowsEvent(e, prefs))
-}
-
 interface Deps {
   /** Settings file (position, size, style); the room itself is not remembered. */
   file: string
@@ -49,7 +44,12 @@ interface Deps {
 
 export class OverlayService {
   private display = DEFAULT_DISPLAY
-  setDisplay(value: DisplayPreferences): void { this.display = normalizeDisplay(value); this.publish() }
+  private matchesDisplay = displayFilter(this.display).event
+  setDisplay(value: DisplayPreferences): void {
+    this.display = normalizeDisplay(value)
+    this.matchesDisplay = displayFilter(this.display).event
+    this.publish()
+  }
   private win?: UiWindow
   private roomId?: number
   private roomName?: string
@@ -158,8 +158,14 @@ export class OverlayService {
 
   forward(batches: readonly RoomEventBatch[]): void {
     if (!this.win || this.win.isDestroyed() || this.roomId === undefined) return
-    const events = overlayEvents(batches.filter((b) => b.roomId === this.roomId).flatMap((b) => b.events), this.prefs)
-    if (events.length) this.win.webContents.send(IPC.overlayEvents, events.filter(displayFilter(this.display).event))
+    const events: ChatEvent[] = []
+    for (const batch of batches) {
+      if (batch.roomId !== this.roomId) continue
+      for (const event of batch.events) {
+        if (overlayShowsEvent(event, this.prefs) && this.matchesDisplay(event)) events.push(event)
+      }
+    }
+    if (events.length) this.win.webContents.send(IPC.overlayEvents, events)
   }
 
   /** Pushes for the shown room, for the picture's "starts when the stream starts" state. */
