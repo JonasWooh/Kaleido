@@ -25,7 +25,8 @@ import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
 import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
-import { RoomComposer } from './RoomComposer'
+import { RoomComposer, type ComposerControls } from './RoomComposer'
+import { ThumbnailImage } from './ThumbnailImage'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
 import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
@@ -129,12 +130,12 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [revenueSource, setRevenueSource] = useState<RevenueSource>('gold')
   const activeRevenue = revenue?.uid === selfUid ? revenueSource : undefined
   const revenueCache = useMemo(() => new RevenueCatalogCache((source, fresh) => window.api.revenue.catalog(info.roomId, source, fresh)), [info.roomId, selfUid])
-  const warmRevenue = (source: RevenueSource): void => {
+  const warmRevenue = useCallback((source: RevenueSource): void => {
     if (!selfUid || leaving) return
     preloadRevenuePanel()
     if (!revenueCache.fresh(source)) void revenueCache.read(source).catch(() => {})
-  }
-  const openRevenue = (source: RevenueSource, trigger?: HTMLElement): void => {
+  }, [selfUid, leaving, revenueCache])
+  const openRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
     if (!selfUid || leaving) return
     if (revenue?.uid === selfUid) {
       if (!revenuePanel.current?.canClose()) return
@@ -145,7 +146,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     void read.catch(() => {}) // The content reports errors, including if its code chunk has not arrived yet.
     setRevenueSource(source)
     setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read, anchor: trigger?.getBoundingClientRect() })
-  }
+  }, [selfUid, leaving, revenue, revenueSource, revenueCache])
   const [faceFailed, setFaceFailed] = useState(false)
   // Opening the picture is what starts pulling a stream; see playerOpen.ts for what is remembered.
   const showPlayer = usePlayerOpen(info.roomId)
@@ -210,6 +211,22 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const live = status.liveStatus === 1
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
+  const beforeComposerLayout = useCallback(() => { userScrollUntil.current = 0 }, [])
+  const composerLiveStatus = status.liveStatus ?? info.liveStatus
+  const historyLimit = preferences.sentHistoryLimit
+  const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
+    <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
+      extra={<DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/>} />
+    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
+    <div className="revenue-actions">
+      <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
+        <Gift size={14} aria-hidden />赠送礼物
+      </button>
+      <button type="button" className="action-sc" aria-expanded={activeRevenue === 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onPointerEnter={() => warmRevenue('superchat')} onFocus={() => warmRevenue('superchat')} onClick={event => openRevenue('superchat', event.currentTarget)}>
+        <Zap size={14} aria-hidden />发送 SC
+      </button>
+    </div>
+  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, warmRevenue, openRevenue])
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
@@ -238,7 +255,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           )}
           <div className="room-avatar">
             {info.anchorFace && !faceFailed
-              ? <img src={info.anchorFace} alt="" draggable={false} onError={() => setFaceFailed(true)} />
+              ? <ThumbnailImage src={info.anchorFace} pixels={96} alt="" draggable={false} onError={() => setFaceFailed(true)} />
               : <span className="room-avatar-fallback">{title.slice(0, 1)}</span>}
             {live && <span className="live-badge">直播中</span>}
           </div>
@@ -346,19 +363,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         </button>
       )}
 
-      <RoomComposer key={info.roomId} roomId={info.roomId} onBeforeLayoutChange={() => { userScrollUntil.current = 0 }}>{({ collapsed, onInputState, onAutoSendState }) => <>
-        <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
-          extra={<DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={selfUid}/>} />
-        <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={preferences.sentHistoryLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
-        <div className="revenue-actions">
-          <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
-            <Gift size={14} aria-hidden />赠送礼物
-          </button>
-          <button type="button" className="action-sc" aria-expanded={activeRevenue === 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onPointerEnter={() => warmRevenue('superchat')} onFocus={() => warmRevenue('superchat')} onClick={event => openRevenue('superchat', event.currentTarget)}>
-            <Zap size={14} aria-hidden />发送 SC
-          </button>
-        </div>
-      </>}</RoomComposer>
+      <RoomComposer key={info.roomId} roomId={info.roomId} onBeforeLayoutChange={beforeComposerLayout}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}
       {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}
     </section>

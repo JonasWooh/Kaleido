@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PlayerViewState } from '@shared/player'
 import { LivePlayer } from './LivePlayer'
 import { useOverlayState } from './useOverlayState'
+import './player-host.css'
 
 export function PlayerHostApp() {
   const [state, setState] = useState<PlayerViewState>()

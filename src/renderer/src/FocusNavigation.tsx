@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUpRight, Search, Star, X } from '@icons'
 import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
+import { ThumbnailImage } from './ThumbnailImage'
 import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
 import { type RoomView, markRoomSeen, unseenMessages, useRoomProjection, useRoomSnapshot } from './useRooms'
@@ -62,7 +63,7 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   const roomId = room.info.roomId, name = roomName(room), liveStatus = liveStatusOf(room)
   const watched = useRoomProjection(roomId, room, snapshot => snapshot.status.watched)
   const body = <>
-    <span className="following-avatar">{face ? <img src={face} alt="" loading="lazy"/> : name.slice(0, 1)}<i aria-hidden/></span>
+    <span className="following-avatar">{face ? <ThumbnailImage src={face} pixels={96} alt="" loading="lazy"/> : name.slice(0, 1)}<i aria-hidden/></span>
     <span className="focus-room-copy"><strong>{name}</strong>
       <small>{liveStatus === 1
         ? <><span>{room.info.title}</span>{watched !== undefined && <span title={`${watched.toLocaleString('zh-CN')} 人看过`}> · {compactCount(watched)} 人看过</span>}</>

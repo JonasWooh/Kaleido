@@ -1,4 +1,5 @@
 import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
+import './styles.css'
 import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'

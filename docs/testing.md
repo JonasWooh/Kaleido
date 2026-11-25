@@ -46,6 +46,8 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 实时弹幕窗口对照使用同一个生产模式测试构建，交替测每栏 1000、500、300 条下的节点数、批次更新耗时和退出聚焦后的补齐耗时。运行 `bun tests/research/live-window-ab.cjs`，结果写入 `test-results/live-window/report.json`。窗口离屏，使用模拟消息和软件渲染。
 
+运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
+
 桌面操作单独运行，不重复整套后台播放器流程：
 
 ```powershell

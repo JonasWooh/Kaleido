@@ -1,4 +1,5 @@
 import { X } from '@icons'
+import './styles.css'
 import { PlayerSurface } from './PlayerSurface'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { usePopoutState } from './usePopoutState'

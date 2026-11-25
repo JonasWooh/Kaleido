@@ -1,5 +1,5 @@
 import {
-  anchorTotals, dayKey, filterLedger, LEDGER_SOURCE_LABEL, LEDGER_STATE_LABEL, LEDGER_VERDICT_LABEL, ledgerStatus, ledgerTotals,
+  anchorTotals, dayKey, filterLedger, LEDGER_SOURCE_LABEL, LEDGER_STATE_LABEL, LEDGER_VERDICT_LABEL, ledgerStatus, ledgerTotals, paidGoldByDay,
   type LedgerEntry, type LedgerFilter, type LedgerSnapshot, type LedgerStatus, type LedgerTotals, type LedgerVerdict, MAX_LEDGER_NOTE, monthKey,
 } from '@shared/ledger'
 import { parseYuan, yuan } from '@shared/money'
@@ -109,7 +109,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
       today: ledgerTotals(scoped.filter((e) => dayKey(e.at) === dayKey(now))),
       month: ledgerTotals(filterLedger(scoped, { month: monthKey(now) })),
       all: ledgerTotals(scoped),
-      filtered, totals: ledgerTotals(filtered), ranking: anchorTotals(filtered).slice(0, 5),
+      filtered, totals: ledgerTotals(filtered), ranking: anchorTotals(filtered).slice(0, 5), paidByDay: paidGoldByDay(filtered),
       months: [...new Set(entries.map((e) => monthKey(e.at)))].sort().reverse(),
       accounts: [...new Set(entries.map((e) => e.uid))],
       anchors: [...anchors].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')),
@@ -200,7 +200,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
-            <h3><span>{dayLabel(day.at)}</span><span>¥{yuan(ledgerTotals(view.filtered.filter((e) => dayKey(e.at) === day.key)).paidGold)}</span></h3>
+            <h3><span>{dayLabel(day.at)}</span><span>¥{yuan(view.paidByDay.get(day.key) ?? 0)}</span></h3>
             <ul>
               {day.entries.map((entry) => {
                 const status = ledgerStatus(entry)

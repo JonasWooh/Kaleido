@@ -4,6 +4,8 @@ const { resolve, join, basename } = require('node:path')
 const { readFileSync, writeFileSync, mkdtempSync, existsSync, copyFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
 const output = resolve(__dirname, '../../test-results/adoption-validation'), assets = join(output, 'list-renderer')
+const liveWindow = process.argv.includes('--live-window')
+const cases = liveWindow ? [[1, 500], [3, 500], [6, 500]] : [[1,100],[1,1000],[3,1000],[6,1000],[1,2000]]
 const profile = mkdtempSync(join(output, 'list-profile-'))
 app.setPath('userData', profile); app.setPath('sessionData', profile); app.disableHardwareAcceleration()
 app.on('window-all-closed', () => {})
@@ -26,7 +28,7 @@ app.whenReady().then(async () => {
     const until = Date.now() + 10000
     while (!await win.webContents.executeJavaScript('typeof window.listTrial === "function"')) { if (Date.now() > until) throw Error('List renderer not ready: ' + errors.join('\n')); await new Promise(r=>setTimeout(r,50)) }
     for (const strategy of ['current','virtuoso']) await win.webContents.executeJavaScript(`window.listTrial('${strategy}',1,100)`)
-    for (const [rooms,count] of [[1,100],[1,1000],[3,1000],[6,1000],[1,2000]]) {
+    for (const [rooms,count] of cases) {
       for (const strategy of ['current','virtuoso','virtuoso','current']) {
         const result = await win.webContents.executeJavaScript(`window.listTrial('${strategy}',${rooms},${count})`)
         assert.ok(result.textPresent, 'both strategies render the real ChatItem text'); assert.ok(result.renderedRows > 0)
@@ -36,13 +38,13 @@ app.whenReady().then(async () => {
     }
     assert.deepEqual(errors, [])
     const summary=[]
-    for (const [rooms,count] of [[1,100],[1,1000],[3,1000],[6,1000],[1,2000]]) for (const strategy of ['current','virtuoso']) {
+    for (const [rooms,count] of cases) for (const strategy of ['current','virtuoso']) {
       const part=rows.filter(r=>r.rooms===rooms&&r.rowsPerRoom===count&&r.strategy===strategy)
       const med=values=>{values.sort((a,b)=>a-b);return Math.round((values[Math.floor((values.length-1)/2)]+values[Math.floor(values.length/2)])/2)}
       summary.push({rooms,count,strategy,mountSyncMs:med(part.map(r=>r.mountSyncMs)),mountSettledMs:med(part.map(r=>r.mountSettledMs)),batchSettledMs:med(part.flatMap(r=>r.batchSettledMs)),batchSyncMs:med(part.flatMap(r=>r.batchSyncMs)),renderedRows:med(part.map(r=>r.renderedRows)),domNodes:med(part.map(r=>r.domNodes))})
     }
-    if(existsSync(join(output,'list-ab.json'))&&!existsSync(join(output,'list-ab-initial-invalid-timing.json')))copyFileSync(join(output,'list-ab.json'),join(output,'list-ab-initial-invalid-timing.json'))
-    writeFileSync(join(output,'list-ab.json'),JSON.stringify({generatedAt:new Date().toISOString(),package:'react-virtuoso@4.18.19',rendering:'production React, hidden Electron, software rendering',
+    if(!liveWindow&&existsSync(join(output,'list-ab.json'))&&!existsSync(join(output,'list-ab-initial-invalid-timing.json')))copyFileSync(join(output,'list-ab.json'),join(output,'list-ab-initial-invalid-timing.json'))
+    writeFileSync(join(output,liveWindow?'list-ab-live-window.json':'list-ab.json'),JSON.stringify({generatedAt:new Date().toISOString(),package:'react-virtuoso@4.18.19',rendering:'production React, hidden Electron, software rendering',
       scope:'real MessageRows vs experimental Virtuoso using real ChatItem/folding; both timed until latest row visible; benchmark-controlled follow-to-bottom, no remote images or frozen history integration',rows,summary},null,2))
     console.log('LIST SUMMARY',JSON.stringify(summary))
   } finally { win?.destroy(); if(server){server.closeAllConnections();await new Promise(r=>server.close(r))}clearTimeout(deadline) }

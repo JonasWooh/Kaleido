@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { biliThumbnail } from '../src/renderer/src/ThumbnailImage'
 import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseMedals, type CommunityGateway } from '../src/main/bili/community'
 import { parseInteraction } from '../src/main/bili/interactions'
 import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPreferences'
@@ -152,4 +153,12 @@ test('entry/follow interactions decode legacy, entry effects and current protobu
   expect(parseInteraction(456,'INTERACT_WORD_V2',{pb:Buffer.from(masked).toString('base64')},now)).toMatchObject({uid:0,name:'神秘观众'})
   for(const pb of ['!bad','',Buffer.from([10,200]).toString('base64'),'A'.repeat(65537)])expect(parseInteraction(456,'INTERACT_WORD_V2',{pb},now)).toBeUndefined()
   expect(parseInteraction(456,'INTERACT_WORD',{msg_type:3,uname:'分享'})).toBeUndefined()
+})
+test('only plain static Bilibili avatar URLs get a thumbnail suffix', () => {
+  const avatar = 'https://i0.hdslb.com/bfs/face/member/noface.jpg'
+  expect(biliThumbnail(avatar, 96)).toBe(avatar + '@96w_96h_1c.webp')
+  for (const source of [avatar + '?signed=1', avatar + '@48w.jpg', avatar.replace('.jpg', '.gif'),
+    avatar.replace('i0.hdslb.com', 'example.invalid'), avatar.replace('/face/', '/other/'), 'data:image/png;base64,abc']) {
+    expect(biliThumbnail(source, 96)).toBe(source)
+  }
 })

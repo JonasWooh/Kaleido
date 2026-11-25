@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { GiftOption, RevenueQuote, RoomInfo } from '../src/shared/types'
 import {
-  anchorTotals, filterLedger, ledgerCsv, ledgerStatus, ledgerTotals, monthKey, monthSpentGold, normalizeLedgerFilter,
+  anchorTotals, dayKey, filterLedger, ledgerCsv, ledgerStatus, ledgerTotals, monthKey, monthSpentGold, normalizeLedgerFilter, paidGoldByDay,
   normalizeLedgerPreferences, validLedgerPreferencesPatch, type LedgerEntry, type LedgerPreferences, type LedgerSnapshot,
 } from '../src/shared/ledger'
 import { parseYuan } from '../src/shared/money'
@@ -44,6 +44,19 @@ const quote = (patch: Partial<RevenueQuote> = {}): RevenueQuote => ({ id: 'q', e
   unsettledGold: 0, wallet: { gold: 50_000 }, text: '你好', ...patch })
 
 describe('ledger arithmetic', () => {
+  test('day subtotals use all filtered entries and the same paid-status rules as the total', () => {
+    const records = [
+      ...Array.from({ length: 110 }, (_, i) => entry({ id: String(i) })),
+      entry({ state: 'unknown', totalGold: 10_000 }),
+      entry({ state: 'failed', verdict: 'charged', totalGold: 1200 }),
+      entry({ at: LAST_MONTH, totalGold: 900 }),
+      entry({ roomId: 11, anchorUid: 999, totalGold: 998 }),
+    ]
+    const days = paidGoldByDay(filterLedger(records, { anchorUid: 100 }))
+    expect(days.get(dayKey(NOW))).toBe(111_200)
+    expect(days.get(dayKey(LAST_MONTH))).toBe(900)
+  })
+
   test('status: accepted/pending count, failed does not, unknown waits; a verdict overrides', () => {
     expect(ledgerStatus({ state: 'accepted' })).toBe('paid')
     expect(ledgerStatus({ state: 'pending' })).toBe('paid')

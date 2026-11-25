@@ -6,6 +6,7 @@ import { useTransient } from './useTransient'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 import { highlightParts } from './displayPreferences'
+import { ThumbnailImage } from './ThumbnailImage'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const fullTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -104,7 +105,7 @@ function RichText({ text, emots, words }: { text: string; emots?: Record<string,
 const Time = ({ ts }: { ts: number }) => <time className="ev-time" title={fullTimeFormat.format(ts)} dateTime={new Date(ts).toISOString()}>{formatTime(ts)}</time>
 
 const Avatar = ({ src, size = 22 }: { src?: string; size?: number }) =>
-  src ? <img className="ev-avatar" src={src} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null
+  src ? <ThumbnailImage className="ev-avatar" src={src} pixels={size * 2} alt="" width={size} height={size} loading="lazy" draggable={false} /> : null
 
 function UserName({ uid, name, color }: { uid: number; name: string; color?: string }) {
   const displayName = name.trim() || (uid > 0 ? `用户 ${uid}` : '匿名用户')
@@ -204,7 +205,7 @@ type SuperChatMode = 'inline' | 'pinned' | 'history'
  * SC card in the official colors. The send time is always shown (like the web); pinned cards add the remaining
  * time and a draining bar, history cards say whether the SC ended or was deleted.
  */
-export function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false, highlighted = false }: {
+export const SuperChatCard = memo(function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false, highlighted = false }: {
   highlighted?: boolean
   event: SuperChatEvent
   mode?: SuperChatMode
@@ -217,8 +218,7 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
     ? ({ '--sc-header': event.colors.header, '--sc-body': event.colors.body, '--sc-price': event.colors.price,
         '--sc-text': event.colors.text } as CSSProperties)
     : undefined
-  const remaining = Math.max(0, superChatEndsAt(event) - now)
-  const ratio = superChatRemaining(event, now)
+  const remaining = mode === 'pinned' ? Math.max(0, superChatEndsAt(event) - now) : 0
   return (
     <li data-event-id={event.id} className={`ev-sc sc-mode-${mode} ${mode === 'inline' ? 'ev' : ''} ${event.colors ? 'has-colors' : `tier-${scTier(event.price)}`} ${deleted ? 'is-deleted' : ''} ${fresh ? 'ev-new' : ''} ${highlighted ? 'ev-highlight' : ''}`}
       style={style}>
@@ -237,11 +237,11 @@ export function SuperChatCard({ event, mode = 'inline', now = Date.now(), delete
           {mode === 'history' && <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>}
         </div>
       </div>
-      {mode === 'pinned' && <div className="sc-progress" aria-hidden><span style={{ transform: `scaleX(${ratio})` }} /></div>}
+      {mode === 'pinned' && <div className="sc-progress" aria-hidden><span style={{ transform: `scaleX(${superChatRemaining(event, now)})` }} /></div>}
       <div className="sc-body">{event.text}</div>
     </li>
   )
-}
+})
 
 function GuardItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'guard' }>; fresh: boolean }) {
   return (

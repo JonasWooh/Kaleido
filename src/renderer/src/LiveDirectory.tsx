@@ -2,8 +2,9 @@ import type { FavoriteRoom, FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
+import { ThumbnailImage } from './ThumbnailImage'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { flyToNewColumn } from './flyToNewColumn'
@@ -73,6 +74,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     if(row&&below&&scroller)scroller.scrollTop+=below.getBoundingClientRect().top-row.getBoundingClientRect().bottom-parseFloat(getComputedStyle(row).marginBottom)
   },[mode])
   const favorites=useFavorites(),[following,setFollowing]=useState<FollowingList>()
+  const roomsById = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
+  const favoriteIds = useMemo(() => new Set(favorites.map(room => room.roomId)), [favorites])
   const [statuses,setStatuses]=useState<Record<number,RoomInfo|undefined>>({}),[failures,setFailures]=useState<number[]>([])
   const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('')
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false)
@@ -94,6 +97,29 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     setError('');setFailures([])
     if(mode==='following' && !uid){setLoading(false);setHold(undefined);return}
     setLoading(true);loadingRef.current=true
+    let frame: number | undefined
+    const pending = new Map<number, { info?: RoomInfo; at: number }>()
+    const publish = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      frame = undefined
+      if (current !== generation.current || !pending.size) return
+      const batch = [...pending]
+      pending.clear()
+      const statuses: Record<number, RoomInfo | undefined> = {}
+      const failed: number[] = []
+      for (const [roomId, { info, at }] of batch) {
+        statuses[roomId] = info
+        if (info) fetchedAt.current[roomId] = at
+        else failed.push(roomId)
+      }
+      setStatuses(previous => ({ ...previous, ...statuses }))
+      if (failed.length) setFailures(previous => [...previous, ...failed])
+    }
+    const updateStatus = (roomId: number, info?: RoomInfo) => {
+      if (current !== generation.current) return
+      pending.set(roomId, { info, at: Date.now() })
+      frame ??= requestAnimationFrame(publish)
+    }
     const work=async()=>{
       if(mode==='following'){
         const value=await window.api.community.following(forced)
@@ -106,16 +132,21 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
             const item=favorites[next++]
             try{
               const info=await window.api.community.room(String(item.roomId),forced)
-              if(current===generation.current){fetchedAt.current[item.roomId]=Date.now();setStatuses(s=>({...s,[item.roomId]:info}))}
+              updateStatus(item.roomId, info)
             }catch{
-              if(current===generation.current){setStatuses(s=>({...s,[item.roomId]:undefined}));setFailures(s=>[...s,item.roomId])}
+              updateStatus(item.roomId)
             }
           }
         }))
       }
     }
-    work().catch(e=>{if(current===generation.current)setError(errorText(e))}).finally(()=>{if(current===generation.current){setLoading(false);setHold(undefined);loadingRef.current=false}})
-    return()=>{generation.current++;loadingRef.current=false}
+    work().catch(e=>{if(current===generation.current)setError(errorText(e))}).finally(()=>{
+      if(current===generation.current){publish();setLoading(false);setHold(undefined);loadingRef.current=false}
+    })
+    return()=>{
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      generation.current++;loadingRef.current=false
+    }
   },[mode,uid,favoriteContext,revision])
   const commit=(next:FavoriteRoom[])=>{saveFavorites(next);setRemoveId(undefined)}
   const run=async(task:()=>Promise<void>)=>{
@@ -135,20 +166,24 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   })
   const addFromFollowing=(roomId:number,anchorName:string)=>{
     try{
-      const found=favorites.some(f=>f.roomId===roomId)
+      const found=favoriteIds.has(roomId)
       if(!found && favorites.length>=100)throw Error('最多收藏 100 个直播间')
       commit(found?favorites.filter(f=>f.roomId!==roomId):[...favorites,{roomId,name:anchorName}])
     }catch(e){setError(errorText(e))}
   }
-  const baseItems=mode==='favorites'?favorites.map(f=>({roomId:f.roomId,name:f.name,title:statuses[f.roomId]?.title??'',face:statuses[f.roomId]?.anchorFace,
-    liveStatus:statuses[f.roomId]?.liveStatus,area:failures.includes(f.roomId)?'状态获取失败':statuses[f.roomId]?`房间 ${f.roomId}`:'查询中…'})):following?.rooms??[]
-  const items=baseItems.map(item=>{
-    const opened=rooms.find(r=>r.roomId===item.roomId),snapshot=liveRooms[item.roomId]
-    const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
-    return {...item,title:opened?.title || (useSnapshot?snapshot.title:item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
-      face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
-  })
-  const visible=items.filter(r=>`${r.name} ${r.title} ${r.roomId}`.toLowerCase().includes(query.toLowerCase()))
+  const items = useMemo(() => {
+    const failed = new Set(failures)
+    const baseItems=mode==='favorites'?favorites.map(f=>({roomId:f.roomId,name:f.name,title:statuses[f.roomId]?.title??'',face:statuses[f.roomId]?.anchorFace,
+      liveStatus:statuses[f.roomId]?.liveStatus,area:failed.has(f.roomId)?'状态获取失败':statuses[f.roomId]?`房间 ${f.roomId}`:'查询中…'})):following?.rooms??[]
+    return baseItems.map(item=>{
+      const opened=roomsById.get(item.roomId),snapshot=liveRooms[item.roomId]
+      const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
+      return {...item,title:opened?.title || (useSnapshot?snapshot.title:item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
+        face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
+    })
+  }, [mode, favorites, statuses, failures, following, roomsById, liveRooms])
+  const needle = query.toLowerCase()
+  const visible=items.filter(r=>`${r.name} ${r.title} ${r.roomId}`.toLowerCase().includes(needle))
   const listed=items.length>0
   // A list that is already there needs no blank space to hold the scroll position.
   useEffect(()=>{if(listed)setHold(undefined)},[listed,mode])
@@ -167,7 +202,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     {mode==='following' && !uid?<div className="community-empty"><span><Heart size={26}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <p className="community-caption">{items.filter(r=>r.liveStatus===1).length} 个直播中，{Math.max(0,following.notLiveCount+items.filter(r=>r.liveStatus!==1).length-following.rooms.filter(r=>r.liveStatus!==1).length)} 个未开播</p>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
-        const opened=rooms.some(r=>r.roomId===room.roomId),saved=favorites.some(f=>f.roomId===room.roomId)
+        const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)
         // Opened rooms toggle closed. The second half of a double click never does: it would undo the open it just caused.
         const closable=opened&&!preview&&onCloseRoom!==undefined
         // In the focus navigation an open room's card leads to its preview instead; nothing is closed from there.
@@ -180,7 +215,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
             if(!preview&&!opened&&!lock.current)flyToNewColumn(event.currentTarget.querySelector('.following-avatar'),room.roomId)
             void run(()=>onAddRoom(room.roomId))
           }}>
-          <span className="following-avatar">{room.face?<img src={room.face} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
+          <span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
           <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><X size={15}/><small>关闭</small></span></span>
             :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><Eye size={15}/><small>预览</small></span></span>

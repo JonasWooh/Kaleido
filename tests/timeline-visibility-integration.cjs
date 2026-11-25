@@ -18,6 +18,7 @@ module.exports = async ({ ui, data, send, win }) => {
   await hideWord('屏蔽样本')
   forward(Array.from({ length: 1000 }, (_, i) => say(`full-${i}`, `填满窗口 ${i}`)))
   await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 500')
+  await ui.frames()
   assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), 'full-500')
   assert.equal(await ui.evaluate('document.querySelector(".tools-trigger").classList.contains("is-recording")'), false)
   const originalRead = data.historyRead
@@ -32,9 +33,10 @@ module.exports = async ({ ui, data, send, win }) => {
       return top
     })()`)
     await ui.wait('document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-400"')
+    await ui.frames()
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), 600)
     const anchored = await ui.evaluate('document.querySelector("[data-event-id=full-500]").getBoundingClientRect().top')
-    assert(Math.abs(anchored - top) < 2, 'paging from memory preserves the row being read')
+    assert(Math.abs(anchored - top) < 2, `paging from memory preserves the row being read (${top} → ${anchored})`)
     assert.equal(diskReads, 0, 'the smaller live window still pages from memory with recording disabled')
     await ui.click('.jump-latest')
     await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-500"`)

@@ -1,6 +1,6 @@
 import { ChevronDown } from '@icons'
 import type { AutoSendState } from '@shared/autoSend'
-import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { COMPOSER_FOCUS_INPUT } from './composerFocus'
 
 export interface ComposerInputState {
@@ -8,14 +8,14 @@ export interface ComposerInputState {
   sending: boolean
   feedback?: { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
 }
-interface Controls {
+export interface ComposerControls {
   collapsed: boolean
   onInputState: (state: ComposerInputState) => void
   onAutoSendState: (state: AutoSendState | null) => void
 }
 
 /** Collapsing changes layout, never the lifetime of a draft, sender or scheduled task. */
-export function RoomComposer({ roomId, children, onBeforeLayoutChange }: { roomId: number; children: (controls: Controls) => ReactNode; onBeforeLayoutChange: () => void }) {
+export const RoomComposer = memo(function RoomComposer({ roomId, children, onBeforeLayoutChange }: { roomId: number; children: (controls: ComposerControls) => ReactNode; onBeforeLayoutChange: () => void }) {
   const key = `composer.collapsed.v1:${roomId}`
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
   const [input, setInput] = useState<ComposerInputState>({ hasDraft: false, sending: false })
@@ -77,4 +77,4 @@ export function RoomComposer({ roomId, children, onBeforeLayoutChange }: { roomI
       </div></div>
     </div>
   </footer>
-}
+})

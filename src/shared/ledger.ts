@@ -157,6 +157,16 @@ export function ledgerTotals(entries: readonly LedgerEntry[]): LedgerTotals {
   return totals
 }
 
+export function paidGoldByDay(entries: readonly LedgerEntry[]): Map<string, number> {
+  const days = new Map<string, number>()
+  for (const entry of entries) {
+    if (ledgerStatus(entry) !== 'paid') continue
+    const day = dayKey(entry.at)
+    days.set(day, (days.get(day) ?? 0) + entry.totalGold)
+  }
+  return days
+}
+
 /** Paid gold of one account in the local month containing `now`. */
 export function monthSpentGold(entries: readonly LedgerEntry[], uid: number, now: number): number {
   return ledgerTotals(filterLedger(entries, { uid, month: monthKey(now) })).paidGold

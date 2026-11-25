@@ -2,7 +2,6 @@ import { StrictMode, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { watchIdleMotion } from './idleMotion'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
-import './styles.css'
 
 /** Kept here too because `preferencesTransfer` only loads when an import needs recovering. */
 const JOURNAL_CORRUPT = 'PreferenceJournalCorrupt'

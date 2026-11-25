@@ -2,13 +2,13 @@
 const { join, resolve, sep } = require('node:path')
 const { readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
-module.exports = async (root, { liveWindowAb = false } = {}) => {
+module.exports = async (root, { liveWindowAb = false, outputDir, sources = [] } = {}) => {
   const { build } = await import('vite'), { default: react } = await import('@vitejs/plugin-react')
   const { rendererIcons } = await import('../../scripts/renderer-icons.mts')
-  const baseline = !liveWindowAb && process.env.LAPCHAT_RESEARCH_BASELINE === '1'
-  const output = liveWindowAb ? join(root, 'test-results/live-window/renderer')
-    : join(root,'test-results/player-research',baseline?'renderer-before':'renderer-after')
-  const overrides=new Map()
+  const baseline = !liveWindowAb && !outputDir && process.env.LAPCHAT_RESEARCH_BASELINE === '1'
+  const output = outputDir ?? (liveWindowAb ? join(root, 'test-results/live-window/renderer')
+    : join(root,'test-results/player-research',baseline?'renderer-before':'renderer-after'))
+  const overrides = new Map(sources.map(([file, source]) => [join(root, file).replaceAll('\\', '/'), source]))
   if(baseline) {
     for(const file of ['MessageRows.tsx','RoomStrip.tsx','ChatItem.tsx'])overrides.set(join(root,'src/renderer/src',file).replaceAll('\\','/'),execFileSync('git',['show',`HEAD:src/renderer/src/${file}`],{cwd:root,encoding:'utf8'}))
     const file=join(root,'src/renderer/src/RoomColumn.tsx')

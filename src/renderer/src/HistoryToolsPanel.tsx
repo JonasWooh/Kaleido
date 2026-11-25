@@ -1,8 +1,8 @@
-import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
+import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
 import { Download, LoaderCircle, Search } from '@icons'
-import { type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
@@ -32,6 +32,13 @@ function eventText(event: ChatEvent): string {
   }
 }
 const eventName = (event: ChatEvent): string => 'uname' in event ? event.uname : ''
+
+const SearchHitPreview = memo(function SearchHitPreview({ hit, words }: { hit: HistorySearchHit; words: readonly string[] }) {
+  return <>
+    <small>{fullTime(hit.event.ts)} · {hit.roomName || `直播间 ${hit.roomId}`}</small>
+    <span><b>{eventName(hit.event)}</b>：{highlightParts(eventText(hit.event), words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</span>
+  </>
+})
 
 function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
   return <label className="revenue-field">直播间
@@ -97,8 +104,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
     <ul className="history-hits">
       {result?.hits.map(hit => <li key={hit.seq}>
         <button type="button" className="history-hit" aria-expanded={context?.seq === hit.seq} onClick={() => void showContext(hit.roomId, hit.seq)}>
-          <small>{fullTime(hit.event.ts)} · {hit.roomName || `直播间 ${hit.roomId}`}</small>
-          <span><b>{eventName(hit.event)}</b>：{highlightParts(eventText(hit.event), words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</span>
+          <SearchHitPreview hit={hit} words={words} />
         </button>
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>

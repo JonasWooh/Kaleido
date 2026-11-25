@@ -81,8 +81,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
   const chipsRef = useRef<HTMLDivElement>(null)
   useFlip(chipsRef, '.sc-chip', 'scId', shown.map(({ event }) => event.id).join(','), 220)
 
-  // Chips drain through a CSS animation; React only wakes when the next SC ends (to move it to history), and once a
-  // second while an SC is open for its countdown text.
+  // CSS drains the chips. The board only needs another clock update when an SC ends.
   const nextEnd = hasActive ? Math.min(...active.map(({ event }) => superChatEndsAt(event))) : 0
   useEffect(() => setNow(Date.now()), [superChats])
   useEffect(() => {
@@ -90,11 +89,6 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextEnd - Date.now()) + 20)
     return () => clearTimeout(timer)
   }, [nextEnd, now])
-  useEffect(() => {
-    if (!open) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [Boolean(open)])
 
   if (superChats.length === 0) return null
 
@@ -140,7 +134,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
 
       {detail && (
         <ol className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
-          <SuperChatCard event={detail.event} mode="pinned" now={now} />
+          <PinnedSuperChatDetail key={detail.event.id} item={detail} running={!detailFold.closing} />
         </ol>
       )}
 
@@ -154,10 +148,20 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
             </div>
           </div>}
           <ol className="sc-history-list" ref={historyList}>
-            {sortedHistory.map(({ event, deleted }) => <SuperChatCard key={event.id} event={event} mode="history" now={now} deleted={deleted} />)}
+            {sortedHistory.map(({ event, deleted }) => <SuperChatCard key={event.id} event={event} mode="history" deleted={deleted} />)}
           </ol>
         </div>
       )}
     </section>
   )
 })
+
+function PinnedSuperChatDetail({ item, running }: { item: PinnedSuperChat; running: boolean }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  return <SuperChatCard event={item.event} mode="pinned" now={now} />
+}
