@@ -86,6 +86,18 @@ test('both pinned source dictionaries load once and cached matching covers exter
   expect(plan.chunks.join('')).not.toContain('龙根')
 })
 
+test('disabled terms and allowlist edits reuse the word index and retain custom overrides', async () => {
+  const config = normalizeDictionary({ ...DEFAULT_RISK_DICTIONARY, sources: ['houbb', 'konsheng'], words: ['赌博'] })
+  await loadRiskLexicons(config)
+  expect(maskRiskWords('赌博', config).matches?.[0].sources).toContain('houbb')
+  const builds = riskMatcherStats().builds
+  const disabled = normalizeDictionary({ ...config, disabled: ['赌博'] })
+  expect(maskRiskWords('赌博', disabled).matches?.[0].sources).toEqual(['custom'])
+  const allowed = normalizeDictionary({ ...disabled, allow: ['赌博'] })
+  expect(maskRiskWords('赌博', allowed).text).toBe('赌博')
+  expect(riskMatcherStats().builds).toBe(builds)
+})
+
 test('narrow defaults preserve neutral words and Latin words while replacing explicit phrases', () => {
   const normal = '美国 法国 日本 加拿大 俄罗斯 北京 西藏 自由 政府 民主 银行 投资 色情研究 赌博研究 脑瘫 智障 尼伯龙根 assistant assessment password analysis statistics Essex Japan Canada abc'
   expect(maskRiskWords(normal, DEFAULT_RISK_DICTIONARY)).toMatchObject({ text: normal, count: 0 })

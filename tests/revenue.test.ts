@@ -12,6 +12,7 @@ function fixture() {
   let balance = 100_000
   let response = { code: 0, message: 'OK', data: { status: 5, order_id: 'order-1' } }
   let postError = false
+  let authChecks = 0
   let hold: Promise<void> | undefined
   const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '测试直播', liveStatus: 0 }
   let gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
@@ -31,12 +32,13 @@ function fixture() {
     },
   }
   const service = new RevenueService(api, async () => {
+    authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
   }, () => now)
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
-  return { service, posts, room, gift, sc, api,
+  return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
     time: (value: number) => { now = value }, account: (value: number) => { uid = value },
     balance: (value: number) => { balance = value }, gifts: (value: GiftOption[]) => { gifts = value },
     tiers: (value: SuperChatTier[]) => { tiers = value },
@@ -49,11 +51,14 @@ describe('manual gift and SC payments', () => {
   test('loading and preparing never place an order; price/recipient come from the main process', async () => {
     const f = fixture()
     await f.service.catalog(456, 'gold')
+    expect(f.authChecks()).toBe(1)
     const q = await f.service.prepare({ ...f.gift, totalGold: 1, ruid: 999 } as RevenueRequest)
     expect(q.totalGold).toBe(200)
     expect(q.room.anchorUid).toBe(789)
     expect(f.posts).toHaveLength(0)
+    expect(f.authChecks()).toBe(3)
     expect((await f.service.confirm(q.id)).state).toBe('accepted')
+    expect(f.authChecks()).toBe(5)
     expect(f.posts).toHaveLength(1)
     expect(f.posts[0].path).toEndWith('sendGoldMultiUser')
     expect(f.posts[0].form).toMatchObject({ csrf: 'test-csrf', csrf_token: 'test-csrf', gift_id: 10,

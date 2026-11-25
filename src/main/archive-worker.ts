@@ -6,6 +6,7 @@ const BACKFILL_DELAY_MS = 5000
 const BACKFILL_PAUSE_MS = 50
 let backfillTimer: ReturnType<typeof setTimeout> | undefined
 let exportsDone: Promise<void> = Promise.resolve()
+let statsDone: Promise<void> = Promise.resolve()
 
 /** Older records are indexed in small steps, so saving and paging never wait long behind it. */
 function scheduleBackfill(delay: number): void {
@@ -29,14 +30,19 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
       case 'context': data = store.context(args[0], args[1]); break
-      case 'sessions': data = store.sessions(args[0]); break
+      case 'sessions': {
+        const task = statsDone.then(() => store.sessions(args[0]))
+        statsDone = task.then(() => {}, () => {})
+        data = await task
+        break
+      }
       case 'exportFile': {
         const task = exportsDone.then(() => store.exportFile(args[0], args[1]))
         exportsDone = task.then(() => {}, () => {})
         data = await task
         break
       }
-      case 'close': clearTimeout(backfillTimer); await exportsDone; data = store.close(); break
+      case 'close': clearTimeout(backfillTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

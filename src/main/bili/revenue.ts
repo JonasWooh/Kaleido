@@ -50,10 +50,10 @@ export class RevenueService {
     return promise
   }
 
-  private async readCatalog(roomId: number, source: RevenueSource): Promise<RevenueCatalog> {
+  private async readCatalog(roomId: number, source: RevenueSource, checkedSession?: Session): Promise<RevenueCatalog> {
     integer(roomId, '房间号', 1)
     if (!['gold', 'bag', 'superchat'].includes(source)) throw new Error('无效的赠送类型')
-    await this.session()
+    if (!checkedSession) await this.session()
     const room = await this.api.room(roomId)
     integer(room.anchorUid, '主播 UID', 1)
     const [wallet, panel, tiers] = await Promise.all([
@@ -179,7 +179,7 @@ export class RevenueService {
   }
 
   private async build(request: RevenueRequest, session: Session): Promise<Prepared> {
-    const catalog = await this.catalog(request.roomId, request.source, true)
+    const catalog = await this.readCatalog(request.roomId, request.source, session)
     const { room, wallet } = catalog
     let totalGold: number, unitGold: number, description: string, quantity: number, path: string
     let bagRemaining: number | undefined

@@ -53,7 +53,12 @@ export async function loadRiskLexicons(dictionary: RiskDictionary): Promise<void
   if (!dictionary.enabled || !dictionary.sources?.length || lexicons) return
   await (loading ??= import('./risk-data/lexicons').then(data => { lexicons = data.default }).catch(error => { loading = undefined; throw error }))
 }
-let cache: { key: string; dictionary: RiskDictionary; matcher: RiskMatcher; allow: RiskMatcher; origins: Map<string, RiskTermSource[]> } | undefined
+interface RiskIndex {
+  key: string
+  matcher: RiskMatcher
+  origins: Map<string, RiskTermSource[]>
+}
+let cache: { key: string; dictionary: RiskDictionary; index: RiskIndex; allow: RiskMatcher; disabled: Set<string> } | undefined
 let builds = 0
 export const riskMatcherStats = () => ({ builds, loaded: !!lexicons })
 function compiled(dictionary: RiskDictionary) {
@@ -61,18 +66,23 @@ function compiled(dictionary: RiskDictionary) {
   const key = JSON.stringify([dictionary.sources ?? [], dictionary.disabled, dictionary.words, dictionary.allow])
   if (cache?.key === key) { cache.dictionary = dictionary; return cache }
   if (dictionary.sources?.length && !lexicons) throw new Error('风险词库尚未就绪，未规划或发送')
-  const disabled = new Set(dictionary.disabled.map(fold))
-  const origins = new Map<string, RiskTermSource[]>()
-  const add = (term: string, source: RiskTermSource) => {
-    const word = fold(term), sources = origins.get(word) ?? []
-    if (!sources.includes(source)) sources.push(source)
-    origins.set(word, sources)
+  const indexKey = JSON.stringify([dictionary.sources ?? [], dictionary.words])
+  let index = cache?.index
+  if (index?.key !== indexKey) {
+    const origins = new Map<string, RiskTermSource[]>()
+    const add = (word: string, source: RiskTermSource) => {
+      const sources = origins.get(word) ?? []
+      if (!sources.includes(source)) sources.push(source)
+      origins.set(word, sources)
+    }
+    for (const term of BUILTIN_RISK_WORDS) add(fold(term), 'core')
+    // The bundled lexicons are already normalized by the importer.
+    for (const source of dictionary.sources ?? []) for (const term of lexicons![source]) add(term, source)
+    for (const term of dictionary.words) add(fold(term), 'custom')
+    index = { key: indexKey, matcher: new RiskMatcher(origins.keys()), origins }
+    builds++
   }
-  for (const term of BUILTIN_RISK_WORDS) if (!disabled.has(fold(term))) add(term, 'core')
-  for (const source of dictionary.sources ?? []) for (const term of lexicons![source]) if (!disabled.has(term)) add(term, source)
-  for (const term of dictionary.words) add(term, 'custom')
-  cache = { key, dictionary, matcher: new RiskMatcher(origins.keys()), allow: new RiskMatcher(dictionary.allow.map(fold)), origins }
-  builds++
+  cache = { key, dictionary, index, allow: new RiskMatcher(dictionary.allow.map(fold)), disabled: new Set(dictionary.disabled.map(fold)) }
   return cache
 }
 /** Bounded preview explanations; the complete text is still scanned and masked. */
@@ -92,7 +102,7 @@ export function maskRiskWords(text: string, dictionary: RiskDictionary): MaskRes
     for (let i = 0; i < part.length; i++) { starts.push(unit.index); ends.push(unit.index + unit.segment.length) }
     normalized += part
   }
-  const index = compiled(dictionary)
+  const { index, allow, disabled } = compiled(dictionary)
   // A Latin identifier, accented word or apostrophe/hyphen compound must stay intact.
   const insideWord = new Set<number>()
   if (dictionary.strict !== true) for (const token of normalized.matchAll(/[\p{Script=Latin}\p{M}\p{N}_]+(?:['’-][\p{Script=Latin}\p{M}\p{N}_]+)*/gu)) {
@@ -100,11 +110,15 @@ export function maskRiskWords(text: string, dictionary: RiskDictionary): MaskRes
   }
   const boundary = (a: number, b: number) => dictionary.strict === true ||
     !/^[\p{Script=Latin}\p{M}\p{N}\s_'’-]+$/u.test(normalized.slice(a, b)) || (!insideWord.has(a) && !insideWord.has(b))
-  const allowed = index.allow.spans(normalized, boundary).sort((a, b) => a[0] - b[0])
+  const allowed = allow.spans(normalized, boundary).sort((a, b) => a[0] - b[0])
   // Prefix maxima + binary search keeps a large allowlist from multiplying scan cost.
   for (let i = 1; i < allowed.length; i++) allowed[i][1] = Math.max(allowed[i][1], allowed[i - 1][1])
   const ranges = index.matcher.spans(normalized, (a, b) => {
     if (!boundary(a, b)) return false
+    if (disabled.size) {
+      const word = normalized.slice(a, b)
+      if (disabled.has(word) && !index.origins.get(word)!.includes('custom')) return false
+    }
     let lo = 0, hi = allowed.length
     while (lo < hi) { const mid = (lo + hi) >>> 1; if (allowed[mid][0] <= a) lo = mid + 1; else hi = mid }
     return !lo || allowed[lo - 1][1] < b
@@ -112,7 +126,8 @@ export function maskRiskWords(text: string, dictionary: RiskDictionary): MaskRes
   const matches: RiskMatch[] = []
   for (const [a, b] of ranges) {
     const word = normalized.slice(a, b)
-    collectRiskMatches(matches, [{ original: text.slice(starts[a], ends[b - 1]), word, sources: index.origins.get(word)! }])
+    const sources: RiskTermSource[] = disabled.has(word) ? ['custom'] : index.origins.get(word)!
+    collectRiskMatches(matches, [{ original: text.slice(starts[a], ends[b - 1]), word, sources }])
     if (matches.length === 12) break
   }
   const originalRanges = ranges.map(([a, b]): [number, number] => [starts[a], ends[b - 1]]).sort((a, b) => a[0] - b[0] || b[1] - a[1])

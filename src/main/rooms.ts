@@ -63,7 +63,7 @@ export class RoomConnection {
 
   private teardown(): void {
     this.generation++
-    clearTimeout(this.watchdog)
+    this.clearWatchdog()
     clearTimeout(this.retryTimer)
     const live = this.live
     this.live = undefined
@@ -131,7 +131,7 @@ export class RoomConnection {
     live.addEventListener('close', () => {
       if (!isCurrent()) return
       this.live = undefined
-      clearTimeout(this.watchdog)
+      this.clearWatchdog()
       this.scheduleRetry('连接已断开')
     })
   }
@@ -153,11 +153,20 @@ export class RoomConnection {
   }
 
   private feedWatchdog(): void {
-    clearTimeout(this.watchdog)
+    if (this.watchdog) {
+      this.watchdog.refresh()
+      return
+    }
     this.watchdog = setTimeout(() => {
+      this.watchdog = undefined
       console.warn(`[room ${this.info.roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
       this.live?.close()
     }, WATCHDOG_MS)
+  }
+
+  private clearWatchdog(): void {
+    clearTimeout(this.watchdog)
+    this.watchdog = undefined
   }
 
   private scheduleRetry(reason: string): void {

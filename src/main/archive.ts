@@ -94,14 +94,25 @@ export class ArchiveStore {
     return { events: [...older, ...newer], hitId: older.at(-1)?.id ?? '' }
   }
 
-  /** Read in one pass, so a large room costs time in this worker but not memory. */
-  sessions(roomId: number): HistorySession[] {
+  /** Use one WAL snapshot and yield between chunks so paging and recording can continue. */
+  async sessions(roomId: number): Promise<HistorySession[]> {
     this.checkRoom(roomId)
+    this.database()
+    const reader = new DatabaseSync(this.file, { readOnly: true })
     const builder = new SessionBuilder()
-    for (const row of this.database().prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
-      try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
+    let scanned = 0
+    try {
+      for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
+        try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
+        if (++scanned === 1024) {
+          scanned = 0
+          await yieldToWorker()
+        }
+      }
+      return builder.finish()
+    } finally {
+      reader.close()
     }
-    return builder.finish()
   }
 
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */

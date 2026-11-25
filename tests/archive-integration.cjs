@@ -105,7 +105,7 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
       assert.equal(lines.length, original.length)
       assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')
     } finally { await client.close() }
-    const sessions = tools.sessions(10)
+    const sessions = await tools.sessions(10)
     assert.equal(sessions.length, 1); assert.equal(sessions[0].danmaku, 3); assert.equal(sessions[0].senders, 2)
     // Clearing a room also clears what can be found.
     tools.clear(10)
