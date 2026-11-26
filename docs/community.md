@@ -55,7 +55,7 @@
 - 类型筛选为全部、视频、图文（含纯文字与专栏）、转发。「全部」不列出关闭提醒的收藏，按人筛选时仍可查看它们的动态。
 - 列表按动态 id 倒序，先渲染 60 张，滚到底再加 60 张。「以上是新动态」分隔线位置在打开标签时固定，标记已读后不会立刻移动。列表顶部在视口内停留 1.5 秒后记为已读；按人筛选只标记这个人，按类型筛选时不改变已读。
 - 卡片显示作者、相对时间（每分钟刷新一次）、类型、标题、正文（6 行后可展开）、图片或视频封面、被转发的原动态。原动态被删除时写「原动态已删除」，无法解析时写「无法显示原动态」。正文只作为文本节点渲染。所有链接用校验过的动态 id 拼成 `https://t.bilibili.com/<id>`，由主窗口交给系统浏览器。作者正在直播（来自开播提醒的房间状态）时多一个「进入直播间」，打开对应栏后关闭抽屉。
-- 列表底部「加载更早的动态」由用户点击，从缓存末尾的关注流位置向前，每次最多 5 页，读到有收藏动态的一页即停。按人筛选且缓存里这个人的动态少于 5 条时，自动读取一次他的空间动态，主进程限制每人 5 分钟一次。
+- 列表底部「加载更早的动态」由用户点击，从缓存末尾的关注流位置向前，每次最多 5 页，读到有收藏动态的一页即停。按人筛选且缓存里这个人的动态少于 5 条时，自动补读一次，主进程限制每人 5 分钟一次：已确认关注的人读「关注流按作者过滤」，正文完整；其他人读空间动态，用它的关注标记判断是否已关注。空间动态里的图文没有标题和正文，只有图片；之后关注流再出现同一条动态时，用关注流的完整版本替换缓存。
 - 我的收藏每一行多一个铃铛按钮，关闭后该收藏的动态不提醒、不计未读。字段 `dynamics: false` 只在关闭时写入收藏，旧数据形状不变。
 
 **轮询与提醒**
@@ -76,10 +76,11 @@
 
 **接口与依据**
 
-- 请求形状与 B0 实测一致：`feed/all?type=all&offset=…&timezone_offset=-480&features=itemOpusStyle`、`feed/all/update?type=all&update_baseline=…`、`feed/space?host_mid=…`，均不带 WBI，沿用客户端默认 Referer（B0 使用同一配置成功）。没有改用设计稿设想的 `t.bilibili.com` Referer。
-- 解析以 [tests/fixtures/dynamics](../tests/fixtures/dynamics/) 为准：`AV` 读 `major.archive`，`DRAW`、`ARTICLE` 读 `major.opus` 的标题、摘要与图片，`FORWARD` 读富文本 `desc.text` 并解析 `orig`，`LIVE_RCMD` 只从 `live_rcmd.content` 的 JSON 字符串里取房间号、标题和封面。`major.draw`、`major.article` 只作后备，样本里没有出现。id 必须是 1–20 位数字，作者 uid 必须是正的安全整数，`bvid` 必须是 `BV` 加 10 位，任何一条出错只丢弃这一条。
-- 「是否已关注」不调用 `/x/relation/relations`，因为关系项内部字段尚无记录。在关注流里见到某人的动态即记为已关注；按人补读空间动态时采用 `module_author.following`（样本中关注流条目为 `true`、被转发的未关注作者为 `false`）。两种判断各保留 30 天，没有依据时保持未确认。
-- 仍未验证：接口频率限制（设计默认 120 秒并指数退避）、样本以外的动态类型、`feed/space` 不带 `features` 时的条目结构（B0 只记录了数量）、其他账号与更多分页、删除原动态时的真实结构。真实账号收到新动态提示的端到端效果也尚未确认。
+- 请求形状都已实测：`feed/all?type=all&offset=…&timezone_offset=-480&features=itemOpusStyle`（含用上一页 `offset` 读第二页）、`feed/all/update?type=all&update_baseline=…`、`feed/all?host_mid=…&type=all&timezone_offset=-480&features=itemOpusStyle`、`feed/space?host_mid=…`，均不带 WBI，沿用客户端默认 Referer（两次探测都用同一配置成功）。没有改用设计稿设想的 `t.bilibili.com` Referer。
+- 解析以 [tests/fixtures/dynamics](../tests/fixtures/dynamics/) 为准：`AV` 读 `major.archive`，附言在富文本 `desc.text`（第一页 9 条里有 4 条）；关注流的 `DRAW`、`ARTICLE` 读 `major.opus` 的标题、摘要与图片；空间动态的 `DRAW` 是 `major.draw`，只有 `items[].src` 和字符串形式的宽高；`FORWARD` 读富文本 `desc.text` 并解析 `orig`；`LIVE_RCMD` 只从 `live_rcmd.content` 的 JSON 字符串里取房间号、标题和封面。`major.article` 只作后备，样本里没有出现。空间动态的置顶条目带 `module_tag.text === '置顶'`，`module_author.is_top` 仍为 `false`。id 必须是 1–20 位数字，作者 uid 必须是正的安全整数，`bvid` 必须是 `BV` 加 10 位，任何一条出错只丢弃这一条。
+- 「是否已关注」不调用 `/x/relation/relations`。在关注流里见到某人的动态即记为已关注；读空间动态时采用 `module_author.following`：补充探测中，关注流作者自己的空间 14 条都是 `true`，被转发且未关注的作者自己的空间 2 条都是 `false`。两种判断各保留 30 天，没有依据时保持未确认。
+- 关系接口的字段已记录（见下文补充探测）：已关注的作者每项有 `mid`、`attribute`、`mtime`、`tag`、`special`，`attribute` 为 2；同一次查询里两位未关注作者没有出现在返回数据中。`attribute` 的其他取值和批量上限仍未观察到，所以暂不据此判断。
+- 仍未验证：接口频率限制（设计默认 120 秒并指数退避）、纯文字（`WORD`）等样本以外的动态类型、删除原动态时的真实结构、其他账号。真实账号收到新动态提示的端到端效果也尚未确认。
 
 ## 收藏动态监控的接口探测
 
@@ -99,6 +100,21 @@
 脱敏样本保存在 [tests/fixtures/dynamics](../tests/fixtures/dynamics/) 中，覆盖 `DYNAMIC_TYPE_AV`、`DYNAMIC_TYPE_DRAW`、`DYNAMIC_TYPE_FORWARD`、`DYNAMIC_TYPE_ARTICLE` 和 `DYNAMIC_TYPE_LIVE_RCMD`。昵称、动态正文和标题已替换为等长占位字符，UID 与动态 ID 使用假值，图片地址只保留域名和目录。原始响应及正式登录资料没有保存。`report.json` 位于忽略提交的 `test-results/dynamics-probe/`。
 
 仍需验证的边界包括请求频率限制、`/x/relation/relations` 每项的关系状态字段、未出现在本次首屏的动态类型，以及更多账号和分页场景。关系接口已确认可请求，但在确认其内部字段前，不要把未关注判断写成已验证行为。单次 3 秒间隔没有触发错误，不代表已测出限流阈值。
+
+### 补充探测（2026-11-26）
+
+功能实现后，由用户本人扫码，用同一隔离方式又做了一轮，六次只读 GET、间隔约 3 秒，均为 HTTP 200、`code=0`。探测器改为把样本写进忽略提交的 `test-results/dynamics-probe/samples/`，不再覆盖已提交的样本；报告只记录结构、字段名和类型，不含 UID、正文或关系时间。
+
+| 请求 | 实测结果 |
+| --- | --- |
+| 关注流第一页 | 24 条：视频 9、图文 9、直播推荐 4、转发 2。视频 9 条中 4 条的 `desc` 是富文本对象，其余为 null。全部条目 `module_author.following` 为 `true`。`offset` 是数字字符串。 |
+| 增量 | 返回只含 `update_num` 的 `data`，与第一轮相同。 |
+| 关注流第二页（用第一页 `offset`） | 24 条：图文 9、视频 7、直播推荐 4、转发 3、专栏 1，结构与第一页相同，专栏仍用 `major.opus`。 |
+| 关注流作者的空间动态（不带 `features`） | 14 条：图文 12、直播推荐 1、视频 1。图文全部是 `MAJOR_TYPE_DRAW`，`desc` 为 null，没有标题和正文；图片宽高是字符串。作者自己的条目 `following` 全为 `true`。1 条置顶带 `module_tag.text` 为「置顶」，`is_top` 为 `false`。 |
+| 被转发且 `following=false` 的作者的空间动态 | 2 条图文，同样是 `major.draw`；作者自己的条目 `following` 全为 `false`。其中一条与第一轮转发样本的原动态是同一条，关注流里它带标题和正文，空间动态里只有图片。 |
+| 关系接口（4 位关注流作者 + 2 位上述未关注作者） | 返回 4 个键，都属于关注流作者：字段为 `mid`（与键一致）、`attribute`、`mtime`、`tag`（null 或数组）、`special`，`attribute` 均为 2，`special` 有 0 和 1。两位未关注作者不在返回数据中。 |
+
+新增样本 [space-draw.json](../tests/fixtures/dynamics/space-draw.json) 与 [space-unfollowed-draw.json](../tests/fixtures/dynamics/space-unfollowed-draw.json) 已提交，置顶文字与其他文本一样被替换为等长占位。本轮仍没有出现纯文字动态或已删除的原动态。
 
 ## 本机规则与互动上限
 

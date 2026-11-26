@@ -44,6 +44,28 @@ test('every B0 sample parses into the item the card shows', () => {
   for (const item of [av, draw, article, forward, live]) expect(Object.keys(item)).not.toContain('following')
 })
 
+test('space-feed samples (2026-11-26 follow-up probe): 图文 as major.draw with string sizes and no text', () => {
+  // Requested without itemOpusStyle, the space feed gives 图文 only pictures; sizes arrive as strings.
+  const draw = parseDynamicItem(fixture('space-draw'))!
+  expect(draw).toMatchObject({ kind: 'draw', text: '', publishedAt: 1786339879000 })
+  expect(draw.title).toBeUndefined()
+  expect(draw.images).toHaveLength(5)
+  expect(draw.images[0]).toEqual({ url: 'https://i0.hdslb.com/bfs/new_dyn/', width: 1080, height: 1636 })
+  // The probe saw module_tag.text '置顶' on this item before redaction; the sample keeps a same-length placeholder.
+  expect(draw.pinned).toBeUndefined()
+  const pinned = clone(fixture('space-draw')); pinned.modules.module_tag.text = '置顶'
+  expect(parseDynamicItem(pinned)!.pinned).toBe(true)
+  // The same post as the forward sample's original: its own space says the account does not follow the author.
+  const unfollowed = parseFeed({ items: [fixture('space-unfollowed-draw')], has_more: false, offset: '' })
+  expect([...unfollowed.following]).toEqual([[123456, false]])
+  expect(unfollowed.items[0]).toMatchObject({ kind: 'draw', publishedAt: fixture('forward').orig.modules.module_author.pub_ts * 1000, images: [{ width: 1080, height: 7153 }] })
+  expect(unfollowed).toMatchObject({ hasMore: false })
+  expect(unfollowed.offset).toBeUndefined()
+  // Videos also carry their text in a rich-text desc (4 of 9 on the probe's first page).
+  const video = clone(fixture('av')); video.modules.module_dynamic.desc = { text: '视频附言', rich_text_nodes: [] }
+  expect(parseDynamicItem(video)!.text).toBe('视频附言')
+})
+
 test('the feed page keeps order, reads the paging fields and the authors\' follow flags', () => {
   const page = parseFeed({ items: [fixture('av'), { ...fixture('draw'), id_str: '123457' }, fixture('forward')], offset: '999', has_more: true, update_baseline: '123457', update_num: 0 })
   // Duplicate ids keep the first one.

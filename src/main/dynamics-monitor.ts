@@ -297,6 +297,16 @@ export class DynamicsMonitor {
     return added.filter(item => kept.has(item.id))
   }
 
+  /**
+   * The follow feed carries the full item (title, text, pictures). A copy cached from someone's space feed has 图文
+   * without text, so whenever the follow feed shows a cached id again, its version replaces the cached one.
+   */
+  private replaceKnown(items: DynamicItem[]): void {
+    if (!items.length) return
+    const fresh = new Map(items.map(item => [item.id, item]))
+    this.data.items = this.data.items.map(item => fresh.get(item.id) ?? item)
+  }
+
   private sighted(page: DynamicFeedPage, uids: Set<number>, fromFollowFeed: boolean): void {
     const at = this.now()
     if (fromFollowFeed) for (const item of page.items) if (uids.has(item.uid)) this.data.followed[item.uid] = { value: true, at }
@@ -319,7 +329,9 @@ export class DynamicsMonitor {
         const baseline = page.baseline ?? maxId(page.items)
         if (!baseline) return
         this.sighted(page, all, true)
-        this.merge(page.items.filter(item => all.has(item.uid)))
+        const favorites = page.items.filter(item => all.has(item.uid))
+        this.replaceKnown(favorites)
+        this.merge(favorites)
         this.data.baseline = baseline
         this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
         // What was there before the feature was turned on is not new.
@@ -343,8 +355,10 @@ export class DynamicsMonitor {
         offset = page.offset
         if (!page.hasMore || !offset || page.items.some(item => compareDynamicIds(item.id, baseline) <= 0)) break
       }
-      const fresh = pages.flatMap(page => page.items).filter(item => all.has(item.uid) && compareDynamicIds(item.id, baseline) > 0)
+      const seen = pages.flatMap(page => page.items).filter(item => all.has(item.uid))
+      const fresh = seen.filter(item => compareDynamicIds(item.id, baseline) > 0)
       for (const page of pages) this.sighted(page, all, true)
+      this.replaceKnown(seen)
       const added = this.merge(fresh)
       this.data.baseline = newerId(baseline, pages[0].baseline ?? maxId(pages[0].items))
       const summary = this.summaryPending
@@ -386,7 +400,9 @@ export class DynamicsMonitor {
         if (!check()) break
         const { all } = this.favoriteUids()
         this.sighted(page, all, true)
-        added += this.merge(page.items.filter(item => all.has(item.uid))).length
+        const favorites = page.items.filter(item => all.has(item.uid))
+        this.replaceKnown(favorites)
+        added += this.merge(favorites).length
         this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
         this.succeeded()
         if (added) break
@@ -396,7 +412,10 @@ export class DynamicsMonitor {
     return { added, hasMore: this.data.hasMore !== false && !!this.data.cursor }
   }
 
-  /** One favorite's own dynamics (their space), at most once per five minutes for each. */
+  /**
+   * One favorite's own dynamics, at most once per five minutes for each. Someone known to be followed is read from the
+   * follow feed filtered to them (full text); anyone else from their space feed, whose follow flag settles the question.
+   */
   async author(uid: unknown): Promise<void> {
     if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
     if (!this.authorList().some(a => a.uid === uid)) throw new Error('这个账号不在收藏里')
@@ -407,11 +426,14 @@ export class DynamicsMonitor {
     this.authorReads.set(uid, this.now())
     const { check } = session
     try {
-      const page = await this.deps.gateway.author(uid)
+      const followFeed = this.followed(uid) === true
+      const page = followFeed ? await this.deps.gateway.followedAuthor(uid) : await this.deps.gateway.author(uid)
       if (!check()) return
       this.succeeded()
-      this.sighted(page, new Set([uid]), false)
-      this.merge(page.items.filter(item => item.uid === uid))
+      this.sighted(page, new Set([uid]), followFeed)
+      const own = page.items.filter(item => item.uid === uid)
+      if (followFeed) this.replaceKnown(own)
+      this.merge(own)
       this.save(); this.publish()
     } catch (error) { this.failed(error, check) }
   }

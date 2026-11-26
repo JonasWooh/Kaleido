@@ -18,7 +18,11 @@ const positive = (v: unknown): number => {
   return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0
 }
 const text = (v: unknown, limit: number): string => typeof v === 'string' ? v.slice(0, limit) : ''
-const dimension = (v: unknown): number | undefined => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 100_000 ? v : undefined
+/** The space feed's `major.draw` gives sizes as strings ("1080"); the follow feed's opus pictures as numbers. */
+const dimension = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' && /^\d{1,6}$/.test(v) ? Number(v) : v
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 100_000 ? n : undefined
+}
 const BVID = /^BV[0-9A-Za-z]{10}$/
 const OFFSET = /^[0-9A-Za-z_-]{1,64}$/
 
@@ -82,7 +86,7 @@ function content(raw: unknown): Parsed {
     if (!body.trim()) body = plainText(opus.summary)
     pics = images(opus.pics, 'url')
   } else if (major.draw) {
-    // Not in the B0 samples (which use opus); kept as a fallback for responses without itemOpusStyle.
+    // The space feed (requested without itemOpusStyle) uses this for 图文 and carries no title or text with it.
     pics = images(obj(major.draw).items, 'src')
   } else if (major.article) {
     const article = obj(major.article)
@@ -163,7 +167,12 @@ export interface DynamicsGateway {
   updateCount(baseline: string): Promise<number>
   /** The follow feed, from its newest page or from `offset`. */
   feed(offset?: string): Promise<DynamicFeedPage>
-  /** One person's own dynamics (their space). */
+  /** The follow feed filtered to one followed author: same full structure (text included) as `feed`. */
+  followedAuthor(uid: number): Promise<DynamicFeedPage>
+  /**
+   * One person's own dynamics (their space), followed or not. Its `module_author.following` tells whether the account
+   * follows them, but 图文 items come as `major.draw` without title or text.
+   */
   author(uid: number): Promise<DynamicFeedPage>
 }
 
@@ -179,6 +188,10 @@ export const dynamicsGateway: DynamicsGateway = {
   async feed(offset = '') {
     if (offset && !OFFSET.test(offset)) throw new Error('无效的动态分页')
     return parseFeed(await biliData(`${API}/feed/all?${new URLSearchParams({ type: 'all', offset, timezone_offset: '-480', features: 'itemOpusStyle' })}`))
+  },
+  async followedAuthor(uid) {
+    if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
+    return parseFeed(await biliData(`${API}/feed/all?${new URLSearchParams({ host_mid: String(uid), type: 'all', timezone_offset: '-480', features: 'itemOpusStyle' })}`))
   },
   async author(uid) {
     if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')

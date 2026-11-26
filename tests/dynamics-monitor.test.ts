@@ -27,6 +27,8 @@ class FakeGateway implements DynamicsGateway {
   }
   async updateCount(baseline: string) { await this.step(`update:${baseline}`); return this.count }
   async feed(offset = '') { await this.step(`feed:${offset}`); return this.pages[offset] ?? page([]) }
+  followed = new Map<number, DynamicFeedPage>()
+  async followedAuthor(uid: number) { await this.step(`followed:${uid}`); return this.followed.get(uid) ?? page([]) }
   async author(uid: number) { await this.step(`author:${uid}`); return this.spaces.get(uid) ?? page([]) }
 }
 class MemoryStore implements DynamicsPersistence {
@@ -332,6 +334,26 @@ test('an author\'s own dynamics are read at most every five minutes and tell whe
   f.gateway.count = 1; f.gateway.pages[''] = page([item(101, 1002)], { baseline: '101' })
   await f.monitor.poll()
   expect(f.monitor.state().authors.map(a => a.followed)).toEqual([true, true])
+  // Now known to be followed, the author is read from the follow feed filtered to them, whose 图文 carry their text;
+  // that version replaces the text-less copy that came from the space feed.
+  f.gateway.followed.set(1002, page([item(101, 1002), item(90, 1002, 'draw', { title: '标题', text: '正文' }), item(85, 1002, 'word', { text: '更早的' })]))
+  f.advance(5 * 60_000); await f.monitor.author(1002)
+  expect(f.gateway.calls.at(-1)).toBe('followed:1002')
+  expect(f.monitor.state().items.find(i => i.id === '90')).toMatchObject({ title: '标题', text: '正文' })
+  expect(f.monitor.state().items.map(i => i.id)).toEqual(['101', '100', '90', '85', '80'])
+})
+
+test('the follow feed\'s version of a cached item replaces a copy from the space feed', async () => {
+  const f = await setup()
+  await baseline(f, [item(100, 1001)])
+  f.gateway.spaces.set(1002, page([item(60, 1002, 'draw', { images: [{ url: 'https://i0.hdslb.com/bfs/new_dyn/a.jpg' }] })], { following: [[1002, true]] }))
+  await f.monitor.author(1002)
+  expect(f.monitor.state().items.find(i => i.id === '60')!.text).toBe('')
+  // Loading earlier follow-feed pages reaches the same id with its text.
+  f.gateway.pages.p2 = page([item(60, 1002, 'draw', { text: '完整正文', images: [{ url: 'https://i0.hdslb.com/bfs/new_dyn/a.jpg' }] })], { offset: 'p3', hasMore: true })
+  expect(await f.monitor.more()).toEqual({ added: 0, hasMore: false })
+  expect(f.monitor.state().items.find(i => i.id === '60')!.text).toBe('完整正文')
+  expect(f.store.data.items.find(i => i.id === '60')!.text).toBe('完整正文')
 })
 
 test('turning it off drops the baseline so turning it on again does not flood', async () => {

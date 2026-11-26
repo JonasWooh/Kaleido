@@ -49,7 +49,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
 
-收藏动态的解析与状态机可单独运行 `bun test tests/dynamics.test.ts tests/dynamics-monitor.test.ts`。解析测试读取 `tests/fixtures/dynamics/` 中 B0 保存的五份脱敏样本；状态机测试注入假的网关、时钟和存储，不发网络请求。重新取证用 `bun tests/research/dynamics-probe.cjs`：它会打开隔离的临时登录窗口，需要用户本人扫码，只发只读 GET，结束后删除临时登录资料；它会用新样本覆盖同类型的脱敏样本，覆盖后先检查解析测试。
+收藏动态的解析与状态机可单独运行 `bun test tests/dynamics.test.ts tests/dynamics-monitor.test.ts`。解析测试读取 `tests/fixtures/dynamics/` 中 B0 保存的五份脱敏样本；状态机测试注入假的网关、时钟和存储，不发网络请求。重新取证用 `bun tests/research/dynamics-probe.cjs`：它会打开隔离的临时登录窗口，需要用户本人扫码，只发只读 GET（关注流两页、增量、两类作者的空间动态、关系字段），结束后删除临时登录资料。报告写入 `test-results/dynamics-probe/report.json`，上一份改名保留；脱敏样本写入同目录的 `samples/`，不会覆盖 `tests/fixtures/dynamics/`，需要时人工挑选复制。
 
 监控室纯布局测试可单独运行 `bun test tests/wall-layout.test.ts`。A0 的多路真实直播测量需要九个当前开播房间号，PowerShell 中先设 `$env:LAPLACE_PROBE_ROOMS='房间号1,...,房间号9'`，再运行 `bun tests/research/multi-stream-probe.cjs`；测试会显示 1600×1200 窗口并读取真实直播流，结果覆盖写入 `test-results/multi-stream/report.json`。该探针不发送弹幕或其他互动。
 
