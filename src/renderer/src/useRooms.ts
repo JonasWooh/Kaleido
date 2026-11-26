@@ -3,13 +3,18 @@ import { parseRoomInput } from '@shared/roomInput'
 import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
 /** Per-room cap on events kept in memory; older ones are dropped. */
 let retentionLimit = DEFAULT_LIVE_MESSAGE_LIMIT
+/**
+ * A room open in the monitor wall only shows no messages anywhere. It keeps just the latest few, so a column it is
+ * given later does not start empty, instead of thousands nobody reads (each message costs one to two kilobytes).
+ */
+export const WALL_ONLY_MESSAGE_LIMIT = 200
 const STORAGE_KEY = 'openRooms'
 
 export interface RoomView {
@@ -32,7 +37,7 @@ export const isListedEvent = (event: ChatEvent, uid = selfUid): boolean =>
   event.kind !== 'superchat-delete' && (event.kind !== 'gift' || (uid !== 0 && event.uid === uid))
 
 type Action =
-  | { type: 'add'; info: RoomInfo }
+  | { type: 'add'; info: RoomInfo; limit?: number }
   | { type: 'remove'; roomId: number }
   | { type: 'events'; batches: RoomEventBatch[] }
   | { type: 'status'; status: RoomStatus }
@@ -55,7 +60,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           events: [],
           superChats: mergeSuperChats([], action.info.superChats ?? []),
           received: 0,
-          limit: retentionLimit,
+          limit: action.limit ?? retentionLimit,
         },
       ]
     case 'remove':
@@ -71,7 +76,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         const lines = incoming.filter((e) => isListedEvent(e))
         if (!lines.length && superChats === r.superChats) return r
         const events = lines.length ? r.events.concat(lines) : r.events
-        return { ...r, superChats, events: events.length > retentionLimit ? events.slice(-retentionLimit) : events,
+        return { ...r, superChats, events: events.length > r.limit ? events.slice(-r.limit) : events,
           received: r.received + lines.length }
       })
     }
@@ -144,18 +149,75 @@ function subscribeToRoom(roomId: number, notify: () => void, inactive = false): 
   return () => { listeners.delete(notify); if (!listeners.size) table.delete(roomId) }
 }
 
-export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false): RoomView {
+/**
+ * `inactive`: messages do not re-render the caller (status changes still do). `hold`: what a render shows keeps the
+ * messages it had when holding began, with the room's current status, so a column waiting to wake does not pull in
+ * everything that arrived meanwhile just because something else made it render.
+ */
+export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false, hold = false): RoomView {
   const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
-  return useSyncExternalStore(subscribe, () => liveRooms.get(roomId) ?? fallback)
+  const held = useRef<{ base: RoomView; latest?: RoomView; view?: RoomView } | undefined>(undefined)
+  return useSyncExternalStore(subscribe, () => {
+    const latest = liveRooms.get(roomId) ?? fallback
+    if (!hold) { held.current = undefined; return latest }
+    const current = held.current ??= { base: latest }
+    // Cached per store value, so React sees the same object for the same state.
+    if (current.latest !== latest) {
+      current.latest = latest
+      current.view = latest === current.base ? latest : { ...latest, events: current.base.events, superChats: current.base.superChats, received: current.base.received }
+    }
+    return current.view!
+  })
+}
+
+/** Columns waking up together, one per animation frame: those on screen first. */
+const wakers: { rank: number; wake: () => void }[] = []
+let wakeFrame = 0
+function wakeNext(): void {
+  wakeFrame = 0
+  wakers.sort((a, b) => a.rank - b.rank)
+  wakers.shift()?.wake()
+  if (wakers.length) wakeFrame = requestAnimationFrame(wakeNext)
+}
+
+/**
+ * True while `inactive`, and after it ends until this column's turn comes: when many columns wake at once (back from
+ * the monitor wall) each renders what it missed in a frame of its own instead of all in one long task. Inside focus
+ * mode's transition a column is woken at once, since the transition captures it as it then is.
+ */
+export function useStaggeredWake(inactive: boolean, element: RefObject<HTMLElement | null>): boolean {
+  const [waiting, setWaiting] = useState(false)
+  const [previous, setPrevious] = useState(inactive)
+  // Decided during the render in which `inactive` ends, and used by that very render: had it read the old state, it
+  // would let go of the held messages and catch up at once.
+  let next = waiting
+  if (previous !== inactive) {
+    next = !inactive && !document.documentElement.classList.contains('focus-morphing')
+    setPrevious(inactive)
+    setWaiting(next)
+  }
+  useLayoutEffect(() => {
+    if (!waiting) return
+    const rect = element.current?.getBoundingClientRect()
+    const shown = rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth
+    const waker = { rank: !rect ? 3 : shown ? rect.left / 1e5 : 1 + Math.min(Math.abs(rect.left - innerWidth), Math.abs(rect.right)) / 1e5, wake: () => setWaiting(false) }
+    wakers.push(waker)
+    if (!wakeFrame) wakeFrame = requestAnimationFrame(wakeNext)
+    return () => { const index = wakers.indexOf(waker); if (index >= 0) wakers.splice(index, 1) }
+  }, [waiting, element])
+  return inactive || next
 }
 
 function stripUndefined<T extends object>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
 }
 
-/** Primitive projections let navigation ignore message changes which do not change its displayed summary. */
-export function useRoomProjection<T extends string | number | boolean | undefined>(roomId: number, fallback: RoomView, project: (room: RoomView) => T): T {
-  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify), [roomId])
+/**
+ * Primitive projections let navigation ignore message changes which do not change its displayed summary. `inactive`:
+ * messages do not wake it (status changes still do), for something nobody sees right now.
+ */
+export function useRoomProjection<T extends string | number | boolean | undefined>(roomId: number, fallback: RoomView, project: (room: RoomView) => T, inactive = false): T {
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
 }
 
@@ -197,7 +259,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   const limit = liveMessageLimit(messageLimit)
   useLayoutEffect(() => {
     retentionLimit = limit
-    for (const roomId of liveRooms.keys()) applyLive({ type: 'limit', limit }, roomId)
+    for (const roomId of liveRooms.keys()) applyLive({ type: 'limit', limit: wallOnlyRef.current.includes(roomId) ? WALL_ONLY_MESSAGE_LIMIT : limit }, roomId)
   }, [limit])
   const [rooms, dispatch] = useReducer(reducer, [])
   const restored = useRef(false)
@@ -211,12 +273,30 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   const openRooms = useRef(rooms)
   openRooms.current = rooms
   /**
-   * Rooms opened from the monitor wall, in the order they were added. They are connected and play in the wall but have
-   * no column, are not in the saved room list and are not restored after a restart.
+   * Rooms opened from the monitor wall, in the order they were added. They play in the wall but have no column, are not
+   * in the saved room list and are not restored after a restart.
    */
   const [wallOnly, setWallOnly] = useState<readonly number[]>([])
   const wallOnlyRef = useRef(wallOnly)
   const markWallOnly = useCallback((next: readonly number[]) => { wallOnlyRef.current = next; setWallOnly(next) }, [])
+  /**
+   * Wall-only rooms disconnected while the wall is not in use ("parked"), as they were last known. The wall still lists
+   * them and they connect again when it opens; until then nothing of them runs: no connection, no messages, the account
+   * not shown as watching.
+   */
+  const [parked, setParked] = useState<ReadonlyMap<number, RoomView>>(() => new Map())
+  const parkedRef = useRef(parked)
+  const markParked = useCallback((next: ReadonlyMap<number, RoomView>) => { parkedRef.current = next; setParked(next) }, [])
+  const unpark = useCallback((roomId: number) => {
+    if (!parkedRef.current.has(roomId)) return
+    const next = new Map(parkedRef.current); next.delete(roomId); markParked(next)
+  }, [markParked])
+  const parkedState = useCallback((roomId: number, state: RoomStatus['state'], message?: string) => {
+    const room = parkedRef.current.get(roomId)
+    if (room) markParked(new Map(parkedRef.current).set(roomId, { ...room, status: { ...room.status, state, message } }))
+  }, [markParked])
+  /** Parking and waking run one after the other, so no room is disconnected and connected at the same time. */
+  const parkQueue = useRef<Promise<void>>(Promise.resolve())
   const saveOrder = useCallback((next: number[]) => {
     orderRef.current = next
     setSavedOrder(next)
@@ -240,11 +320,17 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     }
   }, [])
 
-  /** A room open in the wall only gets a column at the end of the row; from then on it is an ordinary room. */
-  const keepAsColumn = useCallback((roomId: number) => {
+  /**
+   * A room open in the wall only gets a column at the end of the row; from then on it is an ordinary room, keeping as
+   * many messages as any other. A parked one has no connection to keep and is opened as a column instead.
+   */
+  const joinRef = useRef<(input: string) => Promise<RoomInfo>>(async () => { throw new Error('not ready') })
+  const keepAsColumn = useCallback(async (roomId: number): Promise<void> => {
     if (!wallOnlyRef.current.includes(roomId)) return
+    if (parkedRef.current.has(roomId)) { await joinRef.current(String(roomId)); return }
     markWallOnly(wallOnlyRef.current.filter(id => id !== roomId))
     if (!orderRef.current.includes(roomId)) saveOrder([...orderRef.current, roomId])
+    applyLive({ type: 'limit', limit: retentionLimit }, roomId)
     void window.api.rooms.setWallOnly(roomId, false).catch(() => {})
   }, [markWallOnly, saveOrder])
 
@@ -254,7 +340,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
       // Asking again for an open room means "show it to me": skip the placeholder and lookup. A room open in the wall
       // only is asked for as a column now, so it gets one.
       const open = openRoom(openRooms.current, input)
-      if (open) { keepAsColumn(open.info.roomId); return open.info }
+      if (open) { await keepAsColumn(open.info.roomId); return open.info }
     }
     const key = placeholder ?? `join:${++joinSeq.current}`
     if (!placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
@@ -263,6 +349,9 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     try {
       const info = await window.api.rooms.join(input)
       if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
+      // A parked wall-only room asked for as a column is now an ordinary room.
+      if (wallOnlyRef.current.includes(info.roomId)) markWallOnly(wallOnlyRef.current.filter(id => id !== info.roomId))
+      unpark(info.roomId)
       applyLive({ type: 'add', info }, info.roomId)
       dispatch({ type: 'add', info })
       return info
@@ -273,29 +362,78 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
       // Removed in the same render that adds the room, so the real column takes the placeholder's place.
       if (!failed) setPending((list) => list.filter((item) => item.key !== key))
     }
-  }, [saveOrder, keepAsColumn])
+  }, [saveOrder, keepAsColumn, markWallOnly, unpark])
+  joinRef.current = join
+
+  /** Connects the parked wall-only rooms again (the wall is opening). A room that fails stays listed and says so. */
+  const wakeWallRooms = useCallback(() => {
+    if (!parkedRef.current.size) return
+    parkQueue.current = parkQueue.current.then(async () => {
+      const ids = [...parkedRef.current.keys()]
+      for (const roomId of ids) parkedState(roomId, 'connecting')
+      await settledMap(ids, 3, async roomId => {
+        try {
+          const info = await window.api.rooms.join(String(roomId), true)
+          // Opened as a column meanwhile: it is saved like one. Closed from the wall meanwhile: let it go.
+          if (openIds.current.includes(roomId)) { void window.api.rooms.setWallOnly(roomId, false).catch(() => {}); return }
+          if (!parkedRef.current.has(roomId)) { void window.api.rooms.leave(roomId).catch(() => {}); return }
+          unpark(roomId)
+          applyLive({ type: 'add', info, limit: WALL_ONLY_MESSAGE_LIMIT }, roomId)
+          dispatch({ type: 'add', info })
+        } catch (error) {
+          parkedState(roomId, 'closed', error instanceof Error ? error.message : String(error))
+        }
+      })
+    })
+  }, [parkedState, unpark])
+
+  /** Disconnects the wall-only rooms while the wall is not in use. They stay listed, as last known. */
+  const parkWallRooms = useCallback(() => {
+    parkQueue.current = parkQueue.current.then(async () => {
+      for (const roomId of [...wallOnlyRef.current]) {
+        const room = liveRooms.get(roomId)
+        if (!room || parkedRef.current.has(roomId)) continue
+        try { await window.api.rooms.leave(roomId) } catch { continue }
+        // Given a column while this was disconnecting it: connect it again, as a column.
+        if (!wallOnlyRef.current.includes(roomId)) { void window.api.rooms.join(String(roomId)).catch(() => {}); continue }
+        markParked(new Map(parkedRef.current).set(roomId, { ...room, events: [], received: 0, status: { ...room.status, state: 'closed', message: undefined } }))
+        applyLive({ type: 'remove', roomId }, roomId)
+        dispatch({ type: 'remove', roomId })
+      }
+    })
+  }, [markParked])
 
   /** Opens a room for the monitor wall only: no column, no placeholder. An already open room is simply returned. */
   const joinWall = useCallback(async (input: string) => {
     const open = openRoom(openRooms.current, input)
     if (open) return open.info
+    let asked = 0
+    try { asked = parseRoomInput(input) } catch { /* the main process reports a bad input */ }
+    const waiting = [...parkedRef.current.values()].find(room => room.info.roomId === asked || (room.info.shortId > 0 && room.info.shortId === asked))
+    if (waiting) { wakeWallRooms(); return waiting.info }
     const info = await window.api.rooms.join(input, true)
     // Opened as a column meanwhile (from the top bar, say): that one wins, and keeps being saved.
     if (openIds.current.includes(info.roomId)) { void window.api.rooms.setWallOnly(info.roomId, false).catch(() => {}); return info }
     markWallOnly([...wallOnlyRef.current.filter(id => id !== info.roomId), info.roomId])
-    applyLive({ type: 'add', info }, info.roomId)
+    applyLive({ type: 'add', info, limit: WALL_ONLY_MESSAGE_LIMIT }, info.roomId)
     dispatch({ type: 'add', info })
     return info
-  }, [markWallOnly])
+  }, [markWallOnly, wakeWallRooms])
 
   const leave = useCallback(async (roomId: number) => {
+    // Parked: already disconnected, it only leaves the wall's list.
+    if (parkedRef.current.has(roomId)) {
+      unpark(roomId)
+      markWallOnly(wallOnlyRef.current.filter(id => id !== roomId))
+      return
+    }
     if (isPaying(roomId)) throw new Error('付款正在处理，请等待结果')
     await window.api.rooms.leave(roomId)
     saveOrder(orderRef.current.filter((id) => id !== roomId))
     if (wallOnlyRef.current.includes(roomId)) markWallOnly(wallOnlyRef.current.filter(id => id !== roomId))
     applyLive({ type: 'remove', roomId }, roomId)
     dispatch({ type: 'remove', roomId })
-  }, [saveOrder, markWallOnly])
+  }, [saveOrder, markWallOnly, unpark])
 
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
@@ -311,7 +449,8 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     // A layout is about the columns: rooms open in the wall only are neither closed by it nor opened twice.
     const columnIds = openIds.current.filter(id => !wallOnlyRef.current.includes(id))
     const { close, open: needed } = layoutPlan(columnIds, { rooms: target })
-    for (const room of needed) keepAsColumn(room.roomId)
+    // Connected ones simply get their column; parked ones are opened below like any missing room.
+    for (const room of needed) if (openIds.current.includes(room.roomId)) await keepAsColumn(room.roomId)
     const missing = needed.filter(room => !openIds.current.includes(room.roomId))
     if (close.some(isPaying)) throw new Error('有直播间正在付款，请等待结果后切换布局')
     const closed: number[] = []
@@ -330,7 +469,9 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
   const ordered = rooms.filter(room => !wallOnly.includes(room.info.roomId)).sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
-  const wallRooms = wallOnly.map(id => rooms.find(room => room.info.roomId === id)).filter((room): room is RoomView => room !== undefined)
+  const wallRooms = wallOnly.map(id => rooms.find(room => room.info.roomId === id) ?? parked.get(id)).filter((room): room is RoomView => room !== undefined)
+  const parkedKey = [...parked.keys()].join()
+  const parkedRooms = useMemo(() => new Set(parkedKey ? parkedKey.split(',').map(Number) : []), [parkedKey])
   const visibleOrder = useRef<number[]>([])
   visibleOrder.current = ordered.map((r) => r.info.roomId)
   const move = useCallback((roomId: number, to: number) => {
@@ -362,5 +503,5 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
   const dismissPending = (key: string, roomId?: number) => { setPending(list => list.filter(item => item.key !== key)); if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId)) }
-  return { rooms: ordered, wallRooms, columns, join, joinWall, keepAsColumn, leave, refresh, move, replace, dismissPending }
+  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending }
 }

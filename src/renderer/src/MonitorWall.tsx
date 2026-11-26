@@ -18,6 +18,8 @@ export interface MonitorWallProps {
   rooms: RoomView[]
   /** Rooms in `rooms` that have no column. */
   wallOnly: ReadonlySet<number>
+  /** Wall-only rooms disconnected while the wall was not in use, connecting again (or failed to). */
+  connecting: ReadonlySet<number>
   /** The list differs from the columns, so 按房间栏重置 has something to do. */
   changed: boolean
   hidden: boolean
@@ -29,6 +31,8 @@ export interface MonitorWallProps {
   onRemove: (roomId: number) => void
   /** Gives a wall-only room a column. */
   onKeepAsColumn: (roomId: number) => void
+  /** Tries the disconnected wall-only rooms again. */
+  onReconnect: () => void
   /** Back to the columns' rooms; wall-only rooms close. */
   onReset: () => void
   /** Opens the 直播列表 drawer over the wall, to add or close rooms without leaving it. */
@@ -107,12 +111,15 @@ function openPlaybackMenu(): void {
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, wallOnly, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn,
+  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
 }: {
   room: RoomView
   rect: WallRect
   index: number
   wallOnly: boolean
+  /** Disconnected while the wall was not in use: no player until it is connected again. */
+  parked: boolean
+  onReconnect: () => void
   selected: boolean
   admitted: boolean
   main: boolean
@@ -131,7 +138,7 @@ const WallTile = memo(function WallTile({
 }) {
   const liveStatus = useRoomProjection(room.info.roomId, room, readLiveStatus)
   const [manualPlay, setManualPlay] = useState(false)
-  const showPlayer = liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing)
+  const showPlayer = !parked && (liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing))
   const title = roomTitle(room)
   const style = { left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
   const activate = (): void => onSelect(room.info.roomId)
@@ -165,9 +172,12 @@ const WallTile = memo(function WallTile({
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
     {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)}/>}
-    {liveStatus === 0 && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
-    {liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
-    {liveStatus === 1 && !admitted && <div className="wall-tile-state" role="status">
+    {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
+      ? <strong>正在连接…</strong>
+      : <><strong>未连接</strong>{room.status.message && <span>{room.status.message}</span>}<button type="button" onClick={onReconnect}>重新连接</button></>}</div>}
+    {!parked && liveStatus === 0 && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
+    {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
+    {!parked && liveStatus === 1 && !admitted && <div className="wall-tile-state" role="status">
       <strong>已播放 {playingCount} 路，请先暂停一个房间或调整播放上限</strong>
       {limit !== null && <span>当前上限 {limit} 路</span>}
       <button type="button" onClick={openPlaybackMenu}>调整上限</button>
@@ -190,6 +200,8 @@ const WallTile = memo(function WallTile({
 }, (previous, next) =>
   previous.room.info === next.room.info &&
   previous.room.status.liveStatus === next.room.status.liveStatus &&
+  previous.room.status.state === next.room.status.state && previous.room.status.message === next.room.status.message &&
+  previous.parked === next.parked && previous.onReconnect === next.onReconnect &&
   previous.rect === next.rect && previous.index === next.index &&
   previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
   previous.listening === next.listening && previous.playing === next.playing &&
@@ -200,7 +212,7 @@ const WallTile = memo(function WallTile({
 
 interface Moving { room: number; drop?: WallDrop; preview?: WallRect }
 
-export function MonitorWall({ rooms, wallOnly, changed, hidden, dynamicsUnread, onExit, onFocus, onRemove, onKeepAsColumn, onReset, onOpenPanel }: MonitorWallProps) {
+export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dynamicsUnread, onExit, onFocus, onRemove, onKeepAsColumn, onReconnect, onReset, onOpenPanel }: MonitorWallProps) {
   const root = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLDivElement>(null)
@@ -254,12 +266,13 @@ export function MonitorWall({ rooms, wallOnly, changed, hidden, dynamicsUnread, 
     let added = 0
     for (const room of rooms) {
       const roomId = room.info.roomId
-      if (readLiveStatus(room) !== 1 || selected.has(roomId) || added >= freeSlots) continue
+      // A room still connecting again cannot play yet; its slot goes to the next one.
+      if (readLiveStatus(room) !== 1 || selected.has(roomId) || added >= freeSlots || connecting.has(roomId)) continue
       selected.add(roomId)
       added += 1
     }
     return selected
-  }, [rooms, playback.rooms, playback.limit])
+  }, [rooms, playback.rooms, playback.limit, connecting])
 
   // 等分宫格 and 一大多小 follow the wall's own order once tiles were dragged; otherwise the room columns' order.
   const orderedRooms = useMemo(() => {
@@ -704,6 +717,8 @@ export function MonitorWall({ rooms, wallOnly, changed, hidden, dynamicsUnread, 
           movable={movable}
           moving={moving?.room === room.info.roomId}
           wallOnly={wallOnly.has(room.info.roomId)}
+          parked={connecting.has(room.info.roomId)}
+          onReconnect={onReconnect}
           onSelect={selectRoom}
           onFocus={onFocus}
           onPromote={promoteRoom}

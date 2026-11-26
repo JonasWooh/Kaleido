@@ -54,7 +54,9 @@ module.exports = async ({ win, views, ui }) => {
     const shown = await onScreen()
     assert.ok(shown.includes(201) && shown.length >= 2 && shown.length < rooms.length, `some columns are on screen and some scrolled away: ${shown} of ${rooms}`)
     const columnParts = shown.flatMap(id => [`wall-col-${id}@room-column`, `wall-tag-${id}@room-name`, id === 201 ? `wall-tile-${id}@player-surface` : `wall-tile-${id}@room-header`])
-    const tileParts = rooms.flatMap(id => [`wall-tile-${id}@wall-tile`, `wall-tag-${id}@wall-tile-tag`])
+    // Only rooms with a column on screen travel; the other tiles are part of the window's cross-fade.
+    const tileParts = shown.flatMap(id => [`wall-tile-${id}@wall-tile`, `wall-tag-${id}@wall-tile-tag`])
+    assert.ok(rooms.length > shown.length)
 
     // Into the wall: on-screen columns travel into their tiles, the rest of the tiles appear in place.
     await record()
@@ -84,7 +86,15 @@ module.exports = async ({ win, views, ui }) => {
     // until they have landed (a message that came in meanwhile shows only then), and the room strip, there all along,
     // does not open again: either would lay out every column on every frame of the movement.
     win.webContents.send('room:events', [{ roomId: 202, events: [{ roomId: 202, id: 'during-exit', ts: Date.now(), kind: 'danmaku', uid: 11, uname: '观众11', text: '墙上时到达', guardLevel: 0, isAdmin: false }] }])
+    // Every column on screen missed a message; once landed they catch up one per frame, not all in one long task.
+    for (const roomId of shown) win.webContents.send('room:events', [{ roomId, events: [{ roomId, id: `wake-${roomId}`, ts: Date.now(), kind: 'danmaku', uid: 12, uname: '观众12', text: '醒来时补上', guardLevel: 0, isAdmin: false }] }])
     await new Promise(resolve => setTimeout(resolve, 150))
+    await ui.evaluate(`(()=>{window.wakeFrames=[];const frames=window.wakeFrames,ids=${JSON.stringify(shown)};let budget=600
+      const tick=()=>{if(window.wakeFrames!==frames||--budget<0)return
+        const caught=ids.filter(id=>document.querySelector('.room-slot[data-room-id="'+id+'"] [data-event-id="wake-'+id+'"]')).length
+        if(!document.documentElement.classList.contains('wall-morphing')&&!document.querySelector('.app.is-wall'))frames.push(caught)
+        if(caught<ids.length)requestAnimationFrame(tick)}
+      requestAnimationFrame(tick)})()`)
     await ui.evaluate(`(()=>{window.exitFrames=[];const frames=window.exitFrames;let budget=600
       const tick=()=>{if(window.exitFrames!==frames||--budget<0)return
         const morph=document.documentElement.classList.contains('wall-morphing'),strip=document.querySelector('.room-strip-fold')
@@ -99,10 +109,16 @@ module.exports = async ({ win, views, ui }) => {
     assert.deepEqual(exitFrames.filter(([row]) => row), [], 'the columns stay asleep while they travel back')
     assert.deepEqual(exitFrames.filter(([, strip]) => strip !== 0), [], 'the room strip is there and does not open again')
     await ui.wait('document.querySelector(\'.room-slot[data-room-id="202"] [data-event-id="during-exit"]\')', 'the column catches up once it has landed')
+    await ui.wait(`${JSON.stringify(shown)}.every(id=>document.querySelector('.room-slot[data-room-id="'+id+'"] [data-event-id="wake-'+id+'"]'))`)
+    const wakeFrames = await ui.evaluate('window.wakeFrames')
+    const steps = wakeFrames.filter((caught, i) => caught > (wakeFrames[i - 1] ?? 0)).length
+    assert.ok(steps >= 2, `the columns caught up over several frames, not at once: ${JSON.stringify(wakeFrames)}`)
     const left = await taken()
     const back = await onScreen()
     const arrived = back.flatMap(id => [`wall-col-${id}@room-column`, `wall-tag-${id}@room-name`, id === 201 ? `wall-tile-${id}@player-surface` : `wall-tile-${id}@room-header`])
-    assert.deepEqual(left.names, [...new Set([...tileParts, ...arrived, 'wall-pic-201@focus-still', 'wall-pic-202@focus-still', 'wall-pic-203@focus-still', 'wall-topbar@topbar', 'wall-bar@wall-bar'])].sort(), 'leaving the wall names each room\'s parts')
+    // The tiles that travel back are those whose columns were on screen when the wall was entered.
+    const pics = [201, 202, 203].filter(id => shown.includes(id)).map(id => `wall-pic-${id}@focus-still`)
+    assert.deepEqual(left.names, [...new Set([...tileParts, ...arrived, ...pics, 'wall-topbar@topbar', 'wall-bar@wall-bar'])].sort(), 'leaving the wall names each room\'s parts')
     assert.deepEqual(left.classes, ['wall-leaving', 'wall-morphing'])
     assert.deepEqual(left.landing.map(item => item.room), [201], 'only a picture with a column to go to lands')
     assert.ok(fitted(left.landing[0]), `the frame covers the column's picture: ${JSON.stringify(left.landing[0])}`)
@@ -151,7 +167,7 @@ module.exports = async ({ win, views, ui }) => {
     await ui.wait('!document.querySelector(".focus-still")')
     await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'Alt+W from a picture leaves the wall')
   } finally {
-    await ui.evaluate('window.wallMorph?.observer.disconnect();delete window.wallMorph;delete window.wallFrames;delete window.exitFrames;if(window.savedMatchMedia){window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia};document.startViewTransition=undefined;void 0')
+    await ui.evaluate('window.wallMorph?.observer.disconnect();delete window.wallMorph;delete window.wallFrames;delete window.exitFrames;delete window.wakeFrames;if(window.savedMatchMedia){window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia};document.startViewTransition=undefined;void 0')
     ipcMain.removeHandler('player:still')
   }
 }

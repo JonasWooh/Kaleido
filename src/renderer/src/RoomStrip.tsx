@@ -8,14 +8,14 @@ const READABLE_RATIO = 0.9 + 1e-6
 /** Matches the closing transition of `.room-strip-fold[data-leaving]` in styles/activity.css. */
 const STRIP_EXIT_MS = 160
 
-const RoomChip = memo(function RoomChip({ room, visible, onSelect }: { room: RoomView; visible: boolean; onSelect: (roomId: number) => void }) {
+const RoomChip = memo(function RoomChip({ room, visible, paused, onSelect }: { room: RoomView; visible: boolean; paused: boolean; onSelect: (roomId: number) => void }) {
   const roomId = room.info.roomId
   // Messages that arrived while the column was out of view.
   const seenAt = useRef<number | undefined>(undefined)
   const summary = useRoomProjection(roomId, room, snapshot => {
     if (seenAt.current === undefined || visible) seenAt.current = snapshot.received
     return JSON.stringify([snapshot.info.anchorName || `直播间 ${roomId}`, (snapshot.status.liveStatus ?? snapshot.info.liveStatus) === 1, visible ? 0 : Math.min(100, Math.max(0, snapshot.received - seenAt.current))])
-  })
+  }, paused)
   const [name, live, unread] = JSON.parse(summary) as [string, boolean, number]
   return <button type="button" className={`room-chip${visible ? ' is-visible' : ''}${live ? ' is-live' : ''}`} title={`转到 ${name}`} aria-label={`转到 ${name}${unread ? `，${unread > 99 ? '99+' : unread} 条未读` : ''}`} onClick={() => onSelect(roomId)}>
     <span className="room-chip-dot" aria-hidden/><span className="room-chip-name">{name}</span>
@@ -24,7 +24,8 @@ const RoomChip = memo(function RoomChip({ room, visible, onSelect }: { room: Roo
 })
 
 /** Appears when any chat viewport is at least 10% clipped, with unread counts and room navigation. */
-export function RoomStrip({ rooms, container, onSelect }: { rooms: RoomView[]; container: RefObject<HTMLElement | null>; onSelect: (roomId: number) => void }) {
+/** `paused`: hidden behind the monitor wall; unread counts catch up when it shows again. */
+export function RoomStrip({ rooms, container, paused = false, onSelect }: { rooms: RoomView[]; container: RefObject<HTMLElement | null>; paused?: boolean; onSelect: (roomId: number) => void }) {
   const [clipped, setClipped] = useState<ReadonlySet<number>>(new Set())
   const ids = rooms.map(room => room.info.roomId).join()
   useEffect(() => {
@@ -67,7 +68,7 @@ export function RoomStrip({ rooms, container, onSelect }: { rooms: RoomView[]; c
   if (!presence.mounted) return null
   return <div className="room-strip-fold" ref={fold} data-leaving={presence.closing || undefined} inert={presence.closing}><div className="room-strip-clip">
     <nav className="room-strip" aria-label="已打开的直播间">
-      {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} onSelect={onSelect}/>)}
+      {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} paused={paused} onSelect={onSelect}/>)}
     </nav>
   </div></div>
 }

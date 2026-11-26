@@ -46,9 +46,16 @@ interface Morph {
   transition?: ViewTransition
   stills: Map<number, HTMLImageElement>
   named: HTMLElement[]
+  /**
+   * Rooms that travel between a column on screen and their tile; only their parts are named. Every other tile is part
+   * of the window's own cross-fade, so a wall of twenty rooms is not captured as sixty separate pictures.
+   */
+  paired: Set<number>
   watch: number
   ended: boolean
 }
+/** The columns on screen when the wall was last entered: on the way back their tiles are the ones that travel. */
+let lastPaired = new Set<number>()
 
 let current: Morph | undefined, generation = 0, sheet: HTMLStyleElement | undefined
 const listeners = new Set<() => void>()
@@ -122,7 +129,9 @@ function cover(surface: HTMLElement, still: HTMLImageElement): void {
 /** The columns' parts. Leaving, the columns go one after another; arriving, they come after the tiles have begun to shrink. */
 function nameColumns(morph: Morph, arriving: boolean): string[] {
   const rules: string[] = []
-  visibleColumns().forEach(({ id, column }, index) => {
+  const columns = visibleColumns()
+  if (!arriving) { morph.paired = new Set(columns.map(({ id }) => id)); lastPaired = morph.paired }
+  columns.forEach(({ id, column }, index) => {
     const col = `wall-col-${id}`
     name(morph, column, col, 'wall-col')
     const delay = (arriving ? ARRIVE_DELAY_MS : 0) + Math.min(index, STAGGER_MAX) * STAGGER_MS
@@ -141,9 +150,12 @@ function nameColumns(morph: Morph, arriving: boolean): string[] {
 function nameWall(morph: Morph): void {
   for (const tile of document.querySelectorAll<HTMLElement>('.monitor-wall .wall-tile[data-room-id]')) {
     const id = Number(tile.dataset.roomId), surface = tile.querySelector<HTMLElement>(':scope > .player-surface'), still = morph.stills.get(id)
+    // Every playing tile shows its frame, so none goes black under the cross-fade; only paired ones travel.
+    if (still && surface) cover(surface, still)
+    if (!morph.paired.has(id)) continue
     name(morph, tile, `wall-tile-${id}`, 'wall-tile')
     name(morph, tile.querySelector('.wall-tile-tag'), `wall-tag-${id}`, 'wall-tag')
-    if (still && surface) { cover(surface, still); name(morph, still, `wall-pic-${id}`, 'wall-pic') }
+    if (still && surface) name(morph, still, `wall-pic-${id}`, 'wall-pic')
   }
   name(morph, document.querySelector('.monitor-wall .wall-bar'), 'wall-bar', 'wall-edge')
 }
@@ -226,7 +238,7 @@ function turnAround(morph: Morph): void {
 
 async function start(to: WallView, show: (view: WallView) => void): Promise<void> {
   const from: WallView = to === 'wall' ? 'columns' : 'wall', reduced = reducedMotion()
-  const morph: Morph = { turn: ++generation, dom: from, heading: to, show, preparing: true, reduced, stills: new Map(), named: [], watch: 0, ended: false }
+  const morph: Morph = { turn: ++generation, dom: from, heading: to, show, preparing: true, reduced, stills: new Map(), named: [], paired: from === 'wall' ? lastPaired : new Set(), watch: 0, ended: false }
   current = morph
   announce()
   const deadline = wait(STILL_WAIT_MS)

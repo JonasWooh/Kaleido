@@ -18,7 +18,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
   const offscreen = !showWindow
   let joins = 0
-  const joinFlags = [], wallOnlyCalls = []
+  const joinFlags = [], wallOnlyCalls = [], leaveCalls = []
   const broadcast = (channel, value) => { for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(channel, value) }
   const roomConnections = new Map()
   const sourceReads = new Map()
@@ -69,7 +69,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
-    'room:leave': (_event, id) => { views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
+    'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn) => proxy.info(id, qn),
     'player:claim': (event, owner, id) => playback.claim(owner, id, event.sender.id),
@@ -623,7 +623,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(altExit, true, 'Alt+W is handled')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await require('./wall-morph-integration.cjs')({ win, views, ui })
-    await require('./wall-list-integration.cjs')({ win, views, ui, joinFlags, wallOnlyCalls })
+    await require('./wall-list-integration.cjs')({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls })
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })

@@ -1,4 +1,4 @@
-import { useRoomSnapshot } from './useRooms'
+import { useRoomSnapshot, useStaggeredWake } from './useRooms'
 import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
@@ -104,7 +104,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   }
   const slotRef = useRef<HTMLDivElement>(null)
   const onScreen = useColumnVisibility(slotRef)
-  const room = useRoomSnapshot(roomId, initialRoom, inactive || !onScreen)
+  const sleeping = useStaggeredWake(inactive === true, slotRef)
+  const room = useRoomSnapshot(roomId, initialRoom, sleeping || !onScreen, sleeping)
   const { info, status } = room
   /** The rank fold; local records moved to the record switch in the header. */
   const [fold, setFold] = useState<'rank' | null>(null)

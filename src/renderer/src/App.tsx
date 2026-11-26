@@ -66,6 +66,8 @@ const warmWall = (): void => { void loadMonitorWall().catch(() => {}) }
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
+/** How long wall-only rooms stay connected after the wall is left. */
+const WALL_ONLY_LINGER_MS = 120_000
 
 const THEME_LABEL = { system: '跟随系统', dark: '深色', light: '浅色' } as const
 
@@ -154,7 +156,10 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, wallRooms, columns, join, joinWall, keepAsColumn, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  /** A wall-only room that gets a column may first have to connect again. */
+  const keepWallRoom = useCallback((roomId: number) => keepAsColumn(roomId).catch(err => { toast(`加入房间栏失败：${errorMessage(err)}`); throw err }), [keepAsColumn])
+  const keepFromWall = useCallback((roomId: number) => { void keepWallRoom(roomId).catch(() => {}) }, [keepWallRoom])
   /**
    * The wall's own list, for this run of the app: the columns minus the ones taken off the wall, plus the rooms opened
    * in the wall only. Taking a room off the wall or adding one there never touches the columns.
@@ -171,6 +176,8 @@ export default function App() {
   const toggleWall = useCallback(async () => {
     if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
     if (!anyRoom) return
+    // Parked wall-only rooms start connecting as the switch begins, not once the wall is up.
+    wakeWallRooms()
     try {
       const playback = await window.api.player.playbackState()
       if (playback.mode === 'single') {
@@ -186,7 +193,7 @@ export default function App() {
     } catch (err) {
       toast(`进入监控室失败：${errorMessage(err)}`)
     }
-  }, [anyRoom, leaveWall, showView])
+  }, [anyRoom, leaveWall, showView, wakeWallRooms])
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   // Over the wall, the drawer's 已打开 means "on the wall", and closing there takes a room off the wall.
@@ -308,9 +315,18 @@ export default function App() {
   }, [columnKey])
   /** Focus needs a column: a room open in the wall only gets one first. */
   const focusFromWall = useCallback((roomId: number) => {
-    if (wallLists.current.wallOnly.has(roomId)) keepAsColumn(roomId)
-    switchFocus(roomId)
-  }, [keepAsColumn, switchFocus])
+    if (!wallLists.current.wallOnly.has(roomId)) { switchFocus(roomId); return }
+    keepWallRoom(roomId).then(() => switchFocus(roomId), () => {})
+  }, [keepWallRoom, switchFocus])
+  // Out of the wall for a while, its wall-only rooms are disconnected: nothing of them runs while nobody looks. Two
+  // minutes, so stepping out and back does not reconnect them; the wall still lists them and wakes them when it opens.
+  const wallOnlyConnected = wallRooms.some(room => !parkedRooms.has(room.info.roomId))
+  useEffect(() => {
+    if (view === 'wall') { wakeWallRooms(); return }
+    if (!wallOnlyConnected) return
+    const timer = setTimeout(parkWallRooms, WALL_ONLY_LINGER_MS)
+    return () => clearTimeout(timer)
+  }, [view, wallOnlyConnected, parkWallRooms, wakeWallRooms])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
   // focused one until another took its place.
@@ -502,7 +518,7 @@ export default function App() {
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
         {/* Kept (hidden) behind the wall, so coming back neither opens it again nor moves the columns under it. */}
-        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} paused={columnsAsleep} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (
@@ -534,13 +550,15 @@ export default function App() {
         {view === 'wall' && <Suspense fallback={null}><MonitorWallView
           rooms={[...rooms.filter(room => !leaving.has(room.info.roomId) && !wallHidden.has(room.info.roomId)), ...wallRooms]}
           wallOnly={wallOnlyIds}
+          connecting={parkedRooms}
           changed={wallHidden.size > 0 || wallRooms.length > 0}
           hidden={focused !== undefined}
           dynamicsUnread={dynamicsUnread}
           onExit={leaveWall}
           onFocus={focusFromWall}
           onRemove={removeFromWall}
-          onKeepAsColumn={keepAsColumn}
+          onKeepAsColumn={keepFromWall}
+          onReconnect={wakeWallRooms}
           onReset={resetWall}
           onOpenPanel={openWallPanel}
         /></Suspense>}

@@ -9,7 +9,7 @@ const { until } = require('./support/ui.cjs')
  * across leaving and coming back; 按房间栏重置 restores the columns' rooms and closes wall-only ones; 加入房间栏 gives a
  * wall-only room a column. Leaves rooms 201–206 open as columns, 206 last.
  */
-module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls }) => {
+module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }) => {
   const altW = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
   const escape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
   const tiles = () => ui.evaluate('[...document.querySelectorAll(".wall-tile")].map(tile=>Number(tile.dataset.roomId)).sort()')
@@ -81,17 +81,49 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls }) => {
     await until(() => !views.contentsFor(206), 'the wall-only room is closed')
     assert.equal(await ui.evaluate('[...document.querySelectorAll(".wall-bar button")].some(b=>b.textContent.includes("按房间栏重置"))'), false, 'nothing left to reset')
 
-    // 加入房间栏: a wall-only room becomes an ordinary room, at the end of the row.
     await openDrawer()
     await ui.evaluate(`${card(206)}.click();void 0`)
     await ui.wait('document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-only\')')
     await closeDrawer()
+
+    // Out of the wall for two minutes, a wall-only room is disconnected but stays listed; it connects again when the
+    // wall opens. The two minutes pass on the test clock.
+    const leavesBefore = leaveCalls.length, joinsBefore = joinFlags.filter(([id]) => id === 206).length
+    // Installed first: the two minutes start as the wall closes.
+    const clock = await require('./support/clock.cjs')(ui)
+    try {
+      escape()
+      await ui.wait('!document.querySelector(".app.is-wall")')
+      await clock.advance(119_000)
+      assert.equal(leaveCalls.slice(leavesBefore).includes(206), false, 'stepping out briefly keeps it connected')
+      await clock.advance(2_000)
+      await until(() => leaveCalls.slice(leavesBefore).includes(206), 'two minutes out of the wall disconnect it')
+    } finally { await clock.restore() }
+    assert.deepEqual((await columns()).slice().sort(), [201, 202, 203, 204, 205], 'its column does not appear')
+    await altW()
+    await inWall([201, 202, 203, 204, 205, 206], 'the wall still lists it')
+    await until(() => joinFlags.filter(([id]) => id === 206).length === joinsBefore + 1 && joinFlags.at(-1)?.[1] === true, 'opening the wall connects it again, still wall-only')
+    await ui.wait('document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-only\') && !document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-state\')?.textContent.match(/连接/)')
+
+    // It keeps only its latest messages; given a column, it starts with those and from then on keeps as many as any.
+    const said = (prefix, from, count) => Array.from({ length: count }, (_, k) => ({ roomId: 206, id: `${prefix}-${from + k}`, ts: Date.now(), kind: 'danmaku', uid: 10 + k % 30, uname: `观众${10 + k % 30}`, text: `第 ${from + k} 条`, guardLevel: 0, isAdmin: false }))
+    for (let from = 0; from < 300; from += 100) win.webContents.send('room:events', [{ roomId: 206, events: said('tail', from, 100) }])
+    await new Promise(resolve => setTimeout(resolve, 300))
+
+    // 加入房间栏: a wall-only room becomes an ordinary room, at the end of the row.
     await ui.click('.wall-tile[data-room-id="206"] [aria-label="加入房间栏"]')
     await ui.wait('document.querySelector(\'.wall-tile[data-room-id="206"]\') && !document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-only\')')
     assert.deepEqual(wallOnlyCalls.at(-1), [206, false], 'its messages are saved like any column\'s from now on')
     escape()
     await ui.wait('!document.querySelector(".app.is-wall")')
     assert.deepEqual(await columns(), [201, 202, 203, 204, 205, 206], 'it is the last column')
+    const rows = () => ui.evaluate('[...document.querySelectorAll(\'.room-slot[data-room-id="206"] .event-list > [data-event-id]\')].map(row=>row.dataset.eventId)')
+    await ui.evaluate('document.querySelector(".rooms").scrollLeft=1e6;void 0')
+    await until(async () => (await rows()).length === 200, 'the new column shows the latest 200 messages')
+    assert.deepEqual([(await rows())[0], (await rows()).at(-1)], ['tail-100', 'tail-299'], 'a wall-only room kept only its latest 200')
+    win.webContents.send('room:events', [{ roomId: 206, events: said('more', 0, 100) }])
+    await until(async () => (await rows()).length === 300, 'as a column it keeps more than 200')
+    await ui.evaluate('document.querySelector(".rooms").scrollLeft=0;void 0')
 
     // Focus needs a column: focusing a wall-only room from the wall gives it one first.
     await ui.click('.room-slot[data-room-id="206"] [aria-label="关闭直播间"]')
