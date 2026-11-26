@@ -1,14 +1,14 @@
 import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
-import { Download, LoaderCircle, Search } from '@icons'
+import { Download, LoaderCircle, Search, Trash2 } from '@icons'
 import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
 import { useSwapIn } from './useSwapIn'
 
-type Tab = 'search' | 'stats' | 'export'
+type Tab = 'search' | 'stats' | 'export' | 'manage'
 const KIND_LABEL: Record<HistoryKind, string> = { danmaku: '弹幕', superchat: 'SC', gift: '礼物', guard: '大航海' }
 const fullTime = (ts: number): string => new Date(ts).toLocaleString('zh-CN', { hour12: false })
 const dayTime = (ts: number): string => new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -196,22 +196,45 @@ function ExportTab({ rooms }: { rooms: ArchivedRoom[] }) {
   </>
 }
 
+/** Saved records per room, and clearing them (moved here from the room column; each room's record switch is in its header). */
+function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () => void }) {
+  const [asking, setAsking] = useState<number>()
+  const [busy, setBusy] = useState<number>()
+  async function clear(roomId: number): Promise<void> {
+    if (asking !== roomId) { setAsking(roomId); return }
+    setBusy(roomId)
+    try { await window.api.history.clear(roomId); toast('已清空这个房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
+    catch (err) { toast(`清空失败：${errorMessage(err)}`) }
+    finally { setBusy(undefined); setAsking(undefined) }
+  }
+  return <>
+    <p className="hint">只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。</p>
+    <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
+      <span><strong>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
+      {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}
+      <button type="button" className="history-clear" aria-label={`清空 ${room.name || room.roomId} 的本地记录`} disabled={busy !== undefined} onClick={() => void clear(room.roomId)}>
+        <Trash2 size={12} aria-hidden/>{busy === room.roomId ? '清空中…' : asking === room.roomId ? '确认清空' : '清空'}</button>
+    </li>)}</ul>
+  </>
+}
+
 /** Everything here reads the local history only and asks nothing of Bilibili. */
 export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
   const titleId = useId()
   const [tab, setTab] = useState<Tab>('search')
   const [rooms, setRooms] = useState<ArchivedRoom[]>()
   const [error, setError] = useState<string>()
-  useEffect(() => { window.api.history.rooms().then(setRooms).catch(err => setError(errorMessage(err))) }, [])
+  const readRooms = (): void => { window.api.history.rooms().then(setRooms).catch(err => setError(errorMessage(err))) }
+  useEffect(readRooms, [])
   const page = useRef<HTMLDivElement>(null)
   useSwapIn(page, tab)
-  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计和导出本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
+  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
     <div className="revenue-tabs" role="tablist" aria-label="工具">
-      {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出'], ['manage', '管理']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
-    {rooms && !rooms.length && <p className="hint">还没有本地记录。打开直播间并开启「本地记录」后，这里才有内容。</p>}
-    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : <ExportTab rooms={rooms}/>}</div>}
+    {rooms && !rooms.length && <p className="hint">还没有本地记录。在房间栏点亮数据库图标（或在工具菜单里为所有房间开启）后，这里才有内容。</p>}
+    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }

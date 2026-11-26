@@ -4,7 +4,7 @@ import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ChevronDown, ExternalLink, Eye, Gift, GripVertical, History, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trash2, Trophy, X, Zap } from '@icons'
+import { ArrowDown, ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X, Zap } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
@@ -54,7 +54,9 @@ interface Props {
   leaving: boolean
   /** Logged-in uid (0 when anonymous); own danmaku are highlighted. */
   selfUid: number
+  /** This room's messages are being saved to this computer. */
   recording?: boolean
+  onRecordingChange?: (roomId: number, on: boolean) => void
   /** Name and avatar for the SC composer preview. */
   selfProfile?: { uname: string; face?: string }
   preferences: DisplayPreferences
@@ -82,7 +84,7 @@ interface Props {
  * Callbacks therefore take the room id and must be the same function between App renders; a column renders for its own
  * room (the `room` prop and its store subscription), not for its neighbours.
  */
-export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, onRecordingChange, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
   const roomId = initialRoom.info.roomId
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
@@ -104,8 +106,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const onScreen = useColumnVisibility(slotRef)
   const room = useRoomSnapshot(roomId, initialRoom, inactive || !onScreen)
   const { info, status } = room
-  /** The two folds share one row and one panel; only one opens at a time. */
-  const [fold, setFold] = useState<'history' | 'rank' | null>(null)
+  /** The rank fold; local records moved to the record switch in the header. */
+  const [fold, setFold] = useState<'rank' | null>(null)
   const foldsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!fold) return
@@ -117,7 +119,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     return () => { document.removeEventListener('click', outside); window.removeEventListener('blur', blur) }
   }, [fold, inactive, leaving])
   // The content stays until the drawer has finished closing.
-  const [foldContent, setFoldContent] = useState<'history' | 'rank' | null>(null)
+  const [foldContent, setFoldContent] = useState<'rank' | null>(null)
   useEffect(() => {
     if (fold) { setFoldContent(fold); return }
     const timer = setTimeout(() => setFoldContent(null), FOLD_CLOSE_MS)
@@ -198,8 +200,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   })
   useEffect(() => setRevenue(undefined), [selfUid])
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore,
-    stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
-    loadHistory, clearHistory, cancelClear, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
+    stuck, unseen, historyMore, historyLoading, historyError,
+    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
   // The button fades out after returning to the latest message, still showing what it said when it was pressed.
   const jump = usePresence(!stuck, JUMP_EXIT_MS)
   const jumpLabel = useRef('')
@@ -297,6 +299,10 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
             <Gift size={12} aria-hidden />{preferences.giftTicker ? '礼物提示：开' : '礼物提示：关'}
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
+          {/* This room's own record switch: lit while its messages are being saved to this computer. */}
+          <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存这个房间的本地记录' : '保存这个房间的本地记录'}
+            title={recording ? '正在把这个房间收到的消息保存到本机，点击停止。断线或休眠期间的消息不会补齐' : `没有保存这个房间的消息，点击开始保存。内存每房间最多保留 ${room.limit.toLocaleString()} 条，移出后找不回`}
+            onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
         </div>
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
@@ -310,26 +316,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         setFold(null); trigger?.focus({ preventScroll: true })
       }}>
         <div className="room-fold-bar">
-          <button type="button" className="room-fold-toggle" aria-expanded={fold === 'history'} onClick={() => setFold(current => current === 'history' ? null : 'history')}>
-            <History size={13} aria-hidden/><span>本地记录</span>
-            {recording === false && <span className="room-fold-flag" title={`保存已暂停，内存最多保留 ${room.limit.toLocaleString()} 条`}>未保存</span>}
-            <ChevronDown size={13} className="chevron" aria-hidden/>
-          </button>
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'rank'} onClick={() => setFold(current => current === 'rank' ? null : 'rank')}>
             <Trophy size={13} aria-hidden/><span>本场排行</span><ChevronDown size={13} className="chevron" aria-hidden/>
           </button>
         </div>
         <div className="room-fold-drawer" data-open={fold !== null || undefined} inert={fold === null} aria-hidden={fold === null}><div className="room-fold-clip">
-        {foldContent === 'history' && <div className="room-fold-panel" key="history">
-        <p className="hint">{recording === false ? `顶部“本地记录”开关已关闭。每房间最多缓存 ${room.limit.toLocaleString()} 条，可在设置中调整；未保存且已移出缓存的消息无法从本地找回。` : '只记录房间实际收到的消息；软件未连接、电脑休眠或保存关闭期间的弹幕不会自动补齐。'} 上滑先读取内存缓存，再读取已保存的磁盘记录。</p>
-        <div className="history-actions">
-          <button type="button" disabled={historyLoading || !historyMore || clearing} onClick={() => void loadHistory()}>{historyLoading?'加载中…':'加载更早记录'}</button>
-          <button type="button" className="history-clear" disabled={historyLoading || clearing} onClick={() => void clearHistory()}><Trash2 size={12}/>{clearing?'清空中…':clearAsked?'确认清空':'清空本房间记录'}</button>
-          {clearAsked && <button type="button" disabled={clearing} onClick={cancelClear}>取消</button>}
-          <small>只删除本机保存的记录。</small>
-          {historyError && <span className="error" role="alert">{historyError}</span>}
-        </div>
-        </div>}
         {foldContent === 'rank' && <div className="room-fold-panel" key="rank"><SessionRankPanel roomId={info.roomId} selfUid={selfUid} inactive={inactive || leaving || !onScreen} onUserCard={uid => onUserCard(info.roomId, uid)}/></div>}
         </div></div>
       </div>
@@ -347,6 +338,12 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         const selected = getSelection()
         setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
       }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
+        {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
+        {/* It keeps its height while a page loads, so the message being read never moves. */}
+        {(historyMore || historyLoading || historyError) && <li className="history-more" role={historyError ? 'alert' : undefined}>
+          {historyError ? <><span className="error">{historyError}</span><button type="button" onClick={() => void loadHistory()}>重试</button></>
+            : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
+        </li>}
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
         <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} />
       </ul>

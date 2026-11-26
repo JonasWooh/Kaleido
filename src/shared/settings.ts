@@ -6,3 +6,27 @@ export const DEFAULT_SETTINGS: AppSettings = { saveDanmaku: false, saveIntervalS
   dynamicReminders: copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS), liveMessageLimit: DEFAULT_LIVE_MESSAGE_LIMIT }
 export const MIN_SAVE_INTERVAL_SECONDS = 5
 export const MAX_SAVE_INTERVAL_SECONDS = 300
+/** Rooms remembered with their own record choice. */
+export const MAX_RECORD_ROOMS = 500
+
+/** Whether a room's messages are saved: its own choice, otherwise the all-rooms switch. */
+export const recordsRoom = (settings: Pick<AppSettings, 'saveDanmaku' | 'recordRooms'> | undefined, roomId: number): boolean =>
+  !!settings && (settings.recordRooms?.[roomId] ?? settings.saveDanmaku)
+
+const ROOM_KEY = /^[1-9]\d{0,15}$/
+export function validRecordRooms(value: unknown): value is Record<string, boolean> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value)
+  return entries.length <= MAX_RECORD_ROOMS && entries.every(([key, on]) => ROOM_KEY.test(key) && Number.isSafeInteger(Number(key)) && typeof on === 'boolean')
+}
+
+/**
+ * One room's choice. A choice equal to the all-rooms switch is dropped, so the map only holds the exceptions and
+ * flipping the switch later applies to every room again.
+ */
+export function withRoomRecording(settings: Pick<AppSettings, 'saveDanmaku' | 'recordRooms'>, roomId: number, on: boolean): Record<string, boolean> {
+  const next = { ...settings.recordRooms }
+  if (on === settings.saveDanmaku) delete next[roomId]
+  else next[roomId] = on
+  return next
+}

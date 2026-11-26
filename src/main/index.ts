@@ -39,6 +39,7 @@ import { dynamicDetail, dynamicsGateway, roomUids } from './bili/dynamics'
 import { replyGateway } from './bili/replies'
 import { DynamicInteractions } from './dynamic-interactions'
 import { noticeBody, noticeTitle } from '../shared/dynamics'
+import { recordsRoom } from '../shared/settings'
 import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
@@ -168,8 +169,10 @@ app.whenReady().then(() => {
     auth,
     jar,
     (batches) => {
-      if (!pausing && settings.get().saveDanmaku) {
-        archive.enqueue(batches)
+      if (!pausing) {
+        // Each room's own record choice, otherwise the all-rooms switch.
+        const current = settings.get(), saved = batches.filter(batch => recordsRoom(current, batch.roomId))
+        if (saved.length) archive.enqueue(saved)
       }
       send(IPC.roomEvents, batches)
       overlay.forward(batches)
@@ -372,7 +375,7 @@ app.whenReady().then(() => {
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
     // Messages received before the request are still saved; nothing after it is queued.
     rooms.flushPending()
-    const pause = patch?.saveDanmaku === false
+    const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
     if (pause) pausing++
     try {
       if (pause) await archive.sync()
@@ -384,6 +387,15 @@ app.whenReady().then(() => {
       if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
       return next
     } finally { if (pause) pausing-- }
+  })
+  // One room's record choice. As with the switch above: what arrived before is saved, nothing after is queued meanwhile.
+  handle(IPC.settingsRecordRoom, async (roomId: unknown, on: unknown) => {
+    rooms.flushPending()
+    pausing++
+    try {
+      await archive.sync()
+      return await settings.recordRoom(roomId, on)
+    } finally { pausing-- }
   })
   registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient, flushRooms: () => rooms.flushPending() })
   handle(IPC.clipboardCopy, (text: string) => {

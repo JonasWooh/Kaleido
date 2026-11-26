@@ -57,6 +57,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
     'settings:get': () => settingsStore.get(), 'settings:update': value => settingsStore.update(value),
+    'settings:record-room': (roomId, on) => settingsStore.recordRoom(roomId, on),
     'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
     'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,
     'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },

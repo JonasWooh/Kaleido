@@ -21,6 +21,7 @@ import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { ImageViewer } from './ImageViewer'
+import { recordsRoom } from '@shared/settings'
 import { useLiveMonitor } from './useLiveMonitor'
 import { useDynamics, useDynamicsUnread } from './useDynamics'
 import { PlaybackMenu } from './PlaybackMenu'
@@ -139,6 +140,7 @@ export default function App() {
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
+  /** All rooms at once; rooms set on their own follow it again. */
   const toggleHistory = async () => {
     if (!settings || savingSettings) return
     setSavingSettings(true)
@@ -146,6 +148,11 @@ export default function App() {
     catch (err) { toast(`切换本地记录失败：${errorMessage(err)}`) }
     finally { setSavingSettings(false) }
   }
+  /** One room's record switch in its header. */
+  const recordRoom = useCallback((roomId: number, on: boolean) => {
+    window.api.settings.recordRoom(roomId, on).then(setSettings)
+      .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
+  }, [])
   const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   const toggleWall = useCallback(async () => {
     if (viewNow.current === 'wall') {
@@ -347,6 +354,11 @@ export default function App() {
   }, [])
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
+  // The all-rooms switch says how the open rooms actually stand, since each room can be set on its own.
+  const recordingCount = settings ? rooms.filter(room => recordsRoom(settings, room.info.roomId)).length : 0
+  const recordingNote = !settings ? '' : rooms.length && recordingCount === rooms.length ? '打开的房间都在保存到本机'
+    : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，已有记录不受影响；房间栏可单独开启')
+    : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
   const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
   const renderRoom = (room: RoomView) => {
@@ -355,7 +367,8 @@ export default function App() {
       room={room}
       leaving={leaving.has(room.info.roomId)}
       selfUid={auth?.loggedIn ? auth.user.uid : 0}
-      recording={settings?.saveDanmaku}
+      recording={settings ? recordsRoom(settings, room.info.roomId) : undefined}
+      onRecordingChange={recordRoom}
       selfProfile={auth?.loggedIn ? auth.user : undefined}
       preferences={preferences}
       onDisplayChange={updateDisplay}
@@ -406,11 +419,11 @@ export default function App() {
               if (focused !== undefined) switchFocus(roomId)
               else spotlightRoom(roomId)
             }}/>
-            <PopMenu className={`icon-btn tools-trigger${settings?.saveDanmaku ? ' is-recording' : ''}`} label="工具" title={settings?.saveDanmaku ? '工具（正在保存本地记录）' : '工具'} items={[
+            <PopMenu className={`icon-btn tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存本地记录）' : '工具'} items={[
               { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={15}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
               { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={15}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
-              { label: '保存本地记录', ariaLabel: '切换本地弹幕记录', note: settings?.saveDanmaku ? '正在把收到的消息保存到本机' : '已暂停，已有记录不受影响', icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+              { label: '保存本地记录（所有房间）', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
             ]}><Wrench size={17} aria-hidden/></PopMenu>
             <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}

@@ -50,6 +50,7 @@ export const IPC = {
   settingsGet: 'settings:get',
   archiveError: 'archive:error',
   settingsUpdate: 'settings:update',
+  settingsRecordRoom: 'settings:record-room',
   preferencesExport: 'preferences:export',
   preferencesImport: 'preferences:import',
   preferencesBackup: 'preferences:backup',

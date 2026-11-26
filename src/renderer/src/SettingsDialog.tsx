@@ -279,7 +279,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           {section === 'storage' && <>
             <section className="settings-group settings-recording">
               <h4>本地记录</h4>
-              <label className="settings-toggle"><input type="checkbox" aria-label="保存收到的消息" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />保存收到的消息</label>
+              <label className="settings-toggle"><input type="checkbox" aria-label="保存收到的消息" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />所有房间都保存收到的消息</label>
+              <p className="hint">也可以只保存某几个房间：点房间栏里的数据库图标单独开关。改动这里的开关会让所有房间重新一致。</p>
               <label className="revenue-field">写入间隔（秒）
                 <input type="number" min={MIN_SAVE_INTERVAL_SECONDS} max={MAX_SAVE_INTERVAL_SECONDS} step={1} value={seconds} disabled={busy}
                   aria-label="自动保存间隔（秒）" onChange={(e) => setSeconds(e.target.value)} />

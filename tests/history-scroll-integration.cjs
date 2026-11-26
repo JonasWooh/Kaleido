@@ -14,11 +14,9 @@ module.exports = async ({ ui, data, send, win, image }) => {
   }
   send('room:events', [{ roomId: 456, events: [event(2400)] }])
   await ui.wait('document.querySelector("[data-event-id=scroll-2400]")')
-  await ui.click('.room-fold-toggle')
-  await ui.wait('document.querySelector(".history-actions")')
-  await ui.button('.history-actions', '加载更早记录')
+  await ui.button('.history-more', '加载更早记录')
   await ui.wait('document.querySelector("[data-event-id=scroll-2300]")')
-  await ui.settled('.room-fold-drawer')
+  await ui.frames()
   // A real wheel movement must leave the latest position and keep moving upward.
   const point = await ui.evaluate(`(()=>{const list=document.querySelector('.event-list'),r=list.getBoundingClientRect();
     return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),scroll:list.scrollTop}})()`)

@@ -199,6 +199,9 @@
 
 .room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-meta .chip-toggle { margin-left: auto; }
+/* The record switch: just the icon, lit while this room is being saved. */
+.room-meta .record-toggle { margin-left: 0; padding-inline: 6px; }
+.room-meta .record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
 .conn .dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .conn-connected { color: var(--ok); }
 /* The pulse is a scaled, fading copy of the dot: transform/opacity only, so it never repaints the chip. */

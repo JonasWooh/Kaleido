@@ -63,7 +63,13 @@ export interface RoomInfo {
   historyBefore?: number
 }
 
-export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null }
+export interface AppSettings {
+  /** Save every room's messages, unless `recordRooms` says otherwise for that room. */
+  saveDanmaku: boolean
+  /** Rooms that differ from `saveDanmaku` (room id → saved or not); changing `saveDanmaku` clears them. */
+  recordRooms?: Record<string, boolean>
+  saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null
+}
 export interface HistoryQuery {
   before?: number
   beforeId?: string
@@ -460,6 +466,8 @@ export interface BiliApi {
   settings: {
     get(): Promise<AppSettings>
     update(patch: Partial<AppSettings>): Promise<AppSettings>
+    /** Save (or stop saving) one room's messages; the other rooms are untouched. */
+    recordRoom(roomId: number, on: boolean): Promise<AppSettings>
   }
   preferences: {
     exportFile(file: import('./preferences').PreferenceFile): Promise<string | null>

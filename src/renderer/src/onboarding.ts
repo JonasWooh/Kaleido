@@ -21,7 +21,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { target: '.follow-trigger', title: '直播列表', body: '你的收藏和 B 站关注都在这里，点一下就能打开。旁边的按钮可以查看收藏主播的动态。' },
   { target: '.account > button.primary', title: '扫码登录', body: `${LOGIN_SAFETY}登录后才能发弹幕、送礼物和看到完整昵称。`, loggedOutOnly: true },
   { target: '.layout-chip', title: '布局方案', body: '把一组直播间存成方案，之后可以一键切换。' },
-  { target: '.tools-trigger', title: '工具', body: '消费账本、记录搜索与统计、粉丝牌，以及本地记录开关。' },
+  { target: '.tools-trigger', title: '工具', body: '消费账本、记录搜索与统计、粉丝牌，以及所有房间的本地记录开关（单个房间在栏头的数据库图标）。' },
   { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒等设置都在这里。这份引导随时可以在“使用说明”里再看。' },
 ]
 

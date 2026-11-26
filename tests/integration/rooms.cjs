@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { page, until } = require('../support/ui.cjs')
-exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join }) => {
+exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join, settingsStore }) => {
   const column = '.room-slot[data-room-id="456"]'
   const columnWidth = id => `document.querySelector('.room-slot[data-room-id="${id}"]')?.getBoundingClientRect().width`
   const resizeColumn = key => ui.evaluate(`document.querySelector('${column} .col-resizer').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
@@ -108,7 +108,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=between]')`), true)
 
   assert.equal(data.rankReads.length, 0)
-  await ui.evaluate(`document.querySelectorAll('${column} .room-fold-toggle')[1].click();void 0`)
+  await ui.evaluate(`document.querySelector('${column} .room-fold-toggle').click();void 0`)
   await ui.wait(`document.querySelector('${column} .rank-row.is-self .rank-name')?.textContent==="测试账号"`)
   assert.equal(data.rankReads[0], 'online')
   let failOnline, finishToday
@@ -128,15 +128,27 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join 
   assert.equal(await ui.evaluate(`document.querySelector('${column} .room-fold-toggle[aria-expanded=true]')?.textContent.includes('本场排行')`), true, 'inside interactions keep the panel open')
   await ui.button(`${column} .rank-tabs`, '本机累计'); await ui.wait(`document.querySelector('${column} .rank-value')?.textContent==="¥30"`)
   assert.equal(await ui.evaluate(`document.querySelector('${column} .session-rank .hint').textContent.includes('可能不完整')`), true)
-  await ui.evaluate(`document.querySelectorAll('${column} .room-fold-toggle')[0].click();void 0`)
-  await ui.wait(`document.querySelector('${column} .history-actions') && !document.querySelector('${column} .session-rank')`)
   await ui.pointerClick(`${column} .danmaku-input textarea`)
   await ui.wait(`!document.querySelector('${column} .room-fold-panel')`)
   assert.equal(await ui.evaluate(`document.activeElement===document.querySelector('${column} .danmaku-input textarea')`), true, 'outside click still reaches its target')
   await ui.pointerClick(`${column} .room-fold-toggle`)
-  await ui.wait(`document.querySelector('${column} .history-actions')`)
+  await ui.wait(`document.querySelector('${column} .session-rank')`)
   await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
   await ui.wait(`!document.querySelector('${column} .room-fold-panel')`)
+
+  // Local records: the room's own icon switch beside 屏蔽, lit while it saves; other rooms are untouched, and the
+  // all-rooms switch in 工具 says how the open rooms stand.
+  const record = `${column} .record-toggle`
+  assert.equal(await ui.evaluate(`document.querySelector('${record}').getAttribute('aria-pressed')`), 'false')
+  assert.equal(await ui.evaluate(`document.querySelector('${record}').textContent`), '', 'the record switch is only an icon')
+  await ui.click(record)
+  await until(() => settingsStore.get().recordRooms?.[456] === true, 'one room starts saving on its own')
+  await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='true'`)
+  assert.equal(settingsStore.get().saveDanmaku, false, 'the all-rooms switch stays off')
+  await ui.wait('document.querySelector(".tools-trigger.is-recording")')
+  await ui.click(record)
+  await until(() => settingsStore.get().recordRooms?.[456] === undefined, 'turning it off again drops the exception')
+  await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='false' && !document.querySelector(".tools-trigger.is-recording")`)
 
   const lottery = { kind: 'anchor', id: 77, roomId: 456, endsAt: Date.now() + 90_000, title: '天选时刻', requirement: '关注主播', icon: image }
   send('lottery:changed', { roomId: 456, lotteries: [lottery], icon: true, popup: false })

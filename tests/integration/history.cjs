@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
 exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   room.historyBefore = 200; await join()
-  await require('../room-timeline-integration.cjs')({ ui, send, setHistoryRead: read => { data.historyRead = read } })
+  await require('../room-timeline-integration.cjs')({ ui, data, send, setHistoryRead: read => { data.historyRead = read } })
   await reload()
   await require('../native-history-scroll-integration.cjs')({ ui, data, send, win })
   await reload()

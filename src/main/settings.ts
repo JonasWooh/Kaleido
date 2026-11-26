@@ -1,17 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import type { AppSettings } from '@shared/types'
-import { DEFAULT_SETTINGS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '../shared/settings'
+import { DEFAULT_SETTINGS, MAX_RECORD_ROOMS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, validRecordRooms, withRoomRecording } from '../shared/settings'
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
 import { copyDynamicReminders, normalizeDynamicReminders, validDynamicReminders } from '../shared/dynamics'
 import { validLiveMessageLimit } from '../shared/messageMemory'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
-const KEYS = ['saveDanmaku', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
+const KEYS = ['saveDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
 /** Nested objects are copied too: callers and IPC input must never share them with the stored state. */
-const copy = (settings: AppSettings): AppSettings =>
-  ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders) })
+const copy = ({ recordRooms, ...settings }: AppSettings): AppSettings =>
+  ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders),
+    // Only the exceptions are stored, so an empty map is the same as none and stays out of the shape.
+    ...(recordRooms && Object.keys(recordRooms).length ? { recordRooms: { ...recordRooms } } : {}) })
 
 export class SettingsStore {
   private current: AppSettings = copy(DEFAULTS)
@@ -23,6 +25,7 @@ export class SettingsStore {
     try {
       const stored = JSON.parse(await readFile(this.file, 'utf8')) as Partial<AppSettings>
       if (typeof stored.saveDanmaku === 'boolean') this.current.saveDanmaku = stored.saveDanmaku
+      if (validRecordRooms(stored.recordRooms)) this.current.recordRooms = { ...stored.recordRooms }
       if (this.validInterval(stored.saveIntervalSeconds)) this.current.saveIntervalSeconds = stored.saveIntervalSeconds!
       if (validLiveMessageLimit(stored.liveMessageLimit)) this.current.liveMessageLimit = stored.liveMessageLimit
       if (validPlaybackMode(stored.playbackMode)) this.current.playbackMode = stored.playbackMode
@@ -41,6 +44,7 @@ export class SettingsStore {
   async update(patch: Partial<AppSettings>): Promise<AppSettings> {
     if (!patch || typeof patch !== 'object' ||
       (patch.saveDanmaku !== undefined && typeof patch.saveDanmaku !== 'boolean') ||
+      (patch.recordRooms !== undefined && !validRecordRooms(patch.recordRooms)) ||
       (patch.saveIntervalSeconds !== undefined && !this.validInterval(patch.saveIntervalSeconds)) ||
       (patch.liveReminders !== undefined && !validLiveReminders(patch.liveReminders)) ||
       (patch.dynamicReminders !== undefined && !validDynamicReminders(patch.dynamicReminders)) ||
@@ -50,12 +54,33 @@ export class SettingsStore {
       Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('无效的设置（保存间隔 5–300 秒，开播检查间隔 30–300 秒，动态检查间隔 60–600 秒，实时缓存每房间 100–50000 条，均须为整数）')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}),
-      ...(patch.dynamicReminders ? { dynamicReminders: copyDynamicReminders(patch.dynamicReminders) } : {}) }
+      ...(patch.dynamicReminders ? { dynamicReminders: copyDynamicReminders(patch.dynamicReminders) } : {}),
+      ...(patch.recordRooms ? { recordRooms: { ...patch.recordRooms } } : {}) }
     let next: AppSettings
     const write = this.writeQueue
       .catch(() => {})
       .then(async () => {
         next = { ...this.current, ...patch }
+        // Flipping the all-rooms switch applies to every room again: per-room exceptions go with it.
+        if (patch.saveDanmaku !== undefined && patch.saveDanmaku !== this.current.saveDanmaku && patch.recordRooms === undefined) next.recordRooms = {}
+        await atomicWrite(this.file, JSON.stringify(next, null, 2))
+        this.current = next
+      })
+    this.writeQueue = write
+    await write
+    return copy(next!)
+  }
+
+  /** One room's record choice, merged in the write queue so quick toggles of several rooms never lose one. */
+  async recordRoom(roomId: unknown, on: unknown): Promise<AppSettings> {
+    if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
+    let next: AppSettings
+    const write = this.writeQueue
+      .catch(() => {})
+      .then(async () => {
+        const recordRooms = withRoomRecording(this.current, roomId, on)
+        if (Object.keys(recordRooms).length > MAX_RECORD_ROOMS) throw new Error(`最多为 ${MAX_RECORD_ROOMS} 个直播间单独设置本地记录`)
+        next = { ...this.current, recordRooms }
         await atomicWrite(this.file, JSON.stringify(next, null, 2))
         this.current = next
       })
