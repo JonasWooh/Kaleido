@@ -13,6 +13,7 @@ export {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   ClipboardPaste,

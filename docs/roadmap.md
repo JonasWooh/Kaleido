@@ -130,7 +130,10 @@
 - **未验证**：三个写接口没有在真实账号上调用过，第一次由用户本人点赞或发评论时确认；B 站要求验证码或返回其他错误码时，界面只显示 B 站的提示。
 - **评论表情（2026-11-26 补充）**：用户反馈评论区不能发表情。输入框左边加表情面板：账号自己的表情包（网页端评论区用的面板），读不到时退回默认的小黄脸和颜文字；最近使用排在最前；点一下插入代码到光标处，可连续选；未解锁的灰显不可选。沿用直播表情面板的样式。默认包的字段由匿名探测证实，账号面板在登录态下的结构未实测（按相同结构解析，解析不到就退回默认包）。逻辑测试覆盖解析、去重、颜文字、锁定和半小时缓存；`dynamics` 场景覆盖插入位置、锁定、分组切换、最近使用、`Esc` 只关面板和新评论里的表情图片；测试窗口截图核对了面板样子。
 - **计数自动刷新与正文表情（2026-11-26 补充）**：用户发现有的卡片没有赞数和评论数。原因是这些卡片在开始保存计数前就已缓存、之后没被重新读过，不是设计如此。现在屏幕上的卡片会让主进程逐条读详情补上计数（间隔 0.7 秒，同一张 10 分钟内只读一次，滚动时新请求替换旧请求，风控时暂停）。取舍：没有找到批量读计数的接口，按需逐条读只读看得见的卡片，请求量跟着浏览走；不在后台预读整个缓存。同时把正文里的表情代码显示成图片（字段来自探测），大表情放大，失败退回文字。逻辑测试覆盖只读缓存中且过期的卡片、新请求替换、风控暂停、表情解析与存储校验；`dynamics` 场景覆盖可见卡片请求计数和表情图片。
-- **主要代码**：`src/main/bili/replies.ts`、`src/main/dynamic-interactions.ts`、`src/renderer/src/DynamicDetail.tsx`、`src/renderer/src/DynamicActions.tsx`、`src/renderer/src/ReplyEmotePicker.tsx`、`src/renderer/src/EmoteText.tsx`、`src/renderer/src/styles/dynamics.css`。
+- **看大图与首次检查（2026-11-26 补充）**：
+  - 用户反馈评论里的图片打不开。加了看图层：动态和评论里的图片点开后从缩略图放大，多张可翻页，大图可切换原始大小（长图可滚动），`Esc` 只关看图层；视频封面仍打开 B 站。取舍：全局只挂一个看图层，任何地方调用 `showImages` 即可；用原图地址而不是缩略图，先显示加载提示再放大，不做双指缩放和拖拽平移。
+  - 用户反馈读取动态要近十分钟。原因是启动后第一轮在收藏列表到达前执行、静默放弃并等一整个间隔，状态行又不显示上次检查时间。现在收到收藏列表（或识别出主播）后立即检查一次，上次检查时间跨重启保留，检查中显示「正在检查…」，打开标签时若上次检查超过 1 分钟就补查一次。逻辑测试复现了「收藏还没到就先跑了一轮」再收到收藏的顺序，确认半秒内检查；`dynamics` 场景覆盖打开标签补查、检查中的文字和转动的按钮，以及看图层的翻页和 `Esc`。
+- **主要代码**：`src/main/bili/replies.ts`、`src/main/dynamic-interactions.ts`、`src/renderer/src/DynamicDetail.tsx`、`src/renderer/src/DynamicActions.tsx`、`src/renderer/src/ReplyEmotePicker.tsx`、`src/renderer/src/EmoteText.tsx`、`src/renderer/src/ImageViewer.tsx`、`src/renderer/src/styles/dynamics.css`、`src/renderer/src/styles/viewer.css`。
 
 ## 预约 SC ✅
 

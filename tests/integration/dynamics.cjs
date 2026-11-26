@@ -80,6 +80,17 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true' && document.querySelectorAll('.dynamic-card').length===5`)
   assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-card.is-arriving").length'), 0)
   await ui.settled('.dynamic-list')
+  // Opening the tab checks at once when the last check is old; a running check says so and spins the button.
+  const stale = { ...fresh, checkedAt: Date.now() - 5 * 60_000 }
+  data.dynamics = stale; send('dynamics:changed', stale)
+  await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
+  const refreshes = data.dynamicsRefreshes
+  await ui.click('.dynamics-trigger')
+  await until(() => data.dynamicsRefreshes === refreshes + 1, 'opening the tab with an old check checks now')
+  send('dynamics:changed', { ...stale, checking: true })
+  await ui.wait('document.querySelector(".dynamic-status small")?.textContent==="正在检查…" && document.querySelector("[aria-label=立即检查] svg.spin")')
+  data.dynamics = fresh; send('dynamics:changed', fresh)
+  await ui.wait('document.querySelector(".dynamic-status small")?.textContent.startsWith("上次检查")')
 
   // Load earlier: the result is said once.
   data.dynamicsMore = { added: 0, hasMore: false }
@@ -102,7 +113,9 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   // Comments slide over the drawer: pinned first, emotes as pictures, replies under a comment on request.
   const person = (id, name, extra = {}) => ({ id: String(id), uid: id, name, text: `评论${id}`, emotes: {}, pictures: [], likes: 1, liked: false, at: Date.now() - 3_600_000, replies: 0, preview: [], ...extra })
   const pinnedReply = person(1, '置顶的人', { pinned: true }), threaded = person(2, '有回复的人', { text: '好看[笑]', emotes: { '[笑]': 'https://i0.hdslb.com/bfs/emote/x.png' }, replies: 3, preview: [person(21, '回复者', { root: '2' })] })
-  data.replyPage = (_target, sort) => ({ items: sort === 'hot' ? [threaded, person(3, '第三位')] : [person(3, '第三位'), threaded], pinned: [pinnedReply], total: 3, page: 1, hasMore: false })
+  const picture = colour => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${colour}"/></svg>`).toString('base64')
+  const third = person(3, '第三位', { pictures: [picture('teal'), picture('tomato')] })
+  data.replyPage = (_target, sort) => ({ items: sort === 'hot' ? [threaded, third] : [third, threaded], pinned: [pinnedReply], total: 3, page: 1, hasMore: false })
   data.replyChildren = () => ({ items: [person(21, '回复者', { root: '2' }), person(22, '回复者二', { root: '2' }), person(23, '回复者三', { root: '2' })], total: 3, page: 1, hasMore: false })
   data.interactions = []
   await ui.click('.dynamic-card[data-dynamic-id="105"] .dynamic-action:not(.dynamic-like)')
@@ -115,6 +128,13 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('!!document.querySelector(".reply[data-reply-id=\\"1\\"] .reply-pinned")'), true)
   assert.equal(await ui.evaluate('document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-emote")?.getAttribute("alt")'), '[笑]')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-detail .reply-head h4").textContent'), '评论3')
+  // A comment's pictures open full size: ← / → page through them, Esc closes only the viewer.
+  await ui.click('.reply[data-reply-id="3"] .reply-pictures button')
+  await ui.wait('document.querySelector(".image-viewer .image-viewer-count")?.textContent==="1 / 2" && document.querySelector(".image-viewer-stage img[data-loaded]")')
+  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}));void 0')
+  await ui.wait('document.querySelector(".image-viewer-count")?.textContent==="2 / 2"')
+  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
+  await ui.wait('!document.querySelector(".image-viewer") && document.querySelector(".dynamic-detail")')
   await ui.button('.reply[data-reply-id="2"] .reply-thread', '共 3 条回复，展开')
   await ui.wait('document.querySelectorAll(".reply[data-reply-id=\\"2\\"] .reply-children > .reply").length===3')
   assert.deepEqual(data.interactions.at(-1), ['children', { oid: '5000', type: 1 }, '2', 1])

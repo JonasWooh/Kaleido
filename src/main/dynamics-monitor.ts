@@ -20,6 +20,8 @@ const RESOLVE_STEP_MS = 2000
 const RESOLVE_BATCH = 20
 /** After the favorites' uids arrive, the first round follows almost at once. */
 const BASELINE_SOON_MS = 300
+/** And after the window sends the favorites, if no round has succeeded yet in this run. */
+const FAVORITES_SOON_MS = 500
 /** Authors whose cached 图文 lack text are read again once per run, at most this many. */
 const REPAIR_AUTHORS = 8
 /** Counts of a card on screen are read again at most this often (also after a feed read brought them). */
@@ -83,7 +85,6 @@ export class DynamicsMonitor {
   private checked = false
   private pausedUntil?: number
   private pauseLevel = 0
-  private checkedAt?: number
   /** The stored baseline came from an earlier run: its first round sums up what arrived meanwhile. */
   private summaryPending = false
   private timer?: ReturnType<typeof setTimeout>
@@ -99,6 +100,8 @@ export class DynamicsMonitor {
   private publishTimer?: ReturnType<typeof setTimeout>
   private repairing = false
   private repaired = new Set<number>()
+  /** A round succeeded since this run (or this account) began. */
+  private checkedThisRun = false
   /** When each cached card last got its counts from Bilibili (this run only). */
   private statAt = new Map<string, number>()
   private statQueue: string[] = []
@@ -147,6 +150,9 @@ export class DynamicsMonitor {
     this.queue = this.queue.filter(roomId => seen.has(roomId))
     this.resolveMissing()
     this.publish()
+    // The first round of a run starts before the window has sent its favorites, finds none and would otherwise wait a
+    // whole interval (two minutes by default) while the tab says it is still reading.
+    if (!this.checkedThisRun && this.favorites.length) this.schedule(FAVORITES_SOON_MS)
   }
 
   /** Login, logout or another account: everything but the room → uid map is dropped. */
@@ -154,7 +160,7 @@ export class DynamicsMonitor {
     this.generation++
     this.reset()
     this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
-    this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedAt = undefined
+    this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedThisRun = false
     this.statAt.clear(); this.statQueue = []
     this.publish()
     this.schedule(1500)
@@ -199,7 +205,7 @@ export class DynamicsMonitor {
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
     return {
-      status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
+      status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(this.data.checkedAt ? { checkedAt: this.data.checkedAt } : {}), ...(this.pending ? { checking: true } : {}),
       authors, resolving: this.favorites.filter(f => !this.data.uids[f.roomId]).length, items,
       ...(this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: { ...this.data.authorRead },
       unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: this.moreAvailable(), full: this.full(),
@@ -268,8 +274,8 @@ export class DynamicsMonitor {
         if (this.queue.length) await this.pause(RESOLVE_STEP_MS)
       }
     } finally { this.resolving = false }
-    // The first baseline waited for the favorites' uids.
-    if (resolved && !this.data.baseline) this.schedule(BASELINE_SOON_MS)
+    // The first baseline (and the first round of a run) waited for the favorites' uids.
+    if (resolved && (!this.data.baseline || !this.checkedThisRun)) this.schedule(BASELINE_SOON_MS)
   }
 
   // ---- rounds ----------------------------------------------------------------------------------------------------
@@ -282,8 +288,11 @@ export class DynamicsMonitor {
     this.pending = this.round().finally(() => {
       const soon = this.soon
       this.pending = undefined; this.soon = undefined
+      this.publish()
       this.schedule(soon)
     })
+    // The tab shows that a check is running (and its refresh button spins) until it ends.
+    this.publish()
     return this.pending
   }
 
@@ -502,7 +511,8 @@ export class DynamicsMonitor {
   private finish(): void {
     this.succeeded()
     this.summaryPending = false
-    this.checkedAt = this.now()
+    this.data.checkedAt = this.now()
+    this.checkedThisRun = true
     this.save(); this.publish()
     void this.repairPartial()
   }

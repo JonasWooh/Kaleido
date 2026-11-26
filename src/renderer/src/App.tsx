@@ -20,6 +20,7 @@ import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
 import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
+import { ImageViewer } from './ImageViewer'
 import { useLiveMonitor } from './useLiveMonitor'
 import { useDynamics, useDynamicsUnread } from './useDynamics'
 import { PlaybackMenu } from './PlaybackMenu'
@@ -502,6 +503,7 @@ export default function App() {
         {/* Waits for the login state, which decides whether the login step is shown. */}
         {tourOpen && auth && <Suspense fallback={null}><OnboardingTour loggedIn={auth.loggedIn} onClose={closeTour}/></Suspense>}
         <Toaster livePosition={settings?.liveReminders?.position} />
+        <ImageViewer />
         <TitleTooltip />
       </div>
     </AssetsProvider>

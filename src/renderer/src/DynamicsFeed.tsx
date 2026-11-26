@@ -167,6 +167,15 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     return () => { clearTimeout(timer); observer.disconnect() }
   }, [pendingUnread, author, filter])
 
+  // Opening the tab checks now when the last check is more than a minute old (the main process allows one manual
+  // check per 10 seconds), so what is shown is current instead of up to one interval behind.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || state?.status !== 'ok') return
+    opened.current = true
+    if (!state.checking && (!state.checkedAt || Date.now() - state.checkedAt > 60_000)) void window.api.dynamics.refresh().catch(() => {})
+  }, [state?.status])
+
   // The cards on screen ask for current counts (older cards were cached before counts were kept). The main process
   // reads each at most every 10 minutes, one at a time; this only says which cards are in view.
   const shownKey = items.slice(0, limit).map(item => item.id).join(',')
@@ -250,9 +259,9 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <div className="dynamic-status">
       {state.status === 'paused' && state.pausedUntil
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
-        : <small>{state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
+        : <small>{state.checking ? '正在检查…' : state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
       <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
-        <RefreshCw size={15} className={busy === 'refresh' ? 'spin' : undefined}/></button>
+        <RefreshCw size={15} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={15}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">

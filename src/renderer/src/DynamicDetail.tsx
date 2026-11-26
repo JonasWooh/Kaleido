@@ -4,6 +4,7 @@ import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useCallba
 import { compactCount } from './compactCount'
 import { DynamicCard, relativeTime } from './DynamicCard'
 import { EmoteText } from './EmoteText'
+import { showImages } from './ImageViewer'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
@@ -42,7 +43,10 @@ const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, o
       </div>
       <ReplyText text={reply.text} emotes={reply.emotes}/>
       {reply.pictures.length > 0 && <div className="reply-pictures">
-        {reply.pictures.map((url, index) => <ThumbnailImage key={`${index}:${url}`} src={url} pixels={160} alt="" loading="lazy" draggable={false}/>)}
+        {reply.pictures.map((url, index) => <button type="button" key={`${index}:${url}`} aria-label={`查看第 ${index + 1} 张图片`} title="查看大图"
+          onClick={event => showImages(reply.pictures, index, event.currentTarget)}>
+          <ThumbnailImage src={url} pixels={160} alt="" loading="lazy" draggable={false}/>
+        </button>)}
       </div>}
       <div className="reply-meta">
         <span>{relativeTime(reply.at, now)}</span>

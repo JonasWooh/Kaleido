@@ -535,3 +535,31 @@ test('cards on screen get their counts read once each, newest request first, and
   expect(f.monitor.state().status).toBe('paused')
   expect(() => f.monitor.refreshStats('90')).toThrow()
 })
+test('the first check of a run follows the favorites at once instead of waiting a whole interval', async () => {
+  const gateway = new FakeGateway(), store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100', checkedAt: 123 }
+  const states: DynamicsState[] = []
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, publish: state => states.push(state), notify: () => {},
+    random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  try {
+    monitor.configure(ON)
+    // The last check of an earlier run is shown until this run's first one ends.
+    expect(monitor.state().checkedAt).toBe(123)
+    // Startup: the window has not sent its favorites yet, so this round finds no one to look for.
+    await monitor.poll()
+    expect(gateway.calls).toEqual([])
+    monitor.setFavorites([{ roomId: 1, name: '甲' }])
+    await new Promise(resolve => setTimeout(resolve, 800))
+    expect(gateway.calls).toEqual(['update:100'])
+    expect(monitor.state().checkedAt).toBeGreaterThan(123)
+    expect(store.data.checkedAt).toBe(monitor.state().checkedAt)
+    // A running check is visible in the state.
+    expect(states.some(state => state.checking)).toBe(true)
+    expect(monitor.state().checking).toBeUndefined()
+    // Later favorites changes leave the schedule alone.
+    gateway.calls = []
+    monitor.setFavorites([{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }])
+    await new Promise(resolve => setTimeout(resolve, 800))
+    expect(gateway.calls).toEqual([])
+  } finally { monitor.dispose() }
+})

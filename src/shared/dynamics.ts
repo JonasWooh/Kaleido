@@ -129,7 +129,10 @@ export type DynamicsStatus = 'off' | 'login-required' | 'ok' | 'paused'
 export interface DynamicsState {
   status: DynamicsStatus
   pausedUntil?: number
+  /** The last successful check, kept across restarts. */
   checkedAt?: number
+  /** A check is running right now. */
+  checking?: boolean
   /** Favorites whose uid is known, in the favorites' order. */
   authors: DynamicAuthor[]
   /** Favorites whose uid is still being looked up. */

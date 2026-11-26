@@ -1,0 +1,43 @@
+/* ============================================================
+   Picture viewer for dynamics and comments: over everything,
+   dark in every theme so the picture is the only bright thing.
+   ============================================================ */
+.image-viewer { position: fixed; inset: 0; z-index: 60; color: #fff; color-scheme: dark; animation: fade-in 180ms var(--ease-out); }
+.image-viewer[data-leaving] { animation: image-viewer-out 180ms var(--ease-out) forwards; pointer-events: none; }
+@keyframes image-viewer-out { to { opacity: 0; } }
+.image-viewer-backdrop { position: absolute; inset: 0; background: rgb(6 7 10 / 90%); backdrop-filter: blur(10px); }
+.image-viewer-stage { position: absolute; inset: 56px 72px 24px; display: grid; place-items: center; overflow: hidden; }
+.image-viewer-stage.is-zoomed { inset: 56px 0 0; place-items: start center; overflow: auto; overscroll-behavior: contain; }
+.image-viewer-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 18px 60px rgb(0 0 0 / 55%);
+  opacity: 0; transition: opacity 200ms var(--ease-out); user-select: none; }
+.image-viewer-stage img[data-loaded] { opacity: 1; }
+.image-viewer-stage.is-zoomed img { max-width: none; max-height: none; margin: 0 auto 24px; border-radius: 0; }
+.image-viewer-stage img.can-zoom { cursor: zoom-in; }
+.image-viewer-stage img.can-shrink { cursor: zoom-out; }
+.image-viewer-loading { position: absolute; display: inline-flex; align-items: center; gap: 8px; color: rgb(255 255 255 / 72%); font-size: 13px; }
+.image-viewer-bar { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 56px; padding: 0 14px;
+  background: linear-gradient(rgb(0 0 0 / 45%), transparent); }
+.image-viewer-count { margin-right: auto; padding: 3px 10px; border-radius: 999px; background: rgb(255 255 255 / 12%); font: 600 12px var(--font-num, inherit); }
+.image-viewer-bar a { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 10px; border-radius: 999px; color: rgb(255 255 255 / 82%); font-size: 12px; text-decoration: none; }
+.image-viewer-bar a:hover { background: rgb(255 255 255 / 12%); color: #fff; }
+.image-viewer-bar .icon-btn { color: #fff; }
+.image-viewer-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 14%); }
+.image-viewer-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 46px; height: 46px; min-height: 46px; padding: 0; border: 0; border-radius: 50%;
+  background: rgb(255 255 255 / 10%); color: #fff; transform: translateY(-50%); transition: background-color 140ms, transform 140ms var(--ease-out); }
+.image-viewer-nav:hover:not(:disabled) { background: rgb(255 255 255 / 20%); }
+.image-viewer-nav:active { transform: translateY(-50%) scale(0.92); }
+.image-viewer-nav.is-prev { left: 14px; }
+.image-viewer-nav.is-next { right: 14px; }
+
+/* Thumbnails that open the viewer. */
+.dynamic-images button, .reply-pictures button { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: zoom-in; }
+.dynamic-images button:hover:not(:disabled), .reply-pictures button:hover:not(:disabled) { background: none; }
+.reply-pictures button { border-radius: 8px; overflow: hidden; }
+.reply-pictures button img { display: block; transition: transform 200ms var(--ease-out), filter 200ms; }
+.reply-pictures button:hover img { transform: scale(1.04); filter: brightness(1.05); }
+
+@media (prefers-reduced-motion: reduce) {
+  .image-viewer, .image-viewer[data-leaving] { animation: none; }
+  .image-viewer-stage img, .image-viewer-nav, .reply-pictures button img { transition: none; }
+  .reply-pictures button:hover img { transform: none; }
+}

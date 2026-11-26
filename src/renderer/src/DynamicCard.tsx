@@ -3,6 +3,7 @@ import { ExternalLink, MonitorPlay, Play } from '@icons'
 import { type CSSProperties, memo, type SyntheticEvent, useEffect, useRef, useState } from 'react'
 import { DynamicCommentButton, DynamicLikeButton } from './DynamicActions'
 import { EmoteText } from './EmoteText'
+import { showImages } from './ImageViewer'
 import { ThumbnailImage } from './ThumbnailImage'
 
 /** Pictures fade in once decoded. A DOM attribute, so loading never re-renders the card. */
@@ -55,10 +56,15 @@ function DynamicMedia({ item }: { item: DynamicContent }) {
   if (!item.images.length) return null
   const single = item.images.length === 1
   const cols = single ? 1 : item.images.length <= 4 ? 2 : 3
-  return <a className={`dynamic-images${single ? ' is-single' : ''}`} style={{ '--cols': cols } as CSSProperties} href={item.url} target="_blank" rel="noreferrer" aria-label={`${label}（${item.images.length} 张图）`}>
-    {item.images.map((image, index) => <ThumbnailImage key={`${index}:${image.url}`} src={image.url} pixels={single ? 640 : 240} crop={!single} alt="" loading="lazy" draggable={false} onLoad={shown}
-      {...(single && image.width && image.height ? { width: image.width, height: image.height } : {})}/>)}
-  </a>
+  const urls = item.images.map(image => image.url)
+  // Pictures open in the viewer, growing out of the one clicked; the post itself is 「在 B 站打开」.
+  return <div className={`dynamic-images${single ? ' is-single' : ''}`} style={{ '--cols': cols } as CSSProperties} role="group" aria-label={`${label}（${item.images.length} 张图）`}>
+    {item.images.map((image, index) => <button type="button" key={`${index}:${image.url}`} aria-label={`查看第 ${index + 1} 张图片`} title="查看大图"
+      onClick={event => showImages(urls, index, event.currentTarget.querySelector('img') ?? event.currentTarget)}>
+      <ThumbnailImage src={image.url} pixels={single ? 640 : 240} crop={!single} alt="" loading="lazy" draggable={false} onLoad={shown}
+        {...(single && image.width && image.height ? { width: image.width, height: image.height } : {})}/>
+    </button>)}
+  </div>
 }
 
 function DynamicBody({ item, full = false }: { item: DynamicContent; full?: boolean }) {

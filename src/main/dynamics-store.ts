@@ -21,6 +21,8 @@ export interface DynamicsData {
   cursor?: string
   hasMore?: boolean
   readMark?: string
+  /** The last successful check, so a restart can say when that was instead of "reading". */
+  checkedAt?: number
   authorRead: Record<string, string>
   followed: Record<string, { value: boolean; at: number }>
   items: DynamicItem[]
@@ -134,6 +136,7 @@ export function parseDynamicsData(raw: unknown): DynamicsData {
   if (typeof v.cursor === 'string' && /^[0-9A-Za-z_-]{1,64}$/.test(v.cursor)) data.cursor = v.cursor
   if (typeof v.hasMore === 'boolean') data.hasMore = v.hasMore
   if (id(v.readMark)) data.readMark = v.readMark
+  if (typeof v.checkedAt === 'number' && Number.isSafeInteger(v.checkedAt) && v.checkedAt > 0) data.checkedAt = v.checkedAt
   for (const [uid, mark] of Object.entries(obj(v.authorRead) ?? {})) if (key(uid) && id(mark)) data.authorRead[uid] = mark
   for (const [uid, entry] of Object.entries(obj(v.followed) ?? {})) {
     const e = obj(entry)
