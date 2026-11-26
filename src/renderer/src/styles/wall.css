@@ -148,6 +148,61 @@
   .wall-tile .player-secondary { display: none; }
 }
 
+/* Room columns ⇄ wall as one movement (wallMorph.ts). Parts are named for one transition and sorted by class:
+   wall-col (a column's chat), wall-tile (a column's picture box or header ⇄ its tile), wall-pic (the captured frame
+   standing in for a playing picture), wall-tag (the room's name ⇄ the tile's label) and wall-edge (the top bar, the
+   wall's bar). The native pictures jump to their new places at once; the snapshots are taken without the cut-outs
+   they show through, so none of them shows around a travelling frame. */
+html.wall-morphing:not(.player-page):not(.overlay-page) body::before, html.wall-morphing .player-cutout-host::after { clip-path: none; }
+html.wall-morphing .monitor-wall, html.wall-morphing .player-surface { animation: none; }
+/* Around a frame, the box is black, as it is around the live picture; a player still connecting shows no notice yet. */
+html.wall-morphing [data-wall-dest], html.wall-morphing [data-wall-dest] .live-player-stage { background: #000; }
+html.wall-morphing [data-wall-dest] .player-placeholder, html.wall-morphing .wall-tile .player-placeholder { visibility: hidden; }
+html.wall-morphing::view-transition-group(*) { animation-duration: 400ms; animation-timing-function: var(--ease-out); }
+html.wall-morphing.wall-leaving::view-transition-group(*) { animation-duration: 340ms; }
+/* The rest of the window: the app's background gives way to the wall's black. Both are opaque, so the sum stays solid. */
+html.wall-morphing::view-transition-old(root) { animation: fade-out 320ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
+html.wall-morphing::view-transition-new(root) { animation: fade-in 320ms var(--ease-out) both; mix-blend-mode: plus-lighter; }
+html.wall-morphing.wall-leaving::view-transition-old(root), html.wall-morphing.wall-leaving::view-transition-new(root) { animation-duration: 280ms; }
+/* With reduced motion only the window cross-fades, briefly. */
+html.wall-morphing.wall-reduced::view-transition-old(root), html.wall-morphing.wall-reduced::view-transition-new(root) { animation-duration: 140ms; }
+
+/* The chat steps away downwards, column after column (the delays come from wallMorph.ts), and comes back the same way. */
+html.wall-morphing::view-transition-group(*.wall-col) { z-index: 1; }
+html.wall-morphing::view-transition-old(*.wall-col):only-child { animation: wall-col-out 180ms var(--ease-out) both; }
+html.wall-morphing::view-transition-new(*.wall-col):only-child { animation: wall-col-in 220ms var(--ease-out) both; }
+@keyframes wall-col-out { to { opacity: 0; transform: translateY(10px); } }
+@keyframes wall-col-in { from { opacity: 0; transform: translateY(10px); } }
+/* Box and tile change shape; neither image is stretched on the way. The header keeps its corner while it fades, and
+   the tile opens from its middle, where its notice is. */
+html.wall-morphing::view-transition-group(*.wall-tile) { z-index: 2; overflow: clip; animation-delay: 30ms; }
+html.wall-morphing::view-transition-old(*.wall-tile), html.wall-morphing::view-transition-new(*.wall-tile) { width: 100%; height: 100%; object-fit: none; }
+html.wall-morphing::view-transition-old(*.wall-tile) { object-position: left top; animation: fade-out 240ms var(--ease-out) both; }
+html.wall-morphing::view-transition-new(*.wall-tile) { object-position: center; animation: fade-in 240ms var(--ease-out) 40ms both; }
+/* Leaving, the dark tiles clear quickly, so large half-transparent boxes do not linger over the light columns. */
+html.wall-morphing.wall-leaving::view-transition-old(*.wall-tile) { object-position: center; animation-duration: 150ms; }
+html.wall-morphing.wall-leaving::view-transition-new(*.wall-tile) { object-position: left top; }
+/* A tile whose column is scrolled out of view appears, or leaves, where it is. */
+html.wall-morphing::view-transition-new(*.wall-tile):only-child { animation: wall-tile-in 260ms var(--ease-out) 150ms both; }
+html.wall-morphing::view-transition-old(*.wall-tile):only-child, html.wall-morphing::view-transition-old(*.wall-pic):only-child { animation: wall-tile-out 200ms var(--ease-out) both; }
+html.wall-morphing.wall-leaving::view-transition-old(*.wall-tile):only-child, html.wall-morphing.wall-leaving::view-transition-old(*.wall-pic):only-child { animation-duration: 150ms; }
+@keyframes wall-tile-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes wall-tile-out { to { opacity: 0; transform: scale(0.96); } }
+html.wall-morphing::view-transition-group(*.wall-pic) { z-index: 3; animation-delay: 30ms; }
+html.wall-morphing::view-transition-group(*.wall-tag) { z-index: 4; animation-delay: 30ms; }
+html.wall-morphing::view-transition-new(*.wall-tag):only-child { animation: fade-in 200ms var(--ease-out) 200ms both; }
+html.wall-morphing::view-transition-old(*.wall-tag):only-child { animation: fade-out 160ms var(--ease-out) both; }
+/* The bar that exists on one side only leaves by, or arrives from, the top edge. The group moves and fades, not its
+   image: the browser copies the top bar's backdrop blur onto the group, which would otherwise go on blurring whatever
+   passes under it after the image has gone. `translate` leaves the group's own placing transform alone. */
+html.wall-morphing::view-transition-group(*.wall-edge) { z-index: 5; }
+html.wall-morphing::view-transition-old(*.wall-edge), html.wall-morphing::view-transition-new(*.wall-edge) { animation: none; }
+html.wall-morphing::view-transition-group(wall-topbar), html.wall-morphing.wall-leaving::view-transition-group(wall-bar) { animation: wall-edge-out 200ms var(--ease-out) both; }
+html.wall-morphing::view-transition-group(wall-bar) { animation: wall-edge-in 260ms var(--ease-out) 160ms both; }
+html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation: wall-edge-in 260ms var(--ease-out) 90ms both; }
+@keyframes wall-edge-out { to { opacity: 0; translate: 0 -100%; } }
+@keyframes wall-edge-in { from { opacity: 0; translate: 0 -100%; } }
+
 @media (prefers-reduced-motion: reduce) {
   .monitor-wall, .wall-bar { animation: none; transition: none; }
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }

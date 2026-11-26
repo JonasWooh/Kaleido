@@ -32,7 +32,8 @@ export function canMorphFocus(): boolean {
   return !document.hidden && typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function requestStill(roomId: number): Promise<HTMLImageElement | undefined> {
+/** One decoded frame of the room's picture, or nothing. Shared with the wall transition (wallMorph.ts). */
+export function requestStill(roomId: number): Promise<HTMLImageElement | undefined> {
   const recent = requested.get(roomId)
   if (recent && performance.now() - recent.at < STILL_FRESH_MS) return recent.frame
   const frame = Promise.resolve().then(() => window.api.player.still(roomId)).then(async url => {
@@ -87,7 +88,7 @@ function cover(surface: HTMLElement, frame: HTMLImageElement | undefined): void 
  * placeholder of a fixed height until its player draws the stage at the height the user chose, so this runs again
  * whenever the surface changes size; the frame stays a child of the surface and is never renamed or moved in the tree.
  */
-function place(surface: HTMLElement, frame: HTMLImageElement): void {
+export function place(surface: HTMLElement, frame: HTMLImageElement): void {
   const outer = surface.getBoundingClientRect(), box = (surface.querySelector('.live-player-stage') ?? surface).getBoundingClientRect()
   const scale = Math.min(box.width / frame.naturalWidth, box.height / frame.naturalHeight)
   const w = frame.naturalWidth * scale, h = frame.naturalHeight * scale

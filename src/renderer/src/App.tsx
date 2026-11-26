@@ -38,6 +38,8 @@ import { TitleTooltip } from './TitleTooltip'
 import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { crossFade } from './crossFade'
 import { morphFocus, warmFocusMorph } from './focusMorph'
+import { loadMonitorWall, MonitorWallView } from './wallLoader'
+import { morphWall, wallHeading, warmWallMorph } from './wallMorph'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -47,7 +49,6 @@ const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ defaul
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
-const MonitorWall = lazy(() => import('./MonitorWall').then(m => ({ default: m.MonitorWall })))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
 
 let panelsWarmed = false
@@ -61,7 +62,7 @@ const warmPanels = (): void => {
   for (const load of [() => import('./CommunityPanel'), () => import('./SettingsDialog'), () => import('./LedgerPanel'), () => import('./HistoryToolsPanel'), () => import('./LoginDialog'), () => import('./UserCardDialog')]) void load().catch(() => {})
 }
 const warmNavigation = (): void => { void import('./FocusNavigation').catch(() => {}) }
-const warmWall = (): void => { void import('./MonitorWall').catch(() => {}) }
+const warmWall = (): void => { void loadMonitorWall().catch(() => {}) }
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -154,12 +155,11 @@ export default function App() {
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
   const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  /** `viewNow` follows what is on screen; while a switch between the columns and the wall runs, `wallHeading()` says where it goes. */
+  const showView = useCallback((next: 'columns' | 'wall') => { viewNow.current = next; setView(next) }, [])
+  const leaveWall = useCallback(() => morphWall('columns', showView), [showView])
   const toggleWall = useCallback(async () => {
-    if (viewNow.current === 'wall') {
-      viewNow.current = 'columns'
-      setView('columns')
-      return
-    }
+    if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
     if (!rooms.length) return
     try {
       const playback = await window.api.player.playbackState()
@@ -170,13 +170,13 @@ export default function App() {
       while (dismissTop()) { /* Clear pop-ups before replacing the room controls with the wall. */ }
       setCommunityTab(undefined)
       setNavigationOpen(false)
-      viewNow.current = 'wall'
-      if (focusedNow.current !== undefined) crossFade(() => { setFocusRoom(undefined); setView('wall') })
-      else setView('wall')
+      // From focus mode nothing lines up with the tiles, so the window cross-fades; from the columns each room travels.
+      if (focusedNow.current !== undefined) crossFade(() => { setFocusRoom(undefined); showView('wall') })
+      else morphWall('wall', showView)
     } catch (err) {
       toast(`进入监控室失败：${errorMessage(err)}`)
     }
-  }, [rooms.length])
+  }, [rooms.length, leaveWall, showView])
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
@@ -260,11 +260,8 @@ export default function App() {
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => {
-    if (view === 'wall' && rooms.length === 0) {
-      viewNow.current = 'columns'
-      setView('columns')
-    }
-  }, [view, rooms.length])
+    if (view === 'wall' && rooms.length === 0) showView('columns')
+  }, [view, rooms.length, showView])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
   // focused one until another took its place.
@@ -323,7 +320,7 @@ export default function App() {
       if (closeTopPanel()) return true
       if (navigationOpen) { closeNavigation(); return true }
       if (focused !== undefined) { switchFocus(undefined); return true }
-      if (viewNow.current === 'wall') { viewNow.current = 'columns'; setView('columns'); return true }
+      if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return true }
       return false
     },
   })
@@ -396,6 +393,8 @@ export default function App() {
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
         const roomId = Number(control?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
         if (control && roomId) warmFocusMorph(roomId)
+        // Likewise the playing pictures' frames for the switch to the wall and back.
+        if ((event.target as Element).closest?.('.wall-trigger, .wall-exit')) warmWallMorph()
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
           <div className="topbar-lists">
@@ -482,11 +481,11 @@ export default function App() {
             : renderRoom(column.room))}
         </main>
 
-        {view === 'wall' && <Suspense fallback={null}><MonitorWall
+        {view === 'wall' && <Suspense fallback={null}><MonitorWallView
           rooms={rooms.filter(room => !leaving.has(room.info.roomId))}
           hidden={focused !== undefined}
           dynamicsUnread={dynamicsUnread}
-          onExit={() => { viewNow.current = 'columns'; setView('columns') }}
+          onExit={leaveWall}
           onFocus={id => switchFocus(id)}
           onOpenPanel={openWallPanel}
         /></Suspense>}
