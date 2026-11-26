@@ -81,6 +81,7 @@ export {
   Trash2,
   Trophy,
   UserRound,
+  Volume1,
   Volume2,
   VolumeX,
   Wrench,

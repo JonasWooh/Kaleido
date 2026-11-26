@@ -3,6 +3,7 @@ import { ChevronLeft, LoaderCircle, MessageCircle, QrCode, SendHorizontal, Smile
 import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { compactCount } from './compactCount'
 import { DynamicCard, relativeTime } from './DynamicCard'
+import { EmoteText } from './EmoteText'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
@@ -17,24 +18,9 @@ interface Thread { items: ReplyItem[]; page: number; hasMore: boolean; total: nu
 interface Listing { items: ReplyItem[]; pinned: ReplyItem[]; total: number; page: number; hasMore: boolean }
 interface Answer { root: string; parent: string; name: string }
 
-const escape = (code: string): string => code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** Comment text with its emote codes drawn as pictures (or left as text if one fails). Nothing else becomes markup. */
+/** Comment text with its emote codes drawn as pictures. */
 function ReplyText({ text, emotes }: { text: string; emotes: Record<string, string> }) {
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
-  const codes = Object.keys(emotes).filter(code => !failed.has(code))
-  if (!codes.length) return <p className="reply-text">{text}</p>
-  const parts: ReactNode[] = []
-  let last = 0
-  for (const match of text.matchAll(new RegExp(codes.map(escape).join('|'), 'g'))) {
-    if (match.index > last) parts.push(text.slice(last, match.index))
-    const code = match[0]
-    parts.push(<img key={match.index} className="reply-emote" src={emotes[code]} alt={code} title={code} draggable={false} loading="lazy"
-      onError={() => setFailed(current => new Set(current).add(code))}/>)
-    last = match.index + code.length
-  }
-  if (last < text.length) parts.push(text.slice(last))
-  return <p className="reply-text">{parts}</p>
+  return <p className="reply-text"><EmoteText text={text} emotes={emotes} className="reply-emote"/></p>
 }
 
 const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, onLike, onAnswer, children }: {

@@ -51,6 +51,7 @@ const api: BiliApi = {
     author: (uid) => invoke(IPC.dynamicsAuthor, uid),
     detail: (id) => invoke(IPC.dynamicsDetail, id),
     like: (id, liked) => invoke(IPC.dynamicsLike, id, liked),
+    stats: (ids) => invoke(IPC.dynamicsStats, ids),
   },
   replies: {
     list: (target, sort, page) => invoke(IPC.repliesList, target, sort, page),

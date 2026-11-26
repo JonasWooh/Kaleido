@@ -78,6 +78,9 @@
 .dynamic-title { margin: 0; color: var(--text); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .dynamic-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; margin: 0; overflow: hidden; color: var(--text-2); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dynamic-text.is-expanded { display: block; }
+/* Emotes in the text, as on Bilibili: small ones sit in the line, a creator's large ones stand out. */
+.dynamic-emote { width: 1.45em; height: 1.45em; margin: 0 1px; vertical-align: -0.35em; object-fit: contain; }
+.dynamic-emote.is-large { width: 3.4em; height: 3.4em; vertical-align: middle; }
 .dynamic-expand { align-self: flex-start; min-height: 22px; margin-top: -4px; padding: 0 2px; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
 .dynamic-images { display: grid; gap: 4px; grid-template-columns: repeat(var(--cols, 3), 1fr); border-radius: var(--radius-sm); overflow: hidden; }
 .dynamic-images img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; background: var(--surface-3); }

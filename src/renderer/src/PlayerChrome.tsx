@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
-import { Ellipsis, FastForward, Headphones, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
 import { usePlayerTransfer } from './usePlayerTransfer'
@@ -91,7 +91,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
         : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={15}/></button>}
-      {variant === 'wall' && <ListenButton roomId={roomId}/>}
+      {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
@@ -124,7 +124,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       <button type="button" ref={moreButton} className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
         if (e.newState === 'open' && moreButton.current) { const r = moreButton.current.getBoundingClientRect(); setMorePosition({ left: Math.max(8, Math.min(innerWidth - 176, r.right - 168)), top: Math.max(8, r.top - 58) }) }
-      }}><button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><Headphones size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button></div>
+      }}><button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button></div>
     </div>
     </div>
     {variant === 'column' && <div className="live-player-resize" role="separator" aria-orientation="horizontal" aria-label="调整画面高度" tabIndex={0}

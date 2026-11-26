@@ -2,6 +2,7 @@ import { DYNAMIC_KIND_LABELS, type DynamicContent, type DynamicItem } from '@sha
 import { ExternalLink, MonitorPlay, Play } from '@icons'
 import { type CSSProperties, memo, type SyntheticEvent, useEffect, useRef, useState } from 'react'
 import { DynamicCommentButton, DynamicLikeButton } from './DynamicActions'
+import { EmoteText } from './EmoteText'
 import { ThumbnailImage } from './ThumbnailImage'
 
 /** Pictures fade in once decoded. A DOM attribute, so loading never re-renders the card. */
@@ -20,7 +21,7 @@ export function relativeTime(at: number, now: number): string {
 }
 
 /** Six lines, then "展开". Only measured text decides whether the button is there. */
-function DynamicText({ text, full = false }: { text: string; full?: boolean }) {
+function DynamicText({ text, emotes, full = false }: { text: string; emotes?: DynamicContent['emotes']; full?: boolean }) {
   const box = useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = useState(full), [clamped, setClamped] = useState(false)
   // Measured once the text has real layout: a card scrolled out of view skips layout (content-visibility), and a
@@ -34,7 +35,7 @@ function DynamicText({ text, full = false }: { text: string; full?: boolean }) {
     return () => observer.disconnect()
   }, [text, expanded])
   return <>
-    <p ref={box} className={`dynamic-text${expanded ? ' is-expanded' : ''}`}>{text}</p>
+    <p ref={box} className={`dynamic-text${expanded ? ' is-expanded' : ''}`}><EmoteText text={text} emotes={emotes} className="dynamic-emote"/></p>
     {!full && (clamped || expanded) && <button type="button" className="dynamic-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '展开'}</button>}
   </>
 }
@@ -63,7 +64,7 @@ function DynamicMedia({ item }: { item: DynamicContent }) {
 function DynamicBody({ item, full = false }: { item: DynamicContent; full?: boolean }) {
   return <>
     {item.title && <h4 className="dynamic-title">{item.title}</h4>}
-    {item.text.trim() && <DynamicText text={item.text} full={full}/>}
+    {item.text.trim() && <DynamicText text={item.text} emotes={item.emotes} full={full}/>}
     <DynamicMedia item={item}/>
     {item.partial && !item.text.trim() && !item.title && !item.images.length && <p className="dynamic-missing">正文没有读到，可在 B 站查看</p>}
   </>

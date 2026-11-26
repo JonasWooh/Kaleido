@@ -14,6 +14,9 @@ export const DYNAMIC_KIND_LABELS: Record<DynamicKind, string> = {
 export const REMINDABLE_LABELS: Record<RemindableKind, string> = { video: '视频', draw: '图文', word: '纯文字', article: '专栏', forward: '转发' }
 
 export interface DynamicImage { url: string; width?: number; height?: number }
+/** An emote in a dynamic's text: the code stays in `text`, this is its picture. `large`: `emoji.size === 2`. */
+export interface DynamicEmote { url: string; large?: true }
+export const MAX_DYNAMIC_EMOTES = 30
 /** `module_stat` when the item was read. `liked` is this account's own like (`like.status`). */
 export interface DynamicStat { like: number; liked: boolean; comment: number; forward: number }
 /** Where the item's comments live: `basic.comment_id_str` and `basic.comment_type` (11 图文, 17 动态/转发, 1 视频, 12 专栏). */
@@ -41,6 +44,8 @@ export interface DynamicContent {
   url: string
   stat?: DynamicStat
   reply?: ReplyTarget
+  /** Emote code → picture, for codes that appear in `text`. */
+  emotes?: Record<string, DynamicEmote>
   /**
    * Read from the space feed's old `major.draw` shape, which carries pictures but no title or text. A full copy
    * replaces it whenever one is read.

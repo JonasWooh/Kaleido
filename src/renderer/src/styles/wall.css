@@ -134,6 +134,10 @@
 .wall-drag-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-gesture-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+@container (max-width: 440px) {
+  .wall-tile .listen-toggle.is-labeled { width: 28px; padding: 0; justify-content: center; }
+  .wall-tile .listen-label { display: none; }
+}
 @container (max-width: 360px) {
   .wall-tile .wall-play-control,
   .wall-tile .wall-focus-control,

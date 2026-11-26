@@ -19,7 +19,8 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   const authors = [{ roomId: 456, uid: 789, name: '收藏甲', followed: true, muted: false, unread: 2 }, { roomId: 457, uid: 790, name: '收藏乙', followed: false, muted: false, unread: 0 }]
   const items = [dynamic(105, 789, '测试主播', 'video', { title: '新视频', video: { bvid: 'BV1xx4xxxxxx', duration: '01:00' },
     stat: { like: 5, liked: false, comment: 3, forward: 0 }, reply: { oid: '5000', type: 1 } }),
-    dynamic(104, 789, '测试主播', 'forward', { text: '转发说明', origin: null }), dynamic(103, 790, '乙', 'draw', { text: '图文<b>不是标签</b>' }), dynamic(102, 789, '测试主播', 'word')]
+    dynamic(104, 789, '测试主播', 'forward', { text: '转发说明', origin: null }), dynamic(103, 790, '乙', 'draw', { text: '图文<b>不是标签</b>' }),
+    dynamic(102, 789, '测试主播', 'word', { text: '晚安[doge]', emotes: { '[doge]': { url: 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="gold"/></svg>').toString('base64'), large: true } } })]
   const state = { status: 'ok', checkedAt: Date.now(), authors, resolving: 0, items, readMark: '103', authorRead: {}, unread: 2, hasMore: true }
   // Closed first: the state arrives in the background and the top bar shows it.
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
@@ -40,6 +41,10 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".dynamic-card")].map(c=>[c.dataset.dynamicId,c.hasAttribute("data-unread")])'), [['105', true], ['104', true], ['103', false], ['102', false]])
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-list > .dynamic-divider")?.previousElementSibling?.dataset.dynamicId'), '104')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"104\\"] .dynamic-missing").textContent'), '原动态已删除')
+  // Emotes in the text are pictures (a creator's large one bigger), the rest stays text.
+  assert.deepEqual(await ui.evaluate('(()=>{const img=document.querySelector(".dynamic-card[data-dynamic-id=\\"102\\"] .dynamic-text img.dynamic-emote");return img&&[img.alt,img.classList.contains("is-large"),img.parentElement.textContent]})()'), ['[doge]', true, '晚安'])
+  // The cards in view ask for their current counts.
+  await until(() => data.statsCalls.some(ids => ids.includes('105')), 'cards on screen ask for fresh counts')
   // One-line texts get no 展开 (measured after layout, cards off screen skip it).
   await ui.frames()
   assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-expand").length'), 0)

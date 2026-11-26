@@ -267,6 +267,12 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .listen-toggle[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 .listen-dot { position: absolute; right: 3px; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform 180ms var(--ease-spring); }
 .listen-toggle[aria-pressed='true'] .listen-dot { transform: scale(1); }
+/* In a picture's control bar: a labelled pill (收听 / 收听中), so it never reads as a second volume button. */
+.live-player-bar .listen-toggle.is-labeled { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 9px 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.live-player-bar .listen-toggle.is-labeled:not([aria-pressed='true']) { color: rgb(255 255 255 / 78%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 30%); }
+.live-player-bar .listen-toggle.is-labeled[aria-pressed='true'] { background: var(--brand); color: var(--accent-fg, #fff); }
+.listen-toggle.is-labeled .listen-dot { display: none; }
+.live-player-bar .listen-toggle.is-labeled + .player-volume-control { margin-left: 4px; }
 .player-volume-control { display: flex; flex: none; }
 .player-volume-trigger[aria-expanded='true'] { background: rgb(255 255 255 / 16%); }
 .player-volume-panel { align-items: center; gap: 10px; width: 200px; height: 52px; padding: 10px; border-radius: 12px; transform-origin: bottom center; }

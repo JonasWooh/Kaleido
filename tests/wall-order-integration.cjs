@@ -83,6 +83,11 @@ module.exports = async ({ win, views, ui }) => {
   const point = await centre(201)
   mouse('mouseMove', point); await frame(); mouse('mouseMove', { x: point.x + 3, y: point.y + 2 })
   await until(async () => await opacity(tag) === '1' && await opacity(bar) === '1', 'moving the pointer shows the name with the controls')
+  // 收听 is a labelled headphones pill, not a second speaker next to the volume.
+  const listen = await ui.evaluate(`(()=>{const b=document.querySelector('.wall-tile[data-room-id="201"] .listen-toggle');return {label:b.querySelector('.listen-label')?.textContent,pressed:b.getAttribute('aria-pressed'),icon:b.querySelector('svg')?.getAttribute('class')}})()`)
+  assert.equal(listen.label, listen.pressed === 'true' ? '收听中' : '收听')
+  assert.match(listen.icon, /headphones/, 'the listen toggle uses headphones')
+  assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="201"] .player-volume-trigger svg').getAttribute('class')`), /volume/, 'the volume control keeps the speaker')
   await until(async () => await opacity(tag) === '0' && await opacity(bar) === '0', 'they fade again once the pointer rests', 6000)
 
   // Back to where the player scenario expects it.

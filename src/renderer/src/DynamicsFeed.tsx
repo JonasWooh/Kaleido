@@ -167,6 +167,27 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     return () => { clearTimeout(timer); observer.disconnect() }
   }, [pendingUnread, author, filter])
 
+  // The cards on screen ask for current counts (older cards were cached before counts were kept). The main process
+  // reads each at most every 10 minutes, one at a time; this only says which cards are in view.
+  const shownKey = items.slice(0, limit).map(item => item.id).join(',')
+  useEffect(() => {
+    const list = root.current?.querySelector('.dynamic-list')
+    if (!list || detail || state?.status !== 'ok') return
+    const visible = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.dynamicId
+        if (!id) continue
+        if (entry.isIntersecting) visible.add(id); else visible.delete(id)
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => { if (visible.size) void window.api.dynamics.stats([...visible]).catch(() => {}) }, 400)
+    }, { root: root.current?.closest('.community-body') ?? null })
+    for (const card of list.querySelectorAll<HTMLElement>('.dynamic-card[data-dynamic-id]')) observer.observe(card)
+    return () => { clearTimeout(timer); observer.disconnect() }
+  }, [shownKey, detail, state?.status])
+
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = end.current

@@ -21,7 +21,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     // Likes and comments: every call is recorded; the scenario sets what each read returns.
     interactions: [], dynamicDetail: id => data.dynamics.items.find(item => item.id === id),
     replyPage: () => ({ items: [], pinned: [], total: 0, page: 1, hasMore: false }), replyChildren: () => ({ items: [], total: 0, page: 1, hasMore: false }),
-    replyPosted: () => null, likeGate: undefined, replyEmotes: { packs: [] } }
+    replyPosted: () => null, likeGate: undefined, replyEmotes: { packs: [] }, statsCalls: [] }
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
@@ -68,6 +68,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },
     'dynamics:like': async (id, liked) => { data.interactions.push(['like', id, liked]); await data.likeGate; return { liked } },
+    'dynamics:stats': ids => { data.statsCalls.push(ids) },
     'replies:list': (target, sort, page) => { data.interactions.push(['list', target, sort, page ?? 1]); return data.replyPage(target, sort, page ?? 1) },
     'replies:children': (target, root, page) => { data.interactions.push(['children', target, root, page ?? 1]); return data.replyChildren(target, root, page ?? 1) },
     'replies:like': (target, rpid, liked) => { data.interactions.push(['reply-like', target, rpid, liked]) },

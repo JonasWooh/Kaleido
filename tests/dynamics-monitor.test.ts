@@ -41,10 +41,11 @@ const ON = { ...DEFAULT_DYNAMIC_REMINDERS, enabled: true }
 const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
 async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON,
-  batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined } = {}) {
+  batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined,
+  detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined } = {}) {
   const clock = { now: 1_000_000 }, account = { uid: 10 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
-  const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}),
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
     publish: state => states.push(state), notify: notice => notices.push(notice),
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
@@ -435,7 +436,10 @@ test('stored counts, comment targets and partial copies round-trip; version 1 ma
   expect(v2.items.map(i => [i.id, i.partial, i.stat, i.reply])).toEqual([['10', undefined, stat, reply], ['9', true, undefined, undefined], ['8', undefined, undefined, undefined]])
   const v1 = parseDynamicsData({ version: 1, ...emptyDynamicsData(), items: [full, bare, item(8, 1001, 'draw', { title: '标题' }), item(7, 1001, 'forward', { origin: item(6, 5, 'draw') })] })
   expect(v1.items.map(i => [i.id, i.partial ?? false, i.origin?.partial ?? false])).toEqual([['10', false, false], ['9', true, false], ['8', false, false], ['7', false, true]])
-  for (const bad of [{ stat: { like: -1, liked: true, comment: 0, forward: 0 } }, { stat: { like: 1 } }, { reply: { oid: 'x', type: 11 } }, { reply: { oid: '1', type: 0 } }, { partial: false }])
+  const withEmote = item(11, 1001, 'draw', { text: '你好[doge]', emotes: { '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/a.png', large: true } } })
+  expect(parseDynamicsData({ version: 2, ...emptyDynamicsData(), items: [withEmote] }).items[0].emotes).toEqual(withEmote.emotes)
+  for (const bad of [{ stat: { like: -1, liked: true, comment: 0, forward: 0 } }, { stat: { like: 1 } }, { reply: { oid: 'x', type: 11 } }, { reply: { oid: '1', type: 0 } }, { partial: false },
+    { emotes: { '[不在正文]': { url: 'https://i0.hdslb.com/bfs/emote/a.png' } } }, { text: '[x]', emotes: { '[x]': { url: 'https://evil.example/a.png' } } }, { text: '[x]', emotes: { '[x]': { url: 'https://i0.hdslb.com/a.png', large: 1 } } }])
     expect(parseDynamicsData({ version: 2, ...emptyDynamicsData(), items: [{ ...full, ...bad }] }).items).toEqual([])
 })
 
@@ -494,4 +498,40 @@ test('a like the user made updates the cached card and is kept; a fresh read rep
   // Something not in the cache is not added by a fresh read.
   f.monitor.refreshItem(item(200, 1001))
   expect(f.monitor.state().items.map(i => i.id)).toEqual(['100'])
+})
+
+test('cards on screen get their counts read once each, newest request first, and not again within ten minutes', async () => {
+  const reads: string[] = [], stat = (like: number) => ({ like, liked: false, comment: 1, forward: 0 })
+  let fail: unknown
+  const f = await setup({ detail: async id => { reads.push(id); if (fail) throw fail; return item(id, 1001, 'draw', { text: '正文', stat: stat(Number(id)) }) } })
+  // 100 comes from the feed with counts (fresh); 90 and 80 were cached without.
+  await baseline(f, [item(100, 1001, 'draw', { text: 'a', stat: stat(1) }), item(90, 1001, 'draw', { text: 'b' }), item(80, 1001, 'draw', { text: 'c' })])
+  f.monitor.refreshStats(['100', '90', '999', 'x', '80'])
+  await settle()
+  expect(reads).toEqual(['90', '80'])
+  expect(f.monitor.state().items.find(i => i.id === '90')?.stat?.like).toBe(90)
+  f.monitor.refreshStats(['90', '80'])
+  await settle()
+  expect(reads).toEqual(['90', '80'])
+  f.advance(10 * 60_000)
+  // A newer request replaces what was still waiting.
+  const gate = Promise.withResolvers<void>()
+  const slow = f.monitor as unknown as { deps: { detail: (id: string) => Promise<DynamicItem> } }
+  const original = slow.deps.detail
+  slow.deps.detail = async id => { await gate.promise; return original(id) }
+  f.monitor.refreshStats(['100', '90', '80'])
+  await settle()
+  // 100 is being read; 90 is dropped because the cards in view are now only 80.
+  f.monitor.refreshStats(['80'])
+  gate.resolve()
+  await settle(); await settle()
+  expect(reads.slice(2)).toEqual(['100', '80'])
+  // Risk control pauses the reads like everything else.
+  f.advance(10 * 60_000)
+  fail = new BiliApiError(-352, '风控')
+  f.monitor.refreshStats(['100', '90', '80'])
+  await settle()
+  expect(reads.slice(4)).toEqual(['100'])
+  expect(f.monitor.state().status).toBe('paused')
+  expect(() => f.monitor.refreshStats('90')).toThrow()
 })

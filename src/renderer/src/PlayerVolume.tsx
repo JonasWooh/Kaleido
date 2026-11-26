@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { Volume2, VolumeX } from '@icons'
+import { Volume1, Volume2, VolumeX } from '@icons'
 import { errorMessage, toast } from './toasts'
 import { useDraftValue } from './useDraftValue'
 
@@ -43,7 +43,8 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
     place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
   }, [open, narrow])
-  const Icon = volume.muted || volume.volume === 0 ? VolumeX : Volume2
+  // The speaker shows the level (the headphones beside it choose which room is heard).
+  const Icon = volume.muted || volume.volume === 0 ? VolumeX : volume.volume < 0.5 ? Volume1 : Volume2
   return <div className="player-volume-control">
     <button type="button" ref={button} className="icon-btn player-volume-trigger" popoverTarget={id} aria-label="调节音量" aria-expanded={open} title={`音量 ${Math.round(volume.volume * 100)}%${volume.muted ? ' · 静音' : ''}`}><Icon size={15}/></button>
     <div id={id} popover="auto" className={`player-volume-panel${narrow ? ' is-vertical' : ''}`} style={position} aria-label="音量调节" role="group" onBeforeToggle={e => setOpen(e.newState === 'open')}>

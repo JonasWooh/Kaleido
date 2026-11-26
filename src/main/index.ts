@@ -313,6 +313,7 @@ app.whenReady().then(() => {
       if (rest.length) for (const [roomId, uid] of await roomUids(rest)) found.set(roomId, uid)
       return found
     },
+    detail: dynamicDetail,
     store: dynamicsStore,
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dynamicsChanged, state) },
     notify: (notice) => {
@@ -339,6 +340,7 @@ app.whenReady().then(() => {
     liked: (id, liked) => dynamics.patchLike(id, liked), refreshed: item => dynamics.refreshItem(item),
   })
   handle(IPC.dynamicsDetail, (id: unknown) => interactions.detail(id))
+  handle(IPC.dynamicsStats, (ids: unknown) => dynamics.refreshStats(ids))
   handle(IPC.dynamicsLike, (id: unknown, liked: unknown) => interactions.like(id, liked))
   handle(IPC.repliesList, (target: unknown, sort: unknown, page?: unknown) => interactions.replies(target, sort, page))
   handle(IPC.repliesChildren, (target: unknown, root: unknown, page?: unknown) => interactions.children(target, root, page))

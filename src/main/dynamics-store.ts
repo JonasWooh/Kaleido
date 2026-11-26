@@ -2,11 +2,11 @@ import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import { biliImage } from './bili/image'
 import {
-  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_ITEMS, MAX_DYNAMIC_TEXT, compareDynamicIds, dynamicUrl, validReplyTarget,
-  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat,
+  DYNAMIC_ID, MAX_DYNAMIC_EMOTES, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_ITEMS, MAX_DYNAMIC_TEXT, compareDynamicIds, dynamicUrl, validReplyTarget,
+  type DynamicContent, type DynamicEmote, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat,
 } from '../shared/dynamics'
 
-/** 2 added `partial`, `stat` and `reply`. Version 1 files are read too (see {@link parseDynamicsData}). */
+/** 2 added `partial`, `stat`, `reply` and `emotes`. Version 1 files are read too (see {@link parseDynamicsData}). */
 const VERSION = 2
 
 /**
@@ -59,6 +59,19 @@ function stat(value: unknown): DynamicStat | undefined | false {
   return { like: v.like, liked: v.liked, comment: v.comment, forward: v.forward }
 }
 
+function emotes(value: unknown, text: string): Record<string, DynamicEmote> | undefined | false {
+  if (value === undefined) return undefined
+  const v = obj(value)
+  if (!v || Object.keys(v).length > MAX_DYNAMIC_EMOTES) return false
+  const out: Record<string, DynamicEmote> = {}
+  for (const [code, raw] of Object.entries(v)) {
+    const entry = obj(raw), url = image(entry?.url)
+    if (!entry || !code || code.length > 60 || !text.includes(code) || !url || (entry.large !== undefined && entry.large !== true)) return false
+    out[code] = { url, ...(entry.large ? { large: true } : {}) }
+  }
+  return out
+}
+
 /**
  * Version 1 had no `partial` flag. Its 图文 without title or text came from the space feed's old shape, so they are
  * marked for one full re-read.
@@ -86,12 +99,12 @@ function content(raw: unknown, legacy = false): DynamicContent | undefined {
     if (!raw || !positive(raw.roomId) || (raw.title !== undefined && !text(raw.title, 200)) || (raw.cover !== undefined && !cover)) return undefined
     live = { roomId: raw.roomId, ...(raw.title ? { title: raw.title } : {}), ...(cover ? { cover } : {}) }
   }
-  const counts = stat(v.stat)
-  if (counts === false || (v.reply !== undefined && !validReplyTarget(v.reply)) || (v.partial !== undefined && v.partial !== true)) return undefined
+  const counts = stat(v.stat), pictures = emotes(v.emotes, v.text)
+  if (counts === false || pictures === false || (v.reply !== undefined && !validReplyTarget(v.reply)) || (v.partial !== undefined && v.partial !== true)) return undefined
   const item: DynamicContent = { id: v.id, kind: v.kind, uid: v.uid, name: v.name, ...(face ? { face } : {}), publishedAt: v.publishedAt, text: v.text,
     ...(v.title ? { title: v.title } : {}), images: pics, ...(video ? { video } : {}), ...(live ? { live } : {}),
     ...(v.pinned ? { pinned: true } : {}), url: v.url, ...(counts ? { stat: counts } : {}),
-    ...(v.reply ? { reply: { oid: v.reply.oid, type: v.reply.type } } : {}) }
+    ...(v.reply ? { reply: { oid: v.reply.oid, type: v.reply.type } } : {}), ...(pictures ? { emotes: pictures } : {}) }
   if (v.partial || (legacy && looksPartial(item))) item.partial = true
   return item
 }

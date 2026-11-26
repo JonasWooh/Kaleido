@@ -89,6 +89,18 @@ test('counts and the comment target come from module_stat and basic; an original
   expect(parsed.reply).toBeUndefined(); expect(parsed.stat).toBeUndefined()
 })
 
+test('emotes in a dynamic\'s text keep their code in the text and their picture beside it', () => {
+  // Node shape from the anonymous probe (2026-11-26): text is the code and equals emoji.text; size 2 is large.
+  const node = (code: string, size: number, url = 'https://i0.hdslb.com/bfs/emote/a.png') => ({ text: code, orig_text: code, type: 'RICH_TEXT_NODE_TYPE_EMOJI', emoji: { type: '3', size, text: code, icon_url: url, gif_url: '', webp_url: '' } })
+  const raw = clone(fixture('draw'))
+  raw.modules.module_dynamic.major.opus.summary = { text: '早[doge]晚[UPOWER_1_下饭][坏]', rich_text_nodes: [
+    { type: 'RICH_TEXT_NODE_TYPE_TEXT', text: '早' }, node('[doge]', 1), { type: 'RICH_TEXT_NODE_TYPE_TEXT', text: '晚' }, node('[UPOWER_1_下饭]', 2), node('[坏]', 1, 'https://evil.example/x.png')] }
+  const parsed = parseDynamicItem(raw)!
+  expect(parsed.text).toBe('早[doge]晚[UPOWER_1_下饭][坏]')
+  expect(parsed.emotes).toEqual({ '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/a.png' }, '[UPOWER_1_下饭]': { url: 'https://i0.hdslb.com/bfs/emote/a.png', large: true } })
+  expect(parseDynamicItem(fixture('draw'))!.emotes).toBeUndefined()
+})
+
 test('the batch room lookup keeps only entries whose room id matches a requested key', () => {
   const raw = { by_room_ids: { 21452505: { room_id: 21452505, uid: 434334701 }, 1: { room_id: 5440, uid: 9 }, 77: { room_id: 77, uid: 0 }, 88: { room_id: 88, uid: 88 } } }
   expect([...parseRoomUids(raw, [21452505, 1, 77])]).toEqual([[21452505, 434334701]])

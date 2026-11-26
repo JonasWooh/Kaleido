@@ -25,9 +25,20 @@ const shape = (v: unknown) => v === null || v === undefined ? 'null' : Array.isA
 const fieldShapes = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)])) : shape(v)
 const host = (url: unknown) => { try { return new URL(String(url).replace(/^\/\//, 'https://')).hostname } catch { return 'invalid' } }
 
+/** Rich-text node types in an item's text, and the first emoji node's field shapes (no text). */
+function nodes(raw: any) {
+  const dynamic = raw?.modules?.module_dynamic
+  const list = [...(dynamic?.desc?.rich_text_nodes ?? []), ...(dynamic?.major?.opus?.summary?.rich_text_nodes ?? [])]
+  const types: Record<string, number> = {}
+  for (const node of list) types[node?.type] = (types[node?.type] ?? 0) + 1
+  const emoji = list.find((node: any) => node?.type === 'RICH_TEXT_NODE_TYPE_EMOJI')
+  return { types, ...(emoji ? { emojiNode: fieldShapes(emoji), emoji: fieldShapes(emoji.emoji), emojiIconHost: host(emoji.emoji?.icon_url ?? emoji.emoji?.gif_url), textIsCode: /^\[.+\]$/.test(emoji.text ?? ''), textEqualsEmojiText: emoji.text === emoji.emoji?.text, size: emoji.emoji?.size } : {}) }
+}
+
 function item(raw: any) {
   const dynamic = raw?.modules?.module_dynamic, major = dynamic?.major, opus = major?.opus, draw = major?.draw
   return {
+    nodes: nodes(raw), ...(raw?.orig ? { origNodes: nodes(raw.orig) } : {}),
     type: raw?.type, majorType: major?.type ?? shape(major), desc: shape(dynamic?.desc), descTextLength: typeof dynamic?.desc?.text === 'string' ? dynamic.desc.text.length : undefined,
     ...(opus ? { opus: { title: shape(opus.title), summaryTextLength: opus.summary?.text?.length ?? null, pics: shape(opus.pics), picHosts: [...new Set((opus.pics ?? []).map((p: any) => host(p.url)))], picFields: fieldShapes(opus.pics?.[0]) } } : {}),
     ...(draw ? { draw: { items: shape(draw.items), hosts: [...new Set((draw.items ?? []).map((p: any) => host(p.src)))] } } : {}),

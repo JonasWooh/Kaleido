@@ -2,7 +2,7 @@ import type { DynamicFeedPage, DynamicsGateway } from './bili/dynamics'
 import { BiliApiError } from './bili/http'
 import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
 import {
-  DEFAULT_DYNAMIC_REMINDERS, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
+  DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
   type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsMoreResult, type DynamicsState,
 } from '../shared/dynamics'
 
@@ -22,6 +22,12 @@ const RESOLVE_BATCH = 20
 const BASELINE_SOON_MS = 300
 /** Authors whose cached 图文 lack text are read again once per run, at most this many. */
 const REPAIR_AUTHORS = 8
+/** Counts of a card on screen are read again at most this often (also after a feed read brought them). */
+const STAT_TTL_MS = 10 * 60_000
+/** Between two of those reads. */
+const STAT_STEP_MS = 700
+/** At most this many cards per request from the renderer. */
+const STAT_BATCH = 30
 const RESOLVE_RETRY_MS = 10 * 60_000
 const REFRESH_MS = 10_000
 const AUTHOR_MS = 5 * 60_000
@@ -40,6 +46,8 @@ export interface DynamicsMonitorDeps {
   resolveUid: (roomId: number) => Promise<number>
   /** Many favorite rooms → uids in one request (at most 20 rooms); rooms it leaves out go to `resolveUid`. */
   resolveUids?: (roomIds: number[]) => Promise<Map<number, number>>
+  /** One dynamic in full (`detail`), for fresh counts of the cards on screen. */
+  detail?: (id: string) => Promise<DynamicItem>
   store: DynamicsPersistence
   publish: (state: DynamicsState) => void
   notify: (notice: DynamicNotice) => void
@@ -91,6 +99,10 @@ export class DynamicsMonitor {
   private publishTimer?: ReturnType<typeof setTimeout>
   private repairing = false
   private repaired = new Set<number>()
+  /** When each cached card last got its counts from Bilibili (this run only). */
+  private statAt = new Map<string, number>()
+  private statQueue: string[] = []
+  private statRunning = false
 
   constructor(private readonly deps: DynamicsMonitorDeps) {}
 
@@ -143,6 +155,7 @@ export class DynamicsMonitor {
     this.reset()
     this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
     this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedAt = undefined
+    this.statAt.clear(); this.statQueue = []
     this.publish()
     this.schedule(1500)
   }
@@ -322,6 +335,8 @@ export class DynamicsMonitor {
   private merge(items: DynamicItem[]): DynamicItem[] {
     const known = new Set(this.data.items.map(item => item.id)), added = items.filter(item => !known.has(item.id) && known.add(item.id))
     if (!added.length) return []
+    const now = this.now()
+    for (const item of added) if (!item.partial && item.stat) this.statAt.set(item.id, now)
     const next = [...this.data.items, ...added].sort((a, b) => compareDynamicIds(b.id, a.id)).slice(0, MAX_DYNAMIC_ITEMS)
     const kept = new Set(next.map(item => item.id))
     this.data.items = next
@@ -334,6 +349,8 @@ export class DynamicsMonitor {
    */
   private replaceKnown(items: DynamicItem[]): void {
     if (!items.length) return
+    const now = this.now()
+    for (const item of items) if (!item.partial && item.stat) this.statAt.set(item.id, now)
     const fresh = new Map(items.map(item => [item.id, item]))
     this.data.items = this.data.items.map(item => {
       const next = fresh.get(item.id)
@@ -370,6 +387,44 @@ export class DynamicsMonitor {
     }
     this.data.items = this.data.items.map(patch)
     if (changed) { this.save(); this.publish() }
+  }
+
+  /**
+   * The cards on screen want current counts (cards cached before counts were kept have none at all). Each is read
+   * once with `detail`, 0.7 s apart, at most every 10 minutes; a feed read that brought counts counts too. A newer call
+   * replaces what is still waiting, so scrolling past cards does not leave a backlog. Stops while paused.
+   */
+  refreshStats(ids: unknown): void {
+    if (!Array.isArray(ids) || ids.length > 200) throw new Error('无效的动态列表')
+    if (!this.deps.detail) return
+    const now = this.now(), cached = new Set(this.data.items.map(item => item.id))
+    this.statQueue = [...new Set(ids.filter((id): id is string => typeof id === 'string' && DYNAMIC_ID.test(id) && cached.has(id)))]
+      .filter(id => now - (this.statAt.get(id) ?? -Infinity) >= STAT_TTL_MS).slice(0, STAT_BATCH)
+    void this.runStats()
+  }
+
+  private async runStats(): Promise<void> {
+    if (this.statRunning) return
+    this.statRunning = true
+    try {
+      while (this.statQueue.length && !this.disposed && this.settings.enabled && !this.paused()) {
+        const session = await this.session()
+        if (!session) break
+        const id = this.statQueue.shift()!
+        this.statAt.set(id, this.now())
+        try {
+          const item = await this.deps.detail!(id)
+          if (!session.check()) break
+          this.succeeded()
+          this.replaceKnown([item])
+          this.save(); this.publish()
+        } catch (error) {
+          // A deleted dynamic or a network error waits out the 10 minutes; risk control pauses everything.
+          this.failed(error, session.check)
+        }
+        if (this.statQueue.length) await this.pause(STAT_STEP_MS)
+      }
+    } finally { this.statRunning = false }
   }
 
   /** A fresh read of one item (opening its comments): newer counts and text replace the cached copy. */

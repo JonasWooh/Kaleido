@@ -23,6 +23,7 @@ export const IPC = {
   dynamicsAuthor: 'dynamics:author',
   dynamicsDetail: 'dynamics:detail',
   dynamicsLike: 'dynamics:like',
+  dynamicsStats: 'dynamics:stats',
   repliesList: 'replies:list',
   repliesChildren: 'replies:children',
   repliesLike: 'replies:like',

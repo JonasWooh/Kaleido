@@ -431,6 +431,8 @@ export interface BiliApi {
     detail(id: string): Promise<DynamicItem>
     /** Likes (or un-likes) a dynamic. Needs the login. */
     like(id: string, liked: boolean): Promise<DynamicLikeResult>
+    /** The cards on screen: their counts are read again (each at most every 10 minutes); newer calls replace older. */
+    stats(ids: string[]): Promise<void>
   }
   /** Comments under a dynamic. Reading works logged out (first three only); liking and posting need the login. */
   replies: {

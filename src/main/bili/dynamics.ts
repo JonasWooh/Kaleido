@@ -1,6 +1,6 @@
 import {
-  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_TEXT, dynamicUrl, validReplyTarget,
-  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat, type ReplyTarget,
+  DYNAMIC_ID, MAX_DYNAMIC_EMOTES, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_TEXT, dynamicUrl, validReplyTarget,
+  type DynamicContent, type DynamicEmote, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat, type ReplyTarget,
 } from '../../shared/dynamics'
 import { biliData } from './http'
 import { biliImage } from './image'
@@ -76,6 +76,21 @@ function stat(raw: unknown): DynamicStat | undefined {
   return { like: like ?? 0, liked: obj(v.like).status === true, comment: comment ?? 0, forward: forward ?? 0 }
 }
 
+/**
+ * Emote nodes of a rich text (`desc`, `opus.summary`): `type: 'RICH_TEXT_NODE_TYPE_EMOJI'`, `text` is the code and
+ * equals `emoji.text`, `emoji.icon_url` the picture and `emoji.size` 1 or 2 (anonymous probe 2026-11-26).
+ */
+function emoteNodes(value: unknown, into: Record<string, DynamicEmote>): void {
+  const nodes = obj(value).rich_text_nodes
+  if (!Array.isArray(nodes)) return
+  for (const raw of nodes.slice(0, 300)) {
+    const node = obj(raw), emoji = obj(node.emoji)
+    if (node.type !== 'RICH_TEXT_NODE_TYPE_EMOJI' || Object.keys(into).length >= MAX_DYNAMIC_EMOTES) continue
+    const code = typeof node.text === 'string' ? node.text : '', url = biliImage(emoji.icon_url) ?? biliImage(emoji.webp_url)
+    if (code && code.length <= 60 && url && !into[code]) into[code] = { url, ...(emoji.size === 2 ? { large: true as const } : {}) }
+  }
+}
+
 /** `basic.comment_id_str` + `basic.comment_type`; a forwarded original reports type 0, which has no comments here. */
 function replyTarget(basic: unknown): ReplyTarget | undefined {
   const v = obj(basic), target = { oid: v.comment_id_str, type: v.comment_type }
@@ -118,13 +133,17 @@ function content(raw: unknown): Parsed {
     if (live?.title) title = live.title
   }
   const tag = obj(modules.module_tag), counts = stat(modules.module_stat), reply = replyTarget(item.basic)
+  const found: Record<string, DynamicEmote> = {}
+  emoteNodes(dynamic.desc, found); emoteNodes(opus.summary, found)
+  const shown = body.slice(0, MAX_DYNAMIC_TEXT), emotes = Object.fromEntries(Object.entries(found).filter(([code]) => shown.includes(code)))
   return {
     id, kind, uid, name: text(author.name, 80).trim() || `用户 ${uid}`, ...(face ? { face } : {}),
-    publishedAt: seconds * 1000, text: body.slice(0, MAX_DYNAMIC_TEXT), ...(title ? { title } : {}), images: pics,
+    publishedAt: seconds * 1000, text: shown, ...(title ? { title } : {}), images: pics,
     ...(video ? { video } : {}), ...(live ? { live } : {}),
     ...(tag.text === '置顶' || author.is_top === true ? { pinned: true } : {}),
     url: dynamicUrl(id),
     ...(counts ? { stat: counts } : {}), ...(reply ? { reply } : {}), ...(partial ? { partial: true } : {}),
+    ...(Object.keys(emotes).length ? { emotes } : {}),
     ...(typeof author.following === 'boolean' ? { following: author.following } : {}),
   }
 }
