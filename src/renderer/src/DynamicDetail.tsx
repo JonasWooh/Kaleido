@@ -44,7 +44,7 @@ const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, o
       <ReplyText text={reply.text} emotes={reply.emotes}/>
       {reply.pictures.length > 0 && <div className="reply-pictures">
         {reply.pictures.map((url, index) => <button type="button" key={`${index}:${url}`} aria-label={`查看第 ${index + 1} 张图片`} title="查看大图"
-          onClick={event => showImages(reply.pictures, index, event.currentTarget)}>
+          onClick={event => showImages(reply.pictures, index, [...(event.currentTarget.parentElement?.children ?? [])])}>
           <ThumbnailImage src={url} pixels={160} alt="" loading="lazy" draggable={false}/>
         </button>)}
       </div>}

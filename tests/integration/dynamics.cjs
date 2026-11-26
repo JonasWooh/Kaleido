@@ -112,7 +112,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
 
   // Comments slide over the drawer: pinned first, emotes as pictures, replies under a comment on request.
   const person = (id, name, extra = {}) => ({ id: String(id), uid: id, name, text: `评论${id}`, emotes: {}, pictures: [], likes: 1, liked: false, at: Date.now() - 3_600_000, replies: 0, preview: [], ...extra })
-  const pinnedReply = person(1, '置顶的人', { pinned: true }), threaded = person(2, '有回复的人', { text: '好看[笑]', emotes: { '[笑]': 'https://i0.hdslb.com/bfs/emote/x.png' }, replies: 3, preview: [person(21, '回复者', { root: '2' })] })
+  const pinnedReply = person(1, '置顶的人', { pinned: true }), threaded = person(2, '有回复的人', { text: '好看[笑]', emotes: { '[笑]': 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="4" fill="gold"/></svg>').toString('base64') }, replies: 3, preview: [person(21, '回复者', { root: '2' })] })
   const picture = colour => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${colour}"/></svg>`).toString('base64')
   const third = person(3, '第三位', { pictures: [picture('teal'), picture('tomato')] })
   data.replyPage = (_target, sort) => ({ items: sort === 'hot' ? [threaded, third] : [third, threaded], pinned: [pinnedReply], total: 3, page: 1, hasMore: false })
@@ -128,12 +128,36 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('!!document.querySelector(".reply[data-reply-id=\\"1\\"] .reply-pinned")'), true)
   assert.equal(await ui.evaluate('document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-emote")?.getAttribute("alt")'), '[笑]')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-detail .reply-head h4").textContent'), '评论3')
-  // A comment's pictures open full size: ← / → page through them, Esc closes only the viewer.
+  // A comment's pictures open as large as the window allows (here 400×300 grows to fill the width between the page
+  // arrows), the wheel zooms only with the pointer on the picture, dragging moves an enlarged one, ← / → page, and a
+  // click beside the picture closes only the viewer.
+  const viewerImg = '.image-viewer-stage img'
+  const rect = () => ui.evaluate(`(()=>{const r=document.querySelector('${viewerImg}').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,ih:innerHeight}})()`)
+  const label = () => ui.evaluate('document.querySelector(".image-viewer-zoom").textContent')
+  const wheel = (dy, x, y) => ui.evaluate(`document.querySelector('${viewerImg}').dispatchEvent(new WheelEvent("wheel",{deltaY:${dy},clientX:${x},clientY:${y},bubbles:true,cancelable:true}));void 0`)
   await ui.click('.reply[data-reply-id="3"] .reply-pictures button')
-  await ui.wait('document.querySelector(".image-viewer .image-viewer-count")?.textContent==="1 / 2" && document.querySelector(".image-viewer-stage img[data-loaded]")')
+  await ui.wait(`document.querySelector(".image-viewer .image-viewer-count")?.textContent==="1 / 2" && document.querySelector('${viewerImg}[data-ready]')`)
+  await ui.settled('.image-viewer')
+  await until(async () => { const r = await rect(); return Math.abs(r.w - Math.min(r.iw - 152, (r.ih - 80) * 4 / 3, 1000)) <= 2 }, 'the picture opens fitted to the window')
+  const fitted = await label()
+  let box = await rect()
+  await wheel(100, 6, box.ih - 6)
+  assert.equal(await label(), fitted, 'the wheel beside the picture does not zoom')
+  await wheel(-100, Math.round(box.x + box.w / 2), Math.round(box.y + box.h / 2))
+  await until(async () => parseInt(await label()) > parseInt(fitted), 'the wheel on the picture zooms in')
+  for (let notch = 0; notch < 3; notch++) { await ui.settled('.image-viewer'); box = await rect(); await wheel(-100, Math.round(box.x + box.w / 2), Math.round(box.y + box.h / 2)) }
+  await ui.settled('.image-viewer')
+  box = await rect()
+  await ui.evaluate(`(()=>{const img=document.querySelector('${viewerImg}'),o={bubbles:true,cancelable:true,pointerId:7,button:0,isPrimary:true};
+    img.dispatchEvent(new PointerEvent("pointerdown",{...o,clientX:300,clientY:300}));img.dispatchEvent(new PointerEvent("pointermove",{...o,clientX:380,clientY:300}));
+    img.dispatchEvent(new PointerEvent("pointerup",{...o,clientX:380,clientY:300}));img.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:380,clientY:300}))})();void 0`)
+  assert.ok((await rect()).x > box.x + 40, 'dragging moves an enlarged picture (and its end is not a click that closes)')
+  assert.equal(await ui.evaluate('!!document.querySelector(".image-viewer:not([data-leaving])")'), true)
+  await ui.click('.image-viewer-zoom')
+  await until(async () => await label() === fitted, 'the zoom label returns to the fitted size')
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}));void 0')
-  await ui.wait('document.querySelector(".image-viewer-count")?.textContent==="2 / 2"')
-  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
+  await ui.wait(`document.querySelector(".image-viewer-count")?.textContent==="2 / 2" && document.querySelector('${viewerImg}[data-ready]')`)
+  await ui.evaluate('document.querySelector(".image-viewer-stage").dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:8,clientY:400}));void 0')
   await ui.wait('!document.querySelector(".image-viewer") && document.querySelector(".dynamic-detail")')
   await ui.button('.reply[data-reply-id="2"] .reply-thread', '共 3 条回复，展开')
   await ui.wait('document.querySelectorAll(".reply[data-reply-id=\\"2\\"] .reply-children > .reply").length===3')

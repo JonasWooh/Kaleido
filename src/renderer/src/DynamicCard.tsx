@@ -60,7 +60,7 @@ function DynamicMedia({ item }: { item: DynamicContent }) {
   // Pictures open in the viewer, growing out of the one clicked; the post itself is 「在 B 站打开」.
   return <div className={`dynamic-images${single ? ' is-single' : ''}`} style={{ '--cols': cols } as CSSProperties} role="group" aria-label={`${label}（${item.images.length} 张图）`}>
     {item.images.map((image, index) => <button type="button" key={`${index}:${image.url}`} aria-label={`查看第 ${index + 1} 张图片`} title="查看大图"
-      onClick={event => showImages(urls, index, event.currentTarget.querySelector('img') ?? event.currentTarget)}>
+      onClick={event => showImages(urls, index, [...(event.currentTarget.parentElement?.children ?? [])].map(button => button.querySelector('img') ?? button))}>
       <ThumbnailImage src={image.url} pixels={single ? 640 : 240} crop={!single} alt="" loading="lazy" draggable={false} onLoad={shown}
         {...(single && image.width && image.height ? { width: image.width, height: image.height } : {})}/>
     </button>)}
