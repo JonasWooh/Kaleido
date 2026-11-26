@@ -570,6 +570,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.evaluate('document.querySelector(".wall-live-filter input").click();void 0')
     await ui.wait('localStorage.getItem("wall.liveOnly.v1")==="false" && document.querySelectorAll(".wall-tile").length===6')
 
+    await require('./wall-free-integration.cjs')({ win, views, ui })
+    await ui.fill('.wall-layout-choice select', 'spotlight', 'HTMLSelectElement')
+    await ui.wait('localStorage.getItem("wall.layout.v1")==="spotlight" && document.querySelector(".wall-tile.is-main") && !document.querySelector(".wall-gutter")')
+    await ui.settled('.wall-tile')
+
     await ui.evaluate('document.querySelector(".monitor-wall").focus();void 0')
     await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"f",code:"KeyF",bubbles:true,cancelable:true}));void 0')
     await ui.wait('document.querySelector(".wall-tile.is-selected .live-player-stage:fullscreen")')

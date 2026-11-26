@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   wallLayout: 'wall.layout.v1',
   wallMain: 'wall.main.v1',
   wallLiveOnly: 'wall.liveOnly.v1',
+  wallTiles: 'wall.tiles.v1',
   transferJournal: 'settingsTransfer.pending.v1',
   /** Belongs to this install, so the settings transfer does not carry it. */
   onboarding: 'onboarding.seen.v1',

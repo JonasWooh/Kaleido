@@ -32,7 +32,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `interaction` | 持续来消息时的提示气泡与右键菜单、发送全程消息列表高度不变、+1 不重写消息行、Esc 关闭顺序与模态对话框、聚焦模式的 Alt+数字、用链接重开已开房间、调宽后新开房间不位移、SC 金额条的合成层动画、休眠栏按序补齐、顶栏打字和别的房间的状态推送不渲染其他房间栏、窗口不可见时合并通知、音量滑块即时跟手 |
 | `payment` | 报价不付款、模拟订单只提交一次、付款时阻止关房、输入区折叠不影响提交和结果面板、账本、预约取消、官方购买跳转 |
 | `preferences` | 导出排除敏感资料、预览/取消、导入前备份、恢复、损坏记录处理 |
-| `player` | 原生视图透明区域、持续解码和连接、聚焦/小窗/置顶窗、监控室视图交接/播放上限/位置/声音/键盘/进入聚焦、排序、音量与音频模式、多路限制、启动失败恢复；拖动视频不被邻栏盖住、浮窗位置预览/保存/取消及输入区折叠保留播放 |
+| `player` | 原生视图透明区域、持续解码和连接、聚焦/小窗/置顶窗、监控室视图交接/播放上限/位置/声音/键盘/进入聚焦、排序、音量与音频模式、多路限制、启动失败恢复；拖动视频不被邻栏盖住、浮窗位置预览/保存/取消及输入区折叠保留播放；监控室自由排布的铺满、拖缝逐帧跟随与单次保存、改窗口大小只定位一次、拖格子交换与墙边停靠、`Esc` 取消、键盘调缝与换位（[wall-free-integration.cjs](../tests/wall-free-integration.cjs)） |
 | `round` | 本地 MP4 / Range、换片、音频、暂停取消重连、轮播转直播 |
 
 逻辑测试负责组合、边界、协议解析和竞态枚举；集成检查保留真实 React → preload → 服务和解码路径。颜色或排版检查使用实际 DOM/CSS 断言，常规成功流程不再写无断言截图。必要的透明像素检查统一等待绘制帧；仅对 `UnknownVizError` 最多尝试五次并记录重试，其他错误、空图片及持续失败立即报错。
@@ -51,7 +51,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 收藏动态的解析与状态机可单独运行 `bun test tests/dynamics.test.ts tests/dynamics-monitor.test.ts`。解析测试读取 `tests/fixtures/dynamics/` 中 B0 保存的五份脱敏样本；状态机测试注入假的网关、时钟和存储，不发网络请求。重新取证用 `bun tests/research/dynamics-probe.cjs`：它会打开隔离的临时登录窗口，需要用户本人扫码，只发只读 GET（关注流两页、增量、两类作者的空间动态、关系字段），结束后删除临时登录资料。报告写入 `test-results/dynamics-probe/report.json`，上一份改名保留；脱敏样本写入同目录的 `samples/`，不会覆盖 `tests/fixtures/dynamics/`，需要时人工挑选复制。
 
-监控室纯布局测试可单独运行 `bun test tests/wall-layout.test.ts`。A0 的多路真实直播测量需要九个当前开播房间号，PowerShell 中先设 `$env:LAPLACE_PROBE_ROOMS='房间号1,...,房间号9'`，再运行 `bun tests/research/multi-stream-probe.cjs`；测试会显示 1600×1200 窗口并读取真实直播流，结果覆盖写入 `test-results/multi-stream/report.json`。该探针不发送弹幕或其他互动。
+监控室纯布局测试可单独运行 `bun test tests/wall-layout.test.ts tests/wall-tiles.test.ts`，后者是自由排布的分割树。A0 的多路真实直播测量需要九个当前开播房间号，PowerShell 中先设 `$env:LAPLACE_PROBE_ROOMS='房间号1,...,房间号9'`，再运行 `bun tests/research/multi-stream-probe.cjs`；测试会显示 1600×1200 窗口并读取真实直播流，结果覆盖写入 `test-results/multi-stream/report.json`。该探针不发送弹幕或其他互动。
 
 桌面操作单独运行，不重复整套后台播放器流程：
 

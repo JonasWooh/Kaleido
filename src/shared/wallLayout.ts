@@ -1,4 +1,5 @@
-export type WallLayoutKind = 'grid' | 'spotlight'
+/** `free` is laid out by wallTiles.ts; wallLayout() treats it like the grid. */
+export type WallLayoutKind = 'grid' | 'spotlight' | 'free'
 
 export interface WallRect {
   x: number

@@ -1,9 +1,14 @@
-import { Maximize, Minimize, Volume2, VolumeX } from '@icons'
+import { LayoutGrid, Maximize, Minimize, Volume2, VolumeX } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  dragWallGutter, equalizeWallSplit, layoutWallTiles, moveWallRoom, nudgeWallGutter, reconcileWallTree, seedWallTree, swapWallRooms,
+  wallDropAt, wallView, type WallDrop, type WallGutter, type WallNode,
+} from '@shared/wallTiles'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { PlayerSurface } from './PlayerSurface'
 import { PlaybackMenu } from './PlaybackMenu'
+import { addLayoutMotion } from './playerLayout'
 import { playerCommand, usePlayback } from './usePlayback'
 import { useRoomProjection, type RoomView } from './useRooms'
 import { updateWallPreferences, useWallPreferences } from './wallPreferences'
@@ -15,9 +20,46 @@ export interface MonitorWallProps {
   onFocus: (roomId: number) => void
 }
 
+const ZERO: WallRect = { x: 0, y: 0, width: 0, height: 0 }
+/** Pointer travel before a press on a tile becomes a move, so clicks and double-clicks keep working. */
+const DRAG_START = 5
+/** Matches the tile transition in wall.css, plus a little slack before transitions are switched off again. */
+const ARRANGE_MS = 340
+const NUDGE_PX = 24
+const PREVIEW_INSET = 4
+
 const readLiveStatus = (room: RoomView): LiveStatus => room.status.liveStatus ?? room.info.liveStatus
 const isInteractive = (target: EventTarget | null): boolean =>
   target instanceof Element && Boolean(target.closest('button, input, select, textarea, a, [popover], [contenteditable="true"]'))
+const roomTitle = (room: RoomView | undefined): string => room ? room.info.anchorName || `直播间 ${room.info.roomId}` : ''
+const sameDrop = (a: WallDrop | undefined, b: WallDrop | undefined): boolean => a?.target === b?.target && a?.edge === b?.edge
+const contains = (rect: WallRect | undefined, x: number, y: number): boolean =>
+  !!rect && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
+
+function writeRect(element: HTMLElement | undefined, rect: WallRect): void {
+  if (!element) return
+  const style = element.style
+  const left = `${rect.x}px`, top = `${rect.y}px`, width = `${rect.width}px`, height = `${rect.height}px`
+  if (style.left !== left) style.left = left
+  if (style.top !== top) style.top = top
+  if (style.width !== width) style.width = width
+  if (style.height !== height) style.height = height
+}
+
+/** A click that ends a drag must not also select the tile's sound. */
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent): void => { event.stopPropagation(); event.preventDefault() }
+  window.addEventListener('click', swallow, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+}
+
+/** After Esc cancels a drag the button is still held; its release must not count as a click either. */
+function swallowReleaseClick(pointerId: number): void {
+  const stop = (): void => { window.removeEventListener('pointerup', onUp, true); window.removeEventListener('pointerdown', stop, true) }
+  const onUp = (event: PointerEvent): void => { if (event.pointerId === pointerId) { stop(); swallowNextClick() } }
+  window.addEventListener('pointerup', onUp, true)
+  window.addEventListener('pointerdown', stop, true)
+}
 
 function nearestDirectionalTile(rects: WallRect[], from: number, direction: { x: number; y: number }): number {
   const current = rects[from]
@@ -48,7 +90,7 @@ function openPlaybackMenu(): void {
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, onSelect, onFocus, onPromote,
+  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, onSelect, onFocus, onPromote, onMoveStart,
 }: {
   room: RoomView
   rect: WallRect
@@ -60,14 +102,17 @@ const WallTile = memo(function WallTile({
   playing: boolean
   playingCount: number
   limit: number | null
+  movable: boolean
+  moving: boolean
   onSelect: (roomId: number) => void
   onFocus: (roomId: number) => void
   onPromote: (roomId: number) => void
+  onMoveStart: (roomId: number, event: ReactPointerEvent<HTMLDivElement>) => void
 }) {
   const liveStatus = useRoomProjection(room.info.roomId, room, readLiveStatus)
   const [manualPlay, setManualPlay] = useState(false)
   const showPlayer = liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing)
-  const title = room.info.anchorName || `直播间 ${room.info.roomId}`
+  const title = roomTitle(room)
   const style = { left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
   const activate = (): void => onSelect(room.info.roomId)
 
@@ -88,7 +133,7 @@ const WallTile = memo(function WallTile({
   }
 
   return <div
-    className={`wall-tile${selected ? ' is-selected' : ''}${listening ? ' is-listening' : ''}${main ? ' is-main' : ''}`}
+    className={`wall-tile${selected ? ' is-selected' : ''}${listening ? ' is-listening' : ''}${main ? ' is-main' : ''}${movable ? ' is-movable' : ''}${moving ? ' is-moving' : ''}`}
     style={style}
     data-room-id={room.info.roomId}
     data-index={index}
@@ -96,6 +141,7 @@ const WallTile = memo(function WallTile({
     aria-label={`${title}${listening ? '，正在出声' : ''}`}
     onClick={onClick}
     onDoubleClick={onDoubleClick}
+    onPointerDown={movable ? event => onMoveStart(room.info.roomId, event) : undefined}
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
     {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)}/>}
@@ -119,19 +165,28 @@ const WallTile = memo(function WallTile({
   previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
   previous.listening === next.listening && previous.playing === next.playing &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
-  previous.onSelect === next.onSelect && previous.onFocus === next.onFocus && previous.onPromote === next.onPromote)
+  previous.movable === next.movable && previous.moving === next.moving &&
+  previous.onSelect === next.onSelect && previous.onFocus === next.onFocus && previous.onPromote === next.onPromote &&
+  previous.onMoveStart === next.onMoveStart)
+
+interface Moving { room: number; drop?: WallDrop; preview?: WallRect }
 
 export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps) {
   const root = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
+  const chip = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [selectedRoom, setSelectedRoom] = useState<number>()
   const [nearTop, setNearTop] = useState(false)
   const [windowFullscreen, setWindowFullscreen] = useState(false)
+  const [moving, setMoving] = useState<Moving>()
   const windowFullscreenRef = useRef(false)
+  const cancelGesture = useRef<(() => void) | undefined>(undefined)
+  const arrangeTimer = useRef<number | undefined>(undefined)
   const preferences = useWallPreferences()
   const playback = usePlayback()
   const playingCount = playback.rooms.filter(room => room.playing).length
+  const free = preferences.layout === 'free'
 
   useLayoutEffect(() => {
     const element = grid.current
@@ -148,6 +203,8 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
   }, [hidden])
 
   useEffect(() => () => {
+    cancelGesture.current?.()
+    window.clearTimeout(arrangeTimer.current)
     if (windowFullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {})
   }, [])
 
@@ -171,14 +228,45 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
     return [main, ...filtered.filter(room => room.info.roomId !== main.info.roomId)]
   }, [rooms, preferences.layout, preferences.main, preferences.liveOnly])
 
-  const rectangles = useMemo(() => wallLayout({ count: visibleRooms.length, width: size.width, height: size.height, kind: preferences.layout }),
-    [visibleRooms.length, size.width, size.height, preferences.layout])
+  // Free layout: one stored tree for every open room; filters only change what is drawn.
+  const roomKey = rooms.map(room => room.info.roomId).join(',')
+  const visibleKey = visibleRooms.map(room => room.info.roomId).join(',')
+  const tiles = useMemo(() => free && size.width > 0 && size.height > 0
+    ? reconcileWallTree(preferences.tiles, roomKey ? roomKey.split(',').map(Number) : [], size.width, size.height)
+    : undefined, [free, preferences.tiles, roomKey, size.width, size.height])
+  useEffect(() => { if (tiles && tiles !== preferences.tiles) updateWallPreferences({ tiles }) }, [tiles, preferences.tiles])
+  const view = useMemo(() => {
+    if (!tiles) return undefined
+    const shown = new Set(visibleKey ? visibleKey.split(',').map(Number) : [])
+    return wallView(tiles, room => shown.has(room))
+  }, [tiles, visibleKey])
+  const freeLayout = useMemo(() => view ? layoutWallTiles(view.node, size.width, size.height) : undefined, [view, size.width, size.height])
+
+  const gridRectangles = useMemo(() => free ? [] : wallLayout({ count: visibleRooms.length, width: size.width, height: size.height, kind: preferences.layout }),
+    [free, visibleRooms.length, size.width, size.height, preferences.layout])
+  const rectangles = free ? visibleRooms.map(room => freeLayout?.rooms.get(room.info.roomId) ?? ZERO) : gridRectangles
   const selectedIndex = Math.max(0, visibleRooms.findIndex(room => room.info.roomId === selectedRoom))
   const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId)).length
+  const movable = free && (freeLayout?.rooms.size ?? 0) > 1
+
+  // Gesture handlers read the newest arrangement without being recreated, so memoised tiles stay put.
+  const latest = useRef({ tiles, view, freeLayout, size, visibleKey })
+  latest.current = { tiles, view, freeLayout, size, visibleKey }
 
   useEffect(() => {
     if (visibleRooms.length && !visibleRooms.some(room => room.info.roomId === selectedRoom)) setSelectedRoom(visibleRooms[0].info.roomId)
   }, [visibleRooms, selectedRoom])
+
+  /** Discrete changes glide to their new place; window resizing and live dragging stay immediate. */
+  const arrange = useCallback((change: () => void) => {
+    const element = grid.current
+    if (element) {
+      element.dataset.arranging = ''
+      window.clearTimeout(arrangeTimer.current)
+      arrangeTimer.current = window.setTimeout(() => { delete element.dataset.arranging }, ARRANGE_MS)
+    }
+    change()
+  }, [])
 
   const selectRoom = useCallback((roomId: number) => {
     setSelectedRoom(roomId)
@@ -186,11 +274,199 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
   }, [])
   const promoteRoom = useCallback((roomId: number) => {
     if (preferences.layout === 'spotlight' && visibleRooms[0]?.info.roomId !== roomId) {
-      updateWallPreferences({ main: roomId })
+      arrange(() => updateWallPreferences({ main: roomId }))
       return
     }
     onFocus(roomId)
-  }, [preferences.layout, visibleRooms, onFocus])
+  }, [preferences.layout, visibleRooms, onFocus, arrange])
+
+  const startMove = useCallback((roomId: number, event: ReactPointerEvent<HTMLDivElement>) => {
+    const now = latest.current, element = grid.current
+    if (event.button !== 0 || !element || !now.tiles || !now.freeLayout || now.freeLayout.rooms.size < 2 || isInteractive(event.target)) return
+    // A new press ends anything left over, e.g. a press whose release happened outside the window.
+    cancelGesture.current?.()
+    const tile = event.currentTarget, pointerId = event.pointerId
+    const base = now.tiles, layout = now.freeLayout.rooms, { width, height } = now.size
+    const shown = new Set(now.visibleKey.split(',').map(Number))
+    const origin = element.getBoundingClientRect()
+    const startX = event.clientX, startY = event.clientY
+    let x = startX, y = startY, started = false, frame = 0
+    let drop: WallDrop | undefined
+
+    const preview = (next: WallDrop): WallRect | undefined => {
+      const rect = next.edge === 'center' ? layout.get(next.target as number) : (() => {
+        const moved = wallView(moveWallRoom(base, roomId, next), room => shown.has(room))
+        return moved && layoutWallTiles(moved.node, width, height).rooms.get(roomId)
+      })()
+      return rect && { x: rect.x + PREVIEW_INSET, y: rect.y + PREVIEW_INSET, width: Math.max(0, rect.width - PREVIEW_INSET * 2), height: Math.max(0, rect.height - PREVIEW_INSET * 2) }
+    }
+    const draw = (): void => {
+      frame = 0
+      const localX = x - origin.left, localY = y - origin.top
+      if (chip.current) chip.current.style.transform = `translate3d(${Math.round(localX)}px, ${Math.round(localY)}px, 0)`
+      const found = wallDropAt(layout, width, height, localX, localY, roomId)
+      const inside = localX >= 0 && localY >= 0 && localX <= width && localY <= height
+      // Crossing a gap keeps the last target instead of flickering; the tile itself or outside the wall means no move.
+      const next = found ?? (inside && !contains(layout.get(roomId), localX, localY) ? drop : undefined)
+      if (sameDrop(next, drop)) return
+      drop = next
+      setMoving({ room: roomId, ...(drop ? { drop, preview: preview(drop) } : {}) })
+    }
+    const schedule = (): void => { if (!frame) frame = requestAnimationFrame(draw) }
+    const onMove = (e: PointerEvent): void => {
+      if (e.pointerId !== pointerId) return
+      x = e.clientX; y = e.clientY
+      if (!started) {
+        if (Math.hypot(x - startX, y - startY) < DRAG_START) return
+        started = true
+        try { tile.setPointerCapture(pointerId) } catch { /* The pointer may already be gone. */ }
+        if (root.current) root.current.dataset.gesture = 'move'
+        setMoving({ room: roomId })
+      }
+      schedule()
+    }
+    const finish = (commit: boolean): void => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('blur', onCancel)
+      window.removeEventListener('keydown', onKey, true)
+      cancelGesture.current = undefined
+      if (!started) return
+      if (tile.hasPointerCapture(pointerId)) tile.releasePointerCapture(pointerId)
+      if (root.current) delete root.current.dataset.gesture
+      setMoving(undefined)
+      if (commit) swallowNextClick()
+      else swallowReleaseClick(pointerId)
+      const next = commit && drop ? moveWallRoom(base, roomId, drop) : base
+      if (next !== base) arrange(() => updateWallPreferences({ tiles: next }))
+    }
+    const onUp = (e: PointerEvent): void => {
+      if (e.pointerId !== pointerId) return
+      if (started) { x = e.clientX; y = e.clientY; draw() }
+      finish(true)
+    }
+    const onCancel = (): void => finish(false)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !started) return
+      e.preventDefault(); e.stopPropagation()
+      finish(false)
+    }
+    cancelGesture.current = onCancel
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('blur', onCancel)
+    window.addEventListener('keydown', onKey, true)
+  }, [arrange])
+
+  function startResize(gutter: WallGutter, event: ReactPointerEvent<HTMLDivElement>): void {
+    const now = latest.current, element = grid.current
+    if (event.button !== 0 || !element || !now.tiles || !now.view) return
+    cancelGesture.current?.()
+    event.preventDefault()
+    const handle = event.currentTarget, pointerId = event.pointerId
+    handle.setPointerCapture(pointerId)
+    handle.focus({ preventScroll: true })
+    const base = now.tiles, view = now.view, { width, height } = now.size
+    const shown = new Set(now.visibleKey.split(',').map(Number))
+    const origin = element.getBoundingClientRect()
+    const row = gutter.axis === 'row'
+    const tileElements = new Map([...element.querySelectorAll<HTMLElement>('.wall-tile')].map(item => [Number(item.dataset.roomId), item] as const))
+    const gutterElements = new Map([...element.querySelectorAll<HTMLElement>('.wall-gutter')].map(item => [item.dataset.key ?? '', item] as const))
+    const read = (e: { clientX: number; clientY: number }): number => row ? e.clientX - origin.left : e.clientY - origin.top
+    const start = read(event)
+    // Keep the grab offset, so pressing without moving changes nothing.
+    const centre = row ? gutter.rect.x + gutter.rect.width / 2 : gutter.rect.y + gutter.rect.height / 2
+    let pointer = start, tree = base, snap = '', done = false
+    if (root.current) root.current.dataset.gesture = row ? 'resize-row' : 'resize-column'
+    handle.dataset.active = ''
+
+    const paint = (next: WallNode): void => {
+      const drawn = wallView(next, room => shown.has(room))
+      if (!drawn) return
+      const layout = layoutWallTiles(drawn.node, width, height)
+      for (const [room, rect] of layout.rooms) writeRect(tileElements.get(room), rect)
+      for (const item of layout.gutters) writeRect(gutterElements.get(item.key), item.rect)
+    }
+    const draw = (): void => {
+      const result = pointer === start ? { tree: base } : dragWallGutter(base, view, gutter, centre + pointer - start)
+      const nextSnap = 'snap' in result && result.snap ? result.snap : ''
+      if (nextSnap !== snap) {
+        snap = nextSnap
+        if (snap) handle.dataset.snap = snap
+        else delete handle.dataset.snap
+      }
+      if (result.tree === tree) return
+      tree = result.tree
+      paint(tree)
+    }
+    // Writing in the shared layout frame lets each native picture be measured in the same frame as its tile.
+    const stop = addLayoutMotion(draw)
+    const onMove = (e: PointerEvent): void => { if (e.pointerId === pointerId) pointer = read(e) }
+    const finish = (commit: boolean): void => {
+      if (done) return
+      done = true
+      stop()
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('blur', onCancel)
+      window.removeEventListener('keydown', onKey, true)
+      handle.removeEventListener('lostpointercapture', onLost)
+      cancelGesture.current = undefined
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+      if (root.current) delete root.current.dataset.gesture
+      delete handle.dataset.active
+      delete handle.dataset.snap
+      if (commit && tree !== base) updateWallPreferences({ tiles: tree })
+      else if (tree !== base) paint(base)
+    }
+    const onUp = (e: PointerEvent): void => {
+      if (e.pointerId !== pointerId) return
+      pointer = read(e)
+      draw()
+      finish(true)
+    }
+    const onCancel = (): void => finish(false)
+    const onLost = (): void => finish(true)
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault(); e.stopPropagation()
+      finish(false)
+    }
+    cancelGesture.current = onCancel
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('blur', onCancel)
+    window.addEventListener('keydown', onKey, true)
+    handle.addEventListener('lostpointercapture', onLost)
+  }
+
+  function equalize(gutter: WallGutter): void {
+    if (!tiles || !view) return
+    const next = equalizeWallSplit(tiles, view, gutter.split)
+    if (next !== tiles) arrange(() => updateWallPreferences({ tiles: next }))
+  }
+
+  function resizeByKey(gutter: WallGutter, event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (!tiles || !view) return
+    const keys = gutter.axis === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+    const step = keys.indexOf(event.key)
+    if (event.key === 'Home') { event.preventDefault(); event.stopPropagation(); equalize(gutter); return }
+    if (step < 0 || event.altKey || event.ctrlKey || event.metaKey) return
+    event.preventDefault(); event.stopPropagation()
+    const pixels = (step ? 1 : -1) * (event.shiftKey ? NUDGE_PX / 4 : NUDGE_PX)
+    const next = nudgeWallGutter(tiles, view, gutter, pixels)
+    if (next !== tiles) arrange(() => updateWallPreferences({ tiles: next }))
+  }
+
+  function resetTiles(): void {
+    const next = seedWallTree(rooms.map(room => room.info.roomId), size.width, size.height)
+    if (next) arrange(() => updateWallPreferences({ tiles: next }))
+  }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
     if (event.defaultPrevented || event.nativeEvent.isComposing || isInteractive(event.target)) return
@@ -219,6 +495,14 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
       if (room) selectRoom(room.info.roomId)
       return
     }
+    // Shift+arrow carries the selected tile to its neighbour's place in the free layout.
+    if (direction && free && tiles && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault()
+      const from = visibleRooms[selectedIndex]?.info.roomId
+      const to = visibleRooms[nearestDirectionalTile(rectangles, selectedIndex, direction)]?.info.roomId
+      if (from !== undefined && to !== undefined && from !== to) arrange(() => updateWallPreferences({ tiles: swapWallRooms(tiles, from, to) }))
+      return
+    }
 
     if (plainKey && event.code === 'KeyF') {
       const fullscreen = grid.current?.querySelector<HTMLButtonElement>('.wall-tile.is-selected [aria-label="全屏"], .wall-tile.is-selected [aria-label="退出画面全屏"]')
@@ -245,6 +529,10 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
     for (const room of playback.rooms) if (room.listening) playerCommand(room.roomId, 'mute')
   }
 
+  const movingRoom = moving && rooms.find(room => room.info.roomId === moving.room)
+  const drop = moving?.drop
+  const swapTarget = drop && drop.target !== 'wall' && drop.edge === 'center' ? rooms.find(room => room.info.roomId === drop.target) : undefined
+
   return <section
     ref={root}
     className="monitor-wall"
@@ -255,12 +543,19 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
     onPointerMove={event => setNearTop(event.clientY <= 56)}
     onKeyDown={onKeyDown}
   >
-    <div className="wall-bar" data-near={nearTop || undefined}>
+    <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
       <button type="button" className="wall-exit" onClick={onExit}>退出</button>
-      <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout} onChange={event => updateWallPreferences({ layout: event.target.value as WallLayoutKind })}>
-        <option value="grid">等分宫格</option><option value="spotlight">一大多小</option>
+      <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout} onChange={event => {
+        const layout = event.target.value as WallLayoutKind
+        arrange(() => updateWallPreferences({ layout }))
+      }}>
+        <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
-      <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => updateWallPreferences({ liveOnly: event.target.checked })}/>只看开播中</label>
+      {free && <button type="button" onClick={resetTiles} title="按画面数量重新均分"><LayoutGrid size={15}/>重新排列</button>}
+      <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
+        const liveOnly = event.target.checked
+        arrange(() => updateWallPreferences({ liveOnly }))
+      }}/>只看开播中</label>
       <button type="button" onClick={muteAll} disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}全部静音</button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
@@ -268,13 +563,13 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
       </button>
       <span className="wall-playback-count">播放 {playingCount}{playback.limit === null ? ' 路' : `／${playback.limit}`}，另有 {liveOnlyOverflow} 个房间未播放</span>
     </div>
-    <div className="wall-grid" ref={grid}>
+    <div className={`wall-grid${free ? ' is-free' : ''}`} ref={grid}>
       {visibleRooms.map((room, index) => {
         const current = playback.rooms.find(item => item.roomId === room.info.roomId)
         return <WallTile
           key={room.info.roomId}
           room={room}
-          rect={rectangles[index] ?? { x: 0, y: 0, width: 0, height: 0 }}
+          rect={rectangles[index] ?? ZERO}
           index={index}
           selected={selectedRoom === room.info.roomId || (selectedRoom === undefined && index === 0)}
           admitted={selectedForPlayback.has(room.info.roomId)}
@@ -283,11 +578,45 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
           playing={current?.playing ?? false}
           playingCount={playingCount}
           limit={playback.limit}
+          movable={movable}
+          moving={moving?.room === room.info.roomId}
           onSelect={selectRoom}
           onFocus={onFocus}
           onPromote={promoteRoom}
+          onMoveStart={startMove}
         />
       })}
+      {free && freeLayout?.gutters.map(gutter => {
+        const sizes = gutter.split.sizes
+        const at = Math.round(100 * sizes.slice(0, gutter.index + 1).reduce((sum, value) => sum + value, 0))
+        return <div
+          key={gutter.key}
+          className="wall-gutter"
+          data-key={gutter.key}
+          data-axis={gutter.axis}
+          style={{ left: gutter.rect.x, top: gutter.rect.y, width: gutter.rect.width, height: gutter.rect.height }}
+          role="separator"
+          aria-orientation={gutter.axis === 'row' ? 'vertical' : 'horizontal'}
+          aria-label="调整画面大小"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={at}
+          tabIndex={0}
+          title="拖动调整大小，双击均分"
+          onPointerDown={event => startResize(gutter, event)}
+          onDoubleClick={() => equalize(gutter)}
+          onKeyDown={event => resizeByKey(gutter, event)}
+        />
+      })}
+      <div className="wall-drop-preview" data-kind={swapTarget ? 'swap' : 'dock'} hidden={!moving?.preview} aria-hidden="true"
+        style={moving?.preview ? { left: moving.preview.x, top: moving.preview.y, width: moving.preview.width, height: moving.preview.height } : undefined}>
+        {swapTarget && <span>与「{roomTitle(swapTarget)}」交换</span>}
+      </div>
+      <div ref={chip} className="wall-drag-chip" hidden={!moving} aria-hidden="true">
+        {movingRoom?.info.anchorFace && <img src={movingRoom.info.anchorFace} alt="" draggable={false}/>}
+        <span>{roomTitle(movingRoom)}</span>
+      </div>
+      {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开与「${roomTitle(swapTarget)}」交换` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
       {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">当前没有正在开播的已打开房间</div>}
     </div>
   </section>
