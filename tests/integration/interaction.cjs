@@ -147,6 +147,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
 
   // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.
   await ui.click(`${slot(457)} .composer-toggle`); await ui.wait(`document.querySelector('${slot(457)} .composer.is-collapsed')`)
+  // Rows keep their arrival class while mounted. Once they have animated in, coming back from a hidden column must not
+  // start them again: leaving focus mode would otherwise fade in every row of every other room at once.
+  for (let i = 0; i < 6; i++) await one(457, `entered-${i}`)
+  await ui.wait(`!document.querySelector('${slot(457)} .event-list').getAnimations({subtree:true}).some(a=>a.animationName==='ev-in')`)
+  assert.equal(await ui.evaluate(`document.querySelectorAll('${slot(457)} .event-list > .ev-new[data-event-id^="entered-"]').length`), 6)
+  await ui.evaluate(`(()=>{window.rowEntrances=[];document.addEventListener('animationstart',e=>{if(e.target.matches('.event-list > .ev-new'))window.rowEntrances.push(e.target.dataset.eventId)})})()`)
   await ui.click(`${slot(456)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")')
   // A column renders for its own room only. A hidden one is not subscribed to messages, so anything that rendered it
   // would show: typing a room number and another room's status push must not; its own status still gets through.
@@ -196,6 +202,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert(leavers.includes('room-warn||连接中断，正在重连') && leavers.some(item => item.startsWith('chip.conn||')), `header notices fade out with their text: ${leavers}`)
 
   await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
+  await ui.wait('document.querySelector("[data-event-id=asleep-1]")'); await ui.frames()
+  assert.deepEqual((await ui.evaluate('window.rowEntrances')).filter(id => id.startsWith('entered-')), [],
+    'rows that already animated in stay still when their hidden column returns')
 
   // Entering and leaving focus by hand is one movement: the room's parts are named for the length of the transition
   // and nothing is left behind. The fixture switches view transitions off; this stretch runs with them on.

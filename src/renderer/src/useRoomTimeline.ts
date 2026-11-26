@@ -5,6 +5,7 @@ import { isListedEvent, type RoomView } from './useRooms'
 import { displayFilter } from './displayPreferences'
 import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
+import { settleArrival } from './MessageRows'
 import { useStagedRows } from './useStagedRows'
 
 /** Pixels from the bottom within which the list keeps following new messages. */
@@ -293,8 +294,12 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     el.addEventListener('pointerdown', resetWheelDirection)
     el.addEventListener('keydown', resetWheelDirection)
     el.addEventListener('scroll', onScroll, { passive: true })
+    el.addEventListener('animationend', settleArrival)
+    el.addEventListener('animationcancel', settleArrival)
     observer.observe(el)
     return () => {
+      el.removeEventListener('animationend', settleArrival)
+      el.removeEventListener('animationcancel', settleArrival)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('pointerdown', resetWheelDirection)
       el.removeEventListener('keydown', resetWheelDirection)

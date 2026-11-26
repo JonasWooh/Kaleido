@@ -6,6 +6,17 @@ import type { DisplayPreferences } from '@shared/community'
 import { highlightMatcher } from './displayPreferences'
 import { foldRepeated, type MessageRow } from './foldRepeated'
 
+const ARRIVAL = '.ev-new, .ev-new .gift-thumb, .gift-count.bump'
+/**
+ * Arrival classes stay on a row for as long as it is mounted (see `entrance` below), so a finished animation is
+ * recorded on the node itself and the styles stop matching it. Without this, a column returning from `display: none`
+ * (leaving focus mode) starts every arrival animation in it again. React never writes this attribute, so it survives
+ * re-renders; an animation cut short by hiding the column counts as finished too.
+ */
+export const settleArrival = (event: Event): void => {
+  if (event.target instanceof Element && event.target.matches(ARRIVAL)) event.target.setAttribute('data-entered', '')
+}
+
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
 export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, repeat, preferences }: {
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
@@ -37,7 +48,8 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     retained.add(item.event.id)
     const cached = cache.get(item.event.id)
     const prior = cached?.item.event === item.event && cached.live === live ? cached : undefined
-    // Keep the entrance class for this mounted row. The animation releases its styles when it finishes.
+    // Keep the entrance class for this mounted row, so a later batch cannot cut the animation short. `settleArrival`
+    // marks the node when it finishes.
     const entrance = prior?.entrance ?? (arrived && !combo)
     // The keyed count can animate for each new send, independently of the row's entrance.
     const bump = combo && (prior?.item.lastId === item.lastId ? prior.bump : arrived)
