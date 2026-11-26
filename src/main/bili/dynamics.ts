@@ -1,9 +1,10 @@
 import {
-  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_TEXT, dynamicUrl,
-  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind,
+  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_TEXT, dynamicUrl, validReplyTarget,
+  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat, type ReplyTarget,
 } from '../../shared/dynamics'
 import { biliData } from './http'
 import { biliImage } from './image'
+import { signWbi } from './wbi'
 
 /**
  * The web dynamics feed. The structure follows the sanitized B0 samples in tests/fixtures/dynamics (2026-11-26):
@@ -63,6 +64,24 @@ function liveCard(raw: unknown): DynamicContent['live'] | undefined {
 
 type Parsed = DynamicContent & { following?: boolean }
 
+const count = (v: unknown): number | undefined => {
+  const n = obj(v).count
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined
+}
+
+/** `module_stat` (all five B0 samples and the 2026-11-26 anonymous probe have it on the item itself, not on `orig`). */
+function stat(raw: unknown): DynamicStat | undefined {
+  const v = obj(raw), like = count(v.like), comment = count(v.comment), forward = count(v.forward)
+  if (like === undefined && comment === undefined) return undefined
+  return { like: like ?? 0, liked: obj(v.like).status === true, comment: comment ?? 0, forward: forward ?? 0 }
+}
+
+/** `basic.comment_id_str` + `basic.comment_type`; a forwarded original reports type 0, which has no comments here. */
+function replyTarget(basic: unknown): ReplyTarget | undefined {
+  const v = obj(basic), target = { oid: v.comment_id_str, type: v.comment_type }
+  return validReplyTarget(target) ? target : undefined
+}
+
 /** Throws for an item that cannot be shown; callers drop just that item. */
 function content(raw: unknown): Parsed {
   const item = obj(raw), id = item.id_str
@@ -73,7 +92,7 @@ function content(raw: unknown): Parsed {
   const seconds = positive(author.pub_ts)
   const kind = dynamicKind(item.type), major = obj(dynamic.major)
   const face = biliImage(author.face)
-  let body = plainText(dynamic.desc), title = '', pics: DynamicImage[] = []
+  let body = plainText(dynamic.desc), title = '', pics: DynamicImage[] = [], partial = false
   let video: DynamicContent['video'], live: DynamicContent['live']
   const archive = obj(major.archive), opus = obj(major.opus)
   if (major.archive) {
@@ -86,8 +105,9 @@ function content(raw: unknown): Parsed {
     if (!body.trim()) body = plainText(opus.summary)
     pics = images(opus.pics, 'url')
   } else if (major.draw) {
-    // The space feed (requested without itemOpusStyle) uses this for 图文 and carries no title or text with it.
+    // The space feed requested without itemOpusStyle uses this for 图文 and carries no title or text with it.
     pics = images(obj(major.draw).items, 'src')
+    partial = !body.trim()
   } else if (major.article) {
     const article = obj(major.article)
     title = text(article.title, 200)
@@ -97,13 +117,14 @@ function content(raw: unknown): Parsed {
     live = liveCard(obj(major.live_rcmd).content)
     if (live?.title) title = live.title
   }
-  const tag = obj(modules.module_tag)
+  const tag = obj(modules.module_tag), counts = stat(modules.module_stat), reply = replyTarget(item.basic)
   return {
     id, kind, uid, name: text(author.name, 80).trim() || `用户 ${uid}`, ...(face ? { face } : {}),
     publishedAt: seconds * 1000, text: body.slice(0, MAX_DYNAMIC_TEXT), ...(title ? { title } : {}), images: pics,
     ...(video ? { video } : {}), ...(live ? { live } : {}),
     ...(tag.text === '置顶' || author.is_top === true ? { pinned: true } : {}),
     url: dynamicUrl(id),
+    ...(counts ? { stat: counts } : {}), ...(reply ? { reply } : {}), ...(partial ? { partial: true } : {}),
     ...(typeof author.following === 'boolean' ? { following: author.following } : {}),
   }
 }
@@ -163,6 +184,21 @@ export function parseUpdateCount(raw: unknown): number {
   return count
 }
 
+/**
+ * `getRoomBaseInfo` with several `room_ids`: `data.by_room_ids` is keyed by room id, each entry with `room_id` and
+ * `uid` (anonymous probe 2026-11-26, 4 of 4 rooms). Entries whose `room_id` is not the key are ignored, so a short id
+ * or an unknown room falls back to the one-by-one lookup.
+ */
+export function parseRoomUids(raw: unknown, requested: readonly number[]): Map<number, number> {
+  const rooms = obj(obj(raw).by_room_ids), wanted = new Set(requested), found = new Map<number, number>()
+  for (const [key, entry] of Object.entries(rooms)) {
+    const roomId = positive(key), e = obj(entry), uid = positive(e.uid)
+    if (roomId && wanted.has(roomId) && positive(e.room_id) === roomId && uid) found.set(roomId, uid)
+  }
+  return found
+}
+export const ROOM_BATCH = 20
+
 export interface DynamicsGateway {
   updateCount(baseline: string): Promise<number>
   /** The follow feed, from its newest page or from `offset`. */
@@ -171,14 +207,14 @@ export interface DynamicsGateway {
   followedAuthor(uid: number): Promise<DynamicFeedPage>
   /**
    * One person's own dynamics (their space), followed or not. Its `module_author.following` tells whether the account
-   * follows them, but 图文 items come as `major.draw` without title or text.
+   * follows them. Asked for in the full shape first; if that fails, the plain shape has 图文 without text (`partial`).
    */
   author(uid: number): Promise<DynamicFeedPage>
 }
 
 /**
- * Read-only GETs, shaped exactly like the requests B0 verified: no WBI signature and the client's default referer.
- * Nothing here posts, likes, comments or forwards.
+ * Read-only GETs. Nothing here posts, likes, comments or forwards. The follow feed is shaped exactly like the
+ * requests B0 verified (no WBI signature, the client's default referer).
  */
 export const dynamicsGateway: DynamicsGateway = {
   async updateCount(baseline) {
@@ -195,6 +231,30 @@ export const dynamicsGateway: DynamicsGateway = {
   },
   async author(uid) {
     if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
-    return parseFeed(await biliData(`${API}/feed/space?${new URLSearchParams({ host_mid: String(uid) })}`))
+    try {
+      // itemOpusStyle gives 图文 their text and pictures (major.opus), but the space feed only answers it with a WBI
+      // signature: unsigned it is -352 (anonymous probe 2026-11-26), signed it returned full items.
+      const query = await signWbi({ host_mid: String(uid), features: 'itemOpusStyle' })
+      return parseFeed(await biliData(`${API}/feed/space?${query}`, { referer: `https://space.bilibili.com/${uid}/dynamic` }))
+    } catch {
+      return parseFeed(await biliData(`${API}/feed/space?${new URLSearchParams({ host_mid: String(uid) })}`))
+    }
   },
+}
+
+/** One dynamic in full, with its current counts and this account's like (anonymous probe 2026-11-26: code 0). */
+export async function dynamicDetail(id: string): Promise<DynamicItem> {
+  if (!DYNAMIC_ID.test(id)) throw new Error('无效的动态')
+  const data = await biliData<Record<string, unknown>>(`${API}/detail?${new URLSearchParams({ id, features: 'itemOpusStyle' })}`, { referer: dynamicUrl(id) })
+  const item = parseDynamicItem(obj(data).item)
+  if (!item || item.id !== id) throw new Error('这条动态无法显示，可在 B 站查看')
+  return item
+}
+
+/** Favorite rooms → streamer uids, up to {@link ROOM_BATCH} rooms per request. */
+export async function roomUids(roomIds: readonly number[]): Promise<Map<number, number>> {
+  const ids = roomIds.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, ROOM_BATCH)
+  if (!ids.length) return new Map()
+  const query = `${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`
+  return parseRoomUids(await biliData(`https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo?${query}`), ids)
 }

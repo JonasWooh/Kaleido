@@ -14,6 +14,10 @@ export const DYNAMIC_KIND_LABELS: Record<DynamicKind, string> = {
 export const REMINDABLE_LABELS: Record<RemindableKind, string> = { video: '视频', draw: '图文', word: '纯文字', article: '专栏', forward: '转发' }
 
 export interface DynamicImage { url: string; width?: number; height?: number }
+/** `module_stat` when the item was read. `liked` is this account's own like (`like.status`). */
+export interface DynamicStat { like: number; liked: boolean; comment: number; forward: number }
+/** Where the item's comments live: `basic.comment_id_str` and `basic.comment_type` (11 图文, 17 动态/转发, 1 视频, 12 专栏). */
+export interface ReplyTarget { oid: string; type: number }
 export interface DynamicContent {
   /** `id_str`: a 64-bit integer, always kept as a string. */
   id: string
@@ -35,6 +39,13 @@ export interface DynamicContent {
   pinned?: boolean
   /** Built from the validated id, never taken from the response. */
   url: string
+  stat?: DynamicStat
+  reply?: ReplyTarget
+  /**
+   * Read from the space feed's old `major.draw` shape, which carries pictures but no title or text. A full copy
+   * replaces it whenever one is read.
+   */
+  partial?: true
 }
 export interface DynamicItem extends DynamicContent {
   /** The forwarded dynamic; null when it has been deleted. */
@@ -176,6 +187,53 @@ export function noticeBody(notice: DynamicNotice): string {
 }
 
 export const dynamicUrl = (id: string): string => `https://t.bilibili.com/${id}`
+
+export const validReplyTarget = (value: unknown): value is ReplyTarget => !!value && typeof value === 'object' &&
+  typeof (value as ReplyTarget).oid === 'string' && /^[1-9]\d{0,19}$/.test((value as ReplyTarget).oid) &&
+  Number.isInteger((value as ReplyTarget).type) && (value as ReplyTarget).type > 0 && (value as ReplyTarget).type < 1000
+
+/** Comments. The list and the replies under one comment are read-only GETs; liking and posting only follow a click. */
+export type ReplySort = 'hot' | 'new'
+export interface ReplyItem {
+  /** `rpid_str`. */
+  id: string
+  uid: number
+  name: string
+  face?: string
+  /** 0–6. */
+  level?: number
+  /** Plain text; emote codes such as `[doge]` stay in it. */
+  text: string
+  /** Emote code → picture, for the codes that appear in `text`. */
+  emotes: Record<string, string>
+  pictures: string[]
+  likes: number
+  /** `action === 1`: this account likes it. */
+  liked: boolean
+  /** Milliseconds. */
+  at: number
+  /** Replies under it (`rcount`); 0 for a reply. */
+  replies: number
+  /** `root_str` of a reply; absent on a top-level comment. */
+  root?: string
+  /** The first replies under a comment, as the list sends them. */
+  preview: ReplyItem[]
+  pinned?: boolean
+}
+export interface ReplyPage {
+  items: ReplyItem[]
+  /** Pinned comments, shown above the list on the first page only. */
+  pinned: ReplyItem[]
+  /** `page.count`: all comments, the list's own count. */
+  total: number
+  page: number
+  hasMore: boolean
+}
+export interface ReplyChildPage { items: ReplyItem[]; total: number; page: number; hasMore: boolean }
+export const REPLY_PAGE_SIZE = 20
+export const REPLY_CHILD_PAGE_SIZE = 10
+export const MAX_REPLY_LENGTH = 1000
+export interface DynamicLikeResult { liked: boolean; count?: number }
 
 /** The read mark that applies to one author's items. */
 export const readMarkFor = (state: Pick<DynamicsState, 'readMark' | 'authorRead'>, uid: number): string | undefined =>

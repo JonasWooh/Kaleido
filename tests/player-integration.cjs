@@ -12,7 +12,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
   const { OverlayService } = load('overlay')
   const primaryRoomId = roomIds[0]
-  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
+  // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
+  const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
+  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
   const offscreen = !showWindow
   let joins = 0
@@ -48,6 +50,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'settings:get': () => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
     'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
+    'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'overlay:state': () => overlay ? overlay.state() : ({ open: false }), 'sc-reservation:list': () => [], 'auto-send:state': () => null,
@@ -105,6 +108,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     } })
     watch(win.webContents)
     const ui = page(win.webContents)
+    const wallPixel = roomId => ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="${roomId}"]'),r=(tile.querySelector('.live-player-stage')??tile).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
     await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
@@ -532,6 +536,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const rect = await ui.evaluate(`(()=>{const r=document.querySelector('.wall-tile[data-room-id="${roomId}"]').getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}})()`)
       assert.deepEqual(views.contentsView(roomId).getBounds(), rect, `room ${roomId} native picture matches its wall tile`)
     }
+    // Matching bounds are not enough: the grid, the tile and its blurred avatar used to paint over every picture.
+    await ui.wait('[201,202,203].every(id=>document.querySelector(`.wall-tile[data-room-id="${id}"] .live-player.phase-playing`))')
+    await ui.settled('.wall-tile')
+    for (const roomId of [201, 202, 203]) assert.equal((await ui.capture(await wallPixel(roomId))).toBitmap()[3], 0, `room ${roomId}: the wall leaves its picture visible`)
+    assert.equal((await ui.capture(await wallPixel(204))).toBitmap()[3], 255, 'an offline tile keeps its own background')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".monitor-wall")).colorScheme'), 'dark', 'the layout list opens dark, whatever the app theme')
 
     const resizeWrites = new Map(), resizeOriginals = new Map()
     for (const roomId of [201, 202, 203]) {
@@ -563,8 +573,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.click('.focus-exit')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall', 'keyboard focus returns to the wall')
 
+    // The drawer opens over the wall: rooms are added without leaving it, and the pictures stay connected.
+    await ui.evaluate('document.querySelector(".wall-bar").dataset.near="";void 0')
+    await ui.button('.wall-bar', '直播列表')
+    await ui.wait('document.querySelector(".community-tabs [data-tab=following]")?.getAttribute("aria-pressed")==="true" && !document.querySelector(".community-backdrop").hidden && document.querySelector(".app.is-wall")')
+    await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
+    assert.ok([201, 202, 203].every(id => views.uiState(id)?.phase === 'playing'), 'opening the drawer over the wall keeps every picture playing')
+    await ui.evaluate('delete document.querySelector(".wall-bar").dataset.near;void 0')
+
+    // Picked with the mouse, the list lets go of focus so the bar can fade again.
+    await ui.evaluate('document.querySelector(".wall-layout-choice select").focus();document.querySelector(".wall-layout-choice select").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0')
     await ui.fill('.wall-layout-choice select', 'spotlight', 'HTMLSelectElement')
     await ui.wait('localStorage.getItem("wall.layout.v1")==="spotlight" && document.querySelector(".wall-tile.is-main")')
+    assert.equal(await ui.evaluate('document.activeElement?.matches(".wall-layout-choice select")'), false, 'a mouse pick does not pin the bar open')
     await ui.evaluate('document.querySelector(".wall-live-filter input").click();void 0')
     await ui.wait('localStorage.getItem("wall.liveOnly.v1")==="true" && document.querySelectorAll(".wall-tile").length===4')
     await ui.evaluate('document.querySelector(".wall-live-filter input").click();void 0')

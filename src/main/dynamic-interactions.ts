@@ -1,0 +1,138 @@
+import type { ReplyGateway } from './bili/replies'
+import { validReplyText } from './bili/replies'
+import {
+  DYNAMIC_ID, MAX_REPLY_LENGTH, validReplyTarget,
+  type DynamicItem, type DynamicLikeResult, type ReplyChildPage, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
+} from '../shared/dynamics'
+
+/** After a comment is posted, the next one waits this long, so a double press never posts twice. */
+const POST_GAP_MS = 3000
+const RPID = /^[1-9]\d{0,19}$/
+
+export interface DynamicInteractionDeps {
+  uid: () => number
+  csrf: () => string | undefined
+  ensureChecked: () => Promise<void>
+  gateway: ReplyGateway
+  detail: (id: string) => Promise<DynamicItem>
+  /** The cached card follows a like or a fresh read. */
+  liked: (id: string, liked: boolean) => void
+  refreshed: (item: DynamicItem) => void
+  now?: () => number
+}
+
+const page = (value: unknown): number => {
+  if (value === undefined) return 1
+  if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 500) throw new Error('无效的页码')
+  return value as number
+}
+const target = (value: unknown): ReplyTarget => {
+  if (!validReplyTarget(value)) throw new Error('这条动态不能在这里查看评论')
+  return { oid: value.oid, type: value.type }
+}
+const rpid = (value: unknown, what = '评论'): string => {
+  if (typeof value !== 'string' || !RPID.test(value)) throw new Error(`无效的${what}`)
+  return value
+}
+
+/**
+ * Likes and comments for the 动态 tab. Reading comments works logged out (Bilibili then sends only the first three);
+ * every write needs the login and runs only because the user clicked: nothing here is called on a timer.
+ */
+export class DynamicInteractions {
+  private generation = 0
+  private likes = new Set<string>()
+  private posting = false
+  private postedAt = -Infinity
+
+  constructor(private readonly deps: DynamicInteractionDeps) {}
+
+  private now(): number { return this.deps.now?.() ?? Date.now() }
+
+  /** Login, logout or another account: anything in flight is discarded when it returns. */
+  accountChanged(): void { this.generation++ }
+
+  private async session(login: boolean): Promise<{ csrf: string; check: () => void }> {
+    const generation = this.generation
+    await this.deps.ensureChecked()
+    const uid = this.deps.uid(), csrf = this.deps.csrf()
+    if (login && (!uid || !csrf)) throw new Error('请先登录')
+    const check = (): void => {
+      if (generation !== this.generation || uid !== this.deps.uid() || csrf !== this.deps.csrf()) throw new Error('登录账号已变化，请重新打开')
+    }
+    return { csrf: csrf ?? '', check }
+  }
+
+  async detail(id: unknown): Promise<DynamicItem> {
+    if (typeof id !== 'string' || !DYNAMIC_ID.test(id)) throw new Error('无效的动态')
+    const { check } = await this.session(false)
+    const item = await this.deps.detail(id)
+    check()
+    this.deps.refreshed(item)
+    return item
+  }
+
+  async like(id: unknown, liked: unknown): Promise<DynamicLikeResult> {
+    if (typeof id !== 'string' || !DYNAMIC_ID.test(id) || typeof liked !== 'boolean') throw new Error('无效的动态')
+    if (this.likes.has(id)) throw new Error('正在处理上一次点赞')
+    this.likes.add(id)
+    try {
+      const { csrf, check } = await this.session(true)
+      await this.deps.gateway.likeDynamic(id, liked, csrf)
+      check()
+      this.deps.liked(id, liked)
+      return { liked }
+    } finally { this.likes.delete(id) }
+  }
+
+  async replies(where: unknown, sort: unknown, at?: unknown): Promise<ReplyPage> {
+    const t = target(where), n = page(at)
+    if (sort !== 'hot' && sort !== 'new') throw new Error('无效的排序')
+    const { check } = await this.session(false)
+    const result = await this.deps.gateway.list(t, sort as ReplySort, n)
+    check()
+    return result
+  }
+
+  async children(where: unknown, root: unknown, at?: unknown): Promise<ReplyChildPage> {
+    const t = target(where), r = rpid(root), n = page(at)
+    const { check } = await this.session(false)
+    const result = await this.deps.gateway.children(t, r, n)
+    check()
+    return result
+  }
+
+  async likeReply(where: unknown, id: unknown, liked: unknown): Promise<void> {
+    const t = target(where), r = rpid(id)
+    if (typeof liked !== 'boolean') throw new Error('无效的操作')
+    const key = `${t.type}:${t.oid}:${r}`
+    if (this.likes.has(key)) throw new Error('正在处理上一次点赞')
+    this.likes.add(key)
+    try {
+      const { csrf, check } = await this.session(true)
+      await this.deps.gateway.likeReply(t, r, liked, csrf)
+      check()
+    } finally { this.likes.delete(key) }
+  }
+
+  /** `reply` answers a comment: `root` is the top-level comment, `parent` the one being answered. */
+  async post(where: unknown, message: unknown, reply?: unknown): Promise<ReplyItem | null> {
+    const t = target(where)
+    if (!validReplyText(message)) throw new Error(typeof message === 'string' && message.length > MAX_REPLY_LENGTH ? `评论最多 ${MAX_REPLY_LENGTH} 字` : '评论不能为空')
+    let answer: { root: string; parent: string } | undefined
+    if (reply !== undefined && reply !== null) {
+      const r = reply as { root?: unknown; parent?: unknown }
+      answer = { root: rpid(r.root, '回复对象'), parent: rpid(r.parent, '回复对象') }
+    }
+    if (this.posting) throw new Error('正在发布上一条评论')
+    if (this.now() - this.postedAt < POST_GAP_MS) throw new Error('发得太快了，请稍等几秒')
+    this.posting = true
+    try {
+      const { csrf, check } = await this.session(true)
+      const posted = await this.deps.gateway.post(t, message.trim(), csrf, answer)
+      this.postedAt = this.now()
+      check()
+      return posted ?? null
+    } finally { this.posting = false }
+  }
+}

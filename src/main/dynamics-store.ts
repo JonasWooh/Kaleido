@@ -2,9 +2,12 @@ import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import { biliImage } from './bili/image'
 import {
-  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_ITEMS, MAX_DYNAMIC_TEXT, compareDynamicIds, dynamicUrl,
-  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind,
+  DYNAMIC_ID, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_ITEMS, MAX_DYNAMIC_TEXT, compareDynamicIds, dynamicUrl, validReplyTarget,
+  type DynamicContent, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat,
 } from '../shared/dynamics'
+
+/** 2 added `partial`, `stat` and `reply`. Version 1 files are read too (see {@link parseDynamicsData}). */
+const VERSION = 2
 
 /**
  * `userData/dynamics.json`. `uids` (favorite room → streamer uid) does not depend on the account and is always kept;
@@ -48,8 +51,22 @@ function images(value: unknown): DynamicImage[] | undefined {
   return out
 }
 
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+function stat(value: unknown): DynamicStat | undefined | false {
+  if (value === undefined) return undefined
+  const v = obj(value)
+  if (!v || !count(v.like) || typeof v.liked !== 'boolean' || !count(v.comment) || !count(v.forward)) return false
+  return { like: v.like, liked: v.liked, comment: v.comment, forward: v.forward }
+}
+
+/**
+ * Version 1 had no `partial` flag. Its 图文 without title or text came from the space feed's old shape, so they are
+ * marked for one full re-read.
+ */
+const looksPartial = (item: DynamicContent): boolean => item.kind === 'draw' && !item.text.trim() && !item.title
+
 /** Rebuilt field by field from what was written, so a damaged or hand-edited entry cannot carry anything else. */
-function content(raw: unknown): DynamicContent | undefined {
+function content(raw: unknown, legacy = false): DynamicContent | undefined {
   const v = obj(raw)
   if (!v || !id(v.id) || !KINDS.includes(v.kind) || !positive(v.uid) || !text(v.name, 80) || !text(v.text, MAX_DYNAMIC_TEXT)) return undefined
   if (typeof v.publishedAt !== 'number' || !Number.isSafeInteger(v.publishedAt) || v.publishedAt < 0) return undefined
@@ -69,18 +86,23 @@ function content(raw: unknown): DynamicContent | undefined {
     if (!raw || !positive(raw.roomId) || (raw.title !== undefined && !text(raw.title, 200)) || (raw.cover !== undefined && !cover)) return undefined
     live = { roomId: raw.roomId, ...(raw.title ? { title: raw.title } : {}), ...(cover ? { cover } : {}) }
   }
-  return { id: v.id, kind: v.kind, uid: v.uid, name: v.name, ...(face ? { face } : {}), publishedAt: v.publishedAt, text: v.text,
+  const counts = stat(v.stat)
+  if (counts === false || (v.reply !== undefined && !validReplyTarget(v.reply)) || (v.partial !== undefined && v.partial !== true)) return undefined
+  const item: DynamicContent = { id: v.id, kind: v.kind, uid: v.uid, name: v.name, ...(face ? { face } : {}), publishedAt: v.publishedAt, text: v.text,
     ...(v.title ? { title: v.title } : {}), images: pics, ...(video ? { video } : {}), ...(live ? { live } : {}),
-    ...(v.pinned ? { pinned: true } : {}), url: v.url }
+    ...(v.pinned ? { pinned: true } : {}), url: v.url, ...(counts ? { stat: counts } : {}),
+    ...(v.reply ? { reply: { oid: v.reply.oid, type: v.reply.type } } : {}) }
+  if (v.partial || (legacy && looksPartial(item))) item.partial = true
+  return item
 }
 
-export function storedDynamicItem(raw: unknown): DynamicItem | undefined {
-  const item: DynamicItem | undefined = content(raw)
+export function storedDynamicItem(raw: unknown, legacy = false): DynamicItem | undefined {
+  const item: DynamicItem | undefined = content(raw, legacy)
   if (!item) return undefined
   const origin = obj(raw)!.origin
   if (origin === null) item.origin = null
   else if (origin !== undefined) {
-    const parsed = content(origin)
+    const parsed = content(origin, legacy)
     if (!parsed) return undefined
     item.origin = parsed
   }
@@ -90,7 +112,8 @@ export function storedDynamicItem(raw: unknown): DynamicItem | undefined {
 /** Every entry is checked on its own; a bad one is dropped and the rest kept. A damaged file reads as empty. */
 export function parseDynamicsData(raw: unknown): DynamicsData {
   const v = obj(raw)
-  if (!v || v.version !== 1) return emptyDynamicsData()
+  if (!v || (v.version !== 1 && v.version !== VERSION)) return emptyDynamicsData()
+  const legacy = v.version === 1
   const data = emptyDynamicsData()
   for (const [room, uid] of Object.entries(obj(v.uids) ?? {})) if (key(room) && positive(uid)) data.uids[room] = uid
   if (positive(v.account)) data.account = v.account
@@ -105,7 +128,7 @@ export function parseDynamicsData(raw: unknown): DynamicsData {
   }
   const seen = new Set<string>()
   for (const raw of Array.isArray(v.items) ? v.items.slice(0, MAX_DYNAMIC_ITEMS * 2) : []) {
-    const item = storedDynamicItem(raw)
+    const item = storedDynamicItem(raw, legacy)
     if (item && !seen.has(item.id)) { seen.add(item.id); data.items.push(item) }
   }
   data.items.sort((a, b) => compareDynamicIds(b.id, a.id)).splice(MAX_DYNAMIC_ITEMS)
@@ -140,7 +163,7 @@ export class DynamicsStore implements DynamicsPersistence {
     this.dirty = undefined
     if (!data) return this.queue
     // Serialized when the write starts, so a burst of changes is one write of the latest state.
-    this.queue = this.queue.catch(() => {}).then(() => atomicWrite(this.file, JSON.stringify({ version: 1, ...data })))
+    this.queue = this.queue.catch(() => {}).then(() => atomicWrite(this.file, JSON.stringify({ version: VERSION, ...data })))
       .catch(error => { this.onError(error) })
     return this.queue
   }

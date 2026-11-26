@@ -1,0 +1,123 @@
+import { expect, test } from 'bun:test'
+import { parseChildPage, parseReply, parseReplyPage, type ReplyGateway } from '../src/main/bili/replies'
+import { DynamicInteractions } from '../src/main/dynamic-interactions'
+import type { DynamicItem, ReplyItem, ReplyTarget } from '../src/shared/dynamics'
+
+/** Shaped like the anonymous probe's entries (2026-11-26): field names and types only, values made up. */
+const raw = (rpid: number, extra: Record<string, unknown> = {}) => ({
+  rpid, rpid_str: String(rpid), mid: 1000 + rpid, root: 0, root_str: '0', parent: 0, rcount: 0, like: 3, action: 0, ctime: 1795677358,
+  member: { mid: String(1000 + rpid), uname: `用户${rpid}`, avatar: 'https://i2.hdslb.com/bfs/face/a.jpg', level_info: { current_level: 5 } },
+  content: { message: '好看[doge]', emote: { '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/doge.png' }, '[笑]': { url: 'https://i0.hdslb.com/bfs/emote/x.png' } }, pictures: [] },
+  replies: null, ...extra,
+})
+
+test('a comment keeps plain text, its own emotes, pictures on hdslb and the account\'s like', () => {
+  const reply = parseReply(raw(7, { action: 1, rcount: 2, content: { message: '看图[doge]', emote: { '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/doge.png' }, '[坏]': { url: 'https://evil.example/x.png' } },
+    pictures: [{ img_src: 'https://i0.hdslb.com/bfs/new_dyn/p.jpg' }, { img_src: 'https://evil.example/p.jpg' }] } }))!
+  expect(reply).toMatchObject({ id: '7', uid: 1007, name: '用户7', face: 'https://i2.hdslb.com/bfs/face/a.jpg', level: 5, text: '看图[doge]', likes: 3, liked: true, replies: 2, at: 1795677358000, preview: [] })
+  expect(reply.emotes).toEqual({ '[doge]': 'https://i0.hdslb.com/bfs/emote/doge.png' })
+  expect(reply.pictures).toEqual(['https://i0.hdslb.com/bfs/new_dyn/p.jpg'])
+  expect(reply.root).toBeUndefined()
+  // A reply under a comment knows its root; previews never nest further.
+  const nested = parseReply(raw(8, { replies: [raw(9, { root: 8, root_str: '8', replies: [raw(10)] })] }))!
+  expect(nested.preview.map(child => [child.id, child.root, child.preview.length])).toEqual([['9', '8', 0]])
+  for (const bad of [null, {}, raw(0, { rpid_str: 'x', rpid: 0 }), raw(11, { mid: 0, member: {} }), raw(12, { content: {} })]) expect(parseReply(bad)).toBeUndefined()
+  expect(parseReply(raw(13, { member: { uname: '' } }))!.name).toBe('用户 1013')
+})
+
+test('a page lists pinned comments once, counts all comments and knows when more remain', () => {
+  const full = { page: { num: 1, size: 20, count: 45 }, upper: { top: raw(1) }, replies: [raw(1), ...Array.from({ length: 19 }, (_, i) => raw(i + 2))] }
+  const first = parseReplyPage(full, 1)
+  expect(first.pinned.map(item => [item.id, item.pinned])).toEqual([['1', true]])
+  expect(first.items).toHaveLength(19)
+  expect(first).toMatchObject({ total: 45, page: 1, hasMore: true })
+  // Pinned only on the first page; the last page has fewer than a page's worth.
+  expect(parseReplyPage({ ...full, replies: [raw(40)] }, 3)).toMatchObject({ pinned: [], items: [{ id: '40' }], hasMore: false })
+  // Logged out, Bilibili sends three of 225: no more pages to ask for.
+  expect(parseReplyPage({ page: { count: 225 }, replies: [raw(1), raw(2), raw(3)] }, 1)).toMatchObject({ total: 225, hasMore: false })
+  expect(parseReplyPage({ page: { count: 0 }, replies: null }, 1)).toMatchObject({ items: [], total: 0, hasMore: false })
+  expect(() => parseReplyPage({ replies: 'x' }, 1)).toThrow()
+  expect(parseChildPage({ page: { count: 15 }, replies: Array.from({ length: 10 }, (_, i) => raw(i + 50, { root: 8, root_str: '8' })) }, 1)).toMatchObject({ total: 15, hasMore: true })
+})
+
+const TARGET: ReplyTarget = { oid: '123456', type: 11 }
+const item: DynamicItem = { id: '1000', kind: 'draw', uid: 1, name: '甲', publishedAt: 0, text: '', images: [], url: 'https://t.bilibili.com/1000', reply: TARGET }
+
+function setup() {
+  const calls: unknown[][] = [], account = { uid: 10, csrf: 'token' as string | undefined }, clock = { now: 0 }
+  let gate: Promise<void> | undefined
+  const gateway: ReplyGateway = {
+    list: async (...args) => { calls.push(['list', ...args]); await gate; return { items: [], pinned: [], total: 0, page: args[2], hasMore: false } },
+    children: async (...args) => { calls.push(['children', ...args]); return { items: [], total: 0, page: args[2], hasMore: false } },
+    likeDynamic: async (...args) => { calls.push(['likeDynamic', ...args]); await gate },
+    likeReply: async (...args) => { calls.push(['likeReply', ...args]) },
+    post: async (...args) => { calls.push(['post', ...args]); await gate; return { id: '99' } as ReplyItem },
+  }
+  const liked: [string, boolean][] = [], refreshed: string[] = []
+  const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked: async () => {}, gateway,
+    detail: async id => ({ ...item, id }), liked: (id, value) => liked.push([id, value]), refreshed: next => refreshed.push(next.id), now: () => clock.now })
+  return { service, calls, account, clock, liked, refreshed, hold: () => { let open!: () => void; gate = new Promise(resolve => { open = resolve }); return () => { gate = undefined; open() } } }
+}
+
+test('reading comments needs no login; every write needs it and sends the csrf token', async () => {
+  const f = setup()
+  f.account.uid = 0; f.account.csrf = undefined
+  await f.service.replies(TARGET, 'hot')
+  await f.service.children(TARGET, '8', 2)
+  expect(f.calls).toEqual([['list', TARGET, 'hot', 1], ['children', TARGET, '8', 2]])
+  await expect(f.service.like('1000', true)).rejects.toThrow('请先登录')
+  await expect(f.service.post(TARGET, '你好')).rejects.toThrow('请先登录')
+  await expect(f.service.likeReply(TARGET, '8', true)).rejects.toThrow('请先登录')
+  f.account.uid = 10; f.account.csrf = 'token'
+  await f.service.like('1000', true)
+  await f.service.likeReply(TARGET, '8', false)
+  expect(await f.service.post(TARGET, '  你好  ', { root: '8', parent: '9' })).toEqual({ id: '99' } as ReplyItem)
+  expect(f.calls.slice(2)).toEqual([['likeDynamic', '1000', true, 'token'], ['likeReply', TARGET, '8', false, 'token'], ['post', TARGET, '你好', 'token', { root: '8', parent: '9' }]])
+  expect(f.liked).toEqual([['1000', true]])
+  expect((await f.service.detail('1000')).id).toBe('1000')
+  expect(f.refreshed).toEqual(['1000'])
+})
+
+test('bad input is refused before anything is sent', async () => {
+  const f = setup()
+  for (const target of [null, { oid: 'x', type: 11 }, { oid: '1', type: 0 }, { oid: '1', type: 1.5 }]) await expect(f.service.replies(target, 'hot')).rejects.toThrow()
+  await expect(f.service.replies(TARGET, 'top')).rejects.toThrow('无效的排序')
+  await expect(f.service.replies(TARGET, 'hot', 0)).rejects.toThrow('无效的页码')
+  await expect(f.service.children(TARGET, '0')).rejects.toThrow()
+  await expect(f.service.post(TARGET, '   ')).rejects.toThrow('评论不能为空')
+  await expect(f.service.post(TARGET, 'x'.repeat(1001))).rejects.toThrow('评论最多 1000 字')
+  await expect(f.service.post(TARGET, '好', { root: 'x', parent: '1' })).rejects.toThrow()
+  await expect(f.service.like('abc', true)).rejects.toThrow()
+  await expect(f.service.like('1000', 'yes')).rejects.toThrow()
+  await expect(f.service.detail('../1')).rejects.toThrow()
+  expect(f.calls).toEqual([])
+})
+
+test('a double press never sends twice, and a quick second comment waits', async () => {
+  const f = setup()
+  const release = f.hold()
+  const first = f.service.like('1000', true)
+  await expect(f.service.like('1000', true)).rejects.toThrow('正在处理上一次点赞')
+  const posting = f.service.post(TARGET, '第一条')
+  await expect(f.service.post(TARGET, '第二条')).rejects.toThrow('正在发布上一条评论')
+  release()
+  await first; await posting
+  await expect(f.service.post(TARGET, '太快了')).rejects.toThrow('发得太快了')
+  f.clock.now += 3000
+  await f.service.post(TARGET, '可以了')
+  expect(f.calls.filter(call => call[0] === 'post').map(call => call[2])).toEqual(['第一条', '可以了'])
+  expect(f.calls.filter(call => call[0] === 'likeDynamic')).toHaveLength(1)
+})
+
+test('an account change while a request is out discards its result', async () => {
+  const f = setup()
+  const release = f.hold()
+  const like = f.service.like('1000', true).then(() => undefined, (error: Error) => error.message)
+  const list = f.service.replies(TARGET, 'new').then(() => undefined, (error: Error) => error.message)
+  await Promise.resolve()
+  f.service.accountChanged()
+  release()
+  expect(await like).toContain('登录账号已变化')
+  expect(await list).toContain('登录账号已变化')
+  expect(f.liked).toEqual([])
+})

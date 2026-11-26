@@ -257,7 +257,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group settings-dynamics">
               <h4>动态提醒</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={19}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时提醒你。只读，不会代你操作</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={19}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时提醒你。自动查询不会代你点赞或评论</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
               <fieldset className="reminder-options" disabled={busy||!dynamicReminders.enabled}>
                 <legend>范围与方式</legend>
                 <label className="settings-toggle"><input type="checkbox" aria-label="后台系统动态通知" checked={dynamicReminders.system} onChange={e=>setDynamicReminders({...dynamicReminders,system:e.target.checked})}/>窗口不在前台时，同时发送系统通知</label>

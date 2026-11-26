@@ -1,4 +1,4 @@
-import { LayoutGrid, Maximize, Minimize, Volume2, VolumeX } from '@icons'
+import { Heart, LayoutGrid, Maximize, Minimize, Newspaper, Volume2, VolumeX } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
@@ -16,8 +16,12 @@ import { updateWallPreferences, useWallPreferences } from './wallPreferences'
 export interface MonitorWallProps {
   rooms: RoomView[]
   hidden: boolean
+  /** New favorite dynamics, for the badge on the 动态 button. */
+  dynamicsUnread: number
   onExit: () => void
   onFocus: (roomId: number) => void
+  /** Opens the 直播列表 drawer over the wall, to add or close rooms without leaving it. */
+  onOpenPanel: (tab: 'following' | 'dynamics') => void
 }
 
 const ZERO: WallRect = { x: 0, y: 0, width: 0, height: 0 }
@@ -171,7 +175,7 @@ const WallTile = memo(function WallTile({
 
 interface Moving { room: number; drop?: WallDrop; preview?: WallRect }
 
-export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps) {
+export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, onOpenPanel }: MonitorWallProps) {
   const root = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLDivElement>(null)
@@ -180,7 +184,16 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
   const [nearTop, setNearTop] = useState(false)
   const [windowFullscreen, setWindowFullscreen] = useState(false)
   const [moving, setMoving] = useState<Moving>()
+  // The bar shows for a moment on entry, so its controls (and the way to add rooms) are found without hunting.
+  const [intro, setIntro] = useState(true)
+  useEffect(() => {
+    if (hidden) return
+    setIntro(true)
+    const timer = window.setTimeout(() => setIntro(false), 2600)
+    return () => window.clearTimeout(timer)
+  }, [hidden])
   const windowFullscreenRef = useRef(false)
+  const pickedByPointer = useRef(false)
   const cancelGesture = useRef<(() => void) | undefined>(undefined)
   const arrangeTimer = useRef<number | undefined>(undefined)
   const preferences = useWallPreferences()
@@ -267,6 +280,18 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
     }
     change()
   }, [])
+
+  // A room opened or closed from the drawer: the other tiles glide to their new places instead of jumping.
+  const arrangedKey = useRef(visibleKey)
+  useLayoutEffect(() => {
+    if (arrangedKey.current === visibleKey) return
+    arrangedKey.current = visibleKey
+    const element = grid.current
+    if (!element) return
+    element.dataset.arranging = ''
+    window.clearTimeout(arrangeTimer.current)
+    arrangeTimer.current = window.setTimeout(() => { delete element.dataset.arranging }, ARRANGE_MS)
+  }, [visibleKey])
 
   const selectRoom = useCallback((roomId: number) => {
     setSelectedRoom(roomId)
@@ -543,25 +568,32 @@ export function MonitorWall({ rooms, hidden, onExit, onFocus }: MonitorWallProps
     onPointerMove={event => setNearTop(event.clientY <= 56)}
     onKeyDown={onKeyDown}
   >
-    <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
-      <button type="button" className="wall-exit" onClick={onExit}>退出</button>
-      <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout} onChange={event => {
-        const layout = event.target.value as WallLayoutKind
-        arrange(() => updateWallPreferences({ layout }))
-      }}>
+    <div className="wall-bar" data-near={(nearTop && !moving) || undefined} data-intro={(intro && !moving) || undefined}>
+      <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
+      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={15}/><span className="wall-bar-label">直播列表</span></button>
+      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title="收藏主播的动态（Alt+D）"
+        aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={15}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
+      <span className="wall-bar-divider" aria-hidden/>
+      <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout}
+        onPointerDown={() => { pickedByPointer.current = true }} onKeyDown={() => { pickedByPointer.current = false }} onChange={event => {
+          const layout = event.target.value as WallLayoutKind
+          arrange(() => updateWallPreferences({ layout }))
+          // Picked with the mouse: let go of focus so the bar can fade; keyboard users keep their place.
+          if (pickedByPointer.current) event.currentTarget.blur()
+        }}>
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
-      {free && <button type="button" onClick={resetTiles} title="按画面数量重新均分"><LayoutGrid size={15}/>重新排列</button>}
+      {free && <button type="button" onClick={resetTiles} aria-label="重新排列" title="按画面数量重新均分"><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
       }}/>只看开播中</label>
-      <button type="button" onClick={muteAll} disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}全部静音</button>
+      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}<span className="wall-bar-label">全部静音</span></button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
-        {windowFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}<span>窗口全屏</span>
+        {windowFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
-      <span className="wall-playback-count">播放 {playingCount}{playback.limit === null ? ' 路' : `／${playback.limit}`}，另有 {liveOnlyOverflow} 个房间未播放</span>
+      <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>
     <div className={`wall-grid${free ? ' is-free' : ''}`} ref={grid}>
       {visibleRooms.map((room, index) => {

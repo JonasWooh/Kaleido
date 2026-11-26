@@ -5,7 +5,10 @@ import type { LotteryState } from './lottery'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
-import type { DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState } from './dynamics'
+import type {
+  DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
+  ReplyChildPage, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
+} from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
@@ -411,7 +414,7 @@ export interface BiliApi {
     onStarted(listener: (notice: LiveStartedNotice) => void): () => void
     onOpen(listener: (roomId: number) => void): () => void
   }
-  /** Favorites' dynamics. Read-only: nothing here posts, likes, comments or forwards. */
+  /** Favorites' dynamics. Polling is read-only; `like` only runs from a click. */
   dynamics: {
     state(): Promise<DynamicsState>
     onChanged(listener: (state: DynamicsState) => void): () => void
@@ -424,6 +427,18 @@ export interface BiliApi {
     more(): Promise<DynamicsMoreResult>
     /** One favorite's own dynamics; at most once per five minutes each. */
     author(uid: number): Promise<void>
+    /** One dynamic in full with its current counts; the cached card is updated too. */
+    detail(id: string): Promise<DynamicItem>
+    /** Likes (or un-likes) a dynamic. Needs the login. */
+    like(id: string, liked: boolean): Promise<DynamicLikeResult>
+  }
+  /** Comments under a dynamic. Reading works logged out (first three only); liking and posting need the login. */
+  replies: {
+    list(target: ReplyTarget, sort: ReplySort, page?: number): Promise<ReplyPage>
+    children(target: ReplyTarget, root: string, page?: number): Promise<ReplyChildPage>
+    like(target: ReplyTarget, rpid: string, liked: boolean): Promise<void>
+    /** `reply` answers a comment. Resolves with the new comment when Bilibili sends it back, otherwise null. */
+    post(target: ReplyTarget, message: string, reply?: { root: string; parent: string }): Promise<ReplyItem | null>
   }
   community: {
     room(input: string, refresh?: boolean): Promise<RoomInfo>

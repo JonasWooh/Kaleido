@@ -17,7 +17,11 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false,
     // Favorites' dynamics: the scenario pushes states itself; these record what the renderer asked for.
     dynamics: { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false },
-    dynamicsReads: [], dynamicsAuthors: [], dynamicsRefreshes: 0, dynamicsMore: { added: 0, hasMore: false } }
+    dynamicsReads: [], dynamicsAuthors: [], dynamicsRefreshes: 0, dynamicsMore: { added: 0, hasMore: false },
+    // Likes and comments: every call is recorded; the scenario sets what each read returns.
+    interactions: [], dynamicDetail: id => data.dynamics.items.find(item => item.id === id),
+    replyPage: () => ({ items: [], pinned: [], total: 0, page: 1, hasMore: false }), replyChildren: () => ({ items: [], total: 0, page: 1, hasMore: false }),
+    replyPosted: () => null, likeGate: undefined }
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
@@ -62,6 +66,12 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'dynamics:state': () => data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
     'dynamics:refresh': () => { data.dynamicsRefreshes++ }, 'dynamics:more': () => data.dynamicsMore,
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
+    'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },
+    'dynamics:like': async (id, liked) => { data.interactions.push(['like', id, liked]); await data.likeGate; return { liked } },
+    'replies:list': (target, sort, page) => { data.interactions.push(['list', target, sort, page ?? 1]); return data.replyPage(target, sort, page ?? 1) },
+    'replies:children': (target, root, page) => { data.interactions.push(['children', target, root, page ?? 1]); return data.replyChildren(target, root, page ?? 1) },
+    'replies:like': (target, rpid, liked) => { data.interactions.push(['reply-like', target, rpid, liked]) },
+    'replies:post': (target, message, reply) => { data.interactions.push(['post', target, message, reply ?? null]); return data.replyPosted(message, reply) },
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },

@@ -1,6 +1,7 @@
 import { DYNAMIC_KIND_LABELS, type DynamicContent, type DynamicItem } from '@shared/dynamics'
 import { ExternalLink, MonitorPlay, Play } from '@icons'
 import { type CSSProperties, memo, type SyntheticEvent, useEffect, useRef, useState } from 'react'
+import { DynamicCommentButton, DynamicLikeButton } from './DynamicActions'
 import { ThumbnailImage } from './ThumbnailImage'
 
 /** Pictures fade in once decoded. A DOM attribute, so loading never re-renders the card. */
@@ -19,9 +20,9 @@ export function relativeTime(at: number, now: number): string {
 }
 
 /** Six lines, then "展开". Only measured text decides whether the button is there. */
-function DynamicText({ text }: { text: string }) {
+function DynamicText({ text, full = false }: { text: string; full?: boolean }) {
   const box = useRef<HTMLParagraphElement>(null)
-  const [expanded, setExpanded] = useState(false), [clamped, setClamped] = useState(false)
+  const [expanded, setExpanded] = useState(full), [clamped, setClamped] = useState(false)
   // Measured once the text has real layout: a card scrolled out of view skips layout (content-visibility), and a
   // forced read there can report a clamp that is not on screen.
   useEffect(() => {
@@ -34,7 +35,7 @@ function DynamicText({ text }: { text: string }) {
   }, [text, expanded])
   return <>
     <p ref={box} className={`dynamic-text${expanded ? ' is-expanded' : ''}`}>{text}</p>
-    {(clamped || expanded) && <button type="button" className="dynamic-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '展开'}</button>}
+    {!full && (clamped || expanded) && <button type="button" className="dynamic-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '展开'}</button>}
   </>
 }
 
@@ -59,15 +60,16 @@ function DynamicMedia({ item }: { item: DynamicContent }) {
   </a>
 }
 
-function DynamicBody({ item }: { item: DynamicContent }) {
+function DynamicBody({ item, full = false }: { item: DynamicContent; full?: boolean }) {
   return <>
     {item.title && <h4 className="dynamic-title">{item.title}</h4>}
-    {item.text.trim() && <DynamicText text={item.text}/>}
+    {item.text.trim() && <DynamicText text={item.text} full={full}/>}
     <DynamicMedia item={item}/>
+    {item.partial && !item.text.trim() && !item.title && !item.images.length && <p className="dynamic-missing">正文没有读到，可在 B 站查看</p>}
   </>
 }
 
-export const DynamicCard = memo(function DynamicCard({ item, now, unread, arriving, liveRoomId, onOpenRoom }: {
+export const DynamicCard = memo(function DynamicCard({ item, now, unread, arriving, liveRoomId, full = false, onOpenRoom, onComments }: {
   item: DynamicItem
   /** Minute-rounded, so a card re-renders once a minute at most for its time. */
   now: number
@@ -76,7 +78,11 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
   arriving: boolean
   /** The favorite's room when the author is live right now. */
   liveRoomId?: number
+  /** All of the text at once (the comments page), instead of six lines and 展开. */
+  full?: boolean
   onOpenRoom: (roomId: number) => void
+  /** Opens the comments; without it the card has no like or comment buttons. */
+  onComments?: (item: DynamicItem) => void
 }) {
   const time = relativeTime(item.publishedAt, now)
   return <article className={`dynamic-card${arriving ? ' is-arriving' : ''}`} data-kind={item.kind} data-unread={unread || undefined} data-dynamic-id={item.id}>
@@ -88,15 +94,18 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
       </span>
       {unread && <i className="dynamic-new" title="新动态">新</i>}
     </header>
-    <DynamicBody item={item}/>
+    <DynamicBody item={item} full={full}/>
     {item.kind === 'forward' && <div className="dynamic-origin">
-      {item.origin ? <><strong className="dynamic-origin-name">@{item.origin.name}</strong><DynamicBody item={item.origin}/></>
+      {item.origin ? <><strong className="dynamic-origin-name">@{item.origin.name}</strong><DynamicBody item={item.origin} full={full}/></>
         : <p className="dynamic-missing">{item.origin === null ? '原动态已删除' : '原动态无法显示'}</p>}
     </div>}
     {item.kind === 'other' && !item.text && !item.title && !item.images.length && <p className="dynamic-missing">暂不支持这类动态，可在 B 站查看</p>}
     <footer className="dynamic-actions">
-      <a href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden/>在 B 站打开</a>
-      {liveRoomId !== undefined && <button type="button" className="dynamic-live" onClick={() => onOpenRoom(liveRoomId)}><MonitorPlay size={13} aria-hidden/>进入直播间</button>}
+      {onComments && <><DynamicLikeButton item={item}/><DynamicCommentButton item={item} onOpen={onComments}/></>}
+      <span className="dynamic-actions-end">
+        {liveRoomId !== undefined && <button type="button" className="dynamic-live" onClick={() => onOpenRoom(liveRoomId)}><MonitorPlay size={13} aria-hidden/>进入直播间</button>}
+        <a href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden/>在 B 站打开</a>
+      </span>
     </footer>
   </article>
 })

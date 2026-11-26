@@ -49,6 +49,14 @@ const api: BiliApi = {
     refresh: () => invoke(IPC.dynamicsRefresh),
     more: () => invoke(IPC.dynamicsMore),
     author: (uid) => invoke(IPC.dynamicsAuthor, uid),
+    detail: (id) => invoke(IPC.dynamicsDetail, id),
+    like: (id, liked) => invoke(IPC.dynamicsLike, id, liked),
+  },
+  replies: {
+    list: (target, sort, page) => invoke(IPC.repliesList, target, sort, page),
+    children: (target, root, page) => invoke(IPC.repliesChildren, target, root, page),
+    like: (target, rpid, liked) => invoke(IPC.repliesLike, target, rpid, liked),
+    post: (target, message, reply) => invoke(IPC.repliesPost, target, message, reply),
   },
   community: {
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),

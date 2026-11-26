@@ -184,6 +184,7 @@ export default function App() {
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
   useDynamics(openDynamics)
   const dynamicsUnread = useDynamicsUnread()
+  const openWallPanel = useCallback((tab: 'following' | 'dynamics') => { setCommunitySide('left'); setCommunityTab(tab) }, [])
   const openReminderSettings = useCallback(() => { setCommunityTab(undefined); openSettings('reminders') }, [openSettings])
   const enableDynamics = useCallback(async () => {
     const current = await window.api.settings.get()
@@ -470,8 +471,10 @@ export default function App() {
         {view === 'wall' && <Suspense fallback={null}><MonitorWall
           rooms={rooms.filter(room => !leaving.has(room.info.roomId))}
           hidden={focused !== undefined}
+          dynamicsUnread={dynamicsUnread}
           onExit={() => { viewNow.current = 'columns'; setView('columns') }}
           onFocus={id => switchFocus(id)}
+          onOpenPanel={openWallPanel}
         /></Suspense>}
 
         {focused !== undefined && <>

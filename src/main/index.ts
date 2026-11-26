@@ -35,7 +35,9 @@ import { RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
 import { DynamicsMonitor } from './dynamics-monitor'
 import { DynamicsStore } from './dynamics-store'
-import { dynamicsGateway } from './bili/dynamics'
+import { dynamicDetail, dynamicsGateway, roomUids } from './bili/dynamics'
+import { replyGateway } from './bili/replies'
+import { DynamicInteractions } from './dynamic-interactions'
 import { noticeBody, noticeTitle } from '../shared/dynamics'
 import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
@@ -301,6 +303,16 @@ app.whenReady().then(() => {
     uid: () => auth.uid,
     ensureChecked: () => auth.ensureChecked(),
     resolveUid: async (roomId) => rooms.info(roomId)?.anchorUid || (await community.roomInfo(String(roomId))).anchorUid,
+    // Open rooms already know their streamer; the rest are asked for together.
+    resolveUids: async (roomIds) => {
+      const found = new Map<number, number>(), rest: number[] = []
+      for (const roomId of roomIds) {
+        const uid = rooms.info(roomId)?.anchorUid
+        if (uid) found.set(roomId, uid); else rest.push(roomId)
+      }
+      if (rest.length) for (const [roomId, uid] of await roomUids(rest)) found.set(roomId, uid)
+      return found
+    },
     store: dynamicsStore,
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dynamicsChanged, state) },
     notify: (notice) => {
@@ -321,6 +333,17 @@ app.whenReady().then(() => {
   handle(IPC.dynamicsRefresh, () => dynamics.refresh())
   handle(IPC.dynamicsMore, () => dynamics.more())
   handle(IPC.dynamicsAuthor, (uid: unknown) => dynamics.author(uid))
+  const interactions = new DynamicInteractions({
+    uid: () => auth.uid, csrf: () => jar.get('bili_jct'), ensureChecked: () => auth.ensureChecked(),
+    gateway: replyGateway, detail: dynamicDetail,
+    liked: (id, liked) => dynamics.patchLike(id, liked), refreshed: item => dynamics.refreshItem(item),
+  })
+  handle(IPC.dynamicsDetail, (id: unknown) => interactions.detail(id))
+  handle(IPC.dynamicsLike, (id: unknown, liked: unknown) => interactions.like(id, liked))
+  handle(IPC.repliesList, (target: unknown, sort: unknown, page?: unknown) => interactions.replies(target, sort, page))
+  handle(IPC.repliesChildren, (target: unknown, root: unknown, page?: unknown) => interactions.children(target, root, page))
+  handle(IPC.repliesLike, (target: unknown, rpid: unknown, liked: unknown) => interactions.likeReply(target, rpid, liked))
+  handle(IPC.repliesPost, (target: unknown, message: unknown, reply?: unknown) => interactions.post(target, message, reply))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
@@ -378,6 +401,7 @@ app.whenReady().then(() => {
       revenue.reset()
       community.reset()
       dynamics.accountChanged()
+      interactions.accountChanged()
       sender.reset()
       rooms.restartAll()
     }
@@ -391,6 +415,7 @@ app.whenReady().then(() => {
     revenue.reset()
     await auth.logout()
     dynamics.accountChanged()
+    interactions.accountChanged()
     lottery.sessionChanged()
     sender.reset()
     rooms.restartAll()

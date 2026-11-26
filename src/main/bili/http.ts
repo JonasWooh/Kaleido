@@ -23,6 +23,8 @@ export interface RequestOptions {
   method?: 'GET' | 'POST'
   /** Sent as application/x-www-form-urlencoded. */
   form?: Record<string, string | number>
+  /** Sent as application/json (instead of `form`). */
+  json?: Record<string, unknown>
   referer?: string
   timeoutMs?: number
 }
@@ -50,6 +52,9 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
   if (options.form) {
     headers['Content-Type'] = 'application/x-www-form-urlencoded'
     body = new URLSearchParams(Object.entries(options.form).map(([k, v]) => [k, String(v)])).toString()
+  } else if (options.json) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(options.json)
   }
 
   const res = await fetch(url, {

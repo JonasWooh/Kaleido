@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { dynamicKind, parseDynamicItem, parseFeed, parseUpdateCount } from '../src/main/bili/dynamics'
+import { dynamicKind, parseDynamicItem, parseFeed, parseRoomUids, parseUpdateCount } from '../src/main/bili/dynamics'
 import {
   DEFAULT_DYNAMIC_REMINDERS, compareDynamicIds, noticeBody, noticeTitle, normalizeDynamicReminders, validDynamicReminders,
   type DynamicItem,
@@ -64,6 +64,35 @@ test('space-feed samples (2026-11-26 follow-up probe): 图文 as major.draw with
   // Videos also carry their text in a rich-text desc (4 of 9 on the probe's first page).
   const video = clone(fixture('av')); video.modules.module_dynamic.desc = { text: '视频附言', rich_text_nodes: [] }
   expect(parseDynamicItem(video)!.text).toBe('视频附言')
+  // Without text the copy is partial, so a full one can replace it; with a desc it is not.
+  expect(draw.partial).toBe(true)
+  const described = clone(fixture('space-draw')); described.modules.module_dynamic.desc = { text: '有正文', rich_text_nodes: [] }
+  expect(parseDynamicItem(described)!.partial).toBeUndefined()
+  expect(parseDynamicItem(fixture('draw'))!.partial).toBeUndefined()
+})
+
+test('counts and the comment target come from module_stat and basic; an original has neither', () => {
+  const draw = parseDynamicItem(fixture('draw'))!
+  expect(draw.stat).toEqual({ like: 28, liked: false, comment: 10, forward: 1 })
+  expect(draw.reply).toEqual({ oid: '123456', type: 11 })
+  expect(parseDynamicItem(fixture('av'))!.reply?.type).toBe(1)
+  expect(parseDynamicItem(fixture('article'))!.reply?.type).toBe(12)
+  const forward = parseDynamicItem(fixture('forward'))!
+  expect(forward.reply?.type).toBe(17)
+  // The forwarded original reports comment_type 0 and has no module_stat.
+  expect(forward.origin && forward.origin.reply).toBeUndefined()
+  expect(forward.origin && forward.origin.stat).toBeUndefined()
+  const liked = clone(fixture('draw')); liked.modules.module_stat.like.status = true
+  expect(parseDynamicItem(liked)!.stat?.liked).toBe(true)
+  const broken = clone(fixture('draw')); broken.basic.comment_id_str = 'abc'; broken.modules.module_stat = { like: { count: -1 } }
+  const parsed = parseDynamicItem(broken)!
+  expect(parsed.reply).toBeUndefined(); expect(parsed.stat).toBeUndefined()
+})
+
+test('the batch room lookup keeps only entries whose room id matches a requested key', () => {
+  const raw = { by_room_ids: { 21452505: { room_id: 21452505, uid: 434334701 }, 1: { room_id: 5440, uid: 9 }, 77: { room_id: 77, uid: 0 }, 88: { room_id: 88, uid: 88 } } }
+  expect([...parseRoomUids(raw, [21452505, 1, 77])]).toEqual([[21452505, 434334701]])
+  expect(parseRoomUids(null, [1]).size).toBe(0)
 })
 
 test('the feed page keeps order, reads the paging fields and the authors\' follow flags', () => {

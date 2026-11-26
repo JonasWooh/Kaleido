@@ -1,21 +1,31 @@
+/* The wall is always dark, whatever the app theme: native controls (the layout list, checkboxes) follow it. */
 .monitor-wall {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   color: #fff;
+  color-scheme: dark;
   background: #000;
   animation: fade-in 120ms var(--ease-out);
 }
 .monitor-wall[hidden] { display: none; }
+/* Native pictures sit under this page. Only the wall's own background (::after, clipped by playerHoles) is black;
+   the grid, a playing tile and its backdrop must stay transparent or they cover the picture. */
 .monitor-wall.player-cutout-host { background: transparent; }
 .monitor-wall.player-cutout-host::after { background: #000; }
-.wall-grid { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.wall-grid { position: absolute; inset: 0; overflow: hidden; background: transparent; }
 .wall-tile { position: absolute; overflow: hidden; container-type: inline-size; background: #080808; }
+.wall-tile:has(> .player-surface.is-active) { background: transparent; }
 .wall-tile.is-selected { outline: 1px solid rgb(255 255 255 / 65%); outline-offset: -1px; }
 .wall-tile.is-listening { outline: 2px solid var(--brand); outline-offset: -2px; }
 .wall-tile.is-selected:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-.wall-tile-backdrop { position: absolute; z-index: 0; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(18px) brightness(.5); pointer-events: none; }
+/* While a picture connects, the blurred avatar stands in for it; once it plays, the avatar fades and the picture shows. */
+.wall-tile-backdrop { position: absolute; z-index: 0; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(18px) brightness(.5); pointer-events: none;
+  transition: opacity 320ms var(--ease-out); }
+.wall-tile:has(.live-player.phase-playing:not(.audio-only)) .wall-tile-backdrop { opacity: 0; }
+.wall-tile .player-surface .live-player:not(.phase-playing) .live-player-stage,
+.wall-tile .player-surface .audio-only .live-player-stage { background: transparent; }
 .wall-tile .player-surface { position: absolute; z-index: 1; inset: 0; min-height: 0; }
 .wall-tile .live-player { display: flex; width: 100%; height: 100%; flex-direction: column; min-width: 0; margin: 0; }
 .wall-tile .live-player-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
@@ -32,7 +42,13 @@
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
-.monitor-wall:hover .wall-bar[data-near], .wall-bar:focus-within { opacity: 1; pointer-events: auto; }
+/* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
+.monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .wall-bar[data-intro] { opacity: 1; pointer-events: auto; }
+/* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
+@media (max-width: 1180px) {
+  .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
+  .wall-bar > button { padding-inline: 7px; }
+}
 .wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 30px; padding: 3px 9px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
 .wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background: rgb(255 255 255 / 16%); }
@@ -42,6 +58,11 @@
 .wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
 .wall-layout-choice { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
 .wall-layout-choice select { padding-right: 20px; }
+.wall-layout-choice select option { background: #202228; color: #f3f4f6; }
+.wall-bar .wall-panel-button { position: relative; }
+.wall-bar .wall-panel-button b { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand);
+  color: var(--accent-fg); font: 600 10px/16px var(--font-num, inherit); text-align: center; animation: pop-in 180ms var(--ease-out); }
+.wall-bar-divider { flex: none; width: 1px; height: 18px; background: rgb(255 255 255 / 18%); }
 .wall-live-filter { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
 .wall-live-filter input { accent-color: var(--brand); }
 .wall-playback-count { overflow: hidden; margin-left: auto; color: rgb(255 255 255 / 82%); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }

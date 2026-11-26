@@ -17,7 +17,8 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   assert.deepEqual(settingsStore.get().dynamicReminders.kinds, { video: true, draw: true, word: true, article: true, forward: false })
 
   const authors = [{ roomId: 456, uid: 789, name: '收藏甲', followed: true, muted: false, unread: 2 }, { roomId: 457, uid: 790, name: '收藏乙', followed: false, muted: false, unread: 0 }]
-  const items = [dynamic(105, 789, '测试主播', 'video', { title: '新视频', video: { bvid: 'BV1xx4xxxxxx', duration: '01:00' } }),
+  const items = [dynamic(105, 789, '测试主播', 'video', { title: '新视频', video: { bvid: 'BV1xx4xxxxxx', duration: '01:00' },
+    stat: { like: 5, liked: false, comment: 3, forward: 0 }, reply: { oid: '5000', type: 1 } }),
     dynamic(104, 789, '测试主播', 'forward', { text: '转发说明', origin: null }), dynamic(103, 790, '乙', 'draw', { text: '图文<b>不是标签</b>' }), dynamic(102, 789, '测试主播', 'word')]
   const state = { status: 'ok', checkedAt: Date.now(), authors, resolving: 0, items, readMark: '103', authorRead: {}, unread: 2, hasMore: true }
   // Closed first: the state arrives in the background and the top bar shows it.
@@ -79,6 +80,65 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   data.dynamicsMore = { added: 0, hasMore: false }
   await ui.button('.dynamics-feed', '加载更早的动态')
   await ui.wait('document.querySelector(".dynamics-feed .community-caption[role=status]")?.textContent==="没有更早的动态了"')
+
+  // A like shows at once, is sent once, and the published state settles it without the number jumping back.
+  const likeButton = '.dynamic-card[data-dynamic-id="105"] .dynamic-like'
+  assert.equal(await ui.evaluate(`document.querySelector('${likeButton}').textContent`), '5')
+  let releaseLike; data.likeGate = new Promise(resolve => { releaseLike = resolve })
+  await ui.click(likeButton)
+  await ui.wait(`document.querySelector('${likeButton}').getAttribute('aria-pressed')==='true' && document.querySelector('${likeButton}').textContent==='6'`)
+  assert.deepEqual(data.interactions, [['like', '105', true]])
+  releaseLike(); data.likeGate = undefined
+  const likedState = { ...fresh, items: fresh.items.map(item => item.id === '105' ? { ...item, stat: { ...item.stat, like: 6, liked: true } } : item) }
+  data.dynamics = likedState; send('dynamics:changed', likedState)
+  await ui.frames()
+  assert.equal(await ui.evaluate(`document.querySelector('${likeButton}').textContent`), '6')
+
+  // Comments slide over the drawer: pinned first, emotes as pictures, replies under a comment on request.
+  const person = (id, name, extra = {}) => ({ id: String(id), uid: id, name, text: `评论${id}`, emotes: {}, pictures: [], likes: 1, liked: false, at: Date.now() - 3_600_000, replies: 0, preview: [], ...extra })
+  const pinnedReply = person(1, '置顶的人', { pinned: true }), threaded = person(2, '有回复的人', { text: '好看[笑]', emotes: { '[笑]': 'https://i0.hdslb.com/bfs/emote/x.png' }, replies: 3, preview: [person(21, '回复者', { root: '2' })] })
+  data.replyPage = (_target, sort) => ({ items: sort === 'hot' ? [threaded, person(3, '第三位')] : [person(3, '第三位'), threaded], pinned: [pinnedReply], total: 3, page: 1, hasMore: false })
+  data.replyChildren = () => ({ items: [person(21, '回复者', { root: '2' }), person(22, '回复者二', { root: '2' }), person(23, '回复者三', { root: '2' })], total: 3, page: 1, hasMore: false })
+  data.interactions = []
+  await ui.click('.dynamic-card[data-dynamic-id="105"] .dynamic-action:not(.dynamic-like)')
+  await ui.wait('document.querySelectorAll(".dynamic-detail .reply-list > .reply").length===3')
+  // StrictMode (development builds) runs mount effects twice; each read is still the same one.
+  assert.deepEqual([...new Set(data.interactions.map(call => JSON.stringify(call)))].map(call => JSON.parse(call)), [['detail', '105'], ['list', { oid: '5000', type: 1 }, 'hot', 1]])
+  assert.equal(await ui.evaluate('document.querySelector(".dynamic-detail-back")===document.activeElement'), true)
+  assert.equal(await ui.evaluate('document.querySelector(".dynamics-feed").closest("[inert]")!==null'), true, 'the list underneath is out of reach')
+  assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".dynamic-detail .reply-list > .reply")].map(r=>r.dataset.replyId)'), ['1', '2', '3'])
+  assert.equal(await ui.evaluate('!!document.querySelector(".reply[data-reply-id=\\"1\\"] .reply-pinned")'), true)
+  assert.equal(await ui.evaluate('document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-emote")?.getAttribute("alt")'), '[笑]')
+  assert.equal(await ui.evaluate('document.querySelector(".dynamic-detail .reply-head h4").textContent'), '评论3')
+  await ui.button('.reply[data-reply-id="2"] .reply-thread', '共 3 条回复，展开')
+  await ui.wait('document.querySelectorAll(".reply[data-reply-id=\\"2\\"] .reply-children > .reply").length===3')
+  assert.deepEqual(data.interactions.at(-1), ['children', { oid: '5000', type: 1 }, '2', 1])
+  await ui.button('.reply-sorts', '最新')
+  await ui.wait('[...document.querySelectorAll(".dynamic-detail .reply-list > .reply")].map(r=>r.dataset.replyId).join()==="1,3,2"')
+  assert.deepEqual(data.interactions.at(-1), ['list', { oid: '5000', type: 1 }, 'new', 1])
+  await ui.click('.reply[data-reply-id="3"] .reply-like')
+  await ui.wait('document.querySelector(".reply[data-reply-id=\\"3\\"] .reply-like").getAttribute("aria-pressed")==="true"')
+  assert.deepEqual(data.interactions.at(-1), ['reply-like', { oid: '5000', type: 1 }, '3', true])
+
+  // Answering a comment names it in the composer; Ctrl+Enter posts it under that comment.
+  await ui.click('.reply[data-reply-id="2"] .reply-answer')
+  await ui.wait('document.querySelector(".reply-answering")?.textContent.includes("@有回复的人") && document.activeElement?.matches(".reply-input textarea")')
+  data.replyPosted = (message, reply) => person(reply ? 24 : 4, '测试账号', { text: message, ...(reply ? { root: reply.root } : {}) })
+  await ui.fill('.reply-input textarea', '我也觉得', 'HTMLTextAreaElement')
+  await ui.evaluate('document.querySelector(".reply-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true,cancelable:true}));void 0')
+  await ui.wait('document.querySelector(".reply[data-reply-id=\\"24\\"]")?.closest(".reply-children") && !document.querySelector(".reply-answering")')
+  assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '我也觉得', { root: '2', parent: '2' }])
+  assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
+  // A plain comment goes on top of the list.
+  await ui.fill('.reply-input textarea', '第一次来', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await ui.wait('document.querySelector(".dynamic-detail .reply-list > .reply:nth-child(2)")?.dataset.replyId==="4"')
+  assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '第一次来', null])
+  // Esc goes back to the list (not out of the drawer) and hands focus back to the comment button.
+  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
+  await ui.wait('!document.querySelector(".dynamic-detail") && !document.querySelector(".community-backdrop").hidden')
+  await ui.wait('document.activeElement?.matches(".dynamic-card[data-dynamic-id=\\"105\\"] .dynamic-action:not(.dynamic-like)")')
+  assert.equal(await ui.evaluate('document.querySelector(".dynamics-feed").closest("[inert]")'), null)
 
   // The author is live: 进入直播间 opens the column and closes the drawer.
   send('live:rooms', [{ roomId: 456, anchorName: '测试主播', title: '直播中', liveStatus: 1, updatedAt: Date.now() }])

@@ -16,6 +16,12 @@ const MORE_PAGES = 5
 /** Between consecutive pages or lookups of one action. */
 const STEP_MS = 1500
 const RESOLVE_STEP_MS = 2000
+/** Rooms per batch lookup (matches ROOM_BATCH in bili/dynamics.ts). */
+const RESOLVE_BATCH = 20
+/** After the favorites' uids arrive, the first round follows almost at once. */
+const BASELINE_SOON_MS = 300
+/** Authors whose cached 图文 lack text are read again once per run, at most this many. */
+const REPAIR_AUTHORS = 8
 const RESOLVE_RETRY_MS = 10 * 60_000
 const REFRESH_MS = 10_000
 const AUTHOR_MS = 5 * 60_000
@@ -30,8 +36,10 @@ export interface DynamicsMonitorDeps {
   uid: () => number
   /** Resolves once the login state at startup is known. */
   ensureChecked?: () => Promise<void>
-  /** Favorite room → streamer uid. Looked up once per favorite, one at a time. */
+  /** Favorite room → streamer uid, one room at a time: for whatever the batch lookup did not answer. */
   resolveUid: (roomId: number) => Promise<number>
+  /** Many favorite rooms → uids in one request (at most 20 rooms); rooms it leaves out go to `resolveUid`. */
+  resolveUids?: (roomIds: number[]) => Promise<Map<number, number>>
   store: DynamicsPersistence
   publish: (state: DynamicsState) => void
   notify: (notice: DynamicNotice) => void
@@ -53,7 +61,8 @@ const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', {
 
 /**
  * Polls the follow feed for favorites' dynamics. One round at a time; a request whose account changed while it was
- * in flight is discarded. Read-only: it never posts, likes, comments or forwards.
+ * in flight is discarded. Read-only: it never posts, likes, comments or forwards (a like the user clicks goes through
+ * dynamic-interactions.ts and only lands here as {@link DynamicsMonitor.patchLike}).
  */
 export class DynamicsMonitor {
   private settings = copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS)
@@ -80,6 +89,8 @@ export class DynamicsMonitor {
   private resolveFailures = new Map<number, number>()
   private publishedAt = -Infinity
   private publishTimer?: ReturnType<typeof setTimeout>
+  private repairing = false
+  private repaired = new Set<number>()
 
   constructor(private readonly deps: DynamicsMonitorDeps) {}
 
@@ -131,7 +142,7 @@ export class DynamicsMonitor {
     this.generation++
     this.reset()
     this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
-    this.refreshedAt = -Infinity; this.authorReads.clear(); this.checkedAt = undefined
+    this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedAt = undefined
     this.publish()
     this.schedule(1500)
   }
@@ -210,6 +221,26 @@ export class DynamicsMonitor {
     this.resolving = true
     let resolved = false
     try {
+      // One request answers up to 20 favorites; looking them up one by one, two seconds apart, took half a minute.
+      const batch = this.deps.resolveUids
+      if (batch) {
+        const wanted = this.queue.filter(roomId => !this.data.uids[roomId] && this.favorites.some(f => f.roomId === roomId))
+        for (let index = 0; index < wanted.length && !this.disposed && this.settings.enabled; index += RESOLVE_BATCH) {
+          const chunk = wanted.slice(index, index + RESOLVE_BATCH)
+          try {
+            const found = await batch(chunk)
+            for (const roomId of chunk) {
+              const uid = found.get(roomId)
+              if (uid === undefined || !Number.isSafeInteger(uid) || uid <= 0) continue
+              this.data.uids[roomId] = uid
+              this.resolveFailures.delete(roomId)
+              resolved = true
+            }
+          } catch (error) { this.log(`批量识别主播失败，改为逐个识别：${error instanceof Error ? error.message : String(error)}`) }
+        }
+        this.queue = this.queue.filter(roomId => !this.data.uids[roomId])
+        if (resolved) { this.save(); this.publish() }
+      }
       while (this.queue.length && !this.disposed && this.settings.enabled) {
         const roomId = this.queue.shift()!
         if (this.data.uids[roomId] || !this.favorites.some(f => f.roomId === roomId)) continue
@@ -225,7 +256,7 @@ export class DynamicsMonitor {
       }
     } finally { this.resolving = false }
     // The first baseline waited for the favorites' uids.
-    if (resolved && !this.data.baseline) this.schedule(1000)
+    if (resolved && !this.data.baseline) this.schedule(BASELINE_SOON_MS)
   }
 
   // ---- rounds ----------------------------------------------------------------------------------------------------
@@ -298,13 +329,54 @@ export class DynamicsMonitor {
   }
 
   /**
-   * The follow feed carries the full item (title, text, pictures). A copy cached from someone's space feed has 图文
-   * without text, so whenever the follow feed shows a cached id again, its version replaces the cached one.
+   * A newer read of a cached id replaces it (newer counts, and a full copy for one that lacked text). Only a partial
+   * copy, from the space feed's old shape, never replaces a full one.
    */
   private replaceKnown(items: DynamicItem[]): void {
     if (!items.length) return
     const fresh = new Map(items.map(item => [item.id, item]))
-    this.data.items = this.data.items.map(item => fresh.get(item.id) ?? item)
+    this.data.items = this.data.items.map(item => {
+      const next = fresh.get(item.id)
+      return next && (!next.partial || item.partial) ? next : item
+    })
+  }
+
+  /** Once per run: authors whose cached 图文 lack text (read before the space feed asked for the full shape). */
+  private async repairPartial(): Promise<void> {
+    if (this.repairing || this.paused()) return
+    const uids = [...new Set(this.state().items.filter(item => item.partial || item.origin?.partial).map(item => item.uid))]
+      .filter(uid => !this.repaired.has(uid)).slice(0, REPAIR_AUTHORS)
+    if (!uids.length) return
+    this.repairing = true
+    try {
+      for (const uid of uids) {
+        if (this.disposed || !this.settings.enabled || this.paused()) break
+        this.repaired.add(uid)
+        await this.pause(STEP_MS)
+        this.authorReads.delete(uid)
+        await this.author(uid).catch(() => {})
+      }
+    } finally { this.repairing = false }
+  }
+
+  /** A like the user just made: the cached card shows it at once, and keeps it across restarts. */
+  patchLike(id: string, liked: boolean, count?: number): void {
+    let changed = false
+    const patch = <T extends DynamicItem>(item: T): T => {
+      if (item.id !== id || !item.stat || (item.stat.liked === liked && (count === undefined || item.stat.like === count))) return item
+      changed = true
+      const like = count ?? Math.max(0, item.stat.like + (liked ? 1 : -1))
+      return { ...item, stat: { ...item.stat, liked, like } }
+    }
+    this.data.items = this.data.items.map(patch)
+    if (changed) { this.save(); this.publish() }
+  }
+
+  /** A fresh read of one item (opening its comments): newer counts and text replace the cached copy. */
+  refreshItem(item: DynamicItem): void {
+    if (!this.data.items.some(cached => cached.id === item.id)) return
+    this.replaceKnown([item])
+    this.save(); this.publish()
   }
 
   private sighted(page: DynamicFeedPage, uids: Set<number>, fromFollowFeed: boolean): void {
@@ -377,6 +449,7 @@ export class DynamicsMonitor {
     this.summaryPending = false
     this.checkedAt = this.now()
     this.save(); this.publish()
+    void this.repairPartial()
   }
 
   /** The cache keeps the newest items; once full, anything older would be trimmed again right away. */
@@ -419,7 +492,8 @@ export class DynamicsMonitor {
 
   /**
    * One favorite's own dynamics, at most once per five minutes for each. Someone known to be followed is read from the
-   * follow feed filtered to them (full text); anyone else from their space feed, whose follow flag settles the question.
+   * follow feed filtered to them; anyone else from their space feed, whose follow flag settles the question. Both give
+   * full items; the space feed's fallback shape gives 图文 without text, kept as `partial`.
    */
   async author(uid: unknown): Promise<void> {
     if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
@@ -437,7 +511,7 @@ export class DynamicsMonitor {
       this.succeeded()
       this.sighted(page, new Set([uid]), followFeed)
       const own = page.items.filter(item => item.uid === uid)
-      if (followFeed) this.replaceKnown(own)
+      this.replaceKnown(own)
       this.merge(own)
       this.save(); this.publish()
     } catch (error) { this.failed(error, check) }

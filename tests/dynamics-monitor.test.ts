@@ -40,10 +40,11 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 2))
 const ON = { ...DEFAULT_DYNAMIC_REMINDERS, enabled: true }
 const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
-async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON } = {}) {
+async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON,
+  batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined } = {}) {
   const clock = { now: 1_000_000 }, account = { uid: 10 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
-  const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid,
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
     publish: state => states.push(state), notify: notice => notices.push(notice),
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
@@ -406,7 +407,7 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   store.save({ ...data, baseline: '1' }); store.save(data)
   await new Promise(resolve => setTimeout(resolve, 120))
   const written = JSON.parse(await readFile(file, 'utf8'))
-  expect(written.version).toBe(1)
+  expect(written.version).toBe(2)
   const reopened = new DynamicsStore(file); await reopened.load()
   expect(reopened.get()).toEqual(data)
   // flush() writes what is still waiting.
@@ -421,8 +422,76 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   expect(parsed.account).toBeUndefined(); expect(parsed.baseline).toBeUndefined(); expect(parsed.followed).toEqual({})
   expect(parsed.items.map(i => i.id)).toEqual(['1000000000000000000', '2'])
   expect(JSON.stringify(parsed)).not.toContain('script')
-  for (const bad of [null, [], { version: 2 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
+  for (const bad of [null, [], { version: 3 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
   await writeFile(file, '{ broken')
   const broken = new DynamicsStore(file); await broken.load()
   expect(broken.get()).toEqual(emptyDynamicsData())
+})
+
+test('stored counts, comment targets and partial copies round-trip; version 1 marks text-less 图文 for a re-read', () => {
+  const stat = { like: 3, liked: true, comment: 2, forward: 0 }, reply = { oid: '123456', type: 11 }
+  const full = item(10, 1001, 'draw', { text: '正文', stat, reply }), bare = item(9, 1001, 'draw', { images: [{ url: 'https://i0.hdslb.com/bfs/new_dyn/a.jpg' }] })
+  const v2 = parseDynamicsData({ version: 2, ...emptyDynamicsData(), items: [full, { ...bare, partial: true }, item(8, 1001, 'draw')] })
+  expect(v2.items.map(i => [i.id, i.partial, i.stat, i.reply])).toEqual([['10', undefined, stat, reply], ['9', true, undefined, undefined], ['8', undefined, undefined, undefined]])
+  const v1 = parseDynamicsData({ version: 1, ...emptyDynamicsData(), items: [full, bare, item(8, 1001, 'draw', { title: '标题' }), item(7, 1001, 'forward', { origin: item(6, 5, 'draw') })] })
+  expect(v1.items.map(i => [i.id, i.partial ?? false, i.origin?.partial ?? false])).toEqual([['10', false, false], ['9', true, false], ['8', false, false], ['7', false, true]])
+  for (const bad of [{ stat: { like: -1, liked: true, comment: 0, forward: 0 } }, { stat: { like: 1 } }, { reply: { oid: 'x', type: 11 } }, { reply: { oid: '1', type: 0 } }, { partial: false }])
+    expect(parseDynamicsData({ version: 2, ...emptyDynamicsData(), items: [{ ...full, ...bad }] }).items).toEqual([])
+})
+
+test('favorites are looked up in one batch; the first round follows at once and misses fall back one by one', async () => {
+  const batches: number[][] = []
+  const f = await setup({ favorites: [...FAVORITES, { roomId: 3, name: '丙' }, { roomId: 4, name: '丁' }],
+    batch: async rooms => { batches.push(rooms); return new Map([[1, 1001], [2, 1002], [3, 1003], [99, 5]]) } })
+  expect(batches).toEqual([[1, 2, 3, 4]])
+  // Room 4 was not in the answer: only it is asked for alone (and fails here).
+  expect(f.resolved).toEqual([4])
+  expect(f.monitor.state()).toMatchObject({ resolving: 1, authors: [{ uid: 1001 }, { uid: 1002 }, { uid: 1003 }] })
+  expect(f.store.data.uids).toEqual({ 1: 1001, 2: 1002, 3: 1003 })
+})
+
+test('a failed batch lookup falls back to looking rooms up one by one', async () => {
+  const f = await setup({ batch: async () => { throw new Error('网络错误') } })
+  expect(f.resolved).toEqual([1, 2])
+  expect(f.monitor.state().authors.map(a => a.uid)).toEqual([1001, 1002])
+})
+
+test('a partial copy never replaces a full one; a full one replaces a partial copy; partial authors are re-read once', async () => {
+  const f = await setup()
+  await baseline(f, [item(100, 1001, 'draw', { text: '完整正文' }), item(90, 1002, 'draw', { partial: true, images: [] })])
+  // The baseline round finished: its repair read the author with a partial item, once (followed: the follow feed).
+  await settle()
+  expect(f.gateway.calls).toEqual(['feed:', 'followed:1002'])
+  f.gateway.followed.set(1001, page([item(100, 1001, 'draw', { partial: true })]))
+  f.advance(10 * 60_000)
+  await f.monitor.author(1001)
+  expect(f.monitor.state().items.find(i => i.id === '100')?.text).toBe('完整正文')
+  f.gateway.followed.set(1002, page([item(90, 1002, 'draw', { text: '补全了' })]))
+  await f.monitor.author(1002)
+  const repaired = f.monitor.state().items.find(i => i.id === '90')
+  expect(repaired).toMatchObject({ text: '补全了' })
+  expect(repaired?.partial).toBeUndefined()
+  // Later rounds do not repeat the repair.
+  f.gateway.calls = []
+  await f.monitor.poll()
+  await settle()
+  expect(f.gateway.calls).toEqual(['update:100'])
+})
+
+test('a like the user made updates the cached card and is kept; a fresh read replaces the copy', async () => {
+  const f = await setup()
+  const stat = { like: 5, liked: false, comment: 1, forward: 0 }
+  await baseline(f, [item(100, 1001, 'draw', { text: '正文', stat })])
+  f.monitor.patchLike('100', true)
+  expect(f.monitor.state().items[0].stat).toEqual({ ...stat, like: 6, liked: true })
+  expect(f.store.data.items[0].stat?.liked).toBe(true)
+  f.monitor.patchLike('100', true)
+  expect(f.monitor.state().items[0].stat?.like).toBe(6)
+  f.monitor.patchLike('100', false)
+  expect(f.monitor.state().items[0].stat).toEqual(stat)
+  f.monitor.refreshItem(item(100, 1001, 'draw', { text: '正文', stat: { ...stat, comment: 9 } }))
+  expect(f.monitor.state().items[0].stat?.comment).toBe(9)
+  // Something not in the cache is not added by a fresh read.
+  f.monitor.refreshItem(item(200, 1001))
+  expect(f.monitor.state().items.map(i => i.id)).toEqual(['100'])
 })

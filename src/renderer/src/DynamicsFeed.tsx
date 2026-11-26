@@ -2,10 +2,16 @@ import { compareDynamicIds, newerId, type DynamicAuthor, type DynamicItem, type 
 import type { LiveRoomSnapshot } from '@shared/live'
 import { Bell, Newspaper, QrCode, RefreshCw, Settings } from '@icons'
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { DynamicCard } from './DynamicCard'
+import DynamicDetail from './DynamicDetail'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage } from './toasts'
 import { useDynamicsState } from './useDynamics'
+import { usePresence } from './usePresence'
+
+/** Matches `detail-out` in dynamics.css. */
+const DETAIL_EXIT_MS = 180
 
 type KindFilter = 'all' | 'video' | 'draw' | 'forward'
 const FILTERS: { id: KindFilter; label: string }[] = [{ id: 'all', label: '全部' }, { id: 'video', label: '视频' }, { id: 'draw', label: '图文' }, { id: 'forward', label: '转发' }]
@@ -45,7 +51,10 @@ function AuthorButton({ author, face, selected, onSelect }: { author: DynamicAut
   </button>
 }
 
-/** The 动态 tab of the 直播列表 drawer. Read-only: it shows favorites' dynamics and links to them on Bilibili. */
+/**
+ * The 动态 tab of the 直播列表 drawer: favorites' dynamics, with likes and comments. The list itself only reads; a
+ * like or a comment is sent only when the user clicks.
+ */
 export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOpenSettings, onEnable, onClose }: {
   /** The logged-in account; 0 when nobody is. */
   uid: number
@@ -68,6 +77,36 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
   const [message, setMessage] = useState<string>()
   const [error, setError] = useState<string>()
   const [reading, setReading] = useState<number>()
+  // Comments slide over the list instead of replacing it, so the list keeps its scroll position underneath.
+  const [detail, setDetail] = useState<DynamicItem>()
+  const lastDetail = useRef<DynamicItem>(undefined)
+  if (detail) lastDetail.current = detail
+  const detailPresence = usePresence(detail !== undefined, DETAIL_EXIT_MS)
+  const root = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const [panel, setPanel] = useState<HTMLElement | null>(null)
+  const openDetail = useCallback((item: DynamicItem) => {
+    opener.current = document.activeElement as HTMLElement | null
+    setPanel(root.current?.closest<HTMLElement>('.community-panel') ?? null)
+    setDetail(item)
+  }, [])
+  const closeDetail = useCallback(() => {
+    const id = lastDetail.current?.id
+    setDetail(undefined)
+    // Back to that card's comment button (what opened it), or whatever had focus if the card is gone.
+    requestAnimationFrame(() => {
+      const button = root.current?.querySelector<HTMLElement>(`.dynamic-card[data-dynamic-id="${id}"] .dynamic-action:not(.dynamic-like)`)
+        ?? (opener.current?.isConnected ? opener.current : undefined)
+      button?.focus({ preventScroll: true })
+    })
+  }, [])
+  // While comments are open, what is underneath is out of reach for Tab and clicks.
+  useEffect(() => {
+    if (!detail || !panel) return
+    const others = [...panel.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('dynamic-detail'))
+    for (const el of others) el.inert = true
+    return () => { for (const el of others) el.inert = false }
+  }, [detail, panel])
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => { const timer = setInterval(() => setNow(minute(Date.now())), 60_000); return () => clearInterval(timer) }, [])
@@ -158,7 +197,8 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <h3>收藏主播的动态</h3>
     <p>收藏的主播发了新视频、图文或专栏，会在角落提醒你。</p>
     <ul>
-      <li>用当前账号每 2 分钟查一次，只读，不会点赞、评论或转发</li>
+      <li>用当前账号每 2 分钟查一次；自动查询不会点赞、评论或转发</li>
+      <li>可以在这里点赞和评论，只在你点按钮时发出</li>
       <li>只包括你在 B 站关注了的主播</li>
       <li>转发默认不提醒，可在设置里调整</li>
     </ul>
@@ -179,11 +219,17 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
   items.slice(0, limit).forEach((item, index) => { if (isNew(item)) dividerAt = index })
   if (dividerAt === items.length - 1) dividerAt = -1
   const reached = items.length <= limit
-  return <div className="dynamics-feed">
+  const shownDetail = detail ?? lastDetail.current
+  const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
+  return <div className="dynamics-feed" ref={root}>
+    {detailPresence.mounted && shownDetail && panel && createPortal(<DynamicDetail key={shownDetail.id} item={shownDetail}
+      cached={state.items.find(item => item.id === shownDetail.id)} uid={uid} now={now} leaving={detailPresence.closing}
+      liveRoomId={detailAuthor && liveRooms[detailAuthor.roomId]?.liveStatus === 1 ? detailAuthor.roomId : undefined}
+      onBack={closeDetail} onClose={onClose} onOpenRoom={openRoom} onLogin={onLogin}/>, panel)}
     <div className="dynamic-status">
       {state.status === 'paused' && state.pausedUntil
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
-        : <small>{state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : '正在检查…'}{state.resolving ? ` · 正在识别 ${state.resolving} 位主播` : ''}</small>}
+        : <small>{state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
       <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
         <RefreshCw size={15} className={busy === 'refresh' ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={15}/></button>
@@ -207,7 +253,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
         const a = byUid.get(item.uid)
         return <Fragment key={item.id}>
           <DynamicCard item={item} now={now} unread={isNew(item)} arriving={arriving.current.has(item.id)}
-            liveRoomId={a && liveRooms[a.roomId]?.liveStatus === 1 ? a.roomId : undefined} onOpenRoom={openRoom}/>
+            liveRoomId={a && liveRooms[a.roomId]?.liveStatus === 1 ? a.roomId : undefined} onOpenRoom={openRoom} onComments={openDetail}/>
           {index === dividerAt && <div className="dynamic-divider" role="separator"><span>以上是新动态</span></div>}
         </Fragment>
       })}
