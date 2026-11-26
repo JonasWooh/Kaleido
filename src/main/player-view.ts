@@ -100,7 +100,7 @@ export class PlayerViewService {
     let created = false
     for (const spec of specs) {
       try {
-        if (!spec || typeof spec.id !== 'string' || !/^[\w-]{1,100}$/.test(spec.id) || !['column', 'focus', 'popout', 'overlay'].includes(spec.variant) || !this.deps.room(spec.roomId)) throw new Error('无效的播放器位置')
+        if (!spec || typeof spec.id !== 'string' || !/^[\w-]{1,100}$/.test(spec.id) || !['column', 'focus', 'wall', 'popout', 'overlay'].includes(spec.variant) || !this.deps.room(spec.roomId)) throw new Error('无效的播放器位置')
         if (spec.effect && !['clear', 'blur', 'conceal'].includes(spec.effect)) throw new Error('无效的播放器显示策略')
         if (spec.fullscreen !== undefined && typeof spec.fullscreen !== 'boolean') throw new Error('无效的播放器全屏状态')
         if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
@@ -184,7 +184,7 @@ export class PlayerViewService {
       s.detachTimer = setTimeout(() => this.destroySession(s.roomId), 250)
       return
     }
-    const rank = { overlay: 4, popout: 3, focus: 2, column: 1 }
+    const rank = { overlay: 5, popout: 4, focus: 3, wall: 2, column: 1 }
     const surface = candidates.filter(p => p.visible && p.bounds.width > 1 && p.bounds.height > 1).sort((a, b) => rank[b.variant] - rank[a.variant])[0]
     if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; this.updateTarget(s, candidates[0], false); return }
     const target = surface ?? candidates[0]

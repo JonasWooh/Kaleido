@@ -1,0 +1,63 @@
+.monitor-wall {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  color: #fff;
+  background: #000;
+  animation: fade-in 120ms var(--ease-out);
+}
+.monitor-wall[hidden] { display: none; }
+.monitor-wall.player-cutout-host { background: transparent; }
+.monitor-wall.player-cutout-host::after { background: #000; }
+.wall-grid { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.wall-tile { position: absolute; overflow: hidden; container-type: inline-size; background: #080808; }
+.wall-tile.is-selected { outline: 1px solid rgb(255 255 255 / 65%); outline-offset: -1px; }
+.wall-tile.is-listening { outline: 2px solid var(--brand); outline-offset: -2px; }
+.wall-tile.is-selected:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.wall-tile-backdrop { position: absolute; z-index: 0; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(18px) brightness(.5); pointer-events: none; }
+.wall-tile .player-surface { position: absolute; z-index: 1; inset: 0; min-height: 0; }
+.wall-tile .live-player { display: flex; width: 100%; height: 100%; flex-direction: column; min-width: 0; margin: 0; }
+.wall-tile .live-player-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.wall-tile .live-player-stage video { width: 100%; height: 100%; object-fit: contain; }
+.wall-tile .live-player-overlay { padding: 12px 14px 42px; background: rgb(0 0 0 / 22%); }
+.wall-tile-state { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
+  background: rgb(0 0 0 / 38%); color: #fff; font-size: 13px; text-align: center; }
+.wall-tile-state strong { font-size: 15px; }
+.wall-tile-state button { min-height: 30px; padding: 3px 12px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; }
+.wall-tile-state button:hover { background: rgb(255 255 255 / 18%); }
+.wall-tile-tag { position: absolute; z-index: 3; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
+  padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none; }
+.wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
+.wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 12px 12px;
+  background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+.monitor-wall:hover .wall-bar[data-near], .wall-bar:focus-within { opacity: 1; pointer-events: auto; }
+.wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 30px; padding: 3px 9px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
+  background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background: rgb(255 255 255 / 16%); }
+.wall-bar > button:disabled { opacity: .5; }
+.wall-bar .playback-menu { flex: none; }
+.wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 30px; padding: 4px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
+.wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
+.wall-layout-choice { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.wall-layout-choice select { padding-right: 20px; }
+.wall-live-filter { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.wall-live-filter input { accent-color: var(--brand); }
+.wall-playback-count { overflow: hidden; margin-left: auto; color: rgb(255 255 255 / 82%); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.wall-empty { position: absolute; inset: 50% 16px auto; color: rgb(255 255 255 / 70%); font-size: 14px; text-align: center; transform: translateY(-50%); }
+.wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
+
+@container (max-width: 360px) {
+  .wall-tile .wall-play-control,
+  .wall-tile .wall-focus-control,
+  .wall-tile .player-volume-control,
+  .wall-tile .live-player-buffer,
+  .wall-tile .enhancement-control,
+  .wall-tile .live-player-bar select,
+  .wall-tile .player-secondary { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monitor-wall, .wall-bar { animation: none; transition: none; }
+}

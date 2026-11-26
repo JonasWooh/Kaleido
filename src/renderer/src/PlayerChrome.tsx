@@ -1,11 +1,12 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
-import { Ellipsis, FastForward, Headphones, Maximize, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { Ellipsis, FastForward, Headphones, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerVolume } from './PlayerVolume'
+import { ListenButton } from './ListenButton'
 import { errorMessage, toast } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 const HEIGHT_KEY = STORAGE_KEYS.playerHeight, DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
@@ -20,7 +21,7 @@ function readHeight(): number {
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
-export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId }: { state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number }) {
+export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus }: { state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void }) {
   const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, enhancement } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
   const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
@@ -74,7 +75,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     style={{ '--player-h': `${height}px` } as CSSProperties}>
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
     <div className="live-player-stage" ref={stage}>
-      <div className="player-hit-area" onDoubleClick={variant === 'overlay' ? undefined : fullscreen}/>
+      <div className="player-hit-area" onDoubleClick={variant === 'overlay' || variant === 'wall' ? undefined : fullscreen}/>
       {overlay && <div className="live-player-overlay" role="status">
         <span>{overlay}</span>
         {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
@@ -88,18 +89,19 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <div className="live-player-bar">
       {phase === 'playing' || phase === 'loading'
-        ? <button type="button" className="icon-btn" aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
-        : <button type="button" className="icon-btn" aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={15}/></button>}
+        ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
+        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={15}/></button>}
+      {variant === 'wall' && <ListenButton roomId={roomId}/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
         title={`缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽`}>
         {buffer.ahead.toFixed(1)}s</span>}
-      {!round && <select aria-label="延迟模式" title="低延迟更接近实时，但网络不稳时更容易卡顿" value={latency}
+      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="低延迟更接近实时，但网络不稳时更容易卡顿" value={latency}
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
-      <button type="button" className="icon-btn" aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
+      <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
       {canEnhancePlayer(variant, inFullscreen) && <label className="enhancement-control" title={enhancement?.message ?? '仅在单房间聚焦或画面全屏时处理，关闭可对比原画；动漫模式适合二次元画面'}>
         <select aria-label="画面增强" value={enhancement?.mode ?? 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'enhancement', value: event.target.value as 'off' | 'clarity' | 'anime' })}>
@@ -109,16 +111,17 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'unavailable' && <span role="status">已回退原画</span>}
         {enhancement?.status === 'active' && enhancement.message && <span role="status">轻量增强</span>}
       </label>}
-      <select aria-label="清晰度" value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
+      <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>
-      {variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
+      {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
         disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => window.api.popout.open(roomId))}><PictureInPicture2 size={15}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（双击画面也可以）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}</button>}
-      <button type="button" ref={moreButton} className="icon-btn" aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
+      {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={15}/></button>}
+      <button type="button" ref={moreButton} className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
         if (e.newState === 'open' && moreButton.current) { const r = moreButton.current.getBoundingClientRect(); setMorePosition({ left: Math.max(8, Math.min(innerWidth - 176, r.right - 168)), top: Math.max(8, r.top - 58) }) }
       }}><button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><Headphones size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button></div>

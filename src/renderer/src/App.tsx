@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { Database, Heart, History, LogOut, Medal, Monitor, Moon, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -44,6 +44,7 @@ const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ defaul
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
+const MonitorWall = lazy(() => import('./MonitorWall').then(m => ({ default: m.MonitorWall })))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
 
 let panelsWarmed = false
@@ -57,6 +58,7 @@ const warmPanels = (): void => {
   for (const load of [() => import('./CommunityPanel'), () => import('./SettingsDialog'), () => import('./LedgerPanel'), () => import('./HistoryToolsPanel'), () => import('./LoginDialog'), () => import('./UserCardDialog')]) void load().catch(() => {})
 }
 const warmNavigation = (): void => { void import('./FocusNavigation').catch(() => {}) }
+const warmWall = (): void => { void import('./MonitorWall').catch(() => {}) }
 
 /** Matches the column-out animation in styles.css. */
 const COLUMN_EXIT_MS = 200
@@ -102,6 +104,9 @@ export default function App() {
   const [historyToolsId, setHistoryToolsId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
+  const [view, setView] = useState<'columns' | 'wall'>('columns')
+  const viewNow = useRef(view)
+  viewNow.current = view
   const [navigationOpen, setNavigationOpen] = useState(false)
   const navigationInput = useRef<HTMLInputElement>(null)
   const navigationTrigger = useRef<HTMLButtonElement>(null)
@@ -120,7 +125,8 @@ export default function App() {
   const switchFocus = useCallback((next: number | undefined) => {
     const from = focusedNow.current
     if (from === next) return
-    if (from === undefined && next !== undefined) void morphFocus(next, true, () => setFocusRoom(next))
+    if ((from === undefined || next === undefined) && viewNow.current === 'wall') crossFade(() => setFocusRoom(next))
+    else if (from === undefined && next !== undefined) void morphFocus(next, true, () => setFocusRoom(next))
     else if (from !== undefined && next === undefined) void morphFocus(from, false, () => setFocusRoom(undefined))
     // Towards the room's side of the row: the next room comes in from the right, the previous one from the left.
     else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
@@ -139,6 +145,29 @@ export default function App() {
     finally { setSavingSettings(false) }
   }
   const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const toggleWall = useCallback(async () => {
+    if (viewNow.current === 'wall') {
+      viewNow.current = 'columns'
+      setView('columns')
+      return
+    }
+    if (!rooms.length) return
+    try {
+      const playback = await window.api.player.playbackState()
+      if (playback.mode === 'single') {
+        if (!window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
+        await window.api.player.setMode('multi-single')
+      }
+      while (dismissTop()) { /* Clear pop-ups before replacing the room controls with the wall. */ }
+      setCommunityTab(undefined)
+      setNavigationOpen(false)
+      viewNow.current = 'wall'
+      if (focusedNow.current !== undefined) crossFade(() => { setFocusRoom(undefined); setView('wall') })
+      else setView('wall')
+    } catch (err) {
+      toast(`进入监控室失败：${errorMessage(err)}`)
+    }
+  }, [rooms.length])
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
@@ -206,10 +235,17 @@ export default function App() {
 
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
+  const wallActive = view === 'wall' && focused === undefined
   focusedNow.current = focused
   roomOrder.current = rooms.map(room => room.info.roomId)
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
+  useEffect(() => {
+    if (view === 'wall' && rooms.length === 0) {
+      viewNow.current = 'columns'
+      setView('columns')
+    }
+  }, [view, rooms.length])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
   // focused one until another took its place.
@@ -227,13 +263,19 @@ export default function App() {
   const joinInput = useRef<HTMLInputElement>(null)
   useShortcuts({
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
+    toggleWall,
     focusJoin: () => {
       if (focused !== undefined) {
         setNavigationOpen(true)
         navigationInput.current?.focus(); navigationInput.current?.select()
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
-    toggleFocus: (roomId) => switchFocus(focused !== undefined ? undefined : roomId),
+    toggleFocus: (roomId) => {
+      if (wallActive) {
+        const selected = Number(document.querySelector<HTMLElement>('.wall-tile.is-selected')?.dataset.roomId)
+        switchFocus(Number.isSafeInteger(selected) && selected > 0 ? selected : roomId)
+      } else switchFocus(focused !== undefined ? undefined : roomId)
+    },
     cycleRoom: (step) => {
       const ids = rooms.map((room) => room.info.roomId)
       if (!ids.length) return
@@ -261,6 +303,7 @@ export default function App() {
       if (closeTopPanel()) return true
       if (navigationOpen) { closeNavigation(); return true }
       if (focused !== undefined) { switchFocus(undefined); return true }
+      if (viewNow.current === 'wall') { viewNow.current = 'columns'; setView('columns'); return true }
       return false
     },
   })
@@ -310,8 +353,8 @@ export default function App() {
       onClose={closeRoomById}
       onRefresh={refresh}
       dragging={reorder.draggingId === room.info.roomId}
-      canReorder={rooms.length > 1 && focused === undefined}
-      inactive={focused !== undefined && focused !== room.info.roomId}
+      canReorder={rooms.length > 1 && focused === undefined && view !== 'wall'}
+      inactive={wallActive || (focused !== undefined && focused !== room.info.roomId)}
       focused={focused === room.info.roomId}
       focusNavigation={focused === room.info.roomId ? focusNavigation : undefined}
       onFocusChange={changeFocus}
@@ -322,7 +365,7 @@ export default function App() {
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
-      <div className={`app${focused !== undefined ? ' is-focus' : ''}`} onPointerDownCapture={event => {
+      <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
         // The picture's frame for the focus transition is asked for as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
         const roomId = Number(control?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
@@ -334,6 +377,8 @@ export default function App() {
 
           <div className="account">
             <PlaybackMenu/>
+            <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={rooms.length === 0}
+              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><MonitorPlay size={16}/><span>监控室</span></button>
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
@@ -376,7 +421,7 @@ export default function App() {
 
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
-        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {focused === undefined && view !== 'wall' && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (
@@ -404,6 +449,13 @@ export default function App() {
               onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
             : renderRoom(column.room))}
         </main>
+
+        {view === 'wall' && <Suspense fallback={null}><MonitorWall
+          rooms={rooms.filter(room => !leaving.has(room.info.roomId))}
+          hidden={focused !== undefined}
+          onExit={() => { viewNow.current = 'columns'; setView('columns') }}
+          onFocus={id => switchFocus(id)}
+        /></Suspense>}
 
         {focused !== undefined && <>
           <div className="focus-navigation-edge" hidden={navigationOpen} onPointerEnter={warmNavigation} onFocus={warmNavigation}>

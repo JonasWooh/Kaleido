@@ -310,6 +310,16 @@ exports.run = async ({ ui, win, send, data, join }) => {
       const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
       assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
     }
+
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await ui.wait('document.querySelector(".app.is-wall") && document.querySelectorAll(".wall-tile").length===3')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".wall-tile").length'), 3, 'the wall is made from the three open rooms')
+    send('room:events', [{ roomId: 457, events: [said(457, 'wall-asleep')] }])
+    await delay(150)
+    assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=wall-asleep]")'), false, 'a room column does not render each message while the wall is visible')
+    await escape('document.body')
+    await ui.wait('!document.querySelector(".app.is-wall")')
+    await ui.wait('document.querySelector("[data-event-id=wall-asleep]")', 'a sleeping column catches up after the wall exits')
   } finally {
     // The fixture removes its own channels; `player:command` and `player:still` were added here.
     ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')

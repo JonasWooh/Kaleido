@@ -41,6 +41,8 @@
 .join-form .join-paste { flex: 0 0 30px; width: 30px; padding: 0; border-radius: 50%; }
 
 .account { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; }
+.wall-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; white-space: nowrap; }
+.wall-trigger svg { flex: none; }
 .account-hint { color: var(--text-3); font-size: 12px; }
 /* Logging in or out swaps these in place. */
 .account-chip, .account-hint, .account-hint + .primary { animation: fade-in var(--dur) var(--ease-out); }

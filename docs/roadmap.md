@@ -11,7 +11,7 @@
 
 状态说明：✅ 已完成 · 🚧 进行中 · 📝 计划 · 💡 候选（未排期）
 
-最近同步：2026-11-11，功能基线 `9130654`。近期已实现功能已纳入 0.2.6 的 Windows x64 本地包；标记“真实桌面/真实直播待验证”的项目仍保留该边界，不将打包成功视为真实环境验收。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
+最近同步：2026-11-26。监控室 M1 已完成，设计基线 `1648c2e`；A0 实播测量与 A1–A7 已通过 `bun run test:all`。0.2.6 Windows x64 包仍对应旧功能基线；新实现尚未打包。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
 
 ## 总览
 
@@ -48,9 +48,17 @@
 | 浮窗画面拖动与即时消息开关 | ✅ 0.2.6（预览/保存/取消，真实视频层同步） | [overlay.md](overlay.md) |
 | 测试入口整合与分场景回归 | ✅ 0.2.6 | [testing.md](testing.md) |
 | 直播列表状态配色 | ✅ 0.2.6（灰色/嫩绿/浅蓝） | [community.md](community.md) |
-| 监控室模式（多画面铺满窗口） | 📝 计划 2026-11-25 | [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#一监控室模式) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#a-监控室模式) |
+| 监控室模式（多画面铺满窗口） | ✅ M1 2026-11-26 | [直播画面](player.md#监控室) · [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#一监控室模式) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#a-监控室模式) |
 | 收藏动态监控 | 📝 计划 2026-11-25（接口待登录态验证） | [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#二收藏动态监控) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#b-收藏动态监控) |
 | 其他候选 | 💡 | 见文末 |
+
+## 监控室模式 ✅（M1）
+
+- **目的**：同时看多个已打开房间的画面，暂时把空间让给视频，不展示弹幕与输入区。
+- **关键取舍**：仅使用已经打开的房间；沿用播放模式和同时播放上限；选中画面、出声房间和当前播放名额各自独立；栏继续挂载，因此退出后草稿和阅读位置保留。布局偏好保存在本机，M1 不写入布局方案。
+- **验证**：新增布局几何单测；播放器场景覆盖单画面模式确认、超限／未开播／轮播、原生视图位置、声音、方向键与数字、聚焦往返、Alt+W、F 全屏和 Esc 退出。`bun run test:all` 通过。多路直播的测量条件与边界见 [直播画面](player.md#多路真实直播测量a0)。
+- **主要代码**：`src/shared/wallLayout.ts`、`src/renderer/src/MonitorWall.tsx`、`src/renderer/src/wallPreferences.ts`、`src/renderer/src/PlayerSurface.tsx`、`src/main/player-view.ts`。
+- **后续**：布局方案和墙内画质为 M2；事件提醒和弹幕层为 M3。
 
 ## 预约 SC ✅
 

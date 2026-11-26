@@ -5,14 +5,16 @@ const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until, trapErrors } = require('./support/ui.cjs')
 const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 } }) => {
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 } }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
   const { OverlayService } = load('overlay')
-  const room = { roomId: 201, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
-  const rooms = new Map([201, 202, 203, 204, 205, 206].map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
+  const primaryRoomId = roomIds[0]
+  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
+  const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
+  const offscreen = !showWindow
   let joins = 0
   const broadcast = (channel, value) => { for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(channel, value) }
   const roomConnections = new Map()
@@ -84,21 +86,21 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('laplace-stream', request => proxy.handle(request))
-    views = new PlayerViewService({ preload, offscreen: true, room: id => rooms.get(id),
+    views = new PlayerViewService({ preload, offscreen, room: id => rooms.get(id),
       load: view => { watch(view.webContents); void view.webContents.loadURL(url + '#player') },
       publish: state => { for (const c of webContents.getAllWebContents()) if (!c.isDestroyed() && views.roomFor(c) === undefined) c.send('player:view-changed', state) },
       publishPlayback: state => broadcast('player:playback-changed', state) })
     popout = new PopoutService({ file: join(dir, 'player-popout.json'),
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      createWindow: bounds => createPopoutWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
+      createWindow: bounds => createPopoutWindow(bounds, { offscreen, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
       publish: state => broadcast('popout:changed', state) })
     overlay = new OverlayService({ file: join(dir, 'player-overlay.json'),
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
       shortcuts: { register: () => true, unregister: () => {} },
-      createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen: true, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
+      createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
       publish: state => win.webContents.send('overlay:changed', state) })
-    win = createLayeredWindow({ show: false, width: 1100, height: 820, webPreferences: {
-      preload, contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false,
+    win = createLayeredWindow({ show: showWindow, width: 1100, height: 820, webPreferences: {
+      preload, contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
@@ -112,15 +114,16 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     const encoded=await ui.evaluate(generate(fixture))
     serve = liveFlv(encoded)
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
-    await ui.fill('.join-form input', '201'); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
+    await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".player-toggle")'); await ui.click('.player-toggle')
     if (round) {
       const deadline = Date.now()+110000
       while ((!views.contents || views.uiState()?.phase !== 'playing') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,100))
       assert.equal(views.uiState()?.phase,'playing',JSON.stringify(views.uiState()))
-    } else await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing')
+    } else await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing', sourceFactory ? 90000 : 8000)
     const host = page(views.contents)
-    await host.wait(`document.querySelector("video").videoWidth${sourceFactory || roundFixture ? '>0' : `===${fixture.width}`} && document.querySelector("video").currentTime>0`)
+    const firstVideoReady = `document.querySelector("video").videoWidth${sourceFactory || roundFixture ? '>0' : `===${fixture.width}`} && document.querySelector("video").currentTime>0`
+    await until(() => host.evaluate(firstVideoReady).then(Boolean), 'first video frame', sourceFactory ? 90000 : 8000)
     await host.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const id = views.contents.id
     if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow }); return }
@@ -483,6 +486,119 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, rou
     assert.equal(roomConnections.get(202), beforeRapid, 'late renderer cannot start a deselected stream')
     for (const roomId of [202, 203]) await ui.click(`.room-slot[data-room-id="${roomId}"] [aria-label=关闭直播间]`)
     await until(() => !views.contentsFor(202) && !views.contentsFor(203), 'rapid switch cleanup')
+    await ui.wait('!document.querySelector(".room-slot")')
+
+    // The wall keeps a picture that was already playing, fills the remaining slots in room order,
+    // and releases only the wall-started decoders when it exits.
+    rooms.get(204).liveStatus = 0
+    rooms.get(205).liveStatus = 2
+    await ui.evaluate('(async()=>{await window.api.player.setLimit(3);await window.api.player.setMode("single")})()')
+    for (const roomId of [201, 202, 203, 204, 205, 206]) {
+      await ui.fill('.join-form input', String(roomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
+      await ui.wait(`document.querySelector('.room-slot[data-room-id="${roomId}"] .player-toggle')`)
+    }
+    await ui.click('.room-slot[data-room-id="201"] .player-toggle')
+    await until(() => views.uiState(201)?.phase === 'playing', 'existing picture starts before wall entry')
+    const wallHost = page(views.contentsFor(201)), wallRenderer = views.contentsFor(201).id
+    await wallHost.wait('document.querySelector("video").currentTime>0')
+    await wallHost.evaluate('window.originalVideo=document.querySelector("video");void 0')
+    const wallConnection = roomConnections.get(201)
+    await ui.evaluate('window.wallConfirmCalls=0;window.restoreWallConfirm=window.confirm;window.confirm=()=>{window.wallConfirmCalls++;return false};void 0')
+    await ui.click('.wall-trigger')
+    await ui.wait('window.wallConfirmCalls===1')
+    assert.equal(views.playbackState().mode, 'single', 'cancelling the mode confirmation leaves playback mode unchanged')
+    assert.equal(await ui.evaluate('!!document.querySelector(".app.is-wall")'), false, 'cancelling the mode confirmation stays in columns')
+
+    await ui.evaluate('window.confirm=()=>{window.wallConfirmCalls++;return true};void 0')
+    await ui.click('.wall-trigger')
+    await until(() => views.playbackState().mode === 'multi-single' && [201, 202, 203].every(id => views.state(id).variant === 'wall'), 'wall enters after confirmed playback mode change')
+    await until(() => [201, 202, 203].every(id => views.uiState(id)?.phase === 'playing') && active === 3, 'wall fills the three available live slots')
+    const wallRenderer202 = views.contentsFor(202).id
+    await ui.wait('document.querySelectorAll(".wall-tile").length===6')
+    await wallHost.wait('document.querySelector("video").currentTime>0')
+    assert.equal(views.contentsFor(201).id, wallRenderer, 'the column picture keeps its renderer in the wall')
+    assert.equal(await wallHost.evaluate('document.querySelector("video")===window.originalVideo'), true, 'the column picture keeps its video element in the wall')
+    assert.equal(roomConnections.get(201), wallConnection, 'the column picture keeps its stream in the wall')
+    assert.equal((await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\\"204\\\"] .wall-tile-state").textContent')).trim(), '未开播')
+    assert.equal(views.contentsFor(204), undefined, 'an offline room does not create a decoder')
+    assert.match(await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\\"205\\\"] .wall-tile-state").textContent'), /轮播中/)
+    assert.equal(views.contentsFor(205), undefined, 'round playback does not start until requested')
+    for (const roomId of [206]) {
+      assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="${roomId}"] .wall-tile-state').textContent`), /已播放 3 路，请先暂停一个房间或调整播放上限/)
+      assert.equal(views.contentsFor(roomId), undefined, `room ${roomId} is not opened above the playback limit`)
+    }
+
+    for (const roomId of [201, 202, 203]) {
+      const rect = await ui.evaluate(`(()=>{const r=document.querySelector('.wall-tile[data-room-id="${roomId}"]').getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}})()`)
+      assert.deepEqual(views.contentsView(roomId).getBounds(), rect, `room ${roomId} native picture matches its wall tile`)
+    }
+
+    const resizeWrites = new Map(), resizeOriginals = new Map()
+    for (const roomId of [201, 202, 203]) {
+      const view = views.contentsView(roomId), original = view.setBounds.bind(view)
+      resizeWrites.set(roomId, 0); resizeOriginals.set(roomId, original)
+      view.setBounds = bounds => { resizeWrites.set(roomId, resizeWrites.get(roomId) + 1); original(bounds) }
+    }
+    const oldWidth = await ui.evaluate('document.querySelector(".wall-grid").clientWidth')
+    win.setSize(1000, 720)
+    await ui.wait('document.querySelector(".wall-grid").clientWidth!=='+oldWidth)
+    await ui.frames(); await new Promise(resolve => setTimeout(resolve, 80))
+    assert.ok([...resizeWrites.values()].every(count => count <= 1), `one resize repositions each native picture once: ${JSON.stringify([...resizeWrites])}`)
+    for (const roomId of [201, 202, 203]) views.contentsView(roomId).setBounds = resizeOriginals.get(roomId)
+
+    await ui.click('.wall-tile[data-room-id="202"]')
+    await until(() => views.playbackState().rooms.find(room => room.roomId === 202)?.listening === true, 'clicking a wall tile selects its sound')
+    await ui.wait('document.querySelector(".wall-tile[data-room-id=\\"202\\"]").classList.contains("is-listening")')
+    await ui.click('.wall-tile[data-room-id="202"]')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    assert.equal(views.playbackState().rooms.find(room => room.roomId === 202)?.listening, true, 'clicking an already audible tile is idempotent')
+
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"1",code:"Digit1",bubbles:true,cancelable:true}));void 0')
+    await until(() => views.playbackState().rooms.find(room => room.roomId === 201)?.listening === true, 'wall number key selects audio')
+    await ui.wait('document.querySelector(".wall-tile.is-selected[data-room-id=\\"201\\"]")')
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",code:"ArrowRight",bubbles:true,cancelable:true}));void 0')
+    await ui.wait('document.querySelector(".wall-tile.is-selected[data-room-id=\\"202\\"]")')
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",bubbles:true,cancelable:true}));void 0')
+    await until(() => views.state(202).variant === 'focus' && active === 3, 'wall arrow navigation and Enter focus the selected tile')
+    await ui.click('.focus-exit')
+    await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall', 'keyboard focus returns to the wall')
+
+    await ui.fill('.wall-layout-choice select', 'spotlight', 'HTMLSelectElement')
+    await ui.wait('localStorage.getItem("wall.layout.v1")==="spotlight" && document.querySelector(".wall-tile.is-main")')
+    await ui.evaluate('document.querySelector(".wall-live-filter input").click();void 0')
+    await ui.wait('localStorage.getItem("wall.liveOnly.v1")==="true" && document.querySelectorAll(".wall-tile").length===4')
+    await ui.evaluate('document.querySelector(".wall-live-filter input").click();void 0')
+    await ui.wait('localStorage.getItem("wall.liveOnly.v1")==="false" && document.querySelectorAll(".wall-tile").length===6')
+
+    await ui.evaluate('document.querySelector(".monitor-wall").focus();void 0')
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"f",code:"KeyF",bubbles:true,cancelable:true}));void 0')
+    await ui.wait('document.querySelector(".wall-tile.is-selected .live-player-stage:fullscreen")')
+    await ui.click('.wall-tile.is-selected [aria-label="退出画面全屏"]')
+    await ui.wait('!document.fullscreenElement')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"f",code:"KeyF",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await until(() => views.state(202).variant === 'focus' && active === 3, 'Alt+F focuses the selected wall tile')
+    await ui.click('.focus-exit')
+    await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall', 'Alt+F focus returns to the wall')
+
+    await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\"202\\"]").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));void 0')
+    await ui.wait('document.querySelector(".wall-tile.is-main[data-room-id=\\"202\\"]") && document.querySelector(".app.is-wall")')
+    await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\"202\\"]").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));void 0')
+    await until(() => views.state(202).variant === 'focus' && active === 3, 'double-clicking a grid tile enters focus without stopping the other decoders')
+    assert.equal(views.contentsFor(202).id, wallRenderer202, 'wall-to-focus keeps the promoted room decoder')
+    await ui.click('.focus-exit')
+    await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall' && active === 3, 'leaving focus returns to the wall')
+    const altExit = await ui.evaluate('(()=>{const event=new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true});window.dispatchEvent(event);return event.defaultPrevented})()')
+    assert.equal(altExit, true, 'Alt+W is handled')
+    await ui.wait('!document.querySelector(".app.is-wall")')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+    await ui.wait('!document.querySelector(".app.is-wall")')
+    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203) && active === 1, 'wall exit preserves the original picture and stops wall-only pictures')
+    assert.equal(views.contentsFor(201).id, wallRenderer)
+    assert.equal(await wallHost.evaluate('document.querySelector("video")===window.originalVideo'), true)
+    await ui.evaluate('window.confirm=window.restoreWallConfirm;delete window.restoreWallConfirm;delete window.wallConfirmCalls;void 0')
+    for (const roomId of [201, 202, 203, 204, 205, 206]) await ui.click(`.room-slot[data-room-id="${roomId}"] [aria-label="关闭直播间"]`)
     await ui.wait('!document.querySelector(".room-slot")')
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
     views.dispose()

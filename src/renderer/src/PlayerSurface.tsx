@@ -10,7 +10,7 @@ import { presentation } from './playerPresentation'
 import { registerPlayerSurface } from './playerLayout'
 
 /** Geometry uses a shared frame scheduler; only actual playback state enters React. */
-export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string }) {
+export function PlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }: { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void }) {
   const slot = useRef<HTMLDivElement>(null)
   const registration = useRef<ReturnType<typeof registerPlayerSurface>>(undefined)
   const [id] = useState(() => crypto.randomUUID()), [state, setState] = useState<PlayerViewState>()
@@ -57,13 +57,13 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
         const onScreen = bounds.right > 0 && bounds.bottom > 0 && bounds.left < innerWidth && bounds.top < innerHeight && (!document.fullscreenElement || document.fullscreenElement.contains(stage))
         let rect: DOMRect | undefined
         if (current.current.active && effect !== 'conceal' && onScreen) {
-          const viewport = document.fullscreenElement === stage ? undefined : element.closest('.rooms')?.getBoundingClientRect()
+          const viewport = document.fullscreenElement === stage ? undefined : element.closest('.rooms, .monitor-wall')?.getBoundingClientRect()
           const x = Math.max(0, bounds.left, viewport?.left ?? 0), y = Math.max(0, bounds.top, viewport?.top ?? 0)
           rect = DOMRect.fromRect({ x, y, width: Math.max(0, Math.min(innerWidth, bounds.right, viewport?.right ?? innerWidth) - x), height: Math.max(0, Math.min(innerHeight, bounds.bottom, viewport?.bottom ?? innerHeight) - y) })
         }
         return {
           spec: { id, roomId, variant, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, visible: bounds.width > 0 && bounds.height > 0 && onScreen && !current.current.popped, fullscreen: document.fullscreenElement === stage, effect, raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
-          hole: { id, rect, host: element.closest<HTMLElement>('.room-column, .focus-stage'), raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
+          hole: { id, rect, host: element.closest<HTMLElement>('.room-column, .focus-stage, .monitor-wall'), raised: element.closest('.room-slot')?.classList.contains('is-dragging') ?? false },
         }
       },
     })
@@ -79,7 +79,7 @@ export function PlayerSurface({ roomId, variant = 'column', liveStatus }: { room
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
       </div> : !state?.surfaceId ? <div className="player-placeholder" role="status">{error || '画面未播放'} <button onClick={() => registration.current?.activate()}>播放</button></div> : <>
       {state.effect === 'conceal' && <span className="player-concealed" role="status">已暂时隐藏画面，播放保持连接</span>}
-      <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined}/>
+      <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined} onFocus={onFocus}/>
     </>}
   </div>
 }

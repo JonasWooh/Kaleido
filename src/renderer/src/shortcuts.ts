@@ -11,6 +11,8 @@ export const SHORTCUTS: [keys: string, action: string][] = [
   ['Alt+R', '重新连接当前直播间'],
   ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
   ['Alt+F', '聚焦当前直播间（画面在左、弹幕在右），再按一次或 Esc 退出'],
+  ['Alt+W', '进入或退出监控室'],
+  ['监控室：1…9 / 方向键 / Enter / F', '切换出声格子、移动选择、进入聚焦或全屏'],
   ['Ctrl+Alt+L', '锁定／解锁置顶弹幕窗（全局，置顶弹幕窗打开时有效）'],
   ['Esc', '关闭最上层的面板、对话框或表情框'],
 ]
@@ -18,6 +20,7 @@ export const SHORTCUTS: [keys: string, action: string][] = [
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
 export function useShortcuts(actions: {
   focusJoin: () => void
+  toggleWall: () => void
   closeTop: () => boolean
   switchLayout: (index: number) => void
   /** The room of the column holding keyboard focus, otherwise the first one. */
@@ -43,6 +46,16 @@ export function useShortcuts(actions: {
       if (event.key === 'Escape' && document.querySelector('dialog:modal')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
+      if (plainAlt && event.code === 'KeyW') {
+        const modalOpen = [...document.querySelectorAll<HTMLElement>('dialog:modal, [role="dialog"][aria-modal="true"]')].some(element => {
+          const bounds = element.getBoundingClientRect()
+          return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden'
+        })
+        if (modalOpen) return
+        event.preventDefault()
+        latest.current.toggleWall()
+        return
+      }
       if (plainCtrl && event.code === 'KeyL') {
         event.preventDefault()
         latest.current.focusJoin()

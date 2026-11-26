@@ -10,6 +10,9 @@ export const STORAGE_KEYS = {
   playerVolume: 'player.volume.v1',
   playerQuality: 'player.qn.v1',
   playerHeight: 'player.height.v1',
+  wallLayout: 'wall.layout.v1',
+  wallMain: 'wall.main.v1',
+  wallLiveOnly: 'wall.liveOnly.v1',
   transferJournal: 'settingsTransfer.pending.v1',
   /** Belongs to this install, so the settings transfer does not carry it. */
   onboarding: 'onboarding.seen.v1',

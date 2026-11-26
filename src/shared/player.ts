@@ -8,7 +8,7 @@ export const streamUrl = (roomId: number, qn: number, nonce: number | string, ow
 export const DEFAULT_QN = 10000
 
 export interface StreamQuality { qn: number; name: string }
-export type PlayerVariant = 'column' | 'focus' | 'popout' | 'overlay'
+export type PlayerVariant = 'column' | 'focus' | 'wall' | 'popout' | 'overlay'
 export type EnhancementMode = 'off' | 'clarity' | 'anime'
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
