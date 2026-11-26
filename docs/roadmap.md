@@ -48,6 +48,8 @@
 | 浮窗画面拖动与即时消息开关 | ✅ 0.2.6（预览/保存/取消，真实视频层同步） | [overlay.md](overlay.md) |
 | 测试入口整合与分场景回归 | ✅ 0.2.6 | [testing.md](testing.md) |
 | 直播列表状态配色 | ✅ 0.2.6（灰色/嫩绿/浅蓝） | [community.md](community.md) |
+| 监控室模式（多画面铺满窗口） | 📝 计划 2026-11-25 | [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#一监控室模式) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#a-监控室模式) |
+| 收藏动态监控 | 📝 计划 2026-11-25（接口待登录态验证） | [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#二收藏动态监控) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#b-收藏动态监控) |
 | 其他候选 | 💡 | 见文末 |
 
 ## 预约 SC ✅
