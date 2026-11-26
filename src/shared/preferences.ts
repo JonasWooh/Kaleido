@@ -2,6 +2,7 @@ import type { AppSettings } from './types'
 import type { DisplayPreferences, FavoriteRoom } from './community'
 import { DEFAULT_DISPLAY, normalizeDisplay } from './display'
 import { validLiveReminders } from './live'
+import { DEFAULT_DYNAMIC_REMINDERS, REMINDABLE_KINDS, copyDynamicReminders, validDynamicReminders } from './dynamics'
 import { validLiveMessageLimit } from './messageMemory'
 import { DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMode } from './player'
 import { MAX_SAVE_INTERVAL_SECONDS, MIN_SAVE_INTERVAL_SECONDS } from './settings'
@@ -11,7 +12,7 @@ import { validPalette, type Palette } from './palette'
 export { normalizeFavorites } from './favorites'
 
 export const PREFERENCE_GROUPS = [
-  { id: 'general', label: '常规设置', detail: '本地记录、缓存条数与开播提醒' },
+  { id: 'general', label: '常规设置', detail: '本地记录、缓存条数、开播与动态提醒' },
   { id: 'display', label: '外观与弹幕显示', detail: '主题、配色、字号、气泡、合并及礼物提示' },
   { id: 'filters', label: '屏蔽与高亮', detail: '关键词与用户规则' },
   { id: 'favorites', label: '收藏', detail: '收藏的直播间' },
@@ -35,7 +36,8 @@ export interface PlayerPreferences {
   rooms: { roomId: number; volume?: number; quality?: number }[]
 }
 export interface PreferenceData {
-  general?: Pick<AppSettings, 'saveDanmaku' | 'saveIntervalSeconds' | 'liveMessageLimit' | 'liveReminders'>
+  /** `dynamicReminders` is absent in files from before it existed; reading those fills in the default. */
+  general?: Pick<AppSettings, 'saveDanmaku' | 'saveIntervalSeconds' | 'liveMessageLimit' | 'liveReminders' | 'dynamicReminders'>
   /** `palette` is absent in files from before palettes existed; importing those keeps the current one. */
   display?: { theme: 'system' | 'light' | 'dark'; palette?: Palette; preferences: Partial<DisplayPreferences> }
   filters?: Pick<DisplayPreferences, typeof FILTER_KEYS[number]>
@@ -55,7 +57,7 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 const own = (value: object, key: string): boolean => Object.hasOwn(value, key)
 const pick = <T extends object>(value: T, keys: readonly string[]): Partial<T> => Object.fromEntries(keys.filter(key => own(value, key)).map(key => [key, value[key as keyof T]])) as Partial<T>
 export function settingsPatch(value: unknown): Partial<AppSettings> {
-  const v = record(value), out = pick(v, ['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders', 'playbackMode', 'playbackLimit'])
+  const v = record(value), out = pick(v, ['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders', 'dynamicReminders', 'playbackMode', 'playbackLimit'])
   if (own(out, 'saveDanmaku')) check(typeof out.saveDanmaku === 'boolean', '本地记录')
   if (own(out, 'saveIntervalSeconds')) check(integer(out.saveIntervalSeconds, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS), '保存间隔')
   if (own(out, 'liveMessageLimit')) check(validLiveMessageLimit(out.liveMessageLimit), '缓存条数')
@@ -63,6 +65,12 @@ export function settingsPatch(value: unknown): Partial<AppSettings> {
     const reminders = pick(record(out.liveReminders), ['enabled', 'favorites', 'opened', 'system', 'pollSeconds', 'position'])
     check(validLiveReminders(reminders), '开播提醒')
     out.liveReminders = reminders
+  }
+  if (own(out, 'dynamicReminders')) {
+    const reminders = pick(record(out.dynamicReminders), ['enabled', 'system', 'pollSeconds', 'kinds'])
+    if (own(reminders, 'kinds')) reminders.kinds = pick(record(reminders.kinds), REMINDABLE_KINDS)
+    check(validDynamicReminders(reminders), '动态提醒')
+    out.dynamicReminders = reminders as unknown as AppSettings['dynamicReminders']
   }
   if (own(out, 'playbackMode')) check(validPlaybackMode(out.playbackMode), '播放模式')
   if (own(out, 'playbackLimit')) check(validPlaybackLimit(out.playbackLimit), '播放上限')
@@ -106,7 +114,8 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
   if (own(input, 'general')) {
     const v = record(input.general), patch = settingsPatch(v)
     check(['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders'].every(key => own(patch, key)), '常规设置')
-    groups.general = pick(patch, ['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders']) as PreferenceData['general']
+    groups.general = { ...pick(patch, ['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders']),
+      dynamicReminders: patch.dynamicReminders ?? copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS) } as PreferenceData['general']
   }
   if (own(input, 'display')) {
     const v = record(input.display)
@@ -121,7 +130,7 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
   }
   if (own(input, 'favorites')) {
     const v = input.favorites
-    check(Array.isArray(v) && v.length <= 100 && v.every(room => room && roomId(room.roomId) && text(room.name, 80)), '收藏')
+    check(Array.isArray(v) && v.length <= 100 && v.every(room => room && roomId(room.roomId) && text(room.name, 80) && (room.dynamics === undefined || typeof room.dynamics === 'boolean')), '收藏')
     groups.favorites = normalizeFavorites(v)
   }
   if (own(input, 'layouts')) groups.layouts = layouts(input.layouts)

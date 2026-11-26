@@ -5,6 +5,7 @@ import type { LotteryState } from './lottery'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
+import type { DynamicNotice, DynamicReminderSettings, DynamicsState } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
@@ -59,7 +60,7 @@ export interface RoomInfo {
   historyBefore?: number
 }
 
-export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null }
+export interface AppSettings { saveDanmaku: boolean; saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null }
 export interface HistoryQuery {
   before?: number
   beforeId?: string
@@ -409,6 +410,20 @@ export interface BiliApi {
     onRooms(listener: (rooms: LiveRoomSnapshot[]) => void): () => void
     onStarted(listener: (notice: LiveStartedNotice) => void): () => void
     onOpen(listener: (roomId: number) => void): () => void
+  }
+  /** Favorites' dynamics. Read-only: nothing here posts, likes, comments or forwards. */
+  dynamics: {
+    state(): Promise<DynamicsState>
+    onChanged(listener: (state: DynamicsState) => void): () => void
+    onNotice(listener: (notice: DynamicNotice) => void): () => void
+    /** A system notification was clicked: show the 动态 tab. */
+    onOpen(listener: () => void): () => void
+    /** Without a uid everything cached is read; with one, only that author. */
+    read(uid?: number): Promise<void>
+    refresh(): Promise<void>
+    more(): Promise<{ added: number; hasMore: boolean }>
+    /** One favorite's own dynamics; at most once per five minutes each. */
+    author(uid: number): Promise<void>
   }
   community: {
     room(input: string, refresh?: boolean): Promise<RoomInfo>

@@ -8,9 +8,10 @@ import { SettingsAbout } from './SettingsAbout'
 import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
+import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
 import { liveMemorySample } from './useRooms'
 import type { Theme, ThemePreference } from './theme'
@@ -77,6 +78,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [bubbleColor, setBubbleColor] = useState(preferences.selfBubbleColor || '#264a60')
   const [reminders,setReminders]=useState(()=>normalizeLiveReminders(settings.liveReminders))
   const [pollSeconds,setPollSeconds]=useState(()=>String(normalizeLiveReminders(settings.liveReminders).pollSeconds))
+  const [dynamicReminders,setDynamicReminders]=useState(()=>normalizeDynamicReminders(settings.dynamicReminders))
+  const [dynamicPoll,setDynamicPoll]=useState(()=>String(normalizeDynamicReminders(settings.dynamicReminders).pollSeconds))
   const cancel = useRef<HTMLButtonElement>(null)
   const modal = useRef<ModalHandle>(null)
   const nav = useRef<HTMLDivElement>(null)
@@ -93,6 +96,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20 && Number.isInteger(Number(maxGap)) && Number(maxGap)>=0 && Number(maxGap)<=20
   const validTicker=Number.isInteger(Number(tickerSeconds)) && Number(tickerSeconds)>=GIFT_TICKER_SECONDS.min && Number(tickerSeconds)<=GIFT_TICKER_SECONDS.max
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
+  const validDynamicPoll=dynamicPoll.trim()!=='' && Number.isInteger(Number(dynamicPoll)) && Number(dynamicPoll)>=MIN_DYNAMIC_POLL_SECONDS && Number(dynamicPoll)<=MAX_DYNAMIC_POLL_SECONDS
   const validMessageLimit = validLiveMessageLimit(Number(messageLimit))
   const validSentLimit = Number.isInteger(Number(sentLimit)) && Number(sentLimit) >= SENT_HISTORY_LIMIT.min && Number(sentLimit) <= SENT_HISTORY_LIMIT.max
   const memory = estimateMessageMemory(Number(messageLimit), memorySample)
@@ -103,14 +107,14 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     appearance: customBubble && !validBubbleColor(bubbleColor),
     chat: (merge && !validMerge) || (ticker && !validTicker) || !validSentLimit,
     filters: !validRules,
-    reminders: !validPoll,
+    reminders: !validPoll || !validDynamicPoll,
     storage: !validInterval || !validMessageLimit,
   }
   const valid = !Object.values(problems).some(Boolean)
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
+    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)}, dynamicReminders:{...dynamicReminders,kinds:{...dynamicReminders.kinds},pollSeconds:Number(dynamicPoll)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
       sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)})); close() }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
@@ -251,6 +255,20 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </fieldset>
               {!validPoll && <p className="error">检查间隔请输入 30–300 的整数。</p>}
               <p className="hint">首次读取时已在直播的房间不提醒；轮播不算开播。同一房间 5 分钟内最多提醒一次。应用需保持运行，退出后不检查；系统通知受安装方式及 Windows 通知设置影响。</p>
+            </section>
+            <section className="settings-group settings-dynamics">
+              <h4>动态提醒</h4>
+              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={19}/></span><span><strong>收藏主播的动态</strong><small>用你的登录信息定时读取 B 站关注动态，只留下收藏主播的内容；只读，不代发任何内容</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
+              <fieldset className="reminder-options" disabled={busy||!dynamicReminders.enabled}>
+                <legend>提醒方式与类型</legend>
+                <label className="settings-toggle"><input type="checkbox" aria-label="后台系统动态通知" checked={dynamicReminders.system} onChange={e=>setDynamicReminders({...dynamicReminders,system:e.target.checked})}/>应用在后台时，另发静音系统通知</label>
+                <label className="revenue-field">检查间隔（秒）<input type="number" min={MIN_DYNAMIC_POLL_SECONDS} max={MAX_DYNAMIC_POLL_SECONDS} step={1} aria-label="动态检查间隔（秒）" value={dynamicPoll} onChange={e=>setDynamicPoll(e.target.value)}/></label>
+                <div className="dynamic-kind-options" role="group" aria-label="提醒的动态类型">
+                  {REMINDABLE_KINDS.map(kind => <label key={kind} className="settings-toggle"><input type="checkbox" aria-label={`${REMINDABLE_LABELS[kind]}动态提醒`} checked={dynamicReminders.kinds[kind]} onChange={e=>setDynamicReminders({...dynamicReminders,kinds:{...dynamicReminders.kinds,[kind]:e.target.checked}})}/>{REMINDABLE_LABELS[kind]}</label>)}
+                </div>
+              </fieldset>
+              {!validDynamicPoll && <p className="error">动态检查间隔请输入 60–600 的整数。</p>}
+              <p className="hint">只覆盖已在 B 站关注的收藏主播。第一次读取只建立基线，不提醒；之后每轮的新动态合并成一条提示，弹出位置同开播提醒。开播产生的动态不提醒；关闭的类型仍会出现在「直播列表 → 动态」里。单个收藏的动态提醒可在「我的收藏」里关闭。遇到 B 站限制时自动暂停 10–60 分钟；退出登录或切换账号会清空缓存的动态。</p>
             </section>
             <section className="settings-group">
               <h4>抽奖</h4>

@@ -11,7 +11,7 @@
 
 状态说明：✅ 已完成 · 🚧 进行中 · 📝 计划 · 💡 候选（未排期）
 
-最近同步：2026-11-26。监控室 M1 已完成，设计基线 `1648c2e`；A0 实播测量与 A1–A7 已通过 `bun run test:all`。0.2.6 Windows x64 包仍对应旧功能基线；新实现尚未打包。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
+最近同步：2026-11-26。监控室 M1 已完成，设计基线 `1648c2e`；A0 实播测量与 A1–A7 已通过 `bun run test:all`。收藏动态 B1–B7 已完成并通过 `bun run test:all`，真实账号提示待验证。0.2.6 Windows x64 包仍对应旧功能基线；新实现尚未打包。文档分类见 [文档导航](index.md)，当前检查入口见 [本地测试](testing.md)。
 
 ## 总览
 
@@ -49,7 +49,7 @@
 | 测试入口整合与分场景回归 | ✅ 0.2.6 | [testing.md](testing.md) |
 | 直播列表状态配色 | ✅ 0.2.6（灰色/嫩绿/浅蓝） | [community.md](community.md) |
 | 监控室模式（多画面铺满窗口） | ✅ M1 2026-11-26 | [直播画面](player.md#监控室) · [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#一监控室模式) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#a-监控室模式) |
-| 收藏动态监控 | 📝 计划 2026-11-25（接口待登录态验证） | [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#二收藏动态监控) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#b-收藏动态监控) |
+| 收藏动态监控 | ✅ B1–B7 2026-11-26（真实账号新动态提示待验证） | [直播工具箱](community.md#收藏动态) · [分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#二收藏动态监控) · [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md#b-收藏动态监控) |
 | 其他候选 | 💡 | 见文末 |
 
 ## 监控室模式 ✅（M1）
@@ -59,6 +59,22 @@
 - **验证**：新增布局几何单测；播放器场景覆盖单画面模式确认、超限／未开播／轮播、原生视图位置、声音、方向键与数字、聚焦往返、Alt+W、F 全屏和 Esc 退出。`bun run test:all` 通过。多路直播的测量条件与边界见 [直播画面](player.md#多路真实直播测量a0)。
 - **主要代码**：`src/shared/wallLayout.ts`、`src/renderer/src/MonitorWall.tsx`、`src/renderer/src/wallPreferences.ts`、`src/renderer/src/PlayerSurface.tsx`、`src/main/player-view.ts`。
 - **后续**：布局方案和墙内画质为 M2；事件提醒和弹幕层为 M3。
+
+## 收藏动态监控 ✅（B1–B7）
+
+- **目的**：观众关心的主播不只在直播时说话。收藏主播发了视频、图文或专栏时在应用内提示，并在「直播列表 → 动态」里只读查看，不必另开 B 站。
+- **关键取舍**：
+  - 第一版只读关注动态流，只覆盖已关注的收藏；不为未关注账号逐个轮询，免得请求量随收藏数增长。
+  - 默认关闭，开启前说明会用登录信息定时查询；默认 120 秒带抖动，遇到风控按 10/20/40/60 分钟退避，用户触发的请求都有最小间隔。
+  - 先查 `update_num`，有更新才读动态流，每轮最多 3 页；漏掉的部分靠按人补读，不做无上限翻页。
+  - 第一轮和重新开启只建立基线；重启后只发一条汇总提示；直播推荐不提醒，转发默认不提醒，避免和开播提醒重复或刷屏。
+  - 「是否已关注」不用关系接口（内部字段未记录），只依据关注流里出现过和空间动态的 `module_author.following`，没有依据时显示未确认。
+  - 请求形状、Referer 和不带 WBI 都照搬 B0 已成功的配置；解析以脱敏样本为准，未知结构逐条容错。
+  - 缓存放独立的 `dynamics.json`（至多 300 条），与账号绑定，换账号即清空；不放进受「保存本地记录」开关控制的 SQLite。收藏项不存 uid，收藏结构不依赖动态功能。
+- **验证**：`tests/dynamics.test.ts` 用五份 B0 样本覆盖解析、容错、图片白名单、转发原动态、id 比较、设置校验和提示文案；`tests/dynamics-monitor.test.ts` 覆盖基线、增量、翻页上限、静音与类型、汇总、换账号、途中丢弃、退避、登录失效、并发、补读、已读和存储校验；设置搬运、收藏字段往返和设置存储另有测试；集成场景 `dynamics` 覆盖说明卡开启、未读点与标签数字、提示条角落与「查看」、1.5 秒已读、按人／类型筛选、入场动画不重播、加载更早、进入直播间、暂停提示、收藏开关与设置保存。`bun run test:all` 通过。
+- **主要代码**：`src/shared/dynamics.ts`、`src/main/bili/dynamics.ts`、`src/main/dynamics-monitor.ts`、`src/main/dynamics-store.ts`、`src/renderer/src/useDynamics.ts`、`src/renderer/src/DynamicsFeed.tsx`、`src/renderer/src/DynamicCard.tsx`、`src/renderer/src/styles/dynamics.css`。
+- **未验证**：用真实账号收到一次新动态提示（B5 的完成标志）尚待用户本人登录后确认；接口频率限制、样本以外的类型、空间动态的条目结构和更多分页仍未取证。详见 [直播工具箱](community.md#收藏动态)。
+- **后续**：B8（聚焦侧栏里的动态、图片查看器、未关注账号的慢速轮询）未排期；关系接口字段取证后可再决定是否用它判断「未关注」。
 
 ## 预约 SC ✅
 

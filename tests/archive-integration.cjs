@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { writeFileSync, existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'top-left' }
+const dynamicReminders = { enabled: false, system: false, pollSeconds: 120, kinds: { video: true, draw: true, word: true, article: true, forward: false } }
 const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1000 - id, text: `消息${id}` })
 
 module.exports = async ({ dir, built }) => {
@@ -147,13 +148,13 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(reopened.get().saveIntervalSeconds, 30)
     assert.equal(reopened.get().liveMessageLimit, 5000)
     await reopened.update({ saveIntervalSeconds: 45 })
-    assert.deepEqual(reopened.get(), { saveDanmaku: false, saveIntervalSeconds: 45, liveReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: false, saveIntervalSeconds: 45, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     await Promise.all([reopened.update({ saveDanmaku: true }), reopened.update({ saveIntervalSeconds: 60 })])
-    assert.deepEqual(reopened.get(), { saveDanmaku: true, saveIntervalSeconds: 60, liveReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: true, saveIntervalSeconds: 60, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     for (const saveIntervalSeconds of [0, 1.5, 301, '60']) await assert.rejects(reopened.update({ saveIntervalSeconds }))
     writeFileSync(file, JSON.stringify({ saveDanmaku: false }))
     const legacy = new SettingsStore(file); await legacy.load()
-    assert.deepEqual(legacy.get(), { saveDanmaku: false, saveIntervalSeconds: 30, liveReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(legacy.get(), { saveDanmaku: false, saveIntervalSeconds: 30, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     const customReminders = { ...liveReminders, system: true, pollSeconds: 120 }
     await legacy.update({ liveReminders: customReminders })
     customReminders.pollSeconds = 10
@@ -164,6 +165,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     for (const pollSeconds of [0, 29, 301, 60.1, '60']) await assert.rejects(legacy.update({ liveReminders: { ...liveReminders, pollSeconds } }))
     await assert.rejects(legacy.update({ liveReminders: { ...liveReminders, enabled: 'true' } }))
     await assert.rejects(reopened.update({ saveDanmaku: 'true' }))
+    // Dynamics reminders: nested kinds are copied in and out, bad shapes are refused.
+    const customDynamics = { ...dynamicReminders, enabled: true, pollSeconds: 300, kinds: { ...dynamicReminders.kinds, forward: true } }
+    await legacy.update({ dynamicReminders: customDynamics })
+    customDynamics.kinds.video = false
+    const dynamicsReload = new SettingsStore(file); await dynamicsReload.load()
+    assert.deepEqual(dynamicsReload.get().dynamicReminders, { ...dynamicReminders, enabled: true, pollSeconds: 300, kinds: { ...dynamicReminders.kinds, forward: true } })
+    const dynamicsCopy = dynamicsReload.get(); dynamicsCopy.dynamicReminders.kinds.draw = false
+    assert.equal(dynamicsReload.get().dynamicReminders.kinds.draw, true)
+    for (const pollSeconds of [59, 601, 120.5]) await assert.rejects(legacy.update({ dynamicReminders: { ...dynamicReminders, pollSeconds } }))
+    await assert.rejects(legacy.update({ dynamicReminders: { ...dynamicReminders, kinds: { video: true } } }))
+    await legacy.update({ dynamicReminders })
     await legacy.update({liveMessageLimit: 50000})
     const cacheReload = new SettingsStore(file); await cacheReload.load()
     assert.equal(cacheReload.get().liveMessageLimit, 50000)

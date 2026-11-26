@@ -1,0 +1,179 @@
+/**
+ * Followed favorites' dynamics (B 站动态). Everything here is shared by the main process (polling, storage) and the
+ * renderer (the 动态 tab, its toast), so both word a notice the same way.
+ */
+export type DynamicKind = 'video' | 'draw' | 'word' | 'article' | 'forward' | 'live' | 'other'
+/** Kinds whose reminders can be switched off one by one. 'live' never reminds (开播提醒 does that), 'other' always does. */
+export const REMINDABLE_KINDS = ['video', 'draw', 'word', 'article', 'forward'] as const
+export type RemindableKind = typeof REMINDABLE_KINDS[number]
+
+export const DYNAMIC_KIND_LABELS: Record<DynamicKind, string> = {
+  video: '视频', draw: '图文', word: '动态', article: '专栏', forward: '转发', live: '直播', other: '动态',
+}
+/** The per-kind reminder switches in Settings. */
+export const REMINDABLE_LABELS: Record<RemindableKind, string> = { video: '视频', draw: '图文', word: '纯文字', article: '专栏', forward: '转发' }
+
+export interface DynamicImage { url: string; width?: number; height?: number }
+export interface DynamicContent {
+  /** `id_str`: a 64-bit integer, always kept as a string. */
+  id: string
+  kind: DynamicKind
+  uid: number
+  name: string
+  face?: string
+  /** Milliseconds. */
+  publishedAt: number
+  /** Plain text, at most {@link MAX_DYNAMIC_TEXT} characters. */
+  text: string
+  /** Video, article and 图文 titles. */
+  title?: string
+  /** At most {@link MAX_DYNAMIC_IMAGES}. */
+  images: DynamicImage[]
+  video?: { bvid: string; cover?: string; duration?: string }
+  /** A 直播推荐 card: the room it pointed at when it was posted. */
+  live?: { roomId: number; title?: string; cover?: string }
+  pinned?: boolean
+  /** Built from the validated id, never taken from the response. */
+  url: string
+}
+export interface DynamicItem extends DynamicContent {
+  /** The forwarded dynamic; null when it has been deleted. */
+  origin?: DynamicContent | null
+}
+
+export const MAX_DYNAMIC_TEXT = 2000
+export const MAX_DYNAMIC_IMAGES = 9
+/** Cached items, newest first. */
+export const MAX_DYNAMIC_ITEMS = 300
+export const DYNAMIC_ID = /^\d{1,20}$/
+
+/** Numeric strings: by length first, then lexically, so 64-bit ids never go through a float. */
+export function compareDynamicIds(a: string, b: string): number {
+  const x = a.replace(/^0+(?=\d)/, ''), y = b.replace(/^0+(?=\d)/, '')
+  if (x.length !== y.length) return x.length < y.length ? -1 : 1
+  return x < y ? -1 : x > y ? 1 : 0
+}
+export const newerId = (a: string | undefined, b: string | undefined): string | undefined =>
+  a === undefined ? b : b === undefined ? a : compareDynamicIds(a, b) >= 0 ? a : b
+
+export interface DynamicReminderSettings {
+  enabled: boolean
+  system: boolean
+  pollSeconds: number
+  kinds: Record<RemindableKind, boolean>
+}
+export const DEFAULT_DYNAMIC_REMINDERS: DynamicReminderSettings = {
+  enabled: false, system: false, pollSeconds: 120,
+  // Forwards are usually the most numerous and the least worth an interruption.
+  kinds: { video: true, draw: true, word: true, article: true, forward: false },
+}
+export const MIN_DYNAMIC_POLL_SECONDS = 60
+export const MAX_DYNAMIC_POLL_SECONDS = 600
+
+const validPoll = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) &&
+  value >= MIN_DYNAMIC_POLL_SECONDS && value <= MAX_DYNAMIC_POLL_SECONDS
+const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
+export function normalizeDynamicReminders(value: unknown): DynamicReminderSettings {
+  const v = plain(value) ? value : {}, kinds = plain(v.kinds) ? v.kinds : {}
+  return {
+    enabled: typeof v.enabled === 'boolean' ? v.enabled : DEFAULT_DYNAMIC_REMINDERS.enabled,
+    system: typeof v.system === 'boolean' ? v.system : DEFAULT_DYNAMIC_REMINDERS.system,
+    pollSeconds: validPoll(v.pollSeconds) ? v.pollSeconds : DEFAULT_DYNAMIC_REMINDERS.pollSeconds,
+    kinds: Object.fromEntries(REMINDABLE_KINDS.map(kind => [kind, typeof kinds[kind] === 'boolean' ? kinds[kind] : DEFAULT_DYNAMIC_REMINDERS.kinds[kind]])) as DynamicReminderSettings['kinds'],
+  }
+}
+
+export function validDynamicReminders(value: unknown): value is DynamicReminderSettings {
+  if (!plain(value)) return false
+  const keys = Object.keys(value), kinds = value.kinds
+  return keys.length === 4 && ['enabled', 'system', 'pollSeconds', 'kinds'].every(key => keys.includes(key)) &&
+    typeof value.enabled === 'boolean' && typeof value.system === 'boolean' && validPoll(value.pollSeconds) &&
+    plain(kinds) && Object.keys(kinds).length === REMINDABLE_KINDS.length &&
+    REMINDABLE_KINDS.every(kind => typeof kinds[kind] === 'boolean')
+}
+
+export const copyDynamicReminders = (value: DynamicReminderSettings): DynamicReminderSettings => ({ ...value, kinds: { ...value.kinds } })
+
+export interface DynamicAuthor {
+  roomId: number
+  uid: number
+  name: string
+  face?: string
+  /**
+   * true: seen in the follow feed, or the author's own dynamics say the account follows them. false: the author's
+   * own dynamics say it does not. undefined: not known yet.
+   */
+  followed?: boolean
+  /** The favorite's 动态提醒 is off: no reminders, no unread count, still listed. */
+  muted: boolean
+  unread: number
+}
+export type DynamicsStatus = 'off' | 'login-required' | 'ok' | 'paused'
+export interface DynamicsState {
+  status: DynamicsStatus
+  pausedUntil?: number
+  checkedAt?: number
+  /** Favorites whose uid is known, in the favorites' order. */
+  authors: DynamicAuthor[]
+  /** Favorites whose uid is still being looked up. */
+  resolving: number
+  /** Newest first, at most {@link MAX_DYNAMIC_ITEMS}. */
+  items: DynamicItem[]
+  /** This id and older ones are read. */
+  readMark?: string
+  /** Per author, when only that author was read. The larger of this and `readMark` applies. */
+  authorRead: Record<number, string>
+  unread: number
+  /** Whether the follow feed reported older pages beyond what is cached. */
+  hasMore: boolean
+}
+export const EMPTY_DYNAMICS_STATE: DynamicsState = { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false }
+
+export interface DynamicNotice {
+  /** The new items that remind, newest first; empty when only the count is worth saying. */
+  items: DynamicItem[]
+  count: number
+  authors: number
+  /** The first round after a restart: one summary of what arrived while the app was closed. */
+  summary: boolean
+}
+
+/** Beyond this many, a notice only gives the numbers. */
+export const NOTICE_DETAIL_LIMIT = 20
+
+const excerpt = (text: string, limit: number): string => {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line
+}
+const describe = (item: DynamicItem): string => {
+  const kind = item.kind === 'forward' ? '转发了动态' : `发布了${DYNAMIC_KIND_LABELS[item.kind]}`
+  const detail = item.title || excerpt(item.text, 40)
+  return `${item.name} ${kind}${detail ? `：${excerpt(detail, 60)}` : ''}`
+}
+
+/** The toast and the system notification's title. */
+export function noticeTitle(notice: DynamicNotice): string {
+  if (notice.summary) return notice.count > NOTICE_DETAIL_LIMIT || !notice.authors
+    ? `离线期间有 ${notice.count} 条新动态` : `离线期间，${notice.authors} 位主播发布了 ${notice.count} 条新动态`
+  if (notice.count === 1 && notice.items[0]) return describe(notice.items[0])
+  return `${notice.authors} 位主播发布了 ${notice.count} 条新动态`
+}
+
+/** The system notification's body. */
+export function noticeBody(notice: DynamicNotice): string {
+  if (!notice.items.length) return '点击查看动态'
+  if (notice.count === 1 && !notice.summary) {
+    const item = notice.items[0]
+    const body = item.title ? item.text : item.origin ? item.origin.title || item.origin.text : item.text
+    return excerpt(body, 80) || '点击查看动态'
+  }
+  const names = [...new Set(notice.items.map(item => item.name))]
+  return `${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}，点击查看动态`
+}
+
+export const dynamicUrl = (id: string): string => `https://t.bilibili.com/${id}`
+
+/** The read mark that applies to one author's items. */
+export const readMarkFor = (state: Pick<DynamicsState, 'readMark' | 'authorRead'>, uid: number): string | undefined =>
+  newerId(state.readMark, state.authorRead[uid])

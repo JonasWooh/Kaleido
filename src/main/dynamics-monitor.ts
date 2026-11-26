@@ -1,0 +1,450 @@
+import type { DynamicFeedPage, DynamicsGateway } from './bili/dynamics'
+import { BiliApiError } from './bili/http'
+import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
+import {
+  DEFAULT_DYNAMIC_REMINDERS, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
+  type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsState,
+} from '../shared/dynamics'
+
+/** Risk control: the follow feed is paused, 10 → 20 → 40 → 60 minutes while it keeps happening. */
+const RISK_CODES = new Set([-352, -412, 412, 429])
+const PAUSE_MINUTES = [10, 20, 40, 60]
+/** One round reads at most this many follow-feed pages before it gives up on reaching the baseline. */
+const ROUND_PAGES = 3
+/** "Load earlier" pages per click. */
+const MORE_PAGES = 5
+/** Between consecutive pages or lookups of one action. */
+const STEP_MS = 1500
+const RESOLVE_STEP_MS = 2000
+const RESOLVE_RETRY_MS = 10 * 60_000
+const REFRESH_MS = 10_000
+const AUTHOR_MS = 5 * 60_000
+/** A follow-state sighting older than this no longer counts. */
+const FOLLOW_TTL_MS = 30 * 24 * 60 * 60_000
+
+interface Favorite { roomId: number; name: string; muted: boolean }
+
+export interface DynamicsMonitorDeps {
+  gateway: DynamicsGateway
+  /** The logged-in account; 0 when nobody is. */
+  uid: () => number
+  /** Resolves once the login state at startup is known. */
+  ensureChecked?: () => Promise<void>
+  /** Favorite room → streamer uid. Looked up once per favorite, one at a time. */
+  resolveUid: (roomId: number) => Promise<number>
+  store: DynamicsPersistence
+  publish: (state: DynamicsState) => void
+  notify: (notice: DynamicNotice) => void
+  now?: () => number
+  /** For the ±10% jitter; fixed in tests. */
+  random?: () => number
+  autoPoll?: boolean
+  /** Waits between steps of one action; tests resolve it at once. */
+  pause?: (ms: number) => Promise<void>
+  /** `publish` runs at most once per this many ms (default 1000; 0 publishes synchronously). */
+  publishMs?: number
+  /** One line per round and per failure; the main process's console by default. */
+  log?: (message: string) => void
+}
+
+const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+const maxId = (items: readonly { id: string }[]): string | undefined => items.reduce<string | undefined>((max, item) => newerId(max, item.id), undefined)
+const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+/**
+ * Polls the follow feed for favorites' dynamics. One round at a time; a request whose account changed while it was
+ * in flight is discarded. Read-only: it never posts, likes, comments or forwards.
+ */
+export class DynamicsMonitor {
+  private settings = copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS)
+  private configured = false
+  private data: DynamicsData = emptyDynamicsData()
+  private favorites: Favorite[] = []
+  private generation = 0
+  private disposed = false
+  private loginRequired = false
+  private checked = false
+  private pausedUntil?: number
+  private pauseLevel = 0
+  private checkedAt?: number
+  /** The stored baseline came from an earlier run: its first round sums up what arrived meanwhile. */
+  private summaryPending = false
+  private timer?: ReturnType<typeof setTimeout>
+  private soon?: number
+  private pending?: Promise<void>
+  private morePending?: Promise<{ added: number; hasMore: boolean }>
+  private refreshedAt = -Infinity
+  private authorReads = new Map<number, number>()
+  private queue: number[] = []
+  private resolving = false
+  private resolveFailures = new Map<number, number>()
+  private publishedAt = -Infinity
+  private publishTimer?: ReturnType<typeof setTimeout>
+
+  constructor(private readonly deps: DynamicsMonitorDeps) {}
+
+  private now(): number { return this.deps.now?.() ?? Date.now() }
+  private log(message: string): void { (this.deps.log ?? console.log)(`[dynamics] ${message}`) }
+  private pause(ms: number): Promise<void> { return (this.deps.pause ?? wait)(ms) }
+  private paused(): boolean { return this.pausedUntil !== undefined && this.pausedUntil > this.now() }
+  private save(): void { this.deps.store.save(this.data) }
+
+  configure(next: DynamicReminderSettings): void {
+    const previous = this.settings
+    this.settings = copyDynamicReminders(next)
+    if (!this.configured) {
+      this.configured = true
+      this.data = this.deps.store.get()
+      this.summaryPending = !!this.data.baseline
+      void (this.deps.ensureChecked?.() ?? Promise.resolve()).then(() => { this.checked = true; this.publish() })
+    }
+    if (previous.enabled !== next.enabled) {
+      if (next.enabled) {
+        this.loginRequired = false
+        this.resolveMissing()
+        this.schedule(1500)
+      } else {
+        // Re-enabling starts from a fresh baseline instead of a flood from the time it was off.
+        this.generation++
+        delete this.data.baseline; delete this.data.cursor; delete this.data.hasMore
+        this.summaryPending = false
+        clearTimeout(this.timer); this.timer = undefined
+        this.save()
+      }
+    } else if (previous.pollSeconds !== next.pollSeconds) this.schedule()
+    this.publish()
+  }
+
+  /** Same list as the live monitor's; `dynamics: false` mutes a favorite here only. */
+  setFavorites(value: unknown): void {
+    if (!Array.isArray(value) || value.length > 100 || value.some(v => !v || !Number.isSafeInteger(v.roomId) || v.roomId <= 0 ||
+      typeof v.name !== 'string' || v.name.length > 80 || (v.dynamics !== undefined && typeof v.dynamics !== 'boolean'))) throw new Error('无效的收藏列表')
+    const seen = new Set<number>()
+    this.favorites = value.filter(v => !seen.has(v.roomId) && seen.add(v.roomId)).map(v => ({ roomId: v.roomId, name: v.name, muted: v.dynamics === false }))
+    this.queue = this.queue.filter(roomId => seen.has(roomId))
+    this.resolveMissing()
+    this.publish()
+  }
+
+  /** Login, logout or another account: everything but the room → uid map is dropped. */
+  accountChanged(): void {
+    this.generation++
+    this.reset()
+    this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
+    this.refreshedAt = -Infinity; this.authorReads.clear(); this.checkedAt = undefined
+    this.publish()
+    this.schedule(1500)
+  }
+
+  private reset(account?: number): void {
+    this.data = { ...emptyDynamicsData(this.data.uids), ...(account ? { account } : {}) }
+    this.summaryPending = false
+    this.save()
+  }
+
+  /** Favorites with a known uid, one entry per uid, in the favorites' order. */
+  private authorList(): (Favorite & { uid: number })[] {
+    const seen = new Set<number>()
+    return this.favorites.flatMap(f => {
+      const uid = this.data.uids[f.roomId]
+      if (!uid || seen.has(uid)) return []
+      seen.add(uid)
+      return [{ ...f, uid }]
+    })
+  }
+
+  private followed(uid: number): boolean | undefined {
+    const entry = this.data.followed[uid]
+    return entry && this.now() - entry.at < FOLLOW_TTL_MS ? entry.value : undefined
+  }
+
+  private unreadFor(uid: number, items: readonly DynamicItem[]): number {
+    const mark = newerId(this.data.readMark, this.data.authorRead[uid])
+    return items.filter(item => item.uid === uid && (mark === undefined || compareDynamicIds(item.id, mark) > 0)).length
+  }
+
+  state(): DynamicsState {
+    const list = this.authorList(), uids = new Set(list.map(a => a.uid))
+    const items = this.data.items.filter(item => uids.has(item.uid))
+    const latest = new Map<number, DynamicItem>()
+    for (const item of items) if (!latest.has(item.uid)) latest.set(item.uid, item)
+    const authors: DynamicAuthor[] = list.map(a => {
+      const face = latest.get(a.uid)?.face, followed = this.followed(a.uid)
+      return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
+        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : this.unreadFor(a.uid, items) }
+    })
+    const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
+    return {
+      status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
+      authors, resolving: this.favorites.filter(f => !this.data.uids[f.roomId]).length, items,
+      ...(this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: { ...this.data.authorRead },
+      unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: this.data.hasMore !== false && !!this.data.cursor,
+    }
+  }
+
+  private publish(): void {
+    const interval = this.deps.publishMs ?? 1000
+    if (this.disposed) return
+    if (interval <= 0) { this.deps.publish(this.state()); return }
+    if (this.publishTimer) return
+    const due = this.publishedAt + interval - this.now()
+    const run = (): void => { this.publishTimer = undefined; if (this.disposed) return; this.publishedAt = this.now(); this.deps.publish(this.state()) }
+    if (due <= 0) run()
+    else this.publishTimer = setTimeout(run, due)
+  }
+
+  // ---- favorite → uid -------------------------------------------------------------------------------------------
+
+  private resolveMissing(): void {
+    if (!this.settings.enabled || this.disposed) return
+    const now = this.now()
+    for (const f of this.favorites) {
+      const failed = this.resolveFailures.get(f.roomId)
+      if (!this.data.uids[f.roomId] && !this.queue.includes(f.roomId) && (failed === undefined || now - failed >= RESOLVE_RETRY_MS)) this.queue.push(f.roomId)
+    }
+    void this.resolveQueue()
+  }
+
+  private async resolveQueue(): Promise<void> {
+    if (this.resolving) return
+    this.resolving = true
+    let resolved = false
+    try {
+      while (this.queue.length && !this.disposed && this.settings.enabled) {
+        const roomId = this.queue.shift()!
+        if (this.data.uids[roomId] || !this.favorites.some(f => f.roomId === roomId)) continue
+        try {
+          const uid = await this.deps.resolveUid(roomId)
+          if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('没有主播 uid')
+          this.data.uids[roomId] = uid
+          this.resolveFailures.delete(roomId)
+          resolved = true
+          this.save(); this.publish()
+        } catch { this.resolveFailures.set(roomId, this.now()) }
+        if (this.queue.length) await this.pause(RESOLVE_STEP_MS)
+      }
+    } finally { this.resolving = false }
+    // The first baseline waited for the favorites' uids.
+    if (resolved && !this.data.baseline) this.schedule(1000)
+  }
+
+  // ---- rounds ----------------------------------------------------------------------------------------------------
+
+  /** Bounded to one round at a time; failures keep the last known state. */
+  poll(): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    if (this.pending) return this.pending
+    clearTimeout(this.timer); this.timer = undefined
+    this.pending = this.round().finally(() => {
+      const soon = this.soon
+      this.pending = undefined; this.soon = undefined
+      this.schedule(soon)
+    })
+    return this.pending
+  }
+
+  /** Asked for by the user: at most once per 10 seconds. */
+  async refresh(): Promise<void> {
+    if (this.pending) return this.pending
+    if (this.now() - this.refreshedAt < REFRESH_MS) return
+    this.refreshedAt = this.now()
+    await this.poll()
+  }
+
+  private async session(): Promise<{ uid: number; check: () => boolean } | undefined> {
+    if (!this.configured || !this.settings.enabled || this.disposed) return undefined
+    const generation = this.generation
+    await this.deps.ensureChecked?.()
+    this.checked = true
+    const uid = this.deps.uid()
+    if (generation !== this.generation || !this.settings.enabled || this.disposed) return undefined
+    if (!uid) { this.publish(); return undefined }
+    if (this.loginRequired) return undefined
+    if (this.data.account !== uid) this.reset(uid)
+    const check = (): boolean => generation === this.generation && uid === this.deps.uid() && this.settings.enabled && !this.disposed
+    return { uid, check }
+  }
+
+  private failed(error: unknown, check: () => boolean): void {
+    if (!check()) return
+    const code = error instanceof BiliApiError ? error.code : undefined
+    if (code !== undefined && RISK_CODES.has(code)) {
+      const minutes = PAUSE_MINUTES[Math.min(this.pauseLevel, PAUSE_MINUTES.length - 1)]
+      this.pauseLevel++
+      this.pausedUntil = this.now() + minutes * 60_000
+      this.log(`B 站限制了查询 [${code}]，${minutes} 分钟后重试`)
+    } else if (code === -101) {
+      this.loginRequired = true
+      this.log('登录已失效，暂停动态查询')
+    } else this.log(`查询失败，下一轮重试：${error instanceof Error ? error.message : String(error)}`)
+    this.publish()
+  }
+
+  private succeeded(): void { this.pauseLevel = 0; this.pausedUntil = undefined }
+
+  private favoriteUids(): { all: Set<number>; watched: Set<number> } {
+    const list = this.authorList()
+    return { all: new Set(list.map(a => a.uid)), watched: new Set(list.filter(a => !a.muted).map(a => a.uid)) }
+  }
+
+  /** Adds items not cached yet, newest first, trimmed to the cache size. Returns what was actually kept. */
+  private merge(items: DynamicItem[]): DynamicItem[] {
+    const known = new Set(this.data.items.map(item => item.id)), added = items.filter(item => !known.has(item.id) && known.add(item.id))
+    if (!added.length) return []
+    const next = [...this.data.items, ...added].sort((a, b) => compareDynamicIds(b.id, a.id)).slice(0, MAX_DYNAMIC_ITEMS)
+    const kept = new Set(next.map(item => item.id))
+    this.data.items = next
+    return added.filter(item => kept.has(item.id))
+  }
+
+  private sighted(page: DynamicFeedPage, uids: Set<number>, fromFollowFeed: boolean): void {
+    const at = this.now()
+    if (fromFollowFeed) for (const item of page.items) if (uids.has(item.uid)) this.data.followed[item.uid] = { value: true, at }
+    for (const [uid, value] of page.following) if (uids.has(uid) && (!fromFollowFeed || value)) this.data.followed[uid] = { value, at }
+  }
+
+  private async round(): Promise<void> {
+    const session = await this.session()
+    if (!session || this.paused()) return
+    const { check } = session
+    const { all, watched } = this.favoriteUids()
+    this.resolveMissing()
+    if (!watched.size) return
+    try {
+      if (!this.data.baseline) {
+        // The first baseline waits until every favorite has a uid, so their items on this page are kept.
+        if (this.queue.length || this.resolving) return
+        const page = await this.deps.gateway.feed()
+        if (!check()) return
+        const baseline = page.baseline ?? maxId(page.items)
+        if (!baseline) return
+        this.sighted(page, all, true)
+        this.merge(page.items.filter(item => all.has(item.uid)))
+        this.data.baseline = baseline
+        this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
+        // What was there before the feature was turned on is not new.
+        this.data.readMark ??= newerId(baseline, maxId(this.data.items))
+        this.log(`已建立动态基线，缓存 ${this.data.items.length} 条收藏动态`)
+        this.finish()
+        return
+      }
+      const baseline = this.data.baseline
+      const count = await this.deps.gateway.updateCount(baseline)
+      if (!check()) return
+      if (count === 0) { this.log('关注动态没有更新'); this.finish(); return }
+      const pages: DynamicFeedPage[] = []
+      let offset: string | undefined
+      for (let index = 0; index < ROUND_PAGES; index++) {
+        if (index) await this.pause(STEP_MS)
+        if (!check()) return
+        const page = await this.deps.gateway.feed(offset)
+        if (!check()) return
+        pages.push(page)
+        offset = page.offset
+        if (!page.hasMore || !offset || page.items.some(item => compareDynamicIds(item.id, baseline) <= 0)) break
+      }
+      const fresh = pages.flatMap(page => page.items).filter(item => all.has(item.uid) && compareDynamicIds(item.id, baseline) > 0)
+      for (const page of pages) this.sighted(page, all, true)
+      const added = this.merge(fresh)
+      this.data.baseline = newerId(baseline, pages[0].baseline ?? maxId(pages[0].items))
+      const summary = this.summaryPending
+      const remind = added.filter(item => watched.has(item.uid) && item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
+      this.log(`关注动态更新 ${count} 条，读取 ${pages.length} 页，收藏新动态 ${added.length} 条，提醒 ${remind.length} 条`)
+      this.finish()
+      if (remind.length) {
+        const detail = !summary || remind.length <= NOTICE_DETAIL_LIMIT
+        this.deps.notify({ items: detail ? remind.slice(0, NOTICE_DETAIL_LIMIT) : [], count: remind.length, authors: new Set(remind.map(item => item.uid)).size, summary })
+      }
+    } catch (error) { this.failed(error, check) }
+  }
+
+  private finish(): void {
+    this.succeeded()
+    this.summaryPending = false
+    this.checkedAt = this.now()
+    this.save(); this.publish()
+  }
+
+  /** "Load earlier": up to five follow-feed pages from where the cache ends, stopping at the first that adds something. */
+  more(): Promise<{ added: number; hasMore: boolean }> {
+    this.morePending ??= this.readMore().finally(() => { this.morePending = undefined })
+    return this.morePending
+  }
+
+  private async readMore(): Promise<{ added: number; hasMore: boolean }> {
+    if (this.paused()) throw new Error(`B 站暂时限制了查询，将在 ${clock(this.pausedUntil!)} 重试`)
+    const session = await this.session()
+    if (!session) throw new Error('请先开启动态提醒并登录')
+    if (!this.data.baseline) throw new Error('动态还在首次读取，请稍后再试')
+    const { check } = session
+    let added = 0
+    try {
+      for (let index = 0; index < MORE_PAGES && this.data.hasMore !== false && this.data.cursor; index++) {
+        if (index) await this.pause(STEP_MS)
+        if (!check()) break
+        const page = await this.deps.gateway.feed(this.data.cursor)
+        if (!check()) break
+        const { all } = this.favoriteUids()
+        this.sighted(page, all, true)
+        added += this.merge(page.items.filter(item => all.has(item.uid))).length
+        this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
+        this.succeeded()
+        if (added) break
+      }
+    } catch (error) { this.failed(error, check); throw error }
+    if (check()) { this.save(); this.publish() }
+    return { added, hasMore: this.data.hasMore !== false && !!this.data.cursor }
+  }
+
+  /** One favorite's own dynamics (their space), at most once per five minutes for each. */
+  async author(uid: unknown): Promise<void> {
+    if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
+    if (!this.authorList().some(a => a.uid === uid)) throw new Error('这个账号不在收藏里')
+    const last = this.authorReads.get(uid)
+    if (this.paused() || (last !== undefined && this.now() - last < AUTHOR_MS)) return
+    const session = await this.session()
+    if (!session) return
+    this.authorReads.set(uid, this.now())
+    const { check } = session
+    try {
+      const page = await this.deps.gateway.author(uid)
+      if (!check()) return
+      this.succeeded()
+      this.sighted(page, new Set([uid]), false)
+      this.merge(page.items.filter(item => item.uid === uid))
+      this.save(); this.publish()
+    } catch (error) { this.failed(error, check) }
+  }
+
+  /** Without a uid everything cached is read; with one, only that author is (the global mark stays). */
+  read(uid?: unknown): void {
+    if (uid !== undefined && (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0)) throw new Error('无效的用户')
+    const items = this.state().items.filter(item => uid === undefined || item.uid === uid), latest = maxId(items)
+    if (!latest) return
+    if (uid === undefined) {
+      if (this.data.readMark && compareDynamicIds(latest, this.data.readMark) <= 0) return
+      this.data.readMark = latest
+    } else {
+      const current = newerId(this.data.readMark, this.data.authorRead[uid])
+      if (current && compareDynamicIds(latest, current) <= 0) return
+      this.data.authorRead[uid] = latest
+    }
+    this.save(); this.publish()
+  }
+
+  private schedule(delay?: number): void {
+    // A round in flight schedules the next one when it ends; an earlier time asked for meanwhile still applies then.
+    if (this.pending) { if (delay !== undefined) this.soon = Math.min(this.soon ?? delay, delay); return }
+    clearTimeout(this.timer); this.timer = undefined
+    if (this.disposed || this.deps.autoPoll === false || !this.configured || !this.settings.enabled || this.loginRequired) return
+    let ms = delay ?? this.settings.pollSeconds * 1000 * (0.9 + 0.2 * (this.deps.random ?? Math.random)())
+    if (this.paused()) ms = Math.max(ms, this.pausedUntil! - this.now())
+    this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, ms)
+  }
+
+  dispose(): void {
+    this.disposed = true; this.generation++
+    clearTimeout(this.timer); clearTimeout(this.publishTimer)
+    this.timer = undefined; this.publishTimer = undefined; this.queue = []
+  }
+}

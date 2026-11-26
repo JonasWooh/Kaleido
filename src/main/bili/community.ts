@@ -1,6 +1,7 @@
 import type { CommunityUser, FollowingList, MedalPage, RankEntry, RankKind, RoomRank } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import { biliData } from './http'
+import { biliImage } from './image'
 import { signWbi } from './wbi'
 import { parseRoomInput, resolveRoom } from './room'
 
@@ -9,13 +10,7 @@ const obj = (v: unknown): Record<string, any> => v && typeof v === 'object' && !
 const id = (v: unknown): number => Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : 0
 const text = (v: unknown, limit = 200): string => typeof v === 'string' ? v.slice(0, limit) : ''
 const count = (v: unknown): number | undefined => v !== undefined && v !== null && Number.isSafeInteger(Number(v)) && Number(v) >= 0 ? Number(v) : undefined
-const image = (v: unknown): string | undefined => {
-  if (typeof v !== 'string') return undefined
-  try {
-    const url = new URL(v.replace(/^\/\//, 'https://'))
-    return /(^|\.)hdslb\.com$/.test(url.hostname) && ['http:', 'https:'].includes(url.protocol) ? url.href.replace(/^http:/, 'https:') : undefined
-  } catch { return undefined }
-}
+const image = biliImage
 const color = (v: unknown): string | undefined => {
   if (typeof v === 'string' && /^#[a-f0-9]{6}$/i.test(v)) return v
   const n = Number(v)

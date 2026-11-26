@@ -69,7 +69,11 @@ export interface RoomRank {
 export interface SessionRankEntry { key: string; uid: number; name: string; paidGold: number; giftGold: number; superChatGold: number; guardGold: number }
 /** Counted locally from what this connection received; a rough view, the official list is authoritative. */
 export interface SessionRank { roomId: number; startedAt: number; interrupted: boolean; totalGold: number; entries: SessionRankEntry[] }
-export interface FavoriteRoom { roomId: number; name: string }
+export interface FavoriteRoom {
+  roomId: number; name: string
+  /** false: this favorite's dynamics are not reminded or counted as unread. Absent means watched. */
+  dynamics?: boolean
+}
 export interface InteractionNotice {
   id: string; roomId: number; ts: number; uid: number; name: string
   action: 'enter' | 'follow'; guardLevel: number

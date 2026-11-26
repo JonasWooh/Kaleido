@@ -1,6 +1,6 @@
 # 监控室模式与收藏动态监控：开发文档（2026-11-25）
 
-> 状态：监控室 M1 已完成并通过完整回归。M2、M3 与收藏动态部分尚未实施。实现基线从 `main` 的 `1648c2e` 继续，文中行号仍以 `c528173` 的代码位置为参考。
+> 状态：监控室 M1 已完成并通过完整回归，M2、M3 尚未实施。收藏动态 B0–B7 已于 2026-11-26 完成并通过 `bun run test:all`，B8 未排期；实施中与本文不同的地方记在 [B15](#b15-实施记录与偏离)。实现基线从 `main` 的 `1648c2e` 继续，文中行号仍以 `c528173` 的代码位置为参考。
 > 这份文档回答「具体怎么加」：改哪些文件、加哪些类型和接口、每一步的验收。为什么这样取舍见[分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md)。
 > 文中的行号是基线时的位置，实施前以代码为准。标注「未验证」的内容必须先按文中的取证步骤确认。
 
@@ -469,11 +469,11 @@ export interface SavedLayout {
 
 | 接口 | 用途 | 状态 |
 | --- | --- | --- |
-| `GET /x/polymer/web-dynamic/v1/feed/all/update?type=all&update_baseline=<id>` | 基线之后有几条新动态，返回 `update_num` | 匿名返回 `-101`；登录态未验证 |
-| `GET /x/polymer/web-dynamic/v1/feed/all?type=all&offset=<id>&timezone_offset=-480&features=itemOpusStyle` | 关注动态流，一页约 20 条，返回 `items`、`offset`、`has_more`、`update_baseline` | 匿名返回 `-101`；登录态未验证 |
-| `GET /x/polymer/web-dynamic/v1/feed/all?host_mid=<uid>` | 关注流按人过滤 | 未验证是否可用 |
-| `GET /x/polymer/web-dynamic/v1/feed/space?host_mid=<uid>` | 某人的空间动态 | 匿名返回 HTTP 412；登录态是否需要 WBI 签名未验证 |
-| `GET /x/relation/relations?fids=<uid,uid,…>` | 批量查询是否已关注 | 未验证 |
+| `GET /x/polymer/web-dynamic/v1/feed/all/update?type=all&update_baseline=<id>` | 基线之后有几条新动态，返回 `update_num` | 2026-11-26 登录态 HTTP 200、`code=0`，返回 `update_num=0` |
+| `GET /x/polymer/web-dynamic/v1/feed/all?type=all&offset=<id>&timezone_offset=-480&features=itemOpusStyle` | 关注动态流，返回 `items`、`offset`、`has_more`、`update_baseline` | 2026-11-26 登录态 HTTP 200、`code=0`，首屏 26 条；脱敏样本见 [community.md](community.md#收藏动态监控的接口探测) |
+| `GET /x/polymer/web-dynamic/v1/feed/all?host_mid=<uid>` | 关注流按人过滤 | 2026-11-26 登录态 HTTP 200、`code=0`，对首屏一位作者返回 12 条 |
+| `GET /x/polymer/web-dynamic/v1/feed/space?host_mid=<uid>` | 某人的空间动态 | 2026-11-26 登录态带 WBI 与不带 WBI 均 HTTP 200、`code=0`，各返回 14 条；本次请求不依赖 WBI |
+| `GET /x/relation/relations?fids=<uid,uid,…>` | 批量查询是否已关注 | 2026-11-26 登录态 HTTP 200、`code=0`，响应包含 5 个 UID 键；关系项内部字段未记录 |
 
 **预期的条目结构**（来自对网页端的既有了解，必须用 B0 的真实响应核对）：
 
@@ -495,6 +495,8 @@ item
 └─ orig                        被转发的原动态，结构相同；原动态被删除时类型为 DYNAMIC_TYPE_NONE
 ```
 
+**B0 实测差异。** `DRAW` 与 `ARTICLE` 的样本都使用 `major.opus`，不是预期的 `major.draw` 或 `major.article`；`FORWARD` 主条目的 `major` 无内容，原动态使用 `orig.modules.module_dynamic.major.opus`。转发条目的 `module_dynamic.desc` 是富文本对象，其余本次样本是字符串。已保存样本结构和接口结果见 [community.md](community.md#收藏动态监控的接口探测)，解析实现以样本为准。
+
 ### B0：登录态探测
 
 应用的登录信息用系统密钥加密保存在 `session.bin`，独立脚本读不到，所以探测要在应用里跑。为了不碰你的正式数据目录，用一个临时目录登录一次。
@@ -502,7 +504,7 @@ item
 新增 `tests/research/dynamics-probe.cjs`，参照现有研究脚本启动测试构建：
 
 1. `LAPLACE_TEST_DIR` 指向 `test-results/dynamics-probe/profile`。
-2. 打开应用的登录对话框，你用手机扫码一次。
+2. 启动隔离的临时登录窗口，你用手机扫码一次。脚本不读取正式应用资料目录。
 3. 登录成功后，脚本在主进程里依次请求上表的五个接口，每次间隔 3 秒。`feed/space` 分别试带 WBI 签名和不带签名。`host_mid` 用关注动态流第一页里出现的第一个作者。
 4. 每个请求记录：HTTP 状态、`code`、`message`、`data` 的顶层字段名、条目类型的计数。
 5. 每种类型保存一条样本到 `tests/fixtures/dynamics/<type>.json`。保存前脱敏：名字、正文、标题换成等长的占位字符，uid 和动态 id 换成固定的假值，图片地址只保留主机名和路径的目录部分。
@@ -945,14 +947,14 @@ DynamicsFeed
 
 | 步 | 内容 | 完成标志 |
 | --- | --- | --- |
-| B0 | 登录态探测，保存脱敏样本 | 结论写入 [community.md](community.md)。如果关注动态流在登录态下不可用，停下来重新设计 |
-| B1 | `shared/dynamics.ts`：类型、比较、设置的归一化与校验 | 单元测试通过 |
-| B2 | `main/bili/dynamics.ts`：解析与网关 | `tests/dynamics.test.ts` 通过 |
-| B3 | `dynamics-store.ts`、`dynamics-monitor.ts` | `tests/dynamics-monitor.test.ts` 通过 |
-| B4 | 设置全链路、IPC、preload、主进程接线 | 类型检查通过；开启后能在主进程日志里看到按间隔查询 |
-| B5 | `useDynamics`、提示条、系统通知 | 用真实账号看到一次新动态提示（D1 完成，可提交） |
-| B6 | `DynamicsFeed`、`DynamicCard`、抽屉标签、未读点 | B1 第 15 到 24 条 |
-| B7 | 收藏项的开关、使用说明、场景测试、文档 | `bun run test:all` 通过，提交并推送（D2 完成） |
+| B0 | ✅ 2026-11-26 完成登录态探测并保存脱敏样本 | 结果与边界见 [community.md](community.md#收藏动态监控的接口探测) |
+| B1 | ✅ `shared/dynamics.ts`：类型、比较、设置的归一化与校验 | 单元测试通过 |
+| B2 | ✅ `main/bili/dynamics.ts`：解析与网关 | `tests/dynamics.test.ts` 通过 |
+| B3 | ✅ `dynamics-store.ts`、`dynamics-monitor.ts` | `tests/dynamics-monitor.test.ts` 通过 |
+| B4 | ✅ 设置全链路、IPC、preload、主进程接线 | 类型检查通过；每轮在主进程日志写一行 `[dynamics]`（未用真实账号运行） |
+| B5 | ✅ `useDynamics`、提示条、系统通知 | 集成场景覆盖提示条；**真实账号的新动态提示待用户确认** |
+| B6 | ✅ `DynamicsFeed`、`DynamicCard`、抽屉标签、未读点 | B1 第 15 到 24 条，集成场景 `dynamics` |
+| B7 | ✅ 收藏项的开关、使用说明、场景测试、文档 | `bun run test:all` 通过，提交并推送 |
 | B8 | 聚焦侧栏里的动态、图片查看器、未关注账号的慢速轮询（如果需要） | D3 |
 
 ## B14. 风险与对应处理
@@ -964,6 +966,23 @@ DynamicsFeed
 | 关注的人很多，收藏的动态被挤到后面 | 增量读取到基线为止，每轮最多 3 页。超过 3 页的部分会漏掉，但可以通过按人补读看到 |
 | 把不可信的内容渲染进界面 | 图片域名白名单、链接自己拼、正文只当文本渲染 |
 | 登录信息被用于额外请求 | 首次开启时明确说明；只在主进程发请求；不向任何第三方发送 |
+
+## B15. 实施记录与偏离
+
+2026-11-26 按 B13 完成 B1–B7。下面是与本文前面章节不同的地方，原因都是 B0 证据或未验证的边界。行为说明见 [community.md](community.md#收藏动态)。
+
+| 本文原设想 | 实际实现 | 原因 |
+| --- | --- | --- |
+| B4：`referer` 设为 `https://t.bilibili.com/` | 沿用 `biliData` 默认 Referer，不带 WBI | B0 的六次成功请求就是这个配置；改用未实测的配置没有证据 |
+| B4/B5：网关有 `relations()`，结果缓存 24 小时 | 不调用 `/x/relation/relations` | 关系项内部字段没有记录。改为：在关注流见到即已关注；按人补读时读 `module_author.following`（样本中有 `true`、`false` 两种值）；各保留 30 天，没有依据时显示「暂时无法确认是否已关注」 |
+| B4：只按预期结构解析 | 按样本解析 `major.opus`、富文本 `desc`、`orig`、`live_rcmd.content`；`major.draw`、`major.article` 只作后备 | B0 实测结构与预期不同；`feed/space` 不带 `features` 时的结构没有样本 |
+| B3 类型 | `DynamicContent` 多了 `live`；`DynamicsState` 多了 `resolving`、`authorRead`、`hasMore` | 直播推荐要显示房间与封面；界面需要按人已读、识别进度和是否还能加载更早 |
+| B5：静音收藏的动态不进缓存 | 进缓存，但不提醒、不计未读，「全部」不列出 | B1 第 10 条要求按人筛选时仍可查看 |
+| B5：关闭功能后保留基线 | 关闭时丢掉基线和加载游标 | 避免重新开启时补发关闭期间的提醒；第一轮重新建立基线 |
+| B5：第一轮只建基线 | 同时把当时已有的动态设为已读，并等收藏 uid 全部解析后才建基线 | 开启后不应立刻出现一大串未读；先解析完才不会漏掉第一页里的收藏动态 |
+| B10：已读条件「当前筛选下」 | 按人筛选标记这个人；按类型筛选时不改变已读 | 已读用 id 阈值表示，无法只标记某一类 |
+
+未完成的验证：真实账号收到一次新动态提示（B5 完成标志）、接口频率限制、样本外类型与分页、`feed/space` 条目结构。需要真实登录取证时，由用户本人扫码，只做只读 GET。
 
 ---
 
@@ -981,6 +1000,8 @@ DynamicsFeed
 
 - A0 已完成可见 3 列测量。4 路和 6 路样本的每路丢帧率均低于 1%；9 路期间一间直播下播，另一间播放时钟停住，其余 7 路中有一路超过 1%，不据此给出稳定的 9 路结论。详情见 [直播画面](player.md#多路真实直播测量a0)。
 - 房间实际提供的画质档位，决定墙内画质能省多少（A10）。
-- 登录态下动态接口的可用性、字段、签名要求、频率限制（B0）。
-- 关注流能否按人过滤、批量关系接口是否可用（B0）。
+- 动态接口频率限制尚未测定；本次约 3 秒的单次间隔未触发错误。
+- `/x/relation/relations` 的关系项内部字段没有记录；确认字段语义前，不把未关注判断视为已验证。B1–B7 因此没有使用这个接口，见 [B15](#b15-实施记录与偏离)。
+- 真实账号收到一次新动态提示的端到端效果尚未确认。
+- 本次首屏未覆盖的动态类型、其他账号与更多分页场景尚未验证。
 - 从墙进入聚焦时改用交叉淡入后，观感是否可以接受；不行的话再给墙写一套形变。

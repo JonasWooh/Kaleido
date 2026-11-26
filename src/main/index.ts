@@ -33,6 +33,10 @@ import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
+import { DynamicsMonitor } from './dynamics-monitor'
+import { DynamicsStore } from './dynamics-store'
+import { dynamicsGateway } from './bili/dynamics'
+import { noticeBody, noticeTitle } from '../shared/dynamics'
 import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
@@ -81,6 +85,7 @@ app.whenReady().then(() => {
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
   const dictionary = new RiskDictionaryStore(join(app.getPath('userData'), 'risk-dictionary.json'))
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  const dynamicsStore = new DynamicsStore(join(app.getPath('userData'), 'dynamics.json'))
   const archiveClient = new ArchiveClient(join(app.getPath('userData'), 'history.sqlite'))
   const reportArchiveError = (error: unknown): void => {
     console.error('[archive] save failed', error)
@@ -90,9 +95,10 @@ app.whenReady().then(() => {
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
   /** While a pause request is being applied, new batches are no longer queued for saving. */
   let pausing = 0
-  sessionReady = Promise.all([jar.load(), settings.load(), dictionary.load()]).then(() => {
+  sessionReady = Promise.all([jar.load(), settings.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     liveMonitor.configure(settings.get().liveReminders)
+    dynamics.configure(settings.get().dynamicReminders)
     playerView.setMode(settings.get().playbackMode ?? 'multi-single')
     if (settings.get().playbackLimit !== undefined) playerView.setLimit(settings.get().playbackLimit!)
   })
@@ -290,7 +296,31 @@ app.whenReady().then(() => {
         () => mainWindow?.webContents.send(IPC.liveOpen, notice.roomId))
     },
   })
-  handle(IPC.liveWatch, (favorites: unknown) => liveMonitor.setFavorites(favorites))
+  const dynamics = new DynamicsMonitor({
+    gateway: dynamicsGateway,
+    uid: () => auth.uid,
+    ensureChecked: () => auth.ensureChecked(),
+    resolveUid: async (roomId) => rooms.info(roomId)?.anchorUid || (await community.roomInfo(String(roomId))).anchorUid,
+    store: dynamicsStore,
+    publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dynamicsChanged, state) },
+    notify: (notice) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send(IPC.dynamicsNotice, notice)
+      if (!settings.get().dynamicReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
+      showNotification(noticeTitle(notice), noticeBody(notice), () => mainWindow?.webContents.send(IPC.dynamicsOpen))
+    },
+  })
+  // One favorites list for both monitors; the live monitor validates it and ignores the dynamics field.
+  handle(IPC.liveWatch, (favorites: unknown) => {
+    const snapshots = liveMonitor.setFavorites(favorites)
+    dynamics.setFavorites(favorites)
+    return snapshots
+  })
+  handle(IPC.dynamicsState, () => dynamics.state())
+  handle(IPC.dynamicsRead, (uid?: unknown) => dynamics.read(uid))
+  handle(IPC.dynamicsRefresh, () => dynamics.refresh())
+  handle(IPC.dynamicsMore, () => dynamics.more())
+  handle(IPC.dynamicsAuthor, (uid: unknown) => dynamics.author(uid))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
@@ -323,6 +353,7 @@ app.whenReady().then(() => {
       const next = await settings.update(patch)
       archive.configure(next.saveIntervalSeconds)
       liveMonitor.configure(next.liveReminders)
+      dynamics.configure(next.dynamicReminders)
       if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
       if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
       return next
@@ -346,6 +377,7 @@ app.whenReady().then(() => {
       reservations.reset()
       revenue.reset()
       community.reset()
+      dynamics.accountChanged()
       sender.reset()
       rooms.restartAll()
     }
@@ -358,6 +390,7 @@ app.whenReady().then(() => {
     community.reset()
     revenue.reset()
     await auth.logout()
+    dynamics.accountChanged()
     lottery.sessionChanged()
     sender.reset()
     rooms.restartAll()
@@ -466,7 +499,7 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow()
   installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null }, manualSendRooms,
-    autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor,
+    autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger })
 })
 

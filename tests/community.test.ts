@@ -161,4 +161,9 @@ test('only plain static Bilibili avatar URLs get a thumbnail suffix', () => {
     avatar.replace('i0.hdslb.com', 'example.invalid'), avatar.replace('/face/', '/other/'), 'data:image/png;base64,abc']) {
     expect(biliThumbnail(source, 96)).toBe(source)
   }
+  // Dynamics' pictures and video covers; without crop the copy keeps its shape.
+  const picture = 'https://i0.hdslb.com/bfs/new_dyn/abc.png', cover = 'https://i1.hdslb.com/bfs/archive/def.jpg'
+  expect(biliThumbnail(picture, 240)).toBe(picture + '@240w_240h_1c.webp')
+  expect(biliThumbnail(cover, 640, false)).toBe(cover + '@640w.webp')
+  expect(biliThumbnail('https://i0.hdslb.com/bfs/new_dyn/', 240)).toBe('https://i0.hdslb.com/bfs/new_dyn/')
 })

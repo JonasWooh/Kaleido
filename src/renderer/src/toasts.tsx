@@ -4,7 +4,9 @@ import { DEFAULT_LIVE_REMINDERS, type LiveReminderPosition } from '@shared/live'
 
 export type ToastTone = 'error' | 'info' | 'ok'
 interface ToastAction { label: string; run: () => void }
-interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction; kind?: 'live'; duration: number }
+/** Reminders (开播, 动态) appear at the corner chosen for live reminders; everything else at the bottom right. */
+export type ToastKind = 'live' | 'dynamic'
+interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction; kind?: ToastKind; duration: number }
 
 /** At most this many at once; the oldest goes first. */
 const MAX_TOASTS = 3
@@ -22,7 +24,7 @@ const emit = (): void => { for (const listener of listeners) listener(toasts) }
  * App-wide notices. Errors stay longer than the rest, and hovering holds any of them. Messages that belong to
  * one column (a failed send, a refresh error) stay in that column instead.
  */
-export function toast(text: string, tone: ToastTone = 'error', options: { duration?: number; action?: ToastAction; kind?: 'live' } = {}): void {
+export function toast(text: string, tone: ToastTone = 'error', options: { duration?: number; action?: ToastAction; kind?: ToastKind } = {}): void {
   const id = ++sequence
   // The same message again replaces the old one instead of stacking.
   const duration = options.duration ?? (tone === 'error' ? ERROR_DISMISS_MS : AUTO_DISMISS_MS)
@@ -74,7 +76,7 @@ export function Toaster({ livePosition = DEFAULT_LIVE_REMINDERS.position }: { li
   // Combine notices at a shared corner so independent stacks cannot cover each other.
   const positions: LiveReminderPosition[] = livePosition === 'bottom-right' ? ['bottom-right'] : ['bottom-right', livePosition]
   return <>{positions.map(position => {
-    const items = list.filter(item => (item.kind === 'live' ? livePosition : 'bottom-right') === position)
+    const items = list.filter(item => (item.kind ? livePosition : 'bottom-right') === position)
     if (!items.length) return null
     return <div key={position} className="toast-stack" data-position={position} aria-label="通知">
       {items.map((item) => {

@@ -14,7 +14,10 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
   const data = { rooms: new Set(), joins: [], sends: [], stickers: [], sentDanmaku: [], openedPages: [], rankReads: [], historySearches: [], catalogReads: [], emoticonReads: [],
     sendOutcome: {}, emoteOutcome: {}, lotteries: [], lotteryPopup: false, postCount: 0, qualification: 'unknown',
     dictionary: { enabled: true, words: [], disabled: [], allow: [], sources: [] }, archivedRooms: [],
-    historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false }
+    historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false,
+    // Favorites' dynamics: the scenario pushes states itself; these record what the renderer asked for.
+    dynamics: { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false },
+    dynamicsReads: [], dynamicsAuthors: [], dynamicsRefreshes: 0, dynamicsMore: { added: 0, hasMore: false } }
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
@@ -56,6 +59,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
     'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
+    'dynamics:state': () => data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
+    'dynamics:refresh': () => { data.dynamicsRefreshes++ }, 'dynamics:more': () => data.dynamicsMore,
+    'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },

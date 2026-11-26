@@ -21,6 +21,7 @@ import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { useLiveMonitor } from './useLiveMonitor'
+import { useDynamics } from './useDynamics'
 import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
@@ -179,6 +180,14 @@ export default function App() {
     requestAnimationFrame(() => spotlightRoom(roomId))
   }, [join])
   const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
+  const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
+  const dynamics = useDynamics(openDynamics)
+  const dynamicsUnread = dynamics && dynamics.status !== 'off' ? dynamics.unread : 0
+  const openReminderSettings = useCallback(() => { setCommunityTab(undefined); openSettings('reminders') }, [openSettings])
+  const enableDynamics = useCallback(async () => {
+    const current = await window.api.settings.get()
+    setSettings(await window.api.settings.update({ dynamicReminders: { ...current.dynamicReminders, enabled: true } }))
+  }, [])
   const roomsRef = useRef<HTMLElement>(null)
   const columnWidths = useColumnWidths()
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
@@ -372,7 +381,8 @@ export default function App() {
         if (control && roomId) warmFocusMorph(roomId)
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
-          <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
+          <button type="button" className="follow-trigger" aria-label={dynamicsUnread ? `打开关注直播，${dynamicsUnread} 条新动态` : '打开关注直播'} title={dynamicsUnread ? `收藏与 B 站关注 · ${dynamicsUnread} 条新动态` : '收藏与 B 站关注'}
+            data-unread={dynamicsUnread > 0 || undefined} aria-expanded={communityTab==='following' || communityTab==='dynamics'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>
 
           <div className="account">
@@ -469,7 +479,8 @@ export default function App() {
 
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeRoomById}/>}
+          rooms={contexts} liveRooms={liveRooms} side={communitySide} dynamics={dynamics} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeRoomById}
+          onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}

@@ -42,6 +42,7 @@
 | 播放 | [player-runtime.ts](../src/main/player-runtime.ts)、[player-view.ts](../src/main/player-view.ts)、[playback.ts](../src/main/playback.ts)、[stream-proxy.ts](../src/main/stream-proxy.ts)、[stream-readiness.ts](../src/main/stream-readiness.ts)、[bili/stream.ts](../src/main/bili/stream.ts) | 见第四节。 |
 | 置顶弹幕窗与小窗 | [overlay.ts](../src/main/overlay.ts)、[overlay-window.ts](../src/main/overlay-window.ts)、[popout.ts](../src/main/popout.ts) | 两个置顶窗口的创建、位置记忆、锁定（鼠标穿透）和全局快捷键。`overlay.forward` 把所选房间的事件按显示规则过滤后转给置顶窗。 |
 | 直播工具 | [bili/community.ts](../src/main/bili/community.ts)、[live-monitor.ts](../src/main/live-monitor.ts)、[session-rank.ts](../src/main/session-rank.ts)、[lottery.ts](../src/main/lottery.ts)、[bili/lottery.ts](../src/main/bili/lottery.ts)、[bili/assets.ts](../src/main/bili/assets.ts) | 关注列表、用户卡片、粉丝牌、官方榜单（按账号缓存）；收藏房间的开播轮询和提醒；本机累计贡献；抽奖和红包提示；粉丝牌、气泡等装饰素材。 |
+| 收藏动态 | [bili/dynamics.ts](../src/main/bili/dynamics.ts)、[dynamics-monitor.ts](../src/main/dynamics-monitor.ts)、[dynamics-store.ts](../src/main/dynamics-store.ts)，类型与文案在 [shared/dynamics.ts](../src/shared/dynamics.ts) | 关注动态流的解析与只读请求；按间隔轮询、基线、退避、未读和提示；`dynamics.json` 缓存（与账号绑定）。收藏列表沿用 `live:watch`，两个监控各取所需。 |
 
 ### 一条弹幕在主进程里的路径
 
@@ -73,6 +74,7 @@ WebSocket 消息
 | 显示偏好（屏蔽、高亮、字号等） | [displayPreferences.ts](../src/renderer/src/displayPreferences.ts)，规则在 [shared/display.ts](../src/shared/display.ts) |
 | 布局方案 | [LayoutMenu.tsx](../src/renderer/src/LayoutMenu.tsx)、[layouts.ts](../src/renderer/src/layouts.ts)，匹配规则在 [shared/layouts.ts](../src/shared/layouts.ts) |
 | 开播提醒 | [useLiveMonitor.ts](../src/renderer/src/useLiveMonitor.ts) |
+| 收藏动态 | [useDynamics.ts](../src/renderer/src/useDynamics.ts)；「直播列表」抽屉的「动态」标签是 [DynamicsFeed.tsx](../src/renderer/src/DynamicsFeed.tsx)（按需加载）和 [DynamicCard.tsx](../src/renderer/src/DynamicCard.tsx) |
 | 通知、提示气泡 | [toasts.tsx](../src/renderer/src/toasts.tsx)、[TitleTooltip.tsx](../src/renderer/src/TitleTooltip.tsx) |
 | 首次引导 | [OnboardingTour.tsx](../src/renderer/src/OnboardingTour.tsx)、[onboarding.ts](../src/renderer/src/onboarding.ts) |
 

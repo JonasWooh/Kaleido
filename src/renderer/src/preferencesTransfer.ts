@@ -1,6 +1,7 @@
 import type { AppSettings } from '../../shared/types'
 import { DEFAULT_SETTINGS } from '../../shared/settings'
 import { normalizeLiveReminders } from '../../shared/live'
+import { normalizeDynamicReminders } from '../../shared/dynamics'
 import { normalizeLayouts, type SavedLayout } from '../../shared/layouts'
 import { DEFAULT_PALETTE, validPalette } from '../../shared/palette'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -55,7 +56,8 @@ export function collectPreferenceReport(store: LocalStore, settings: AppSettings
   const globalQuality = number(store, STORAGE_KEYS.playerQuality, DEFAULT_PLAYER_PREFERENCES.quality)
   const height = number(store, STORAGE_KEYS.playerHeight, 200), latency = store.getItem(STORAGE_KEYS.playerLatency)
   const candidates: PreferenceData = {
-    general: { saveDanmaku: settings.saveDanmaku, saveIntervalSeconds: settings.saveIntervalSeconds, liveMessageLimit: settings.liveMessageLimit ?? DEFAULT_SETTINGS.liveMessageLimit, liveReminders: normalizeLiveReminders(settings.liveReminders) },
+    general: { saveDanmaku: settings.saveDanmaku, saveIntervalSeconds: settings.saveIntervalSeconds, liveMessageLimit: settings.liveMessageLimit ?? DEFAULT_SETTINGS.liveMessageLimit, liveReminders: normalizeLiveReminders(settings.liveReminders),
+      dynamicReminders: normalizeDynamicReminders(settings.dynamicReminders) },
     display: { theme: theme === 'light' || theme === 'dark' ? theme : 'system', palette: validPalette(palette) ? palette : DEFAULT_PALETTE, preferences: Object.fromEntries(DISPLAY_KEYS.map(key => [key, display[key]])) },
     filters: { blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers, highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers },
     favorites: normalizeFavorites(json(store, STORAGE_KEYS.favorites, [])),

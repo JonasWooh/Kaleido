@@ -330,3 +330,34 @@ test('atomic settings persistence preserves concurrent updates and reloads the c
   expect(reloaded.get()).toEqual({ ...DEFAULT_SETTINGS, saveDanmaku: false, saveIntervalSeconds: 90, playbackLimit: null })
   expect(await readdir(dir)).toEqual(['settings.json'])
 })
+
+test('dynamics reminders and the favorites\' dynamics switch travel with the file; older files fall back to the default', async () => {
+  const s = setup()
+  const custom = { enabled: true, system: true, pollSeconds: 300, kinds: { video: true, draw: false, word: true, article: false, forward: true } }
+  const file = preferenceFile({ general: { ...structuredClone(DEFAULT_SETTINGS), dynamicReminders: custom },
+    favorites: [{ roomId: 7, name: '静音', dynamics: false }, { roomId: 8, name: '照常', dynamics: true } as never, { roomId: 9, name: '旧' }] })
+  const parsed = sanitizePreferences(JSON.parse(JSON.stringify(file)))
+  expect(parsed.groups.general!.dynamicReminders).toEqual(custom)
+  // Only `false` is kept, so favorites saved before this switch keep their exact shape.
+  expect(parsed.groups.favorites).toEqual([{ roomId: 7, name: '静音', dynamics: false }, { roomId: 8, name: '照常' }, { roomId: 9, name: '旧' }])
+  await applyPreferenceImport(s.store, s.api, parsed, ['general', 'favorites'], 'replace', async () => {})
+  expect(s.settings().dynamicReminders).toEqual(custom)
+  expect(JSON.parse(s.store.getItem('favoriteRooms.v1')!)).toEqual(parsed.groups.favorites)
+  expect(collectPreferences(s.store, s.settings()).groups.general!.dynamicReminders).toEqual(custom)
+
+  // An export from before dynamics existed: no dynamicReminders at all. It imports, with the default filled in.
+  const legacy = JSON.parse(JSON.stringify(preferenceFile({ general: structuredClone(DEFAULT_SETTINGS) })))
+  delete legacy.groups.general.dynamicReminders
+  const old = sanitizePreferences(legacy)
+  expect(old.groups.general!.dynamicReminders).toEqual(DEFAULT_SETTINGS.dynamicReminders)
+  await applyPreferenceImport(s.store, s.api, old, ['general'], 'replace', async () => {})
+  expect(s.settings().dynamicReminders).toEqual(DEFAULT_SETTINGS.dynamicReminders)
+
+  const injected = JSON.parse(JSON.stringify(file))
+  injected.groups.general.dynamicReminders.token = 'secret'; injected.groups.general.dynamicReminders.kinds.cookie = 'secret'
+  expect(JSON.stringify(sanitizePreferences(injected))).not.toContain('secret')
+  for (const bad of [{ ...custom, pollSeconds: 30 }, { ...custom, kinds: { video: true } }, { ...custom, enabled: 'yes' }]) {
+    expect(() => sanitizePreferences({ ...file, groups: { general: { ...DEFAULT_SETTINGS, dynamicReminders: bad } } })).toThrow('动态提醒')
+  }
+  expect(() => sanitizePreferences({ ...file, groups: { favorites: [{ roomId: 1, name: 'x', dynamics: 'off' }] } })).toThrow('收藏')
+})

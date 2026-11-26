@@ -2,6 +2,7 @@ import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
 import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
+import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
 import type { AutoSendState } from '@shared/autoSend'
 import type { ScReservation } from '@shared/scReservation'
 import type { LedgerUpdate } from '@shared/ledger'
@@ -38,6 +39,16 @@ const api: BiliApi = {
     onRooms: (listener) => subscribe<LiveRoomSnapshot[]>(IPC.liveRooms, listener),
     onStarted: (listener) => subscribe<LiveStartedNotice>(IPC.liveStarted, listener),
     onOpen: (listener) => subscribe<number>(IPC.liveOpen, listener),
+  },
+  dynamics: {
+    state: () => invoke(IPC.dynamicsState),
+    onChanged: (listener) => subscribe<DynamicsState>(IPC.dynamicsChanged, listener),
+    onNotice: (listener) => subscribe<DynamicNotice>(IPC.dynamicsNotice, listener),
+    onOpen: (listener) => subscribe<void>(IPC.dynamicsOpen, () => listener()),
+    read: (uid) => invoke(IPC.dynamicsRead, uid),
+    refresh: () => invoke(IPC.dynamicsRefresh),
+    more: () => invoke(IPC.dynamicsMore),
+    author: (uid) => invoke(IPC.dynamicsAuthor, uid),
   },
   community: {
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),

@@ -10,6 +10,8 @@ import type { OverlayService } from './overlay'
 import type { PopoutService } from './popout'
 import type { LotteryService } from './lottery'
 import type { LiveMonitor } from './live-monitor'
+import type { DynamicsMonitor } from './dynamics-monitor'
+import type { DynamicsStore } from './dynamics-store'
 import type { RiskPlannerService } from './risk-planner'
 import type { RoomManager } from './rooms'
 import type { BufferedArchive } from './buffered-archive'
@@ -31,6 +33,8 @@ interface Services {
   popout: PopoutService
   lottery: LotteryService
   liveMonitor: LiveMonitor
+  dynamics: DynamicsMonitor
+  dynamicsStore: DynamicsStore
   riskPlanner: RiskPlannerService
   notifications: Set<Notification>
   rooms: RoomManager
@@ -41,7 +45,7 @@ interface Services {
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
 export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, autoSend, reservations, revenue, playerView,
-  streams, overlay, popout, lottery, liveMonitor, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): void {
+  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): void {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
@@ -95,6 +99,7 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
     popout.dispose()
     lottery.dispose()
     liveMonitor.dispose()
+    dynamics.dispose()
     for (const notification of notifications) notification.close()
     notifications.clear()
     rooms.dispose()
@@ -102,7 +107,9 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`本地记录在 ${QUIT_SAVE_TIMEOUT_MS / 1000} 秒内未完成保存`)), QUIT_SAVE_TIMEOUT_MS)
     })
-    void Promise.race([archive.close(), timeout]).catch((error) => {
+    // The dynamics cache is small and its write never fails the quit; it only waits for the coalescing delay.
+    const dynamicsSaved = dynamicsStore.flush()
+    void Promise.race([Promise.all([archive.close(), dynamicsSaved]), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
       dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {

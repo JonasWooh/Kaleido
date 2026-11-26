@@ -1,0 +1,418 @@
+{
+  "id_str": "123456",
+  "type": "DYNAMIC_TYPE_AV",
+  "basic": {
+    "rid_str": "123456",
+    "comment_type": 1,
+    "comment_id_str": "123456",
+    "like_icon": {
+      "id": "123456",
+      "start_url": "",
+      "action_url": "https://i0.hdslb.com/bfs/garb/item/",
+      "end_url": ""
+    },
+    "in_audit": false,
+    "is_only_fans": false,
+    "editable": false,
+    "open_app_extra": "",
+    "jump_url": "",
+    "aigc": false
+  },
+  "visible": true,
+  "modules": {
+    "module_tag": null,
+    "module_author": {
+      "type": "AUTHOR_TYPE_NORMAL",
+      "avatar": {
+        "container_size": {
+          "width": 1.35,
+          "height": 1.35
+        },
+        "layers": [],
+        "fallback_layers": {
+          "group_id": "123456",
+          "layers": [
+            {
+              "layer_id": "123456",
+              "visible": true,
+              "general_spec": {
+                "pos_spec": {
+                  "coordinate_pos": 2,
+                  "axis_x": 0.675,
+                  "axis_y": 0.675
+                },
+                "size_spec": {
+                  "width": 1,
+                  "height": 1
+                },
+                "render_spec": {
+                  "opacity": 1
+                }
+              },
+              "layer_config": {
+                "tags": {
+                  "AVATAR_LAYER": {
+                    "config_type": 0
+                  }
+                },
+                "is_critical": true,
+                "allow_over_paint": false,
+                "layer_mask": {
+                  "general_spec": {
+                    "pos_spec": {
+                      "coordinate_pos": 2,
+                      "axis_x": 0.675,
+                      "axis_y": 0.675
+                    },
+                    "size_spec": {
+                      "width": 1,
+                      "height": 1
+                    },
+                    "render_spec": {
+                      "opacity": 1
+                    }
+                  },
+                  "mask_src": {
+                    "src_type": 3,
+                    "placeholder": 0,
+                    "draw": {
+                      "draw_type": 1,
+                      "fill_mode": 1,
+                      "color_config": {
+                        "is_dark_mode_aware": false,
+                        "day": {
+                          "argb": "字字字字字字字字字"
+                        },
+                        "night": null
+                      },
+                      "edge_weight": 0
+                    }
+                  }
+                }
+              },
+              "resource": {
+                "res_type": 3,
+                "res_image": {
+                  "image_src": {
+                    "src_type": 1,
+                    "placeholder": 6,
+                    "remote": {
+                      "url": "https://i2.hdslb.com/bfs/face/",
+                      "bfs_style": "字字字字字字字字字字字字字字字字字字字"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "layer_id": "123456",
+              "visible": true,
+              "general_spec": {
+                "pos_spec": {
+                  "coordinate_pos": 1,
+                  "axis_x": 0.85,
+                  "axis_y": 0.85
+                },
+                "size_spec": {
+                  "width": 0.35,
+                  "height": 0.35
+                },
+                "render_spec": {
+                  "opacity": 1
+                }
+              },
+              "layer_config": {
+                "tags": {
+                  "ICON_LAYER": {
+                    "config_type": 0
+                  }
+                },
+                "is_critical": false,
+                "allow_over_paint": false,
+                "layer_mask": null
+              },
+              "resource": {
+                "res_type": 5,
+                "res_native_draw": {
+                  "draw_src": {
+                    "src_type": 3,
+                    "placeholder": 0,
+                    "draw": {
+                      "draw_type": 1,
+                      "fill_mode": 1,
+                      "color_config": {
+                        "is_dark_mode_aware": true,
+                        "day": {
+                          "argb": "字字字字字字字字字"
+                        },
+                        "night": {
+                          "argb": "字字字字字字字字字"
+                        }
+                      },
+                      "edge_weight": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "layer_id": "123456",
+              "visible": true,
+              "general_spec": {
+                "pos_spec": {
+                  "coordinate_pos": 1,
+                  "axis_x": 0.875,
+                  "axis_y": 0.875
+                },
+                "size_spec": {
+                  "width": 0.3,
+                  "height": 0.3
+                },
+                "render_spec": {
+                  "opacity": 1
+                }
+              },
+              "layer_config": {
+                "tags": {
+                  "ICON_LAYER": {
+                    "config_type": 0
+                  }
+                },
+                "is_critical": false,
+                "allow_over_paint": false,
+                "layer_mask": null
+              },
+              "resource": {
+                "res_type": 3,
+                "res_image": {
+                  "image_src": {
+                    "src_type": 2,
+                    "placeholder": 0,
+                    "local": 4
+                  }
+                }
+              }
+            }
+          ],
+          "group_mask": null,
+          "is_critical_group": true
+        },
+        "mid": "123456"
+      },
+      "face": "https://i2.hdslb.com/bfs/face/",
+      "face_nft": false,
+      "nft_info": null,
+      "name": "字字字字字字",
+      "name_render": null,
+      "label": "",
+      "mid": 123456,
+      "jump_url": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+      "following": true,
+      "pub_ts": "1795677358",
+      "pub_time": "字字字字",
+      "pub_action": "字字字字字",
+      "pub_location_text": "",
+      "pendant": {
+        "pid": 0,
+        "name": "",
+        "image": "",
+        "expire": "字",
+        "image_enhance": "",
+        "image_enhance_frame": "",
+        "n_pid": "字"
+      },
+      "vip": {
+        "type": 2,
+        "status": 1,
+        "due_date": "123456",
+        "vip_pay_type": 0,
+        "theme_type": 0,
+        "label": {
+          "path": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "text": "字字字字字",
+          "label_theme": "字字字字字字字字字字",
+          "text_color": "字字字字字字字",
+          "bg_style": 1,
+          "bg_color": "字字字字字字字",
+          "border_color": "",
+          "use_img_label": true,
+          "img_label_uri_hans": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "img_label_uri_hant": "",
+          "img_label_uri_hans_static": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "img_label_uri_hant_static": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字"
+        },
+        "avatar_subscript": 1,
+        "nickname_color": "字字字字字字字",
+        "role": "字",
+        "avatar_subscript_url": "",
+        "tv_vip_status": 1,
+        "tv_vip_pay_type": 0,
+        "tv_due_date": "123456",
+        "avatar_icon": {
+          "icon_type": 1,
+          "icon_resource": {
+            "type": 0,
+            "url": ""
+          }
+        }
+      },
+      "official_verify": {
+        "type": 1,
+        "desc": ""
+      },
+      "decorate": null,
+      "decoration_card": {
+        "id": "123456",
+        "item_id": "123456",
+        "name": "字字字字字字字字字",
+        "card_url": "https://i0.hdslb.com/bfs/garb/",
+        "big_card_url": "https://i0.hdslb.com/bfs/garb/",
+        "card_type": "字",
+        "expire_time": "字",
+        "card_type_name": "字字",
+        "jump_url": "https://www.bilibili.com/h5/mall/equity-link/",
+        "fan": {
+          "is_fan": "字",
+          "number": "字",
+          "color": "",
+          "name": "",
+          "num_desc": "",
+          "num_prefix": "",
+          "color_format": null
+        },
+        "image_enhance": "https://i0.hdslb.com/bfs/garb/",
+        "image_group": null
+      },
+      "is_top": false,
+      "icon_badge": null,
+      "views_text": "",
+      "official": null,
+      "more": null,
+      "decorate_card": {
+        "id": "123456",
+        "item_id": "123456",
+        "name": "字字字字字字字字字",
+        "card_url": "https://i0.hdslb.com/bfs/garb/",
+        "big_card_url": "https://i0.hdslb.com/bfs/garb/",
+        "card_type": "字",
+        "expire_time": "字",
+        "card_type_name": "字字",
+        "jump_url": "https://www.bilibili.com/h5/mall/equity-link/",
+        "fan": {
+          "is_fan": "字",
+          "number": "字",
+          "color": "",
+          "name": "",
+          "num_desc": "",
+          "num_prefix": "",
+          "color_format": null
+        },
+        "image_enhance": "https://i0.hdslb.com/bfs/garb/",
+        "image_group": null
+      },
+      "identity_badges": []
+    },
+    "module_more": {
+      "rcmd_text": "",
+      "three_point_items": [
+        {
+          "label": "字字字字",
+          "type": "THREE_POINT_FOLLOWING",
+          "params": {},
+          "modal": null,
+          "jump_url": ""
+        },
+        {
+          "label": "字字",
+          "type": "THREE_POINT_REPORT",
+          "params": {},
+          "modal": null,
+          "jump_url": ""
+        }
+      ]
+    },
+    "module_dispute": null,
+    "module_dynamic": {
+      "topic": null,
+      "desc": null,
+      "major": {
+        "type": "MAJOR_TYPE_ARCHIVE",
+        "none": null,
+        "blocked": null,
+        "archive": {
+          "type": 1,
+          "bvid": "BV1xx4xxxxxx",
+          "aid": "123456",
+          "cover": "http://i0.hdslb.com/bfs/archive/",
+          "jump_url": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "stat": {
+            "danmaku": "字",
+            "play": "字字字",
+            "vt": ""
+          },
+          "duration_text": "08:55",
+          "title": "字字字字字字字字字字字字字字字字字字字字字",
+          "desc": "字字字字字字字\n字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字\n字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "badge": {
+            "icon_url": "",
+            "text": "字字字字",
+            "bg_color": "字字字字字字字",
+            "color": "字字字字字字字"
+          },
+          "enable_vt": 0,
+          "disable_preview": 0,
+          "premiere_online": "",
+          "stat_hidden": 0
+        },
+        "pgc": null,
+        "courses": null,
+        "draw": null,
+        "article": null,
+        "music": null,
+        "common": null,
+        "upower_common": null,
+        "live": null,
+        "live_rcmd": null,
+        "medialist": null,
+        "subscription": null,
+        "ugc_season": null,
+        "subscription_new": null,
+        "opus": null
+      },
+      "additional": null
+    },
+    "module_extend": null,
+    "module_stat": {
+      "forward": {
+        "status": false,
+        "count": 0,
+        "forbidden": false,
+        "disabled": false,
+        "silent": false,
+        "hidden": false
+      },
+      "comment": {
+        "status": false,
+        "count": 2,
+        "forbidden": false,
+        "disabled": false,
+        "silent": false,
+        "hidden": false
+      },
+      "like": {
+        "status": false,
+        "count": 24,
+        "forbidden": false,
+        "disabled": false,
+        "silent": false,
+        "hidden": false
+      },
+      "coin": null,
+      "favorite": null
+    },
+    "module_interaction": null,
+    "module_share_info": null,
+    "module_fold": null
+  },
+  "orig": null
+}
