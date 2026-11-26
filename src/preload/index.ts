@@ -104,7 +104,8 @@ const api: BiliApi = {
     logout: () => invoke(IPC.authLogout),
   },
   rooms: {
-    join: (input) => invoke(IPC.roomJoin, input),
+    join: (input, wallOnly) => invoke(IPC.roomJoin, input, wallOnly === true),
+    setWallOnly: (roomId, on) => invoke(IPC.roomWallOnly, roomId, on),
     leave: (roomId) => invoke(IPC.roomLeave, roomId),
     refresh: (roomId) => invoke(IPC.roomRefresh, roomId),
     sendConfig: (roomId) => invoke(IPC.roomSendConfig, roomId),

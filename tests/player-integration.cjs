@@ -18,6 +18,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
   const offscreen = !showWindow
   let joins = 0
+  const joinFlags = [], wallOnlyCalls = []
   const broadcast = (channel, value) => { for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(channel, value) }
   const roomConnections = new Map()
   const sourceReads = new Map()
@@ -58,11 +59,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'overlay:video-preview': (_event, position) => overlay.previewVideoPosition(position),
     'overlay:close': () => overlay.close(), 'overlay:open': (_event, id) => overlay.open(id, rooms.get(id).anchorName, 1),
     'lottery:state': (_event, id) => ({ roomId: id, lotteries: [], icon: true, popup: false }), 'auto-send:list': () => [],
-    'room:join': (_event, input) => {
+    'room:join': (_event, input, wallOnly) => {
       const id = Number(/(?:^|\/)(\d+)\/?$/.exec(input)?.[1])
       if (!rooms.has(id)) throw Error('请输入有效的直播间号或链接')
+      joinFlags.push([id, wallOnly === true])
       joins++; return rooms.get(id)
-    }, 'room:send-config': () => ({ canSend: true, maxLength: 20 }),
+    }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) },
+    'room:send-config': () => ({ canSend: true, maxLength: 20 }),
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
@@ -620,6 +623,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(altExit, true, 'Alt+W is handled')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await require('./wall-morph-integration.cjs')({ win, views, ui })
+    await require('./wall-list-integration.cjs')({ win, views, ui, joinFlags, wallOnlyCalls })
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })

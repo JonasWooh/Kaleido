@@ -10,7 +10,10 @@ export const MAX_SAVE_INTERVAL_SECONDS = 300
 export const MAX_RECORD_ROOMS = 500
 
 /** Whether a room's messages are saved: its own choice, otherwise the all-rooms switch. */
-export const recordsRoom = (settings: Pick<AppSettings, 'saveDanmaku' | 'recordRooms'> | undefined, roomId: number): boolean =>
+/** What the archive keeps: a room open only in the monitor wall has no header switch, so nothing of it is saved. */
+export const archivesRoom = (settings: Pick<AppSettings, 'saveDanmaku' | 'recordRooms'>, roomId: number, wallOnly: ReadonlySet<number>): boolean =>
+  !wallOnly.has(roomId) && recordsRoom(settings, roomId)
+export const recordsRoom =(settings: Pick<AppSettings, 'saveDanmaku' | 'recordRooms'> | undefined, roomId: number): boolean =>
   !!settings && (settings.recordRooms?.[roomId] ?? settings.saveDanmaku)
 
 const ROOM_KEY = /^[1-9]\d{0,15}$/

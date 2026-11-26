@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SettingsStore } from '../src/main/settings'
-import { recordsRoom, validRecordRooms, withRoomRecording } from '../src/shared/settings'
+import { archivesRoom, recordsRoom, validRecordRooms, withRoomRecording } from '../src/shared/settings'
 
 const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
@@ -25,6 +25,15 @@ test('a room records by its own choice, otherwise by the all-rooms switch', () =
   expect(withRoomRecording({ saveDanmaku: false, recordRooms: { 1: true } }, 1, false)).toEqual({})
   for (const bad of [null, [], { x: true }, { 0: true }, { 1: 'yes' }, Object.fromEntries(Array.from({ length: 501 }, (_, i) => [i + 1, true]))]) expect(validRecordRooms(bad)).toBe(false)
   expect(validRecordRooms({ 21452505: true, 1: false })).toBe(true)
+})
+
+test('a room open in the monitor wall only is never archived, whatever the switches say', () => {
+  const wallOnly = new Set([2])
+  expect(archivesRoom({ saveDanmaku: true }, 1, wallOnly)).toBe(true)
+  expect(archivesRoom({ saveDanmaku: true }, 2, wallOnly)).toBe(false)
+  expect(archivesRoom({ saveDanmaku: false, recordRooms: { 2: true } }, 2, wallOnly)).toBe(false)
+  // Given a column, it follows the switches like any room.
+  expect(archivesRoom({ saveDanmaku: false, recordRooms: { 2: true } }, 2, new Set())).toBe(true)
 })
 
 test('one room is switched on its own, quick toggles of several rooms all land, and it is kept across restarts', async () => {

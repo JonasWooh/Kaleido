@@ -496,7 +496,10 @@ export interface BiliApi {
     logout(): Promise<void>
   }
   rooms: {
-    join(input: string): Promise<RoomInfo>
+    /** `wallOnly`: opened from the monitor wall, with no column; nothing of it is saved locally until it gets one. */
+    join(input: string, wallOnly?: boolean): Promise<RoomInfo>
+    /** A wall-only room that gets a column (or the reverse). */
+    setWallOnly(roomId: number, on: boolean): Promise<void>
     leave(roomId: number): Promise<void>
     /** Reconnects with a fresh token; resolves with re-read room info, or null if that lookup failed. */
     refresh(roomId: number): Promise<RoomInfo | null>

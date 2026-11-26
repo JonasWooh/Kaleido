@@ -210,6 +210,13 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   openIds.current = rooms.map((r) => r.info.roomId)
   const openRooms = useRef(rooms)
   openRooms.current = rooms
+  /**
+   * Rooms opened from the monitor wall, in the order they were added. They are connected and play in the wall but have
+   * no column, are not in the saved room list and are not restored after a restart.
+   */
+  const [wallOnly, setWallOnly] = useState<readonly number[]>([])
+  const wallOnlyRef = useRef(wallOnly)
+  const markWallOnly = useCallback((next: readonly number[]) => { wallOnlyRef.current = next; setWallOnly(next) }, [])
   const saveOrder = useCallback((next: number[]) => {
     orderRef.current = next
     setSavedOrder(next)
@@ -233,12 +240,21 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     }
   }, [])
 
+  /** A room open in the wall only gets a column at the end of the row; from then on it is an ordinary room. */
+  const keepAsColumn = useCallback((roomId: number) => {
+    if (!wallOnlyRef.current.includes(roomId)) return
+    markWallOnly(wallOnlyRef.current.filter(id => id !== roomId))
+    if (!orderRef.current.includes(roomId)) saveOrder([...orderRef.current, roomId])
+    void window.api.rooms.setWallOnly(roomId, false).catch(() => {})
+  }, [markWallOnly, saveOrder])
+
   /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
   const join = useCallback(async (input: string, placeholder?: string) => {
     if (!placeholder) {
-      // Asking again for an open room means "show it to me": skip the placeholder and lookup.
+      // Asking again for an open room means "show it to me": skip the placeholder and lookup. A room open in the wall
+      // only is asked for as a column now, so it gets one.
       const open = openRoom(openRooms.current, input)
-      if (open) return open.info
+      if (open) { keepAsColumn(open.info.roomId); return open.info }
     }
     const key = placeholder ?? `join:${++joinSeq.current}`
     if (!placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
@@ -257,15 +273,29 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
       // Removed in the same render that adds the room, so the real column takes the placeholder's place.
       if (!failed) setPending((list) => list.filter((item) => item.key !== key))
     }
-  }, [saveOrder])
+  }, [saveOrder, keepAsColumn])
+
+  /** Opens a room for the monitor wall only: no column, no placeholder. An already open room is simply returned. */
+  const joinWall = useCallback(async (input: string) => {
+    const open = openRoom(openRooms.current, input)
+    if (open) return open.info
+    const info = await window.api.rooms.join(input, true)
+    // Opened as a column meanwhile (from the top bar, say): that one wins, and keeps being saved.
+    if (openIds.current.includes(info.roomId)) { void window.api.rooms.setWallOnly(info.roomId, false).catch(() => {}); return info }
+    markWallOnly([...wallOnlyRef.current.filter(id => id !== info.roomId), info.roomId])
+    applyLive({ type: 'add', info }, info.roomId)
+    dispatch({ type: 'add', info })
+    return info
+  }, [markWallOnly])
 
   const leave = useCallback(async (roomId: number) => {
     if (isPaying(roomId)) throw new Error('付款正在处理，请等待结果')
     await window.api.rooms.leave(roomId)
     saveOrder(orderRef.current.filter((id) => id !== roomId))
+    if (wallOnlyRef.current.includes(roomId)) markWallOnly(wallOnlyRef.current.filter(id => id !== roomId))
     applyLive({ type: 'remove', roomId }, roomId)
     dispatch({ type: 'remove', roomId })
-  }, [saveOrder])
+  }, [saveOrder, markWallOnly])
 
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
@@ -278,7 +308,11 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
    */
   const replace = useCallback(async (target: LayoutRoom[]) => {
     const ids = target.map(room => room.roomId)
-    const { close, open: missing } = layoutPlan(openIds.current, { rooms: target })
+    // A layout is about the columns: rooms open in the wall only are neither closed by it nor opened twice.
+    const columnIds = openIds.current.filter(id => !wallOnlyRef.current.includes(id))
+    const { close, open: needed } = layoutPlan(columnIds, { rooms: target })
+    for (const room of needed) keepAsColumn(room.roomId)
+    const missing = needed.filter(room => !openIds.current.includes(room.roomId))
     if (close.some(isPaying)) throw new Error('有直播间正在付款，请等待结果后切换布局')
     const closed: number[] = []
     for (const roomId of close) {
@@ -292,10 +326,11 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
     const results = await settledMap(missing, 3, (room, i) => join(String(room.roomId), keys[i]))
     return { closed, failedOpen: missing.filter((_, i) => results[i].status === 'rejected') }
-  }, [join, leave, saveOrder])
+  }, [join, leave, saveOrder, keepAsColumn])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
-  const ordered = rooms.slice().sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
+  const ordered = rooms.filter(room => !wallOnly.includes(room.info.roomId)).sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
+  const wallRooms = wallOnly.map(id => rooms.find(room => room.info.roomId === id)).filter((room): room is RoomView => room !== undefined)
   const visibleOrder = useRef<number[]>([])
   visibleOrder.current = ordered.map((r) => r.info.roomId)
   const move = useCallback((roomId: number, to: number) => {
@@ -327,5 +362,5 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
   const dismissPending = (key: string, roomId?: number) => { setPending(list => list.filter(item => item.key !== key)); if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId)) }
-  return { rooms: ordered, columns, join, leave, refresh, move, replace, dismissPending }
+  return { rooms: ordered, wallRooms, columns, join, joinWall, keepAsColumn, leave, refresh, move, replace, dismissPending }
 }

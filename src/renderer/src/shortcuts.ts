@@ -51,9 +51,11 @@ export function useShortcuts(actions: {
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainAlt && event.code === 'KeyW') {
+        // A panel that is closing (its container already hidden and inert, still on screen for its exit) blocks nothing:
+        // counting it kept Alt+W from working for a while after the room list drawer was closed.
         const modalOpen = [...document.querySelectorAll<HTMLElement>('dialog:modal, [role="dialog"][aria-modal="true"]')].some(element => {
           const bounds = element.getBoundingClientRect()
-          return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden'
+          return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[hidden], [inert]')
         })
         if (modalOpen) return
         event.preventDefault()

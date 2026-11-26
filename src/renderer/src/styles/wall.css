@@ -52,6 +52,16 @@
 .wall-tile .live-player-tag:not(.live-player-buffering) { display: none; }
 .wall-tile .live-player-buffering { left: auto; right: 8px; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wall-tile-only { flex: none; padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 18%); font-size: 11px; line-height: 16px; }
+/* Taking a room off the wall (and giving a wall-only room a column) come with the pointer, like the controls; a resting
+   pointer or a tile being dragged shows neither. */
+.wall-tile-actions { position: absolute; z-index: 4; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; pointer-events: none; transform: translateY(-3px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-actions, .wall-tile:focus-within .wall-tile-actions { opacity: 1; pointer-events: auto; transform: none; }
+.wall-tile-action { display: inline-grid; place-items: center; width: 26px; min-height: 26px; height: 26px; padding: 0; border: 1px solid rgb(255 255 255 / 24%); border-radius: 999px;
+  background: rgb(0 0 0 / 62%); color: #fff; }
+.wall-tile-action:hover { background: rgb(255 255 255 / 20%); }
+.wall-tile-action:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
@@ -80,6 +90,11 @@
 .wall-live-filter input { accent-color: var(--brand); }
 .wall-playback-count { overflow: hidden; margin-left: auto; color: rgb(255 255 255 / 82%); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .wall-empty { position: absolute; inset: 50% 16px auto; color: rgb(255 255 255 / 70%); font-size: 14px; text-align: center; transform: translateY(-50%); }
+.wall-empty p { margin: 0 0 12px; }
+.wall-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 8%); color: #fff; font-size: 13px; }
+.wall-empty-actions button:hover { background: rgb(255 255 255 / 18%); }
 .wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
 
 /* Free layout. Tiles glide only for discrete changes (data-arranging); resizing the window or a gutter stays immediate,
@@ -210,5 +225,5 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .monitor-wall, .wall-bar { animation: none; transition: none; }
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
-  .wall-tile-tag, .wall-tile-backdrop { transition: none; transform: none; }
+  .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
 }

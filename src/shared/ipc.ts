@@ -65,6 +65,7 @@ export const IPC = {
   authPollQr: 'auth:poll-qr',
   authLogout: 'auth:logout',
   roomJoin: 'room:join',
+  roomWallOnly: 'room:wall-only',
   roomLeave: 'room:leave',
   roomRefresh: 'room:refresh',
   roomSendConfig: 'room:send-config',

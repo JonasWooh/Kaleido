@@ -1,4 +1,4 @@
-import { Heart, LayoutGrid, Maximize, Minimize, Newspaper, Volume2, VolumeX } from '@icons'
+import { Columns3, Heart, LayoutGrid, Maximize, Minimize, Newspaper, RotateCcw, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
@@ -14,12 +14,23 @@ import { useRoomProjection, type RoomView } from './useRooms'
 import { updateWallPreferences, useWallPreferences } from './wallPreferences'
 
 export interface MonitorWallProps {
+  /** The wall's own list: the columns minus those taken off the wall, plus the rooms opened in the wall only. */
   rooms: RoomView[]
+  /** Rooms in `rooms` that have no column. */
+  wallOnly: ReadonlySet<number>
+  /** The list differs from the columns, so 按房间栏重置 has something to do. */
+  changed: boolean
   hidden: boolean
   /** New favorite dynamics, for the badge on the 动态 button. */
   dynamicsUnread: number
   onExit: () => void
   onFocus: (roomId: number) => void
+  /** Takes a room off the wall; its column, if it has one, stays as it is. */
+  onRemove: (roomId: number) => void
+  /** Gives a wall-only room a column. */
+  onKeepAsColumn: (roomId: number) => void
+  /** Back to the columns' rooms; wall-only rooms close. */
+  onReset: () => void
   /** Opens the 直播列表 drawer over the wall, to add or close rooms without leaving it. */
   onOpenPanel: (tab: 'following' | 'dynamics') => void
 }
@@ -96,11 +107,12 @@ function openPlaybackMenu(): void {
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, onSelect, onFocus, onPromote, onMoveStart,
+  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, wallOnly, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn,
 }: {
   room: RoomView
   rect: WallRect
   index: number
+  wallOnly: boolean
   selected: boolean
   admitted: boolean
   main: boolean
@@ -114,6 +126,8 @@ const WallTile = memo(function WallTile({
   onFocus: (roomId: number) => void
   onPromote: (roomId: number) => void
   onMoveStart: (roomId: number, event: ReactPointerEvent<HTMLDivElement>) => void
+  onRemove: (roomId: number) => void
+  onKeepAsColumn: (roomId: number) => void
 }) {
   const liveStatus = useRoomProjection(room.info.roomId, room, readLiveStatus)
   const [manualPlay, setManualPlay] = useState(false)
@@ -162,6 +176,15 @@ const WallTile = memo(function WallTile({
       <span className="wall-tile-name">{title}</span>
       {listening && <span className="wall-tile-sound" aria-label="正在出声"><Volume2 size={14}/></span>}
       {liveStatus === 2 && <span>轮播中</span>}
+      {wallOnly && <span className="wall-tile-only" title="只在监控室里打开，没有房间栏">仅监控室</span>}
+    </div>
+    {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
+    <div className="wall-tile-actions">
+      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏：普通模式里也打开这个房间"
+        onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
+      <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭这个直播间' : '从监控室移除'}
+        title={wallOnly ? '关闭这个直播间（它只在监控室里打开）' : '从监控室移除（Delete），房间栏里的这个房间不受影响'}
+        onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
     </div>
   </div>
 }, (previous, next) =>
@@ -171,13 +194,13 @@ const WallTile = memo(function WallTile({
   previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
   previous.listening === next.listening && previous.playing === next.playing &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
-  previous.movable === next.movable && previous.moving === next.moving &&
+  previous.movable === next.movable && previous.moving === next.moving && previous.wallOnly === next.wallOnly &&
   previous.onSelect === next.onSelect && previous.onFocus === next.onFocus && previous.onPromote === next.onPromote &&
-  previous.onMoveStart === next.onMoveStart)
+  previous.onMoveStart === next.onMoveStart && previous.onRemove === next.onRemove && previous.onKeepAsColumn === next.onKeepAsColumn)
 
 interface Moving { room: number; drop?: WallDrop; preview?: WallRect }
 
-export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, onOpenPanel }: MonitorWallProps) {
+export function MonitorWall({ rooms, wallOnly, changed, hidden, dynamicsUnread, onExit, onFocus, onRemove, onKeepAsColumn, onReset, onOpenPanel }: MonitorWallProps) {
   const root = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLDivElement>(null)
@@ -308,6 +331,11 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     setSelectedRoom(roomId)
     root.current?.focus({ preventScroll: true })
   }, [])
+  // The button pressed goes with its tile; the keyboard stays with the wall.
+  const removeTile = useCallback((roomId: number) => {
+    onRemove(roomId)
+    root.current?.focus({ preventScroll: true })
+  }, [onRemove])
   const promoteRoom = useCallback((roomId: number) => {
     if (preferences.layout === 'spotlight' && visibleRooms[0]?.info.roomId !== roomId) {
       arrange(() => updateWallPreferences({ main: roomId }))
@@ -574,6 +602,12 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     if (plainKey && event.key === 'Enter') {
       const room = visibleRooms[selectedIndex]
       if (room) { event.preventDefault(); onFocus(room.info.roomId) }
+      return
+    }
+
+    if (plainKey && event.key === 'Delete') {
+      const room = visibleRooms[selectedIndex]
+      if (room) { event.preventDefault(); removeTile(room.info.roomId) }
     }
   }
 
@@ -640,6 +674,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
       {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
+      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="监控室回到和房间栏一样的房间；只在监控室里打开的房间会关闭"><RotateCcw size={15}/><span className="wall-bar-label">按房间栏重置</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
@@ -668,10 +703,13 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
           limit={playback.limit}
           movable={movable}
           moving={moving?.room === room.info.roomId}
+          wallOnly={wallOnly.has(room.info.roomId)}
           onSelect={selectRoom}
           onFocus={onFocus}
           onPromote={promoteRoom}
           onMoveStart={startMove}
+          onRemove={removeTile}
+          onKeepAsColumn={onKeepAsColumn}
         />
       })}
       {free && freeLayout?.gutters.map(gutter => {
@@ -706,6 +744,13 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
       </div>
       {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开${swapLabel}` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
       {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">当前没有正在开播的已打开房间</div>}
+      {!preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty" role="status">
+        <p>监控室里没有画面</p>
+        <div className="wall-empty-actions">
+          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={15}/>打开直播列表</button>
+          {changed && <button type="button" onClick={onReset}><RotateCcw size={15}/>按房间栏重置</button>}
+        </div>
+      </div>}
     </div>
   </section>
 }

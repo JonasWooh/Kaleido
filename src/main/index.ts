@@ -39,7 +39,7 @@ import { dynamicDetail, dynamicsGateway, roomUids } from './bili/dynamics'
 import { replyGateway } from './bili/replies'
 import { DynamicInteractions } from './dynamic-interactions'
 import { noticeBody, noticeTitle } from '../shared/dynamics'
-import { recordsRoom } from '../shared/settings'
+import { archivesRoom } from '../shared/settings'
 import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
@@ -165,13 +165,15 @@ app.whenReady().then(() => {
   const send = (channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
   }
+  /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
+  const wallOnlyRooms = new Set<number>()
   const rooms = new RoomManager(
     auth,
     jar,
     (batches) => {
       if (!pausing) {
         // Each room's own record choice, otherwise the all-rooms switch.
-        const current = settings.get(), saved = batches.filter(batch => recordsRoom(current, batch.roomId))
+        const current = settings.get(), saved = batches.filter(batch => archivesRoom(current, batch.roomId, wallOnlyRooms))
         if (saved.length) archive.enqueue(saved)
       }
       send(IPC.roomEvents, batches)
@@ -435,8 +437,11 @@ app.whenReady().then(() => {
     sender.reset()
     rooms.restartAll()
   })
-  handle(IPC.roomJoin, async (input: string) => {
+  handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
     const info = await resolveRoom(input)
+    // Marked before the connection starts, so not one batch of a wall-only room reaches the archive.
+    if (wallOnly === true) wallOnlyRooms.add(info.roomId)
+    else wallOnlyRooms.delete(info.roomId)
     await Promise.all([
       auth.ensureBuvid(),
       (async () => { try { await archive.remember(info.roomId, info.anchorName); info.historyBefore = await archive.boundary(info.roomId) } catch (error) { console.error('[archive] unavailable', error) } })(),
@@ -446,6 +451,11 @@ app.whenReady().then(() => {
     rooms.join(info)
     lottery.open(info.roomId)
     return info
+  })
+  handle(IPC.roomWallOnly, (roomId: unknown, on: unknown) => {
+    if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
+    if (on) wallOnlyRooms.add(roomId)
+    else wallOnlyRooms.delete(roomId)
   })
   handle(IPC.roomLeave, async (roomId: number) => {
     if (revenue.isPaying(roomId) || reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')) throw new Error('付款正在处理，请等待结果后再关闭直播间')
@@ -459,6 +469,7 @@ app.whenReady().then(() => {
     popout.roomClosed(roomId)
     liveMonitor.close(roomId)
     rooms.leave(roomId)
+    wallOnlyRooms.delete(roomId)
     lottery.leave(roomId)
     sessionRank.leave(roomId)
     connectionStates.delete(roomId)

@@ -154,13 +154,23 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, columns, join, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, columns, join, joinWall, keepAsColumn, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  /**
+   * The wall's own list, for this run of the app: the columns minus the ones taken off the wall, plus the rooms opened
+   * in the wall only. Taking a room off the wall or adding one there never touches the columns.
+   */
+  const [wallHidden, setWallHidden] = useState<ReadonlySet<number>>(() => new Set())
+  const wallOnlyKey = wallRooms.map(room => room.info.roomId).join()
+  const wallOnlyIds = useMemo(() => new Set(wallOnlyKey ? wallOnlyKey.split(',').map(Number) : []), [wallOnlyKey])
+  const wallLists = useRef({ columns: [] as number[], wallOnly: wallOnlyIds })
+  wallLists.current = { columns: rooms.map(room => room.info.roomId), wallOnly: wallOnlyIds }
+  const anyRoom = rooms.length > 0 || wallRooms.length > 0
   /** `viewNow` follows what is on screen; while a switch between the columns and the wall runs, `wallHeading()` says where it goes. */
   const showView = useCallback((next: 'columns' | 'wall') => { viewNow.current = next; setView(next) }, [])
   const leaveWall = useCallback(() => morphWall('columns', showView), [showView])
   const toggleWall = useCallback(async () => {
     if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
-    if (!rooms.length) return
+    if (!anyRoom) return
     try {
       const playback = await window.api.player.playbackState()
       if (playback.mode === 'single') {
@@ -176,18 +186,42 @@ export default function App() {
     } catch (err) {
       toast(`进入监控室失败：${errorMessage(err)}`)
     }
-  }, [rooms.length, leaveWall, showView])
+  }, [anyRoom, leaveWall, showView])
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
+  // Over the wall, the drawer's 已打开 means "on the wall", and closing there takes a room off the wall.
+  const wallSignature = JSON.stringify([[...wallHidden], wallRooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus])])
+  const wallContexts = useMemo(() => [...contexts.filter(room => !wallHidden.has(room.roomId)),
+    ...wallRooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus}))], [contexts, wallSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
+  /** From the wall: a column taken off the wall comes back; any other room opens in the wall only. */
+  const addToWall = useCallback(async (roomId: number) => {
+    if (wallLists.current.columns.includes(roomId)) {
+      setWallHidden(current => { if (!current.has(roomId)) return current; const next = new Set(current); next.delete(roomId); return next })
+      return
+    }
+    await joinWall(String(roomId))
+  }, [joinWall])
+  /** Off the wall: a column stays as it is (its picture there stops); a room open in the wall only is closed. */
+  const removeFromWall = useCallback((roomId: number) => {
+    if (!wallLists.current.wallOnly.has(roomId)) { setWallHidden(current => new Set(current).add(roomId)); return }
+    void leave(roomId).then(() => setPlayerOpen(roomId, false)).catch(err => toast(`关闭直播间失败：${errorMessage(err)}`))
+  }, [leave])
+  /** The wall shows the columns again, and the rooms opened in it only are closed. */
+  const resetWall = useCallback(() => {
+    setWallHidden(new Set())
+    for (const roomId of wallLists.current.wallOnly) removeFromWall(roomId)
+  }, [removeFromWall])
   const openNotifiedRoom = useCallback(async (roomId: number) => {
+    // Over the wall, a room asked for from the dynamics or a reminder goes on the wall, not into a column behind it.
+    if (viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
     const selector = `.room-slot[data-room-id="${roomId}"]`
     if (!document.querySelector(selector)) await join(String(roomId))
     setFocusRoom(current => current === undefined ? undefined : roomId)
     // A newly joined column is committed by React before the next frame.
     requestAnimationFrame(() => spotlightRoom(roomId))
-  }, [join])
-  const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
+  }, [join, addToWall])
+  const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
   useDynamics(openDynamics)
@@ -264,8 +298,19 @@ export default function App() {
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => {
-    if (view === 'wall' && rooms.length === 0) showView('columns')
-  }, [view, rooms.length, showView])
+    if (view === 'wall' && !anyRoom) showView('columns')
+  }, [view, anyRoom, showView])
+  // A closed column has no place on the wall to come back to.
+  const columnKey = rooms.map(room => room.info.roomId).join()
+  useEffect(() => {
+    const open = new Set(columnKey ? columnKey.split(',').map(Number) : [])
+    setWallHidden(current => [...current].every(id => open.has(id)) ? current : new Set([...current].filter(id => open.has(id))))
+  }, [columnKey])
+  /** Focus needs a column: a room open in the wall only gets one first. */
+  const focusFromWall = useCallback((roomId: number) => {
+    if (wallLists.current.wallOnly.has(roomId)) keepAsColumn(roomId)
+    switchFocus(roomId)
+  }, [keepAsColumn, switchFocus])
   useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
   // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
   // focused one until another took its place.
@@ -294,7 +339,7 @@ export default function App() {
     toggleFocus: (roomId) => {
       if (wallActive) {
         const selected = Number(document.querySelector<HTMLElement>('.wall-tile.is-selected')?.dataset.roomId)
-        switchFocus(Number.isSafeInteger(selected) && selected > 0 ? selected : roomId)
+        focusFromWall(Number.isSafeInteger(selected) && selected > 0 ? selected : roomId)
       } else switchFocus(focused !== undefined ? undefined : roomId)
     },
     cycleRoom: (step) => {
@@ -412,7 +457,7 @@ export default function App() {
 
           <div className="account">
             <PlaybackMenu/>
-            <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={rooms.length === 0}
+            <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
               onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><MonitorPlay size={16}/><span>监控室</span></button>
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
@@ -487,11 +532,16 @@ export default function App() {
         </main>
 
         {view === 'wall' && <Suspense fallback={null}><MonitorWallView
-          rooms={rooms.filter(room => !leaving.has(room.info.roomId))}
+          rooms={[...rooms.filter(room => !leaving.has(room.info.roomId) && !wallHidden.has(room.info.roomId)), ...wallRooms]}
+          wallOnly={wallOnlyIds}
+          changed={wallHidden.size > 0 || wallRooms.length > 0}
           hidden={focused !== undefined}
           dynamicsUnread={dynamicsUnread}
           onExit={leaveWall}
-          onFocus={id => switchFocus(id)}
+          onFocus={focusFromWall}
+          onRemove={removeFromWall}
+          onKeepAsColumn={keepAsColumn}
+          onReset={resetWall}
           onOpenPanel={openWallPanel}
         /></Suspense>}
 
@@ -507,7 +557,8 @@ export default function App() {
 
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeRoomById}
+          rooms={wallActive ? wallContexts : contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity}
+          onAddRoom={wallActive ? addToWall : addFollowedRoom} onCloseRoom={wallActive ? removeFromWall : closeRoomById}
           onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
