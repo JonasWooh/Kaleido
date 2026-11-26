@@ -5,8 +5,8 @@ import { CommunityOverlay } from './CommunityOverlay'
 import { LiveDirectory } from './LiveDirectory'
 import { useSwapIn } from './useSwapIn'
 import type { LiveRoomSnapshot } from '@shared/live'
-import type { DynamicsState } from '@shared/dynamics'
 import type { LiveStatus } from '@shared/types'
+import { useDynamicsUnread } from './useDynamics'
 
 const DynamicsFeed = lazy(() => import('./DynamicsFeed'))
 
@@ -22,9 +22,8 @@ function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>
 }
 
-export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, liveRooms, side, dynamics, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onEnableDynamics }: {
+export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, liveRooms, side, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onEnableDynamics }: {
   tab?: CommunityTab; uid: number; rooms: RoomContext[]; liveRooms: Record<number, LiveRoomSnapshot>; side: 'left'|'right'
-  dynamics?: DynamicsState
   onTab: (tab: CommunityTab) => void; onClose: () => void; onLogin: () => void; onAddRoom: (roomId: number) => Promise<void>; onCloseRoom: (roomId: number) => void
   /** Opens (or shows) a room's column: 进入直播间 on a dynamic. */
   onOpenRoom: (roomId: number) => Promise<void>
@@ -32,6 +31,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
   onOpenSettings: () => void
   onEnableDynamics: () => Promise<void>
 }) {
+  const dynamicsUnread = useDynamicsUnread()
   const [medals, setMedals] = useState<MedalPage>()
   const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0)
   const [loading, setLoading] = useState(false), [error, setError] = useState<string>(), [feedback, setFeedback] = useState('')
@@ -87,16 +87,18 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
   const current = medals?.items.find(m => m.wearing)
   return <CommunityOverlay open={active} title={labels[tab ?? 'following']} side={side} scrollHeading={tab === 'following'} onClose={onClose} header={
     <nav className="community-tabs" aria-label="面板">
+      {/* One marker slides between tabs instead of each tab painting its own background. */}
+      <i className="community-tabs-marker" aria-hidden style={{ '--at': Math.max(0, TABS.findIndex(([name]) => name === shownTab.current)) } as CSSProperties}/>
       {TABS.map(([name, Icon]) => {
-        const unread = name === 'dynamics' && dynamics?.status !== 'off' ? dynamics?.unread ?? 0 : 0
+        const unread = name === 'dynamics' ? dynamicsUnread : 0
         return <button type="button" key={name} data-tab={name} aria-pressed={tab === name} disabled={busy} onClick={() => onTab(name)}
-          aria-label={unread ? `${labels[name]}，${unread} 条新动态` : undefined}><Icon size={16} />{labels[name]}{unread > 0 && <b className="community-tab-count">{unread > 99 ? '99+' : unread}</b>}</button>
+          aria-label={unread ? `${labels[name]}，${unread} 条新动态` : undefined}><Icon size={16} />{labels[name]}{unread > 0 && <b key={unread} className="community-tab-count">{unread > 99 ? '99+' : unread}</b>}</button>
       })}
     </nav>}>
     <div className="community-body" ref={body}>
       {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
       {tab === 'dynamics' && <Suspense fallback={<div className="community-loading" role="status"><LoaderCircle className="spin" size={20} />加载中…</div>}>
-        <DynamicsFeed uid={uid} state={dynamics} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
+        <DynamicsFeed uid={uid} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
       </Suspense>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>

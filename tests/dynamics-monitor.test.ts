@@ -315,6 +315,22 @@ test('loading earlier items continues from the cursor, at most five pages, stopp
   expect(f.gateway.calls).toEqual([])
 })
 
+test('a full cache stops loading earlier items instead of fetching pages that would be trimmed again', async () => {
+  const f = await setup()
+  await baseline(f, Array.from({ length: 295 }, (_, i) => item(1000 - i, 1001)), '1000')
+  expect(f.monitor.state()).toMatchObject({ hasMore: true, full: false })
+  f.gateway.pages.p2 = page(Array.from({ length: 10 }, (_, i) => item(500 - i, 1001)), { offset: 'p3', hasMore: true })
+  f.gateway.calls = []
+  // Five of the ten fit; the cache is then full, so no further page is read.
+  expect(await f.monitor.more()).toEqual({ added: 5, hasMore: false, full: true })
+  expect(f.gateway.calls).toEqual(['feed:p2'])
+  expect(f.monitor.state()).toMatchObject({ hasMore: false, full: true })
+  expect(f.monitor.state().items.at(-1)!.id).toBe('496')
+  f.gateway.calls = []
+  expect(await f.monitor.more()).toEqual({ added: 0, hasMore: false, full: true })
+  expect(f.gateway.calls).toEqual([])
+})
+
 test('an author\'s own dynamics are read at most every five minutes and tell whether the account follows them', async () => {
   const f = await setup()
   await baseline(f, [item(100, 1001)])

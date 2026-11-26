@@ -23,8 +23,10 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   // Closed first: the state arrives in the background and the top bar shows it.
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
   data.dynamics = state; send('dynamics:changed', state)
-  await ui.wait('document.querySelector(".follow-trigger").hasAttribute("data-unread")')
-  assert.equal(await ui.evaluate('document.querySelector(".follow-trigger").getAttribute("aria-label")'), '打开关注直播，2 条新动态')
+  await ui.wait('document.querySelector(".dynamics-trigger").hasAttribute("data-unread")')
+  assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger").getAttribute("aria-label")'), '动态，2 条新动态')
+  assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger .dynamics-count").textContent'), '2')
+  assert.equal(await ui.evaluate('document.querySelector(".follow-trigger").getAttribute("aria-label")'), '打开关注直播')
 
   // A notice is one toast at the live-reminder corner; 查看 opens the tab.
   send('dynamics:notice', { items: [items[0]], count: 1, authors: 1, summary: false })
@@ -32,24 +34,28 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.click('.toast-stack[data-position="top-left"] .toast-action')
   await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true' && document.querySelectorAll('.dynamic-card').length===4`)
   assert.equal(await ui.evaluate(`document.querySelector('${tab} .community-tab-count').textContent`), '2')
+  assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".community-tabs-marker")).getPropertyValue("--at").trim()'), '1')
   // Text stays text; the divider sits under the new cards; a deleted original says so.
   assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".dynamic-card")].map(c=>[c.dataset.dynamicId,c.hasAttribute("data-unread")])'), [['105', true], ['104', true], ['103', false], ['102', false]])
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-list > .dynamic-divider")?.previousElementSibling?.dataset.dynamicId'), '104')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"104\\"] .dynamic-missing").textContent'), '原动态已删除')
+  // One-line texts get no 展开 (measured after layout, cards off screen skip it).
+  await ui.frames()
+  assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-expand").length'), 0)
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".dynamic-card a")].every(a=>a.href.startsWith("https://t.bilibili.com/") && a.target==="_blank" && a.rel==="noreferrer")'), true)
   // Staying on the top of the list for 1.5 s marks it read; the divider does not move while it is being read.
   await until(() => data.dynamicsReads.length === 1, 'read after 1.5 s', 5000)
   assert.deepEqual(data.dynamicsReads, [null])
   const read = { ...state, readMark: '105', unread: 0, authors: authors.map(a => ({ ...a, unread: 0 })) }
   data.dynamics = read; send('dynamics:changed', read)
-  await ui.wait(`!document.querySelector('${tab} .community-tab-count') && !document.querySelector(".follow-trigger").hasAttribute("data-unread")`)
+  await ui.wait(`!document.querySelector('${tab} .community-tab-count') && !document.querySelector(".dynamics-trigger").hasAttribute("data-unread")`)
   assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-divider")'), true)
 
   // Picking one person shows only them (muted or unfollowed included) and reads their space once when few are cached.
   await ui.click('.dynamic-author[aria-label^="收藏乙"]')
   await ui.wait('document.querySelectorAll(".dynamic-card").length===1 && document.querySelector(".dynamic-card").dataset.dynamicId==="103"')
   await until(() => data.dynamicsAuthors.includes(790), 'author read')
-  await ui.wait('document.querySelector(".dynamic-author-note")?.textContent.includes("未关注「收藏乙」")')
+  await ui.wait('document.querySelector(".dynamic-author-note")?.textContent.includes("你没有关注「收藏乙」")')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"103\\"] .dynamic-text").textContent'), '图文<b>不是标签</b>')
   await ui.click('.dynamic-author[aria-pressed=true]')
   await ui.button('.dynamic-filters', '视频')
@@ -62,9 +68,10 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   data.dynamics = fresh; send('dynamics:changed', fresh)
   await ui.wait('document.querySelector(".dynamic-card[data-dynamic-id=\\"106\\"]")?.classList.contains("is-arriving")')
   assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-card.is-arriving").length'), 1)
+  // Reopened from its own top-bar button.
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
-  await ui.click('.follow-trigger'); await ui.click(tab)
-  await ui.wait('document.querySelectorAll(".dynamic-card").length===5')
+  await ui.click('.dynamics-trigger')
+  await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true' && document.querySelectorAll('.dynamic-card').length===5`)
   assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-card.is-arriving").length'), 0)
   await ui.settled('.dynamic-list')
 
@@ -83,9 +90,13 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   // Paused by risk control: said at the top of the tab, not in a toast.
   const paused = { ...fresh, status: 'paused', pausedUntil: Date.now() + 10 * 60_000 }
   send('dynamics:changed', paused)
-  await ui.click('.follow-trigger'); await ui.click(tab)
-  await ui.wait('document.querySelector(".dynamic-paused")?.textContent.startsWith("B 站暂时限制了查询，将在 ")')
-  assert.equal(await ui.evaluate('document.querySelector("[aria-label=立即检查动态]").disabled'), true)
+  // Alt+D opens the tab and closes it again.
+  const altD = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"d",code:"KeyD",altKey:true,bubbles:true,cancelable:true}));void 0')
+  await altD()
+  await ui.wait('/^B 站暂时限制了查询，\\d{2}:\\d{2} 后重试$/.test(document.querySelector(".dynamic-paused")?.textContent ?? "")')
+  assert.equal(await ui.evaluate('document.querySelector("[aria-label=立即检查]").disabled'), true)
+  await altD(); await ui.wait('document.querySelector(".community-backdrop").hidden')
+  await altD(); await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true'`)
 
   // A favorite's own switch is stored with the favorite and only when off.
   await ui.click('.community-tabs [data-tab=following]')

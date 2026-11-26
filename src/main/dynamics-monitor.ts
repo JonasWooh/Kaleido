@@ -3,7 +3,7 @@ import { BiliApiError } from './bili/http'
 import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
 import {
   DEFAULT_DYNAMIC_REMINDERS, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
-  type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsState,
+  type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsMoreResult, type DynamicsState,
 } from '../shared/dynamics'
 
 /** Risk control: the follow feed is paused, 10 → 20 → 40 → 60 minutes while it keeps happening. */
@@ -178,7 +178,7 @@ export class DynamicsMonitor {
       status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       authors, resolving: this.favorites.filter(f => !this.data.uids[f.roomId]).length, items,
       ...(this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: { ...this.data.authorRead },
-      unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: this.data.hasMore !== false && !!this.data.cursor,
+      unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: this.moreAvailable(), full: this.full(),
     }
   }
 
@@ -379,21 +379,26 @@ export class DynamicsMonitor {
     this.save(); this.publish()
   }
 
+  /** The cache keeps the newest items; once full, anything older would be trimmed again right away. */
+  private full(): boolean { return this.data.items.length >= MAX_DYNAMIC_ITEMS }
+  private moreAvailable(): boolean { return !this.full() && this.data.hasMore !== false && !!this.data.cursor }
+
   /** "Load earlier": up to five follow-feed pages from where the cache ends, stopping at the first that adds something. */
-  more(): Promise<{ added: number; hasMore: boolean }> {
+  more(): Promise<DynamicsMoreResult> {
     this.morePending ??= this.readMore().finally(() => { this.morePending = undefined })
     return this.morePending
   }
 
-  private async readMore(): Promise<{ added: number; hasMore: boolean }> {
-    if (this.paused()) throw new Error(`B 站暂时限制了查询，将在 ${clock(this.pausedUntil!)} 重试`)
+  private async readMore(): Promise<DynamicsMoreResult> {
+    if (this.paused()) throw new Error(`B 站暂时限制了查询，${clock(this.pausedUntil!)} 后重试`)
+    if (this.full()) return { added: 0, hasMore: false, full: true }
     const session = await this.session()
     if (!session) throw new Error('请先开启动态提醒并登录')
-    if (!this.data.baseline) throw new Error('动态还在首次读取，请稍后再试')
+    if (!this.data.baseline) throw new Error('还在第一次读取，请稍后再试')
     const { check } = session
     let added = 0
     try {
-      for (let index = 0; index < MORE_PAGES && this.data.hasMore !== false && this.data.cursor; index++) {
+      for (let index = 0; index < MORE_PAGES && this.moreAvailable(); index++) {
         if (index) await this.pause(STEP_MS)
         if (!check()) break
         const page = await this.deps.gateway.feed(this.data.cursor)
@@ -405,11 +410,11 @@ export class DynamicsMonitor {
         added += this.merge(favorites).length
         this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
         this.succeeded()
-        if (added) break
+        if (added || this.full()) break
       }
     } catch (error) { this.failed(error, check); throw error }
     if (check()) { this.save(); this.publish() }
-    return { added, hasMore: this.data.hasMore !== false && !!this.data.cursor }
+    return { added, hasMore: this.moreAvailable(), ...(this.full() ? { full: true } : {}) }
   }
 
   /**

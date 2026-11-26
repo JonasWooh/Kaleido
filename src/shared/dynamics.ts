@@ -125,10 +125,13 @@ export interface DynamicsState {
   /** Per author, when only that author was read. The larger of this and `readMark` applies. */
   authorRead: Record<number, string>
   unread: number
-  /** Whether the follow feed reported older pages beyond what is cached. */
+  /** Older follow-feed pages can still be loaded (and kept). */
   hasMore: boolean
+  /** The cache holds {@link MAX_DYNAMIC_ITEMS}; loading older items would only trim them again. */
+  full: boolean
 }
-export const EMPTY_DYNAMICS_STATE: DynamicsState = { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false }
+export const EMPTY_DYNAMICS_STATE: DynamicsState = { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }
+export interface DynamicsMoreResult { added: number; hasMore: boolean; full?: boolean }
 
 export interface DynamicNotice {
   /** The new items that remind, newest first; empty when only the count is worth saying. */

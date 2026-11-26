@@ -29,7 +29,7 @@ export function HistoryManager() {
   const visible=rooms?.filter(r=>`${r.name} ${r.roomId}`.toLowerCase().includes(query.toLowerCase()))??[]
   return <section className="archive-manager">
     <div className="settings-section-heading"><div><Database size={16}/><h3>已保存的直播间</h3>{rooms && <small>{rooms.length} 个 · {rooms.reduce((n,r)=>n+r.count,0).toLocaleString()} 条</small>}</div><button type="button" className="icon-btn" aria-label="刷新本地存储列表" disabled={loading||Boolean(deleting)} onClick={refresh}><RefreshCw size={15} className={loading?'spin':undefined}/></button></div>
-    <p className="hint">包括已关闭的直播间，删除后立即生效。</p>
+    <p className="hint">包括已关闭的直播间。</p>
     {rooms && (rooms.length>5 || query) && <input className="archive-search" aria-label="搜索已存储直播间" placeholder="搜索主播或房间号" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50)}}/>}
     {!rooms && loading && <p className="archive-empty"><LoaderCircle size={15} className="spin"/>加载中…</p>}
     {rooms && !visible.length && <p className="archive-empty">{query?'没有匹配的直播间':'暂无已保存的记录'}</p>}
@@ -38,7 +38,7 @@ export function HistoryManager() {
       <button type="button" className={confirm===room.roomId?'danger':''} disabled={Boolean(deleting)||loading} aria-label={`清理房间 ${room.roomId} 的历史`} onClick={()=>void clear(room.roomId)}><Trash2 size={13}/>{deleting===room.roomId?'删除中…':confirm===room.roomId?'确认删除':'删除'}</button>
     </article>)}</div>
     {visible.length>limit && <button type="button" className="community-more" onClick={()=>setLimit(n=>n+50)}>显示更多</button>}
-    {confirm && <div className="archive-confirm" role="status"><span>再点一次「确认删除」，将删除房间 {confirm} 的全部本地记录。</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消</button></div>}
+    {confirm && <div className="archive-confirm" role="status"><span>再点「确认删除」将清除房间 {confirm} 的全部记录。</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消</button></div>}
     {error && <p className="error" role="alert">{error}</p>}
   </section>
 }

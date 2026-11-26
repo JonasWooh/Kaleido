@@ -3,24 +3,27 @@ import { focusRoomComposer } from './composerFocus'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
 export const SHORTCUTS: [keys: string, action: string][] = [
-  ['Ctrl+L', '定位到房间号输入框；聚焦模式下打开左侧直播导航'],
-  ['Ctrl+Tab', '转到下一个直播间（Ctrl+Shift+Tab 转到上一个）；聚焦模式下切换聚焦的房间'],
-  ['Alt+1 … 9', '定位到第 1–9 个直播间的弹幕输入框，收起时自动展开；聚焦模式下同时切换到那个房间'],
-  ['↑ / ↓', '在弹幕输入框里调出刚发过的内容'],
+  ['Ctrl+L', '定位到房间号输入框；聚焦时打开直播导航'],
+  ['Ctrl+Tab', '切换到下一个直播间，加 Shift 切换到上一个'],
+  ['Alt+1 … 9', '定位到第 1–9 个直播间的输入框'],
+  ['↑ / ↓', '在输入框里调出发过的内容'],
   ['Ctrl+,', '打开设置'],
   ['Alt+R', '重新连接当前直播间'],
   ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
-  ['Alt+F', '聚焦当前直播间（画面在左、弹幕在右），再按一次或 Esc 退出'],
+  ['Alt+F', '聚焦当前直播间，再按一次退出'],
   ['Alt+W', '进入或退出监控室'],
-  ['监控室：1…9 / 方向键 / Enter / F', '切换出声格子、移动选择、进入聚焦或全屏'],
-  ['Ctrl+Alt+L', '锁定／解锁置顶弹幕窗（全局，置顶弹幕窗打开时有效）'],
-  ['Esc', '关闭最上层的面板、对话框或表情框'],
+  ['Alt+D', '打开或关闭收藏动态'],
+  ['监控室：1…9 / 方向键 / Enter / F', '切换声音、移动选择、进入聚焦、全屏'],
+  ['Ctrl+Alt+L', '锁定或解锁置顶弹幕窗（全局）'],
+  ['Esc', '关闭最上层的面板或对话框'],
 ]
 
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
 export function useShortcuts(actions: {
   focusJoin: () => void
   toggleWall: () => void
+  /** Opens the 动态 tab, or closes the drawer when that tab is showing. */
+  toggleDynamics: () => void
   closeTop: () => boolean
   switchLayout: (index: number) => void
   /** The room of the column holding keyboard focus, otherwise the first one. */
@@ -54,6 +57,13 @@ export function useShortcuts(actions: {
         if (modalOpen) return
         event.preventDefault()
         latest.current.toggleWall()
+        return
+      }
+      // The drawer is itself a modal panel, so only a real dialog (settings, confirmations) blocks this one.
+      if (plainAlt && event.code === 'KeyD') {
+        if (document.querySelector('dialog:modal')) return
+        event.preventDefault()
+        latest.current.toggleDynamics()
         return
       }
       if (plainCtrl && event.code === 'KeyL') {

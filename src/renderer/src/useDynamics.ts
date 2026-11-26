@@ -1,27 +1,39 @@
 import { noticeTitle, type DynamicsState } from '@shared/dynamics'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from './toasts'
 
 /**
- * Favorites' dynamics, used once in App. The main process polls; this only follows its state and turns its notices
- * into one toast (and a system notification click into opening the 动态 tab).
+ * Favorites' dynamics, kept outside React state: App only reads the badge number, and the 动态 tab reads the whole
+ * state, so a new item re-renders the tab without re-rendering the window around it.
  */
-export function useDynamics(openTab: () => void): DynamicsState | undefined {
-  const [state, setState] = useState<DynamicsState>()
+let current: DynamicsState | undefined
+const listeners = new Set<() => void>()
+const publish = (next: DynamicsState): void => { current = next; for (const listener of listeners) listener() }
+const subscribe = (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+const unread = (): number => current && current.status !== 'off' ? current.unread : 0
+
+export const useDynamicsState = (): DynamicsState | undefined => useSyncExternalStore(subscribe, () => current)
+/** Re-renders only when the number changes. */
+export const useDynamicsUnread = (): number => useSyncExternalStore(subscribe, unread)
+
+/**
+ * Used once in App. The main process polls; this follows its state and turns its notices into one toast (and a
+ * system notification click into opening the 动态 tab).
+ */
+export function useDynamics(openTab: () => void): void {
   const open = useRef(openTab)
   open.current = openTab
   useEffect(() => {
     let alive = true
-    // A pushed state can arrive before the initial read; whichever is newer is kept by the push order itself.
+    // A pushed state can arrive before the initial read; the push is the newer one then.
     let pushed = false
-    const offChanged = window.api.dynamics.onChanged(next => { pushed = true; setState(next) })
+    const offChanged = window.api.dynamics.onChanged(next => { pushed = true; publish(next) })
     const offNotice = window.api.dynamics.onNotice(notice => {
       toast(noticeTitle(notice), 'info', { kind: 'dynamic', duration: 7000, action: { label: '查看', run: () => open.current() } })
     })
     const offOpen = window.api.dynamics.onOpen(() => open.current())
-    window.api.dynamics.state().then(value => { if (alive && !pushed) setState(value) })
+    window.api.dynamics.state().then(value => { if (alive && !pushed) publish(value) })
       .catch(error => console.warn('[dynamics] 读取动态状态失败', error))
     return () => { alive = false; offChanged(); offNotice(); offOpen() }
   }, [])
-  return state
 }

@@ -5,7 +5,7 @@ import type { LotteryState } from './lottery'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
-import type { DynamicNotice, DynamicReminderSettings, DynamicsState } from './dynamics'
+import type { DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
@@ -421,7 +421,7 @@ export interface BiliApi {
     /** Without a uid everything cached is read; with one, only that author. */
     read(uid?: number): Promise<void>
     refresh(): Promise<void>
-    more(): Promise<{ added: number; hasMore: boolean }>
+    more(): Promise<DynamicsMoreResult>
     /** One favorite's own dynamics; at most once per five minutes each. */
     author(uid: number): Promise<void>
   }

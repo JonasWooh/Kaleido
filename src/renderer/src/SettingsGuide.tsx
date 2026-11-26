@@ -11,7 +11,7 @@ export function SettingsGuide({ disabled, onReplay }: { disabled: boolean; onRep
       <GuideList items={TOUR_STEPS}/>
       <div className="guide-replay">
         <button type="button" disabled={disabled} onClick={onReplay}>重新查看引导</button>
-        <p className="hint">会关闭设置，未保存的修改不会保留。</p>
+        <p className="hint">会关闭设置，未保存的修改会丢失。</p>
       </div>
     </section>
     <section className="settings-group">

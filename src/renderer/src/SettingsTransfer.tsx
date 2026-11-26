@@ -51,7 +51,7 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
   return <>
     <section className="settings-group settings-transfer">
       <h4>导出设置</h4>
-      <p className="hint">把已保存的偏好带到另一台电脑，或留作本地备份。未保存的修改不会包含在文件中。</p>
+      <p className="hint">导出已保存的设置，用于换电脑或备份。</p>
       <fieldset disabled={busy} className="transfer-groups"><legend>选择要导出的分组</legend>{PREFERENCE_GROUPS.map(group => <label key={group.id}>
         <input type="checkbox" aria-label={`导出${group.label}`} checked={exportGroups.includes(group.id)} onChange={e => setExportGroups(toggle(exportGroups, group.id, e.target.checked))}/>
         <span><strong>{group.label}</strong><small>{group.detail}</small></span>
@@ -68,7 +68,7 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
     </section>
     <section className="settings-group settings-transfer">
       <h4>导入设置</h4>
-      <p className="hint">先选择文件并预览，再应用选中的分组。导入前自动保留一份本地备份，可用下方按钮重新读取。</p>
+      <p className="hint">选择文件后先预览，再应用。导入前会自动备份当前设置。</p>
       <div className="transfer-actions"><button type="button" disabled={busy} onClick={() => void run(() => read(false))}>选择设置文件…</button>
         <button type="button" disabled={busy} onClick={() => void run(() => read(true))}>读取导入前备份</button></div>
       {file && current && <div ref={previewElement} className="transfer-preview">
@@ -82,20 +82,20 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
           <label><input type="radio" name="transfer-mode" checked={mode === 'merge'} onChange={() => setMode('merge')}/>合并，保留现有列表</label>
           <label><input type="radio" name="transfer-mode" checked={mode === 'replace'} onChange={() => setMode('replace')}/>替换选中的列表</label>
         </fieldset>
-        <p className="hint">合并适用于规则、收藏、布局和房间播放偏好；重复项采用文件中的内容。主题、开关、数值等单项偏好采用文件中的值。未选中的分组保留原样。</p>
-        {skipped.length > 0 && <p className="hint">本机的{labels(skipped)}数据异常，导入前备份不包含这部分。这些分组只能用“替换”导入，其他分组不受影响。</p>}
-        {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms">当前有 {omittedRooms} 个房间的播放偏好超过搬运上限，不包含在导入前备份中。合并会保留它们；替换会移除它们。</p>}
-        {preview.error && <p className="error" role="alert">合并结果无效：{preview.error}。请减少选中的分组，或选择替换。</p>}
-        <p className="hint">导入成功后关闭设置页，其他分类未保存的修改将不保留。布局不会自动打开房间；播放模式和上限立即生效，音量、清晰度、延迟及画面高度在下次打开画面时生效。</p>
+        <p className="hint">合并会保留现有的规则、收藏和布局，重复项以文件为准；单项设置直接使用文件中的值。</p>
+        {skipped.length > 0 && <p className="hint">本机的{labels(skipped)}数据异常，不在备份中，只能用“替换”导入。</p>}
+        {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms">有 {omittedRooms} 个房间的播放偏好超出上限，不包含在导入前备份中。合并会保留它们，替换会移除。</p>}
+        {preview.error && <p className="error" role="alert">无法合并：{preview.error}。请少选几组，或改用替换。</p>}
+        <p className="hint">导入后设置窗口会关闭，其他未保存的修改会丢失。播放模式立即生效，音量、清晰度等在下次打开画面时生效。</p>
         <button type="button" className="primary" disabled={busy || !preview.file} onClick={() => void run(async () => {
           const settings = await applyPreferenceImport(localStorage, window.api.settings, file, selected, mode, value => window.api.preferences.backup(value))
           window.dispatchEvent(new StorageEvent('storage', { key: null }))
           onApplied(settings)
-          toast('设置已导入，可搬运的原设置已备份', 'info')
+          toast('设置已导入，原设置已备份', 'info')
         })}>{busy ? '处理中…' : '应用导入并关闭设置'}</button>
       </div>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
-    <p className="hint">文件只包含上述偏好，不包含登录凭证、聊天与消费记录、发送草稿、正在运行的任务、打开的房间或系统窗口位置。</p>
+    <p className="hint">文件不包含登录信息、聊天和消费记录。</p>
   </>
 }

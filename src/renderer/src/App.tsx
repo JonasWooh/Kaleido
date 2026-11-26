@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -21,7 +21,7 @@ import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
 import { useLiveMonitor } from './useLiveMonitor'
-import { useDynamics } from './useDynamics'
+import { useDynamics, useDynamicsUnread } from './useDynamics'
 import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
@@ -181,8 +181,9 @@ export default function App() {
   }, [join])
   const liveRooms = useLiveMonitor(openNotifiedRoom, rooms.map(r=>r.info.roomId))
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
-  const dynamics = useDynamics(openDynamics)
-  const dynamicsUnread = dynamics && dynamics.status !== 'off' ? dynamics.unread : 0
+  const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
+  useDynamics(openDynamics)
+  const dynamicsUnread = useDynamicsUnread()
   const openReminderSettings = useCallback(() => { setCommunityTab(undefined); openSettings('reminders') }, [openSettings])
   const enableDynamics = useCallback(async () => {
     const current = await window.api.settings.get()
@@ -273,6 +274,7 @@ export default function App() {
   useShortcuts({
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
     toggleWall,
+    toggleDynamics,
     focusJoin: () => {
       if (focused !== undefined) {
         setNavigationOpen(true)
@@ -381,8 +383,13 @@ export default function App() {
         if (control && roomId) warmFocusMorph(roomId)
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
-          <button type="button" className="follow-trigger" aria-label={dynamicsUnread ? `打开关注直播，${dynamicsUnread} 条新动态` : '打开关注直播'} title={dynamicsUnread ? `收藏与 B 站关注 · ${dynamicsUnread} 条新动态` : '收藏与 B 站关注'}
-            data-unread={dynamicsUnread > 0 || undefined} aria-expanded={communityTab==='following' || communityTab==='dynamics'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
+          <div className="topbar-lists">
+            <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
+            <button type="button" className="dynamics-trigger" aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'} title="收藏主播的动态（Alt+D）"
+              aria-expanded={communityTab==='dynamics'} data-unread={dynamicsUnread > 0 || undefined} onClick={toggleDynamics}>
+              <Newspaper size={16}/>{dynamicsUnread > 0 && <b key={dynamicsUnread} className="dynamics-count">{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}
+            </button>
+          </div>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>
 
           <div className="account">
@@ -479,7 +486,7 @@ export default function App() {
 
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
-          rooms={contexts} liveRooms={liveRooms} side={communitySide} dynamics={dynamics} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeRoomById}
+          rooms={contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity} onAddRoom={addFollowedRoom} onCloseRoom={closeRoomById}
           onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
