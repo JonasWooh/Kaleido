@@ -129,11 +129,32 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".reply[data-reply-id=\\"24\\"]")?.closest(".reply-children") && !document.querySelector(".reply-answering")')
   assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '我也觉得', { root: '2', parent: '2' }])
   assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
-  // A plain comment goes on top of the list.
+  // Emotes: the panel opens above the composer, a pick goes in at the caret, locked ones are not offered, Esc closes
+  // only the panel. A plain comment goes on top of the list, its emote drawn as a picture.
+  const pixel = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="gold"/></svg>').toString('base64')
+  data.replyEmotes = { packs: [
+    { id: 1, name: '小黄脸', icon: pixel, large: false, emotes: [{ code: '[doge]', url: pixel, name: 'doge' }, { code: '[笑哭]', url: pixel, name: '笑哭', locked: true }] },
+    { id: 4, name: '颜文字', large: false, emotes: [{ code: '_(:з」∠)_' }] },
+  ] }
   await ui.fill('.reply-input textarea', '第一次来', 'HTMLTextAreaElement')
+  await ui.evaluate('const t=document.querySelector(".reply-input textarea");t.focus();t.setSelectionRange(3,3);void 0')
+  await ui.click('.reply-emote-toggle')
+  await ui.wait('!document.querySelector(".reply-emote-picker").hidden && document.querySelectorAll(".reply-emote-picker .emoticon-item").length===2')
+  assert.equal(await ui.evaluate('document.querySelector(".reply-emote-picker .emoticon-item.locked").disabled'), true, 'a locked emote is shown but not offered')
+  await ui.click('.reply-emote-picker .emoticon-item[aria-label="doge"]')
+  await ui.wait('document.querySelector(".reply-input textarea").value==="第一次[doge]来" && document.activeElement?.matches(".reply-input textarea")')
+  await ui.click('.reply-emote-picker [role=tab][aria-label="颜文字"]')
+  await ui.wait('document.querySelector(".reply-emote-picker .emoticon-item.is-text")?.textContent==="_(:з」∠)_"')
+  await ui.evaluate('document.querySelector(".reply-emote-picker [role=tab]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
+  await ui.wait('document.querySelector(".reply-emote-picker").hidden && document.querySelector(".dynamic-detail")')
+  await ui.click('.reply-emote-toggle')
+  await ui.wait('document.querySelector(".reply-emote-picker [role=tab][aria-label=\\"最近使用\\"]")')
+  assert.equal(data.interactions.filter(call => call[0] === 'emotes').length, 1, 'the panel is read once per window')
+  await ui.click('.reply-emote-toggle')
   await ui.button('.reply-composer', '发布')
   await ui.wait('document.querySelector(".dynamic-detail .reply-list > .reply:nth-child(2)")?.dataset.replyId==="4"')
-  assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '第一次来', null])
+  assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '第一次[doge]来', null])
+  assert.equal(await ui.evaluate('document.querySelector(".reply[data-reply-id=\\"4\\"] .reply-emote")?.getAttribute("alt")'), '[doge]', 'the new comment shows its emote right away')
   // Esc goes back to the list (not out of the drawer) and hands focus back to the comment button.
   await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
   await ui.wait('!document.querySelector(".dynamic-detail") && !document.querySelector(".community-backdrop").hidden')

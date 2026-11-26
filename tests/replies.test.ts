@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { parseChildPage, parseReply, parseReplyPage, type ReplyGateway } from '../src/main/bili/replies'
+import { parseChildPage, parseEmotePackages, parseReply, parseReplyPage, type ReplyGateway } from '../src/main/bili/replies'
 import { DynamicInteractions } from '../src/main/dynamic-interactions'
 import type { DynamicItem, ReplyItem, ReplyTarget } from '../src/shared/dynamics'
 
@@ -40,6 +40,27 @@ test('a page lists pinned comments once, counts all comments and knows when more
   expect(parseChildPage({ page: { count: 15 }, replies: Array.from({ length: 10 }, (_, i) => raw(i + 50, { root: 8, root_str: '8' })) }, 1)).toMatchObject({ total: 15, hasMore: true })
 })
 
+test('emote packages keep codes, pictures on hdslb, 颜文字 as text and mark locked emotes', () => {
+  // Shaped like x/emote/package (anonymous probe 2026-11-26).
+  const emote = (text: string, extra: Record<string, unknown> = {}) => ({ id: 1, package_id: 1, text, url: 'https://i0.hdslb.com/bfs/emote/a.png', meta: { size: 1, alias: text.slice(1, -1) }, flags: { no_access: false }, ...extra })
+  const packs = parseEmotePackages({ packages: [
+    { id: 1, text: '小黄脸', url: 'https://i0.hdslb.com/bfs/emote/icon.png', meta: { size: 1 }, emote: [emote('[doge]'), emote('[doge]'), emote('[笑哭]', { flags: { no_access: true } }), emote('[坏]', { url: 'https://evil.example/x.png' }), emote('')] },
+    { id: 4, text: '颜文字', url: 'https://i0.hdslb.com/bfs/emote/kao.png', meta: { size: 1 }, emote: [{ text: '_(:з」∠)_', url: '', meta: { size: 1 } }] },
+    { id: 5, text: '小电视', url: 'https://i0.hdslb.com/bfs/emote/tv.png', meta: { size: 2 }, emote: [emote('[小电视_笑]')] },
+    { id: 1, text: '重复', emote: [emote('[x]')] }, { id: 6, text: '空的', emote: [] }, { id: 0, emote: [emote('[y]')] },
+  ] })
+  // The repeated code and the empty one are dropped; a picture off hdslb is dropped but the code stays usable as text.
+  expect(packs.map(pack => [pack.id, pack.name, pack.large, pack.emotes.length])).toEqual([[1, '小黄脸', false, 3], [4, '颜文字', false, 1], [5, '小电视', true, 1]])
+  expect(packs[0].emotes).toEqual([
+    { code: '[doge]', url: 'https://i0.hdslb.com/bfs/emote/a.png', name: 'doge' },
+    { code: '[笑哭]', url: 'https://i0.hdslb.com/bfs/emote/a.png', name: '笑哭', locked: true },
+    { code: '[坏]', name: '坏' },
+  ])
+  expect(packs[1].emotes).toEqual([{ code: '_(:з」∠)_' }])
+  expect(parseEmotePackages({ packages: null })).toEqual([])
+  expect(parseEmotePackages(null)).toEqual([])
+})
+
 const TARGET: ReplyTarget = { oid: '123456', type: 11 }
 const item: DynamicItem = { id: '1000', kind: 'draw', uid: 1, name: '甲', publishedAt: 0, text: '', images: [], url: 'https://t.bilibili.com/1000', reply: TARGET }
 
@@ -52,6 +73,7 @@ function setup() {
     likeDynamic: async (...args) => { calls.push(['likeDynamic', ...args]); await gate },
     likeReply: async (...args) => { calls.push(['likeReply', ...args]) },
     post: async (...args) => { calls.push(['post', ...args]); await gate; return { id: '99' } as ReplyItem },
+    emotes: async () => { calls.push(['emotes']); await gate; return { packs: [{ id: 1, name: '小黄脸', large: false, emotes: [{ code: '[doge]' }] }] } },
   }
   const liked: [string, boolean][] = [], refreshed: string[] = []
   const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked: async () => {}, gateway,
@@ -107,6 +129,19 @@ test('a double press never sends twice, and a quick second comment waits', async
   await f.service.post(TARGET, '可以了')
   expect(f.calls.filter(call => call[0] === 'post').map(call => call[2])).toEqual(['第一条', '可以了'])
   expect(f.calls.filter(call => call[0] === 'likeDynamic')).toHaveLength(1)
+})
+
+test('the emote panel is read once per account and half hour, also when asked twice at once', async () => {
+  const f = setup()
+  const [first, second] = await Promise.all([f.service.emotes(), f.service.emotes()])
+  expect(first).toBe(second)
+  await f.service.emotes()
+  expect(f.calls.filter(call => call[0] === 'emotes')).toHaveLength(1)
+  f.clock.now += 30 * 60_000
+  await f.service.emotes()
+  f.service.accountChanged()
+  await f.service.emotes()
+  expect(f.calls.filter(call => call[0] === 'emotes')).toHaveLength(3)
 })
 
 test('an account change while a request is out discards its result', async () => {

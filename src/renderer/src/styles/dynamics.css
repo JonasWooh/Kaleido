@@ -182,17 +182,30 @@
 .reply-skeleton .reply-face { background: var(--surface-3); }
 
 /* The composer stays at the bottom of the page, under the scrolling comments. */
-.reply-composer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--border); background: var(--surface-1); }
+.reply-composer { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--border); background: var(--surface-1); }
+/* Emotes: the live emoticon picker's look, opening upwards from the composer. */
+.reply-emote-picker { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); max-width: 430px; transform-origin: left bottom; }
+.reply-emote-picker .emoticon-scroll { max-height: min(240px, 38vh); }
+.reply-emote-picker .emoticon-tabs button { display: grid; place-items: center; color: var(--text-2); }
+.reply-emote-grid.is-small { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.reply-emote-grid.is-large { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.reply-emote-grid.is-text { display: flex; flex-wrap: wrap; gap: 4px; }
+.reply-emote-grid .emoticon-item.is-text { aspect-ratio: auto; padding: 4px 8px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.reply-emote-grid .emoticon-item { transition: background-color var(--dur-fast), transform 140ms var(--ease-out); }
+.reply-emote-grid .emoticon-item:active:not(:disabled) { transform: scale(0.9); }
+.reply-emote-grid .emoticon-lock { left: auto; padding: 1px 2px; }
+.reply-emote-toggle { flex: none; align-self: flex-end; width: 30px; height: 30px; min-height: 30px; color: var(--text-3); }
+.reply-emote-toggle[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
 .reply-composer.is-locked { align-items: center; }
 .reply-composer.is-locked button { display: inline-flex; align-items: center; gap: 6px; }
 .reply-answering { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 0 6px; color: var(--text-3); font-size: 12px; animation: slide-down 160ms var(--ease-out); }
 .reply-answering b { color: var(--accent); font-weight: 600; }
 .reply-answering .icon-btn { width: 22px; height: 22px; min-height: 22px; }
-.reply-input { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2);
+.reply-input { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 4px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2);
   transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
 .reply-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .reply-input textarea { flex: 1; min-width: 0; min-height: 24px; padding: 4px 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 1.55; resize: none; box-shadow: none; }
-.reply-input button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 12px; border-radius: 12px; }
+.reply-input button[type='submit'] { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 12px; border-radius: 12px; }
 .reply-count { align-self: flex-end; color: var(--text-3); font: 11px var(--font-num, inherit); }
 .reply-count.is-over { color: var(--danger); }
 

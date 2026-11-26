@@ -230,6 +230,14 @@ export interface ReplyPage {
   hasMore: boolean
 }
 export interface ReplyChildPage { items: ReplyItem[]; total: number; page: number; hasMore: boolean }
+/** One emote of the comment panel. Without `url` it is text inserted as is (颜文字). */
+export interface ReplyEmote { code: string; url?: string; name?: string; locked?: true }
+export interface ReplyEmotePack { id: number; name: string; icon?: string; /** `meta.size === 2`: shown larger. */ large: boolean; emotes: ReplyEmote[] }
+export interface ReplyEmoteCatalog {
+  packs: ReplyEmotePack[]
+  /** The account's own panel could not be read; these are the default packs. */
+  fallback?: true
+}
 export const REPLY_PAGE_SIZE = 20
 export const REPLY_CHILD_PAGE_SIZE = 10
 export const MAX_REPLY_LENGTH = 1000

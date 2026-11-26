@@ -1,6 +1,6 @@
 import {
   MAX_REPLY_LENGTH, REPLY_CHILD_PAGE_SIZE, REPLY_PAGE_SIZE, dynamicUrl,
-  type ReplyChildPage, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
+  type ReplyChildPage, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
 } from '../../shared/dynamics'
 import { biliData } from './http'
 import { biliImage } from './image'
@@ -84,6 +84,36 @@ export function parseChildPage(raw: unknown, page: number, size = REPLY_CHILD_PA
   return { items, total, page, hasMore: items.length >= size && page * size < total }
 }
 
+/**
+ * Emote packages, shaped like `x/emote/package` (anonymous probe 2026-11-26): `packages[]` with `id`, `text` (name),
+ * `url` (icon), `meta.size` (1 small, 2 large) and `emote[]` of `text` (the code, e.g. `[doge]`), `url`, `meta.alias`
+ * and `flags.no_access`. 颜文字 entries have no picture and are inserted as text. Locked emotes are kept but marked.
+ */
+export function parseEmotePackages(raw: unknown): ReplyEmotePack[] {
+  const list = obj(raw).packages
+  if (!Array.isArray(list)) return []
+  const seen = new Set<number>()
+  return list.slice(0, 40).flatMap((entry): ReplyEmotePack[] => {
+    const pack = obj(entry), id = positive(pack.id)
+    if (!id || seen.has(id) || !Array.isArray(pack.emote)) return []
+    const codes = new Set<string>()
+    const emotes = pack.emote.slice(0, 500).flatMap((value: unknown): ReplyEmote[] => {
+      const emote = obj(value), code = typeof emote.text === 'string' ? emote.text.trim() : ''
+      if (!code || code.length > 60 || codes.has(code)) return []
+      codes.add(code)
+      const url = biliImage(emote.url), alias = obj(emote.meta).alias
+      return [{ code, ...(url ? { url } : {}), ...(typeof alias === 'string' && alias && alias.length <= 40 ? { name: alias } : {}),
+        ...(obj(emote.flags).no_access === true ? { locked: true as const } : {}) }]
+    })
+    if (!emotes.length) return []
+    seen.add(id)
+    const icon = biliImage(pack.url), name = typeof pack.text === 'string' && pack.text.trim() ? pack.text.trim().slice(0, 40) : `表情 ${id}`
+    return [{ id, name, ...(icon ? { icon } : {}), large: obj(pack.meta).size === 2, emotes }]
+  })
+}
+/** 小黄脸 and 颜文字: what everyone has, for when the account's own panel cannot be read. */
+const DEFAULT_PACKS = '1,4'
+
 const SORT: Record<ReplySort, string> = { hot: '1', new: '0' }
 
 export interface ReplyGateway {
@@ -93,6 +123,8 @@ export interface ReplyGateway {
   likeReply(target: ReplyTarget, rpid: string, liked: boolean, csrf: string): Promise<void>
   /** The new comment as Bilibili sends it back, when it does. */
   post(target: ReplyTarget, message: string, csrf: string, reply?: { root: string; parent: string }): Promise<ReplyItem | undefined>
+  /** The account's comment emote panel, or the default packs. */
+  emotes(): Promise<ReplyEmoteCatalog>
 }
 
 const REFERER = 'https://t.bilibili.com/'
@@ -122,6 +154,15 @@ export const replyGateway: ReplyGateway = {
       form: { type: target.type, oid: target.oid, message, plat: 1, ...(reply ? { root: reply.root, parent: reply.parent } : {}), csrf },
     })
     return parseReply(obj(data).reply)
+  },
+  async emotes() {
+    // The panel the web shows under comments: the account's own packs (defaults, bought, 装扮). Logged out it is empty
+    // (anonymous probe: `packages: null`), and its logged-in shape is assumed to match `x/emote/package`.
+    try {
+      const packs = parseEmotePackages(await biliData(`${API}/x/emote/user/panel/web?business=reply`, { referer: REFERER }))
+      if (packs.length) return { packs }
+    } catch { /* Fall back to the default packs. */ }
+    return { packs: parseEmotePackages(await biliData(`${API}/x/emote/package?business=reply&ids=${DEFAULT_PACKS}`, { referer: REFERER })), fallback: true }
   },
 }
 

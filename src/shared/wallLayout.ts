@@ -231,3 +231,32 @@ export function wallLayout(input: WallLayoutInput): WallRect[] {
   const rects = spotlight ?? gridLayout(input.count, width, height, gap, aspect)
   return rects.map(rect => roundRect(rect, width, height, aspect))
 }
+
+/**
+ * The wall's own order for 等分宫格 and 一大多小. Rooms in `order` come first in that order; any other room follows in
+ * the order it was given (the room columns' order), so a new room joins at the end and a closed one simply drops out.
+ */
+export function orderWallRooms(roomIds: readonly number[], order: readonly number[] | undefined): number[] {
+  if (!order?.length) return [...roomIds]
+  const open = new Set(roomIds), placed = new Set<number>()
+  const result = order.filter(id => open.has(id) && !placed.has(id) && placed.add(id))
+  for (const id of roomIds) if (!placed.has(id)) result.push(id)
+  return result
+}
+
+/** Two rooms trade places; everything else keeps its position. */
+export function swapWallOrder(ordered: readonly number[], a: number, b: number): number[] {
+  const from = ordered.indexOf(a), to = ordered.indexOf(b)
+  if (from < 0 || to < 0 || from === to) return [...ordered]
+  const next = [...ordered]
+  next[from] = b
+  next[to] = a
+  return next
+}
+
+/** At most 64 distinct positive room ids; anything else reads as no saved order. */
+export function parseWallOrder(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length > 64) return undefined
+  const ids = value.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
+  return ids.length === value.length && new Set(ids).size === ids.length && ids.length ? ids : undefined
+}

@@ -1,6 +1,6 @@
 import { Heart, LayoutGrid, Maximize, Minimize, Newspaper, Volume2, VolumeX } from '@icons'
 import type { LiveStatus } from '@shared/types'
-import { wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
+import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
   dragWallGutter, equalizeWallSplit, layoutWallTiles, moveWallRoom, nudgeWallGutter, reconcileWallTree, seedWallTree, swapWallRooms,
   wallDropAt, wallView, type WallDrop, type WallGutter, type WallNode,
@@ -31,6 +31,8 @@ const DRAG_START = 5
 const ARRANGE_MS = 340
 const NUDGE_PX = 24
 const PREVIEW_INSET = 4
+/** A resting pointer hides the controls and names over playing pictures after this long. */
+const IDLE_MS = 2500
 
 const readLiveStatus = (room: RoomView): LiveStatus => room.status.liveStatus ?? room.info.liveStatus
 const isInteractive = (target: EventTarget | null): boolean =>
@@ -196,6 +198,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
   const pickedByPointer = useRef(false)
   const cancelGesture = useRef<(() => void) | undefined>(undefined)
   const arrangeTimer = useRef<number | undefined>(undefined)
+  const idleTimer = useRef<number | undefined>(undefined)
   const preferences = useWallPreferences()
   const playback = usePlayback()
   const playingCount = playback.rooms.filter(room => room.playing).length
@@ -218,6 +221,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
   useEffect(() => () => {
     cancelGesture.current?.()
     window.clearTimeout(arrangeTimer.current)
+    window.clearTimeout(idleTimer.current)
     if (windowFullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {})
   }, [])
 
@@ -234,12 +238,18 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     return selected
   }, [rooms, playback.rooms, playback.limit])
 
+  // 等分宫格 and 一大多小 follow the wall's own order once tiles were dragged; otherwise the room columns' order.
+  const orderedRooms = useMemo(() => {
+    if (free || !preferences.order) return rooms
+    const byId = new Map(rooms.map(room => [room.info.roomId, room]))
+    return orderWallRooms(rooms.map(room => room.info.roomId), preferences.order).map(id => byId.get(id)!)
+  }, [rooms, free, preferences.order])
   const visibleRooms = useMemo(() => {
-    const filtered = preferences.liveOnly ? rooms.filter(room => readLiveStatus(room) === 1) : rooms
+    const filtered = preferences.liveOnly ? orderedRooms.filter(room => readLiveStatus(room) === 1) : orderedRooms
     if (preferences.layout !== 'spotlight' || filtered.length < 2) return filtered
     const main = filtered.find(room => room.info.roomId === preferences.main) ?? filtered[0]
     return [main, ...filtered.filter(room => room.info.roomId !== main.info.roomId)]
-  }, [rooms, preferences.layout, preferences.main, preferences.liveOnly])
+  }, [orderedRooms, preferences.layout, preferences.main, preferences.liveOnly])
 
   // Free layout: one stored tree for every open room; filters only change what is drawn.
   const roomKey = rooms.map(room => room.info.roomId).join(',')
@@ -260,11 +270,12 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
   const rectangles = free ? visibleRooms.map(room => freeLayout?.rooms.get(room.info.roomId) ?? ZERO) : gridRectangles
   const selectedIndex = Math.max(0, visibleRooms.findIndex(room => room.info.roomId === selectedRoom))
   const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId)).length
-  const movable = free && (freeLayout?.rooms.size ?? 0) > 1
+  const movable = visibleRooms.length > 1
+  const placed = useMemo(() => new Map(visibleRooms.map((room, index) => [room.info.roomId, rectangles[index] ?? ZERO] as const)), [visibleRooms, rectangles])
 
   // Gesture handlers read the newest arrangement without being recreated, so memoised tiles stay put.
-  const latest = useRef({ tiles, view, freeLayout, size, visibleKey })
-  latest.current = { tiles, view, freeLayout, size, visibleKey }
+  const latest = useRef({ tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms })
+  latest.current = { tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms }
 
   useEffect(() => {
     if (visibleRooms.length && !visibleRooms.some(room => room.info.roomId === selectedRoom)) setSelectedRoom(visibleRooms[0].info.roomId)
@@ -305,13 +316,27 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     onFocus(roomId)
   }, [preferences.layout, visibleRooms, onFocus, arrange])
 
+  /**
+   * 等分宫格 and 一大多小: two rooms trade places in the wall's order. In 一大多小 whoever lands on the big tile becomes
+   * the main room, and the old main takes the other one's place.
+   */
+  const swapPlaces = useCallback((a: number, b: number) => {
+    const { preferences: prefs, orderedRooms: ordered, visibleKey: shownKey } = latest.current
+    if (a === b) return
+    const main = prefs.layout === 'spotlight' ? Number(shownKey.split(',')[0]) : undefined
+    const order = swapWallOrder(ordered.map(room => room.info.roomId), a, b)
+    const nextMain = main === a ? b : main === b ? a : prefs.main
+    arrange(() => updateWallPreferences({ order, ...(prefs.layout === 'spotlight' ? { main: nextMain } : {}) }))
+  }, [arrange])
+
   const startMove = useCallback((roomId: number, event: ReactPointerEvent<HTMLDivElement>) => {
     const now = latest.current, element = grid.current
-    if (event.button !== 0 || !element || !now.tiles || !now.freeLayout || now.freeLayout.rooms.size < 2 || isInteractive(event.target)) return
+    if (event.button !== 0 || !element || now.placed.size < 2 || isInteractive(event.target)) return
+    if (now.free && (!now.tiles || !now.freeLayout || now.freeLayout.rooms.size < 2)) return
     // A new press ends anything left over, e.g. a press whose release happened outside the window.
     cancelGesture.current?.()
     const tile = event.currentTarget, pointerId = event.pointerId
-    const base = now.tiles, layout = now.freeLayout.rooms, { width, height } = now.size
+    const freeMode = now.free, base = now.tiles, layout = freeMode ? now.freeLayout!.rooms : now.placed, { width, height } = now.size
     const shown = new Set(now.visibleKey.split(',').map(Number))
     const origin = element.getBoundingClientRect()
     const startX = event.clientX, startY = event.clientY
@@ -320,16 +345,21 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
 
     const preview = (next: WallDrop): WallRect | undefined => {
       const rect = next.edge === 'center' ? layout.get(next.target as number) : (() => {
-        const moved = wallView(moveWallRoom(base, roomId, next), room => shown.has(room))
+        const moved = base && wallView(moveWallRoom(base, roomId, next), room => shown.has(room))
         return moved && layoutWallTiles(moved.node, width, height).rooms.get(roomId)
       })()
       return rect && { x: rect.x + PREVIEW_INSET, y: rect.y + PREVIEW_INSET, width: Math.max(0, rect.width - PREVIEW_INSET * 2), height: Math.max(0, rect.height - PREVIEW_INSET * 2) }
+    }
+    // The automatic layouts only swap: the tile under the pointer is the target, wherever on it the pointer is.
+    const hit = (localX: number, localY: number): WallDrop | undefined => {
+      for (const [id, rect] of layout) if (id !== roomId && contains(rect, localX, localY)) return { target: id, edge: 'center' }
+      return undefined
     }
     const draw = (): void => {
       frame = 0
       const localX = x - origin.left, localY = y - origin.top
       if (chip.current) chip.current.style.transform = `translate3d(${Math.round(localX)}px, ${Math.round(localY)}px, 0)`
-      const found = wallDropAt(layout, width, height, localX, localY, roomId)
+      const found = freeMode ? wallDropAt(layout, width, height, localX, localY, roomId) : hit(localX, localY)
       const inside = localX >= 0 && localY >= 0 && localX <= width && localY <= height
       // Crossing a gap keeps the last target instead of flickering; the tile itself or outside the wall means no move.
       const next = found ?? (inside && !contains(layout.get(roomId), localX, localY) ? drop : undefined)
@@ -364,8 +394,10 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
       setMoving(undefined)
       if (commit) swallowNextClick()
       else swallowReleaseClick(pointerId)
-      const next = commit && drop ? moveWallRoom(base, roomId, drop) : base
-      if (next !== base) arrange(() => updateWallPreferences({ tiles: next }))
+      if (!commit || !drop) return
+      if (!freeMode) { if (drop.target !== 'wall') swapPlaces(roomId, drop.target); return }
+      const next = base && moveWallRoom(base, roomId, drop)
+      if (next && next !== base) arrange(() => updateWallPreferences({ tiles: next }))
     }
     const onUp = (e: PointerEvent): void => {
       if (e.pointerId !== pointerId) return
@@ -384,7 +416,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('blur', onCancel)
     window.addEventListener('keydown', onKey, true)
-  }, [arrange])
+  }, [arrange, swapPlaces])
 
   function startResize(gutter: WallGutter, event: ReactPointerEvent<HTMLDivElement>): void {
     const now = latest.current, element = grid.current
@@ -488,7 +520,9 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     if (next !== tiles) arrange(() => updateWallPreferences({ tiles: next }))
   }
 
+  /** Free layout: equal tiles again. The automatic layouts: back to the room columns' order. */
   function resetTiles(): void {
+    if (!free) { arrange(() => updateWallPreferences({ order: undefined })); return }
     const next = seedWallTree(rooms.map(room => room.info.roomId), size.width, size.height)
     if (next) arrange(() => updateWallPreferences({ tiles: next }))
   }
@@ -520,12 +554,14 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
       if (room) selectRoom(room.info.roomId)
       return
     }
-    // Shift+arrow carries the selected tile to its neighbour's place in the free layout.
-    if (direction && free && tiles && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    // Shift+arrow carries the selected tile to its neighbour's place, in every layout.
+    if (direction && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
       const from = visibleRooms[selectedIndex]?.info.roomId
       const to = visibleRooms[nearestDirectionalTile(rectangles, selectedIndex, direction)]?.info.roomId
-      if (from !== undefined && to !== undefined && from !== to) arrange(() => updateWallPreferences({ tiles: swapWallRooms(tiles, from, to) }))
+      if (from === undefined || to === undefined || from === to) return
+      if (!free) swapPlaces(from, to)
+      else if (tiles) arrange(() => updateWallPreferences({ tiles: swapWallRooms(tiles, from, to) }))
       return
     }
 
@@ -550,6 +586,20 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     }).catch(() => { windowFullscreenRef.current = false })
   }
 
+  // Controls and room names over a playing picture show while the pointer moves and fade once it rests, like a video
+  // player. A DOM attribute, so moving the mouse never re-renders the tiles.
+  function wake(): void {
+    const element = root.current
+    if (!element) return
+    if (!('awake' in element.dataset)) element.dataset.awake = ''
+    window.clearTimeout(idleTimer.current)
+    idleTimer.current = window.setTimeout(() => { delete element.dataset.awake }, IDLE_MS)
+  }
+  function sleep(): void {
+    window.clearTimeout(idleTimer.current)
+    if (root.current) delete root.current.dataset.awake
+  }
+
   function muteAll(): void {
     for (const room of playback.rooms) if (room.listening) playerCommand(room.roomId, 'mute')
   }
@@ -557,6 +607,10 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
   const movingRoom = moving && rooms.find(room => room.info.roomId === moving.room)
   const drop = moving?.drop
   const swapTarget = drop && drop.target !== 'wall' && drop.edge === 'center' ? rooms.find(room => room.info.roomId === drop.target) : undefined
+  // 一大多小: landing on the big tile (or leaving it) changes which room is the main one.
+  const mainId = preferences.layout === 'spotlight' && visibleRooms.length > 1 ? visibleRooms[0].info.roomId : undefined
+  const toMain = swapTarget !== undefined && swapTarget.info.roomId === mainId
+  const swapLabel = swapTarget ? toMain ? '换到大画面' : `与「${roomTitle(swapTarget)}」交换` : ''
 
   return <section
     ref={root}
@@ -565,10 +619,12 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
     aria-hidden={hidden}
     hidden={hidden}
     tabIndex={-1}
-    onPointerMove={event => setNearTop(event.clientY <= 56)}
+    data-intro={(intro && !moving) || undefined}
+    onPointerMove={event => { setNearTop(event.clientY <= 56); wake() }}
+    onPointerLeave={sleep}
     onKeyDown={onKeyDown}
   >
-    <div className="wall-bar" data-near={(nearTop && !moving) || undefined} data-intro={(intro && !moving) || undefined}>
+    <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
       <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={15}/><span className="wall-bar-label">直播列表</span></button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title="收藏主播的动态（Alt+D）"
@@ -583,7 +639,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
         }}>
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
-      {free && <button type="button" onClick={resetTiles} aria-label="重新排列" title="按画面数量重新均分"><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
+      {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
@@ -595,7 +651,7 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
       </button>
       <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>
-    <div className={`wall-grid${free ? ' is-free' : ''}`} ref={grid}>
+    <div className={`wall-grid${free ? ' is-free' : ''}${movable ? ' is-movable' : ''}`} ref={grid}>
       {visibleRooms.map((room, index) => {
         const current = playback.rooms.find(item => item.roomId === room.info.roomId)
         return <WallTile
@@ -642,13 +698,13 @@ export function MonitorWall({ rooms, hidden, dynamicsUnread, onExit, onFocus, on
       })}
       <div className="wall-drop-preview" data-kind={swapTarget ? 'swap' : 'dock'} hidden={!moving?.preview} aria-hidden="true"
         style={moving?.preview ? { left: moving.preview.x, top: moving.preview.y, width: moving.preview.width, height: moving.preview.height } : undefined}>
-        {swapTarget && <span>与「{roomTitle(swapTarget)}」交换</span>}
+        {swapTarget && <span>{swapLabel}</span>}
       </div>
       <div ref={chip} className="wall-drag-chip" hidden={!moving} aria-hidden="true">
         {movingRoom?.info.anchorFace && <img src={movingRoom.info.anchorFace} alt="" draggable={false}/>}
         <span>{roomTitle(movingRoom)}</span>
       </div>
-      {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开与「${roomTitle(swapTarget)}」交换` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
+      {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开${swapLabel}` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
       {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">当前没有正在开播的已打开房间</div>}
     </div>
   </section>

@@ -2,11 +2,13 @@ import type { ReplyGateway } from './bili/replies'
 import { validReplyText } from './bili/replies'
 import {
   DYNAMIC_ID, MAX_REPLY_LENGTH, validReplyTarget,
-  type DynamicItem, type DynamicLikeResult, type ReplyChildPage, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
+  type DynamicItem, type DynamicLikeResult, type ReplyChildPage, type ReplyEmoteCatalog, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
 } from '../shared/dynamics'
 
 /** After a comment is posted, the next one waits this long, so a double press never posts twice. */
 const POST_GAP_MS = 3000
+/** The emote panel changes rarely (a bought pack); it is read once per account per half hour. */
+const EMOTE_TTL_MS = 30 * 60_000
 const RPID = /^[1-9]\d{0,19}$/
 
 export interface DynamicInteractionDeps {
@@ -44,13 +46,27 @@ export class DynamicInteractions {
   private likes = new Set<string>()
   private posting = false
   private postedAt = -Infinity
+  private emoteCache?: { uid: number; at: number; value: ReplyEmoteCatalog }
+  private emotePending?: Promise<ReplyEmoteCatalog>
 
   constructor(private readonly deps: DynamicInteractionDeps) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
 
   /** Login, logout or another account: anything in flight is discarded when it returns. */
-  accountChanged(): void { this.generation++ }
+  accountChanged(): void { this.generation++; this.emoteCache = undefined; this.emotePending = undefined }
+
+  /** The comment emote panel; read-only. One request at a time, cached per account. */
+  async emotes(): Promise<ReplyEmoteCatalog> {
+    const { check } = await this.session(false)
+    const uid = this.deps.uid(), cached = this.emoteCache
+    if (cached && cached.uid === uid && this.now() - cached.at < EMOTE_TTL_MS) return cached.value
+    const pending = this.emotePending ??= this.deps.gateway.emotes().finally(() => { if (this.emotePending === pending) this.emotePending = undefined })
+    const value = await pending
+    check()
+    this.emoteCache = { uid, at: this.now(), value }
+    return value
+  }
 
   private async session(login: boolean): Promise<{ csrf: string; check: () => void }> {
     const generation = this.generation

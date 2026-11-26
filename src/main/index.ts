@@ -344,6 +344,7 @@ app.whenReady().then(() => {
   handle(IPC.repliesChildren, (target: unknown, root: unknown, page?: unknown) => interactions.children(target, root, page))
   handle(IPC.repliesLike, (target: unknown, rpid: unknown, liked: unknown) => interactions.likeReply(target, rpid, liked))
   handle(IPC.repliesPost, (target: unknown, message: unknown, reply?: unknown) => interactions.post(target, message, reply))
+  handle(IPC.repliesEmotes, () => interactions.emotes())
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))

@@ -75,7 +75,7 @@ WebSocket 消息
 | 显示偏好（屏蔽、高亮、字号等） | [displayPreferences.ts](../src/renderer/src/displayPreferences.ts)，规则在 [shared/display.ts](../src/shared/display.ts) |
 | 布局方案 | [LayoutMenu.tsx](../src/renderer/src/LayoutMenu.tsx)、[layouts.ts](../src/renderer/src/layouts.ts)，匹配规则在 [shared/layouts.ts](../src/shared/layouts.ts) |
 | 开播提醒 | [useLiveMonitor.ts](../src/renderer/src/useLiveMonitor.ts) |
-| 收藏动态 | [useDynamics.ts](../src/renderer/src/useDynamics.ts)；「直播列表」抽屉的「动态」标签是 [DynamicsFeed.tsx](../src/renderer/src/DynamicsFeed.tsx)（按需加载）和 [DynamicCard.tsx](../src/renderer/src/DynamicCard.tsx)；点赞与评论按钮在 [DynamicActions.tsx](../src/renderer/src/DynamicActions.tsx)，评论页 [DynamicDetail.tsx](../src/renderer/src/DynamicDetail.tsx) 以传送门盖在抽屉上，动态列表留在下面 |
+| 收藏动态 | [useDynamics.ts](../src/renderer/src/useDynamics.ts)；「直播列表」抽屉的「动态」标签是 [DynamicsFeed.tsx](../src/renderer/src/DynamicsFeed.tsx)（按需加载）和 [DynamicCard.tsx](../src/renderer/src/DynamicCard.tsx)；点赞与评论按钮在 [DynamicActions.tsx](../src/renderer/src/DynamicActions.tsx)，评论页 [DynamicDetail.tsx](../src/renderer/src/DynamicDetail.tsx) 以传送门盖在抽屉上，动态列表留在下面；评论表情面板是 [ReplyEmotePicker.tsx](../src/renderer/src/ReplyEmotePicker.tsx)（窗口内共用一份表情包） |
 | 通知、提示气泡 | [toasts.tsx](../src/renderer/src/toasts.tsx)、[TitleTooltip.tsx](../src/renderer/src/TitleTooltip.tsx) |
 | 首次引导 | [OnboardingTour.tsx](../src/renderer/src/OnboardingTour.tsx)、[onboarding.ts](../src/renderer/src/onboarding.ts) |
 

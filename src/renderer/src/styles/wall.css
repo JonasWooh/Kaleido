@@ -36,14 +36,27 @@
 .wall-tile-state strong { font-size: 15px; }
 .wall-tile-state button { min-height: 30px; padding: 3px 12px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; }
 .wall-tile-state button:hover { background: rgb(255 255 255 / 18%); }
-.wall-tile-tag { position: absolute; z-index: 3; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
-  padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none; }
+/* The room's name sits top-left, clear of the controls at the bottom. Over a playing picture it comes and goes with
+   the controls; a tile without a picture (未开播, 轮播, over the limit) keeps it, since nothing there needs uncovering. */
+.wall-tile-tag { position: absolute; z-index: 3; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
+  padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none;
+  opacity: 0; transform: translateY(-3px); transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.wall-tile:not(:has(.live-player.phase-playing:not(.audio-only))) .wall-tile-tag,
+.monitor-wall[data-awake] .wall-tile:hover .wall-tile-tag, .wall-tile:focus-within .wall-tile-tag, .monitor-wall[data-intro] .wall-tile-tag { opacity: 1; transform: none; }
+/* Controls over a playing picture: shown while the pointer moves over the tile, gone (and not clickable) once it rests. */
+.wall-tile .live-player.phase-playing:not(.audio-only) .live-player-bar { opacity: 0; pointer-events: none; }
+.monitor-wall[data-awake] .wall-tile:hover .live-player.phase-playing .live-player-bar,
+.wall-tile .live-player.phase-playing .live-player-bar:focus-within { opacity: 1; pointer-events: auto; }
+.monitor-wall:not([data-awake]):not([data-gesture]) .wall-tile:has(.live-player.phase-playing:not(.audio-only)) { cursor: none; }
+/* The wall's own tag already says 轮播; buffering moves to the other corner. */
+.wall-tile .live-player-tag:not(.live-player-buffering) { display: none; }
+.wall-tile .live-player-buffering { left: auto; right: 8px; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
 /* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
-.monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .wall-bar[data-intro] { opacity: 1; pointer-events: auto; }
+.monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
 @media (max-width: 1180px) {
   .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
@@ -75,7 +88,7 @@
 .wall-grid[data-arranging] .wall-gutter {
   transition: left 240ms var(--ease-out), top 240ms var(--ease-out), width 240ms var(--ease-out), height 240ms var(--ease-out);
 }
-.wall-grid.is-free .wall-tile { user-select: none; }
+.wall-grid.is-movable .wall-tile { user-select: none; }
 .wall-tile.is-movable { touch-action: none; }
 .wall-tile.is-moving::after { content: ''; position: absolute; z-index: 4; inset: 0; background: rgb(0 0 0 / 58%);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 30%); pointer-events: none; animation: fade-in 140ms var(--ease-out); }
@@ -135,4 +148,5 @@
   .monitor-wall, .wall-bar { animation: none; transition: none; }
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
+  .wall-tile-tag, .wall-tile-backdrop { transition: none; transform: none; }
 }

@@ -7,7 +7,7 @@ import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type {
   DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
-  ReplyChildPage, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
+  ReplyChildPage, ReplyEmoteCatalog, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
 } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
@@ -439,6 +439,8 @@ export interface BiliApi {
     like(target: ReplyTarget, rpid: string, liked: boolean): Promise<void>
     /** `reply` answers a comment. Resolves with the new comment when Bilibili sends it back, otherwise null. */
     post(target: ReplyTarget, message: string, reply?: { root: string; parent: string }): Promise<ReplyItem | null>
+    /** The account's comment emote panel (the default packs when it cannot be read). */
+    emotes(): Promise<ReplyEmoteCatalog>
   }
   community: {
     room(input: string, refresh?: boolean): Promise<RoomInfo>

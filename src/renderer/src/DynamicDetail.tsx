@@ -1,8 +1,9 @@
-import { MAX_REPLY_LENGTH, type DynamicItem, type ReplyItem, type ReplySort, type ReplyTarget } from '@shared/dynamics'
-import { ChevronLeft, LoaderCircle, MessageCircle, QrCode, SendHorizontal, ThumbsUp, X } from '@icons'
+import { MAX_REPLY_LENGTH, type DynamicItem, type ReplyEmote, type ReplyItem, type ReplySort, type ReplyTarget } from '@shared/dynamics'
+import { ChevronLeft, LoaderCircle, MessageCircle, QrCode, SendHorizontal, Smile, ThumbsUp, X } from '@icons'
 import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { compactCount } from './compactCount'
 import { DynamicCard, relativeTime } from './DynamicCard'
+import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 
@@ -105,6 +106,8 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<Answer>()
   const [posting, setPosting] = useState(false)
+  const [emoteOpen, setEmoteOpen] = useState(false)
+  const emoteToggle = useRef<HTMLButtonElement>(null)
   const alive = useRef(true)
   const request = useRef(0)
   const scroller = useRef<HTMLDivElement>(null)
@@ -222,9 +225,11 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
     setPosting(true)
     const replying = answer
     try {
-      const created = await window.api.replies.post(target, message, replying ? { root: replying.root, parent: replying.parent } : undefined)
+      const sent = await window.api.replies.post(target, message, replying ? { root: replying.root, parent: replying.parent } : undefined)
       if (!alive.current) return
-      setText(''); setAnswer(undefined)
+      // Bilibili may send the new comment back without its emote pictures; the panel already knows them.
+      const created = sent && { ...sent, emotes: { ...knownEmotes(sent.text), ...sent.emotes } }
+      setText(''); setAnswer(undefined); setEmoteOpen(false)
       toast(replying ? '回复已发布' : '评论已发布', 'ok', { duration: 2400 })
       if (replying) {
         const root = listing?.items.find(reply => reply.id === replying.root) ?? listing?.pinned.find(reply => reply.id === replying.root)
@@ -255,9 +260,23 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
   function onKeyDown(event: KeyboardEvent<HTMLElement>): void {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
     event.preventDefault(); event.stopPropagation()
+    if (emoteOpen) { closeEmotes(); return }
     if (answer) { setAnswer(undefined); return }
     onBack()
   }
+
+  const closeEmotes = useCallback(() => setEmoteOpen(false), [])
+  /** At the caret, replacing any selection; the composer keeps focus so several can be picked in a row. */
+  const insertEmote = useCallback((emote: ReplyEmote) => {
+    const el = composer.current
+    if (!el) return
+    const start = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? start
+    const next = el.value.slice(0, start) + emote.code + el.value.slice(end)
+    if (next.length > MAX_REPLY_LENGTH) { toast(`评论最多 ${MAX_REPLY_LENGTH} 字`); return }
+    setText(next)
+    const caret = start + emote.code.length
+    requestAnimationFrame(() => { el.focus({ preventScroll: true }); el.setSelectionRange(caret, caret) })
+  }, [])
 
   const focusComposer = useCallback(() => {
     if (!uid) { onLogin(); return }
@@ -318,9 +337,12 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         </>}
     </div>
     {uid ? <form className="reply-composer" onSubmit={event => { event.preventDefault(); void post() }}>
+      <ReplyEmotePicker open={emoteOpen} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
       {answer && <div className="reply-answering"><span>回复 <b>@{answer.name}</b></span>
         <button type="button" className="icon-btn" aria-label="取消回复" title="取消回复（Esc）" onClick={() => setAnswer(undefined)}><X size={14}/></button></div>}
       <div className="reply-input">
+        <button type="button" ref={emoteToggle} className="icon-btn reply-emote-toggle" aria-label="表情" title="表情" aria-expanded={emoteOpen} disabled={!target}
+          onClick={() => setEmoteOpen(current => !current)}><Smile size={18}/></button>
         <textarea ref={composer} value={text} rows={1} maxLength={MAX_REPLY_LENGTH + 200} disabled={!target}
           placeholder={answer ? `回复 @${answer.name}` : '发一条友善的评论'} aria-label={answer ? `回复 ${answer.name}` : '写评论'}
           onChange={event => setText(event.target.value)} onKeyDown={onComposerKey}/>

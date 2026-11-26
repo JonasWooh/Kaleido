@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { wallLayout, type WallLayoutInput, type WallRect } from '../src/shared/wallLayout'
+import { orderWallRooms, parseWallOrder, swapWallOrder, wallLayout, type WallLayoutInput, type WallRect } from '../src/shared/wallLayout'
 
 const aspect = 16 / 9
 const sizes = [
@@ -90,4 +90,15 @@ test('empty and zero-sized containers return safely', () => {
     { x: 0, y: 0, width: 0, height: 0 },
     { x: 0, y: 0, width: 0, height: 0 },
   ])
+})
+
+test('the wall order puts dragged rooms first and keeps new rooms in column order', () => {
+  expect(orderWallRooms([1, 2, 3], undefined)).toEqual([1, 2, 3])
+  expect(orderWallRooms([1, 2, 3, 4], [3, 1])).toEqual([3, 1, 2, 4])
+  // A closed room drops out; a room listed twice counts once.
+  expect(orderWallRooms([1, 2], [9, 2, 2, 1])).toEqual([2, 1])
+  expect(swapWallOrder([1, 2, 3, 4], 1, 3)).toEqual([3, 2, 1, 4])
+  expect(swapWallOrder([1, 2, 3], 1, 9)).toEqual([1, 2, 3])
+  expect(parseWallOrder([3, 1, 2])).toEqual([3, 1, 2])
+  for (const bad of [null, 'x', [], [1, 1], [0], [1.5], ['1'], Array.from({ length: 65 }, (_, i) => i + 1)]) expect(parseWallOrder(bad)).toBeUndefined()
 })

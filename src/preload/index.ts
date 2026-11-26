@@ -57,6 +57,7 @@ const api: BiliApi = {
     children: (target, root, page) => invoke(IPC.repliesChildren, target, root, page),
     like: (target, rpid, liked) => invoke(IPC.repliesLike, target, rpid, liked),
     post: (target, message, reply) => invoke(IPC.repliesPost, target, message, reply),
+    emotes: () => invoke(IPC.repliesEmotes),
   },
   community: {
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),

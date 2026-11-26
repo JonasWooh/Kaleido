@@ -467,7 +467,14 @@ type WallNode = { room: number } | { axis: 'row' | 'column'; children: WallNode[
 | 布局下拉列表白底白字 | 细栏的白字被 `<option>` 继承，浅色主题下原生弹出列表是白底 | `.monitor-wall { color-scheme: dark }`，选项单独设深底浅字 |
 | 墙里不能添加房间 | 进入监控室时关掉抽屉，顶栏隐藏，墙里没有入口 | 细栏加「直播列表」「动态」，调用 App 的 `openWallPanel` 打开抽屉；`CommunityOverlay` 本来就让原生画面模糊，所以直接盖在墙上。可见房间变化时给 `.wall-grid` 加一次 `data-arranging`，其他格子滑过去 |
 
-同时：进入时细栏显示 2.6 秒（`data-intro`）；窄于 1180 像素只显示图标；细栏改为 `:has(:focus-visible)` 或下拉列表聚焦时常显，用鼠标选完布局后下拉列表主动失焦。另用隔离资料目录（独立端口 5191，避免碰到用户正在跑的开发实例）匿名播放三间真实直播，在可见窗口截屏核对了画面、下拉列表、自由排布和抽屉。
+同时：进入时细栏显示 2.6 秒（`data-intro`）；窄于 1180 像素只显示图标；细栏改为 `:has(:focus-visible)` 或下拉列表聚焦时常显，用鼠标选完布局后下拉列表主动失焦。
+
+同日第二批反馈：
+
+| 现象 | 处理 |
+| --- | --- |
+| 名字标签在左下角，盖住控制条的暂停和出声按钮 | 标签改到左上角。播放画面的格子上，标签和 `.live-player-bar` 只在 `.monitor-wall[data-awake] .wall-tile:hover` 或控制条有焦点时显示；`data-awake` 由墙的 `pointermove` 写入、2.5 秒无移动后移除（直接写 DOM，不经过 React），隐藏时控制条 `pointer-events: none`，光标 `cursor: none`。没有画面的格子（`:not(:has(.live-player.phase-playing:not(.audio-only)))`）常显标签；`data-intro` 期间全部显示。轮播标记由标签承担，缓冲提示移到右上角 |
+| 等分宫格、一大多小不能调整顺序 | `wallPreferences.order`（`wall.order.v1`）。`orderWallRooms` 先按保存的顺序、再按房间栏顺序补齐；`startMove` 在非自由布局里只做命中测试（指针所在的格子即交换目标），松手调用 `swapPlaces`：交换顺序中的两个位置，一大多小里若涉及主位则把 `main` 改为另一方。`Shift+方向键` 走同一个函数；有顺序时「重新排列」清空它 |另用隔离资料目录（独立端口 5191，避免碰到用户正在跑的开发实例）匿名播放三间真实直播，在可见窗口截屏核对了画面、下拉列表、自由排布和抽屉。
 
 ---
 
@@ -1039,6 +1046,7 @@ DynamicsFeed
 | B15：空间动态不带 `features`，图文没有正文 | 先带 `features=itemOpusStyle` 并加 WBI 签名（Referer 为空间页），失败退回原请求；旧格式的图文标 `partial`，完整版本可替换它，反之不行；版本 1 缓存里没有标题和正文的图文升级时标 `partial`，每次运行第一轮后对这些作者补读一次（最多 8 位） | 用户看到空白图文卡片。匿名探测证实不签名为 `-352`、签名后返回完整的 `major.opus`；登录态下的签名请求没有单独取证，所以保留退回路径 |
 | B1：只读，不点赞、不评论 | 新增点赞动态、评论列表与回复、评论点赞、发评论和回复。自动查询仍只读；写操作在 `dynamic-interactions.ts`，只由点击触发 | 用户明确要求。读接口字段来自匿名探测；三个写接口按网页端公开请求实现，没有在真实账号上调用，见 [点赞与评论](community.md#点赞与评论) |
 | B6：`dynamics.json` 版本 1 | 版本 2，动态多了 `stat`、`reply`、`partial`；版本 1 照常读取 | 卡片要显示计数并打开评论区 |
+| 评论只能发文字 | 输入框加表情面板：账号面板 `x/emote/user/panel/web?business=reply`，失败或为空时用 `x/emote/package?business=reply&ids=1,4`；最近使用存在本机；插入代码到光标处 | 用户反馈。默认包字段由匿名探测证实；账号面板匿名时为 `packages: null`，登录态结构未实测 |
 
 未完成的验证：真实账号收到一次新动态提示（B5 完成标志）、接口频率限制、纯文字等样本外类型、已删除原动态的结构。需要真实登录取证时，由用户本人扫码，只做只读 GET。
 

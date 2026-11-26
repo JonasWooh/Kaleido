@@ -21,7 +21,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     // Likes and comments: every call is recorded; the scenario sets what each read returns.
     interactions: [], dynamicDetail: id => data.dynamics.items.find(item => item.id === id),
     replyPage: () => ({ items: [], pinned: [], total: 0, page: 1, hasMore: false }), replyChildren: () => ({ items: [], total: 0, page: 1, hasMore: false }),
-    replyPosted: () => null, likeGate: undefined }
+    replyPosted: () => null, likeGate: undefined, replyEmotes: { packs: [] } }
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
@@ -72,6 +72,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'replies:children': (target, root, page) => { data.interactions.push(['children', target, root, page ?? 1]); return data.replyChildren(target, root, page ?? 1) },
     'replies:like': (target, rpid, liked) => { data.interactions.push(['reply-like', target, rpid, liked]) },
     'replies:post': (target, message, reply) => { data.interactions.push(['post', target, message, reply ?? null]); return data.replyPosted(message, reply) },
+    'replies:emotes': () => { data.interactions.push(['emotes']); return data.replyEmotes },
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
