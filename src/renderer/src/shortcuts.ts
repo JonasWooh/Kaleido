@@ -111,7 +111,8 @@ export function useShortcuts(actions: {
     }
     const offPlayer = window.api.player.onShortcut(key => {
       const slot = key.roomId ? document.querySelector<HTMLElement>(`.room-slot[data-room-id="${key.roomId}"]`) : null
-      focusRoomComposer(slot)
+      // The wall and the dynamics drawer belong to the window, not to the room whose picture had the keyboard.
+      if (key.code !== 'KeyW' && key.code !== 'KeyD') focusRoomComposer(slot)
       onKey(new KeyboardEvent('keydown', key))
     })
     window.addEventListener('keydown', onKey)

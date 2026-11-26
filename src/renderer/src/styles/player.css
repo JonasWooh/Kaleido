@@ -41,7 +41,7 @@
    the topbar are hidden, not unmounted, so their connections and state are kept. */
 .app.is-focus .topbar { display: none; }
 .app.is-focus .rooms { gap: 0; padding: 0; overflow: hidden; }
-.app.is-wall .topbar, .app.is-wall .rooms { display: none; }
+.app.is-wall .topbar, .app.is-wall .rooms, .app.is-wall .room-strip-fold { display: none; }
 .app.is-focus .room-slot:not(.is-focused), .app.is-focus .room-placeholder { display: none; }
 .room-slot.is-focused { flex: 1 1 auto; min-width: 0; }
 .room-slot.is-focused .col-resizer { display: none; }

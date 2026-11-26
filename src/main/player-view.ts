@@ -1,10 +1,10 @@
 import { WebContentsView, type Rectangle, type WebContents } from 'electron'
 import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
-import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
+import type { PlaybackMode, PlaybackState, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
 import { PlaybackPolicy } from './playback'
-import { canEnhancePlayer } from '../shared/player'
+import { canEnhancePlayer, PLAYER_SHORTCUT_CODES } from '../shared/player'
 
 const STILL_MAX_WIDTH = 1280
 /** Run in the player host: where the video's own pixels sit inside the page, in CSS pixels. */
@@ -43,6 +43,11 @@ export class PlayerViewService {
   }
   uiState(roomId = this.recentRoom): PlayerUiState | undefined { return roomId === undefined ? undefined : this.sessions.get(roomId)?.ui }
   roomFor(sender: WebContents): number | undefined { return [...this.sessions.values()].find(s => s.view?.webContents === sender)?.roomId }
+  /** A key a picture's page passed on, as the main window should get it; nothing for a key that is no window shortcut. */
+  shortcut(sender: WebContents, key: PlayerShortcut): PlayerShortcut | undefined {
+    const roomId = this.roomFor(sender)
+    return roomId && key && typeof key.code === 'string' && PLAYER_SHORTCUT_CODES.includes(key.code) ? { ...key, roomId } : undefined
+  }
   contentsFor(roomId: number) { return this.sessions.get(roomId)?.view?.webContents }
   contentsView(roomId: number) { return this.sessions.get(roomId)?.view }
   get contents() { return this.recentRoom === undefined ? undefined : this.contentsFor(this.recentRoom) }
@@ -197,6 +202,12 @@ export class PlayerViewService {
       s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
       s.view.webContents.setAudioMuted(!s.value.listening)
       s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      // The picture never needs the keyboard: every control is in the page above it. A view that takes focus (a new one
+      // starting, for instance) hands it straight back, or Alt+W and the other shortcuts would go to the picture.
+      s.view.webContents.on('focus', () => {
+        const parent = s.parent
+        if (parent && !parent.isDestroyed() && parent.isFocused() && !parent.webContents.isDestroyed()) parent.webContents.focus()
+      })
       s.view.webContents.on('before-input-event', (event, input) => {
         if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
           event.preventDefault()

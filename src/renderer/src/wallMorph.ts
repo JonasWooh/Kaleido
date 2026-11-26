@@ -51,6 +51,19 @@ interface Morph {
 }
 
 let current: Morph | undefined, generation = 0, sheet: HTMLStyleElement | undefined
+const listeners = new Set<() => void>()
+let heading: WallView | undefined
+/** Tells subscribers (App keeps the room columns asleep while they travel back) where a running switch is going. */
+function announce(): void {
+  const next = current?.heading
+  if (next === heading) return
+  heading = next
+  for (const listener of listeners) listener()
+}
+export function subscribeWallMorph(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
 /** Which switch a frame belongs to now. A frame reused by the next switch is not removed by the previous one's fade. */
 const owner = new WeakMap<HTMLImageElement, number>()
 const wait = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
@@ -59,7 +72,7 @@ const reducedMotion = (): boolean => matchMedia('(prefers-reduced-motion: reduce
 const domView = (): WallView => document.querySelector('.app.is-wall') ? 'wall' : 'columns'
 
 /** Where the window is heading while a switch runs; nothing when none does. */
-export function wallHeading(): WallView | undefined { return current?.heading }
+export function wallHeading(): WallView | undefined { return heading }
 
 /** Call when a press on the 监控室 button or the wall's 退出 begins: the code and the frames are then usually ready for the click. */
 export function warmWallMorph(): void {
@@ -180,6 +193,7 @@ function end(morph: Morph): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-wall-dest]')) delete element.dataset.wallDest
   // The live pictures are underneath by now.
   for (const still of morph.stills.values()) fade(still, morph.turn)
+  announce()
 }
 
 /** The transition shows where it started again: the page goes back there under it, and the transition ends on that page. */
@@ -214,6 +228,7 @@ async function start(to: WallView, show: (view: WallView) => void): Promise<void
   const from: WallView = to === 'wall' ? 'columns' : 'wall', reduced = reducedMotion()
   const morph: Morph = { turn: ++generation, dom: from, heading: to, show, preparing: true, reduced, stills: new Map(), named: [], watch: 0, ended: false }
   current = morph
+  announce()
   const deadline = wait(STILL_WAIT_MS)
   try {
     await Promise.all([
@@ -224,7 +239,7 @@ async function start(to: WallView, show: (view: WallView) => void): Promise<void
   // Asked to go back before anything moved: nothing to undo.
   if (morph.ended) return
   morph.preparing = false
-  if (!canMorph()) { morph.ended = true; current = undefined; morph.show(morph.heading); return }
+  if (!canMorph()) { morph.ended = true; current = undefined; morph.show(morph.heading); announce(); return }
 
   for (const still of morph.stills.values()) {
     // A frame still fading out from the previous switch is taken over.
@@ -283,8 +298,9 @@ export function morphWall(to: WallView, show: (view: WallView) => void): void {
     running.show = show
     if (running.heading === to) return
     running.heading = to
-    if (running.preparing) { running.ended = true; current = undefined; return }
-    turnAround(running)
+    if (running.preparing) { running.ended = true; current = undefined }
+    else turnAround(running)
+    announce()
     return
   }
   if (domView() === to || !canMorph()) { show(to); return }

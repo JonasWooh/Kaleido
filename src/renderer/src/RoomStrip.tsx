@@ -31,7 +31,13 @@ export function RoomStrip({ rooms, container, onSelect }: { rooms: RoomView[]; c
     const root = container.current
     if (!root) return
     const hidden = new Set<number>()
+    let stale = false
     const observer = new IntersectionObserver(entries => {
+      // The columns are hidden behind the monitor wall: nothing is clipped or readable, so the strip stays as it was.
+      if (entries.every(entry => !entry.rootBounds?.width || !entry.rootBounds.height)) { stale = true; return }
+      // Back from behind the wall. A column whose answer did not change since the hidden reading (one still out of view)
+      // would never be reported again, so every column is looked at afresh.
+      if (stale) { stale = false; observer.disconnect(); watched.clear(); watch(); return }
       for (const entry of entries) {
         const roomId = Number((entry.target as HTMLElement).closest<HTMLElement>('.room-slot')?.dataset.roomId)
         if (entry.intersectionRatio < READABLE_RATIO) hidden.add(roomId); else hidden.delete(roomId)

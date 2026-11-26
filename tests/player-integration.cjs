@@ -76,6 +76,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => views.command(event.sender, command),
+    // As player-runtime.ts: a window shortcut typed while a picture has the keyboard goes on to the main window.
+    'player:key': (event, key) => { const shortcut = views.shortcut(event.sender, key); if (shortcut) win.webContents.send('player:shortcut', shortcut) },
     'player:attach': (event, spec) => views.attach(uiWindow(event.sender), spec),
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
     'popout:state': () => popout.state(), 'popout:open': (_event, id) => {

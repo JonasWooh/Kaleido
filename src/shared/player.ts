@@ -28,6 +28,11 @@ export interface PlaybackState {
   revision: number
 }
 export interface PlayerShortcut { key: string; code: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; roomId?: number }
+/**
+ * Keys a picture's own page passes on to the main window when it has the keyboard. Every window shortcut has to be
+ * here: one missing (Alt+W was) simply does nothing while a picture has focus.
+ */
+export const PLAYER_SHORTCUT_CODES: readonly string[] = ['Escape', 'KeyF', 'KeyR', 'KeyL', 'KeyW', 'KeyD', 'Tab', 'Comma', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9']
 export interface PlayerSurfaceSpec {
   id: string
   roomId: number

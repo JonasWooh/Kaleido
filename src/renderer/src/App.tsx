@@ -2,7 +2,7 @@ import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
 import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
 import { keepUnchangedLists, normalizeDisplay, readDisplay, saveDisplay } from './displayPreferences'
@@ -39,7 +39,7 @@ import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './useP
 import { crossFade } from './crossFade'
 import { morphFocus, warmFocusMorph } from './focusMorph'
 import { loadMonitorWall, MonitorWallView } from './wallLoader'
-import { morphWall, wallHeading, warmWallMorph } from './wallMorph'
+import { morphWall, subscribeWallMorph, wallHeading, warmWallMorph } from './wallMorph'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -255,6 +255,10 @@ export default function App() {
   // A focused room that closes (or leaves with a layout switch) ends focus mode.
   const focused = focusRoom !== undefined && rooms.some((room) => room.info.roomId === focusRoom) ? focusRoom : undefined
   const wallActive = view === 'wall' && focused === undefined
+  // On the way back from the wall the columns stay asleep until they have landed: waking them renders every message
+  // that arrived meanwhile, which in the middle of the movement costs it frames. They catch up right after.
+  const wallSwitch = useSyncExternalStore(subscribeWallMorph, wallHeading)
+  const columnsAsleep = wallActive || wallSwitch === 'columns'
   focusedNow.current = focused
   roomOrder.current = rooms.map(room => room.info.roomId)
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
@@ -376,8 +380,8 @@ export default function App() {
       onClose={closeRoomById}
       onRefresh={refresh}
       dragging={reorder.draggingId === room.info.roomId}
-      canReorder={rooms.length > 1 && focused === undefined && view !== 'wall'}
-      inactive={wallActive || (focused !== undefined && focused !== room.info.roomId)}
+      canReorder={rooms.length > 1 && focused === undefined && !columnsAsleep}
+      inactive={columnsAsleep || (focused !== undefined && focused !== room.info.roomId)}
       focused={focused === room.info.roomId}
       focusNavigation={focused === room.info.roomId ? focusNavigation : undefined}
       onFocusChange={changeFocus}
@@ -452,7 +456,8 @@ export default function App() {
 
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
-        {focused === undefined && view !== 'wall' && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {/* Kept (hidden) behind the wall, so coming back neither opens it again nor moves the columns under it. */}
+        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (

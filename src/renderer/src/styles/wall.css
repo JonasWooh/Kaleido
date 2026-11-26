@@ -155,6 +155,9 @@
    they show through, so none of them shows around a travelling frame. */
 html.wall-morphing:not(.player-page):not(.overlay-page) body::before, html.wall-morphing .player-cutout-host::after { clip-path: none; }
 html.wall-morphing .monitor-wall, html.wall-morphing .player-surface { animation: none; }
+/* Shown again on the way back, the room strip must not open as if new: its growing row would lay out every column
+   on every frame of the transition. */
+html.wall-morphing .room-strip-fold, html.wall-morphing .room-strip-clip { transition: none; }
 /* Around a frame, the box is black, as it is around the live picture; a player still connecting shows no notice yet. */
 html.wall-morphing [data-wall-dest], html.wall-morphing [data-wall-dest] .live-player-stage { background: #000; }
 html.wall-morphing [data-wall-dest] .player-placeholder, html.wall-morphing .wall-tile .player-placeholder { visibility: hidden; }

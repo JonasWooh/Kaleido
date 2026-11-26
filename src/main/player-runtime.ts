@@ -31,10 +31,8 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
   })
   ipcMain.handle(IPC.playerKey, (event, key: PlayerShortcut) => {
-    const roomId = playerView.roomFor(event.sender)
-    if (roomId && key && ['Escape','KeyF','KeyR','KeyL','Tab','Comma','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9'].includes(key.code)) {
-      mainWindow()?.webContents.send(IPC.playerShortcut, { ...key, roomId })
-    }
+    const shortcut = playerView.shortcut(event.sender, key)
+    if (shortcut) mainWindow()?.webContents.send(IPC.playerShortcut, shortcut)
     return { ok: true, data: undefined }
   })
   ipcMain.handle(IPC.playerViewState, (event, roomId?: number) => ({ ok: true, data: playerView.state(playerView.roomFor(event.sender) ?? roomId) }))

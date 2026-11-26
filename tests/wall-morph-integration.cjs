@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
-const { until } = require('./support/ui.cjs')
+const { page, until } = require('./support/ui.cjs')
 
 /**
  * Going from the room columns to the wall and back as one movement (wallMorph.ts), with view transitions on and the
@@ -80,10 +80,25 @@ module.exports = async ({ win, views, ui }) => {
       assert.equal((await ui.capture(await tilePixel(roomId))).toBitmap()[3], 0, `room ${roomId}: the cut-outs are back and the picture shows`)
     }
 
-    // And back: the playing tiles' frames travel; only 201 has a column picture to land in.
+    // And back: the playing tiles' frames travel; only 201 has a column picture to land in. The columns stay asleep
+    // until they have landed (a message that came in meanwhile shows only then), and the room strip, there all along,
+    // does not open again: either would lay out every column on every frame of the movement.
+    win.webContents.send('room:events', [{ roomId: 202, events: [{ roomId: 202, id: 'during-exit', ts: Date.now(), kind: 'danmaku', uid: 11, uname: '观众11', text: '墙上时到达', guardLevel: 0, isAdmin: false }] }])
+    await new Promise(resolve => setTimeout(resolve, 150))
+    await ui.evaluate(`(()=>{window.exitFrames=[];const frames=window.exitFrames;let budget=600
+      const tick=()=>{if(window.exitFrames!==frames||--budget<0)return
+        const morph=document.documentElement.classList.contains('wall-morphing'),strip=document.querySelector('.room-strip-fold')
+        if(morph&&!document.querySelector('.app.is-wall'))frames.push([!!document.querySelector('[data-event-id="during-exit"]'),strip?[...strip.getAnimations(),...strip.querySelector('.room-strip-clip').getAnimations()].map(a=>a.transitionProperty??a.animationName).join()||0:-1])
+        if(morph||!frames.length)requestAnimationFrame(tick)}
+      requestAnimationFrame(tick)})()`)
     await record()
     escape()
     await ui.wait(`!document.querySelector(".app.is-wall") && !${morphing}`)
+    const exitFrames = await ui.evaluate('window.exitFrames')
+    assert.ok(exitFrames.length > 0, 'the movement back was seen')
+    assert.deepEqual(exitFrames.filter(([row]) => row), [], 'the columns stay asleep while they travel back')
+    assert.deepEqual(exitFrames.filter(([, strip]) => strip !== 0), [], 'the room strip is there and does not open again')
+    await ui.wait('document.querySelector(\'.room-slot[data-room-id="202"] [data-event-id="during-exit"]\')', 'the column catches up once it has landed')
     const left = await taken()
     const back = await onScreen()
     const arrived = back.flatMap(id => [`wall-col-${id}@room-column`, `wall-tag-${id}@room-name`, id === 201 ? `wall-tile-${id}@player-surface` : `wall-tile-${id}@room-header`])
@@ -124,8 +139,19 @@ module.exports = async ({ win, views, ui }) => {
     assert.deepEqual([plain.names, plain.classes], [[], ['wall-leaving', 'wall-morphing', 'wall-reduced']], 'reduced motion cross-fades the window only')
     assert.deepEqual(await leftovers(), [0, 0, false, ''])
     await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'the reduced switch returns the picture to its column')
+    await ui.evaluate('window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia;void 0')
+
+    // Alt+W typed while a picture has the keyboard reaches the window too, both ways.
+    const pictureKey = roomId => page(views.contentsFor(roomId)).evaluate(`${altW};void 0`)
+    await pictureKey(201)
+    await ui.wait(`document.querySelector(".app.is-wall") && !${morphing}`)
+    await until(() => views.contentsFor(202) && views.state(202).variant === 'wall', 'the wall started 202')
+    await pictureKey(202)
+    await ui.wait(`!document.querySelector(".app.is-wall") && !${morphing}`)
+    await ui.wait('!document.querySelector(".focus-still")')
+    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'Alt+W from a picture leaves the wall')
   } finally {
-    await ui.evaluate('window.wallMorph?.observer.disconnect();delete window.wallMorph;delete window.wallFrames;if(window.savedMatchMedia){window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia};document.startViewTransition=undefined;void 0')
+    await ui.evaluate('window.wallMorph?.observer.disconnect();delete window.wallMorph;delete window.wallFrames;delete window.exitFrames;if(window.savedMatchMedia){window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia};document.startViewTransition=undefined;void 0')
     ipcMain.removeHandler('player:still')
   }
 }
