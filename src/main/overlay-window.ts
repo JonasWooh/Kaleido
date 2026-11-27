@@ -1,4 +1,5 @@
 import { createLayeredWindow, type UiWindow } from './layered-window'
+import { configureFloatingWindow, floatingWindowOptions, pictureWindowOptions } from './floating-window'
 import type { Rectangle } from 'electron'
 import { OVERLAY_MIN_SIZE } from '../shared/overlay'
 import { POPOUT_MIN_SIZE } from '../shared/player'
@@ -11,6 +12,7 @@ export function createPopoutWindow(bounds: Rectangle, options: { preload: string
     minHeight: POPOUT_MIN_SIZE.height,
     show: false,
     frame: false,
+    ...pictureWindowOptions,
     // Opaque, so the system frame resizes it reliably (unlike the transparent overlay).
     backgroundColor: '#000000',
     resizable: true,
@@ -31,7 +33,7 @@ export function createPopoutWindow(bounds: Rectangle, options: { preload: string
   })
   win.setBounds(bounds)
   win.setAspectRatio(16 / 9)
-  win.setAlwaysOnTop(true, 'screen-saver')
+  configureFloatingWindow(win)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   if (!options.offscreen) win.webContents.once('did-finish-load', () => win.showInactive())
@@ -51,6 +53,7 @@ export function createOverlayWindow(bounds: Rectangle, options: { preload: strin
     minHeight: OVERLAY_MIN_SIZE.height,
     show: false,
     frame: false,
+    ...floatingWindowOptions,
     transparent: true,
     backgroundColor: '#00000000',
     // Transparent windows resize unreliably through the system frame; the page has its own grip.
@@ -75,7 +78,7 @@ export function createOverlayWindow(bounds: Rectangle, options: { preload: strin
   // creep wider every time. Apply the saved bounds exactly.
   win.setBounds(bounds)
   // Above full-screen (borderless) games and players; exclusive full-screen apps still cover it.
-  win.setAlwaysOnTop(true, 'screen-saver')
+  configureFloatingWindow(win)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   if (!options.offscreen) win.webContents.once('did-finish-load', () => win.showInactive())

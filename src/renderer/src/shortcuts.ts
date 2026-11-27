@@ -1,21 +1,25 @@
+import { dynamicsShortcut, primaryShortcut, roomShortcut } from '@shared/keys'
+import { keyLabel } from './keyLabel'
 import { useEffect, useRef } from 'react'
 import { focusRoomComposer } from './composerFocus'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
-export const SHORTCUTS: [keys: string, action: string][] = [
-  ['Ctrl+L', '定位到房间号输入框；聚焦时打开直播导航'],
-  ['Ctrl+Tab', '切换到下一个直播间，加 Shift 切换到上一个'],
-  ['Alt+1 … 9', '定位到第 1–9 个直播间的输入框'],
+export const shortcutList = (): [keys: string, action: string][] => [
+  [keyLabel('join'), '定位到房间号输入框；聚焦时打开直播导航'],
+  [keyLabel('nextRoom'), '切换到下一个直播间，加 Shift 切换到上一个'],
+  [keyLabel('composer'), '定位到第 1–9 个直播间的输入框'],
   ['↑ / ↓', '在输入框里调出发过的内容'],
-  ['Ctrl+,', '打开设置'],
-  ['Alt+R', '重新连接当前直播间'],
-  ['Ctrl+Shift+1 … 9', '切换到第 1–9 个布局方案'],
-  ['Alt+F', '聚焦当前直播间，再按一次退出'],
-  ['Alt+W', '进入或退出监控室'],
-  ['Alt+D', '打开或关闭收藏动态'],
+  [keyLabel('settings'), '打开设置'],
+  [keyLabel('reconnect'), '重新连接当前直播间'],
+  [`${keyLabel('layout')}1…9`, '切换到第 1–9 个布局方案'],
+  [keyLabel('focus'), '聚焦当前直播间，再按一次退出'],
+  [keyLabel('wall'), '进入或退出监控室'],
+  [keyLabel('dynamics'), '打开或关闭收藏动态'],
   ['监控室：1…9 / 方向键 / Enter / F', '切换声音、移动选择、进入聚焦、全屏'],
   ['监控室：Shift+方向键', '和相邻格子换位（一大多小里换到大画面）'],
-  ['Ctrl+Alt+L', '锁定或解锁置顶弹幕窗（全局）'],
+  [keyLabel('lock'), '锁定或解锁置顶弹幕窗（全局）'],
+  [keyLabel('reload'), '重新加载界面'],
+  [keyLabel('forceReload'), '忽略缓存重新加载界面'],
   ['Esc', '关闭最上层的面板或对话框'],
 ]
 
@@ -48,9 +52,9 @@ export function useShortcuts(actions: {
       // A modal dialog owns Escape too. Handling it here would close something behind the dialog (or leave focus
       // mode) and, by preventing the default, keep the dialog itself open.
       if (event.key === 'Escape' && document.querySelector('dialog:modal')) return
-      const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
-      const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
-      if (plainAlt && event.code === 'KeyW') {
+      const plainPrimary = primaryShortcut(event, window.api.platform) && !event.shiftKey
+      const roomKey = roomShortcut(event, window.api.platform)
+      if (roomKey && event.code === 'KeyW') {
         // A panel that is closing (its container already hidden and inert, still on screen for its exit) blocks nothing:
         // counting it kept Alt+W from working for a while after the room list drawer was closed.
         const modalOpen = [...document.querySelectorAll<HTMLElement>('dialog:modal, [role="dialog"][aria-modal="true"]')].some(element => {
@@ -63,13 +67,13 @@ export function useShortcuts(actions: {
         return
       }
       // The drawer is itself a modal panel, so only a real dialog (settings, confirmations) blocks this one.
-      if (plainAlt && event.code === 'KeyD') {
+      if (event.code === 'KeyD' && dynamicsShortcut(event, window.api.platform)) {
         if (document.querySelector('dialog:modal')) return
         event.preventDefault()
         latest.current.toggleDynamics()
         return
       }
-      if (plainCtrl && event.code === 'KeyL') {
+      if (plainPrimary && event.code === 'KeyL') {
         event.preventDefault()
         latest.current.focusJoin()
         return
@@ -79,7 +83,7 @@ export function useShortcuts(actions: {
         latest.current.cycleRoom(event.shiftKey ? -1 : 1)
         return
       }
-      if (plainCtrl && event.code === 'Comma') {
+      if (plainPrimary && event.code === 'Comma') {
         event.preventDefault()
         latest.current.openSettings()
         return
@@ -90,18 +94,18 @@ export function useShortcuts(actions: {
         latest.current.switchLayout(Number(layoutDigit[1]) - 1)
         return
       }
-      const digit = plainAlt ? /^Digit([1-9])$/.exec(event.code) : null
+      const digit = roomKey ? /^Digit([1-9])$/.exec(event.code) : null
       if (digit) {
         if (latest.current.focusComposer(Number(digit[1]) - 1)) event.preventDefault()
         return
       }
-      if (plainAlt && event.code === 'KeyF') {
+      if (roomKey && event.code === 'KeyF') {
         const slot = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.room-slot') ?? document.querySelector<HTMLElement>('.room-slot.is-focused, .room-slot')
         const roomId = Number(slot?.dataset.roomId)
         if (Number.isSafeInteger(roomId) && roomId > 0) { event.preventDefault(); latest.current.toggleFocus(roomId) }
         return
       }
-      if (plainAlt && event.code === 'KeyR') {
+      if (roomKey && event.code === 'KeyR') {
         // The column that has focus, otherwise the first one.
         const slot = (document.activeElement as HTMLElement | null)?.closest('.room-slot') ?? document.querySelector('.room-slot')
         const refresh = slot?.querySelector<HTMLButtonElement>('[aria-label="刷新直播间连接"]')

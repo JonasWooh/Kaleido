@@ -13,7 +13,7 @@ const TOUR_EXIT_MS = 160
  */
 export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolean; onClose: () => void }) {
   usePlayerPresentation('conceal')
-  const [steps] = useState(() => tourSteps(loggedIn))
+  const [steps] = useState(() => tourSteps(loggedIn, window.api.platform))
   const [index, setIndex] = useState(0)
   const [layout, setLayout] = useState<{ spotlight: CSSProperties; card: CSSProperties }>()
   const root = useRef<HTMLDivElement>(null)

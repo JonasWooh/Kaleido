@@ -10,7 +10,7 @@ const { until } = require('./support/ui.cjs')
  * wall-only room a column. Leaves rooms 201–206 open as columns, 206 last.
  */
 module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }) => {
-  const altW = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
+  const altW = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
   const escape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
   const tiles = () => ui.evaluate('[...document.querySelectorAll(".wall-tile")].map(tile=>Number(tile.dataset.roomId)).sort()')
   const columns = () => ui.evaluate('[...document.querySelectorAll(".rooms .room-slot")].map(slot=>Number(slot.dataset.roomId))')

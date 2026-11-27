@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { Columns3, Heart, LayoutGrid, Maximize, Minimize, Newspaper, RotateCcw, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
@@ -674,7 +675,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
       <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={15}/><span className="wall-bar-label">直播列表</span></button>
-      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title="收藏主播的动态（Alt+D）"
+      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title={`收藏主播的动态（${keyLabel('dynamics')}）`}
         aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={15}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
       <span className="wall-bar-divider" aria-hidden/>
       <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout}

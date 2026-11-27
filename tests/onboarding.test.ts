@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, TOUR_STEPS, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
+import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, roomGuide, guideSteps, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
 import { STORAGE_KEYS } from '../src/shared/storageKeys'
 
 const store = (values: Record<string, string> = {}) => ({
@@ -26,11 +26,11 @@ test('broken storage keeps the guide away, because the answer could not be remem
 })
 
 test('only logged-out users get the login step, which carries the safety statement', () => {
-  const login = tourSteps(false).find(step => step.title === '扫码登录')
+  const login = tourSteps(false, 'win32').find(step => step.title === '扫码登录')
   expect(login?.body).toContain(LOGIN_SAFETY)
-  expect(tourSteps(false)).toHaveLength(TOUR_STEPS.length)
-  expect(tourSteps(true).map(step => step.title)).not.toContain('扫码登录')
-  expect(tourSteps(true)).toHaveLength(TOUR_STEPS.length - 1)
+  expect(tourSteps(false, 'win32')).toHaveLength(guideSteps('win32').length)
+  expect(tourSteps(true, 'win32').map(step => step.title)).not.toContain('扫码登录')
+  expect(tourSteps(true, 'win32')).toHaveLength(guideSteps('win32').length - 1)
 })
 
 test('the safety statement says what the login relies on and does not present the app itself as official', () => {
@@ -39,8 +39,8 @@ test('the safety statement says what the login relies on and does not present th
 })
 
 test('the room guide stays reference text and does not become steps with targets', () => {
-  expect(ROOM_GUIDE.map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '礼物和 SC', '收藏动态'])
-  expect(ROOM_GUIDE.every(item => !('target' in item))).toBe(true)
+  expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '礼物和 SC', '收藏动态'])
+  expect(roomGuide('win32').every(item => !('target' in item))).toBe(true)
 })
 
 test('the card stays fully inside the window next to its target', () => {

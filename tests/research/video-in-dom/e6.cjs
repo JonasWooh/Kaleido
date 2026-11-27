@@ -2,9 +2,10 @@
 // scale factor is listed in `report.manual` and stays 待验证 until someone has looked.
 // `--file` runs it against the optimized build opened from file://.
 const assert = require('node:assert/strict')
+const { once } = require('node:events')
 const { writeFileSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { screen } = require('electron')
+const { app, screen } = require('electron')
 
 module.exports = async ({ harness, report, save, output, flag }) => {
   report.manual = [
@@ -85,6 +86,7 @@ module.exports = async ({ harness, report, save, output, flag }) => {
       const height = size.width * 9 / 16, top = (size.height - height) / 2
       layer.pixels = { picture: pixel(size.width / 2, top + height * 0.75), letterbox: pixel(size.width / 2, Math.max(1, top / 2)) }
       assert.ok(layer.pixels.picture.rgb > 60, `the overlay shows the picture, not black: ${JSON.stringify(layer.pixels)}`)
+      assert.equal(layer.pixels.letterbox.alpha, 0, 'the picture view leaves the letterbox transparent')
     }
     await ui.wait(`document.querySelector('${lib.slot(201)} .player-placeholder')?.textContent.includes('正在置顶弹幕窗播放')`)
     pass('带画面置顶窗：已保存 showVideo:true 时带画面打开；画面层在弹幕下面、铺满窗口，由主界面进程绘制；置顶窗自己的页面只画控件；同一个源播放器和 lease', { layer, overlay: overlayLook, picture: pictureLook, screenshot: `overlay-picture${flag('file') ? '-file' : ''}.png` })
@@ -93,6 +95,12 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     const commands = [], command = views.command.bind(views)
     views.command = (sender, value) => { commands.push({ from: sender.id, overlay: sender === overlayWindow.webContents, ...value }); return command(sender, value) }
     const frameCount = () => overlayPage.evaluate('new Promise(resolve=>{let n=0;const start=performance.now();const tick=()=>{n++;if(performance.now()-start<300)requestAnimationFrame(tick);else resolve(n)};requestAnimationFrame(tick);setTimeout(()=>resolve(n),600)})')
+    if (process.platform === 'darwin') {
+      // Editing a visible overlay gives its controls focus; a synthetic DOM click alone does not activate the window.
+      app.focus({ steal: true })
+      overlayWindow.focus()
+      await lib.until(() => overlayWindow.isFocused(), 'overlay window focused for editing')
+    }
     const framesSeen = { beforeClick: await frameCount() }
     await overlayPage.click('.overlay .player-volume-trigger')
     framesSeen.afterClick = await frameCount()
@@ -125,6 +133,7 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     assert.equal(locked.locked, true); assert.equal(overlayWindow.isFocusable(), false, 'a locked overlay takes no focus')
     await ui.evaluate('window.api.overlay.setLocked(false).then(()=>true)')
     assert.equal(overlayWindow.isAlwaysOnTop(), true)
+    if (process.platform === 'darwin') assert.equal(overlayWindow.isVisibleOnAllWorkspaces(), true)
     overlayWindow.setBounds({ ...overlayWindow.getBounds(), width: 520, height: 400 })
     await lib.until(() => { const b = lib.overlayPicture()?.getBounds(), c = overlayWindow.getContentBounds(); return Boolean(b) && b.width === c.width && b.height === c.height }, 'the picture follows the overlay\'s size')
     next = await lib.after(201, 'overlay controls', previous); lib.continuous(previous, next); previous = next
@@ -184,7 +193,13 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     let child = popoutChild(), childPage = lib.child()
     const windowState = { alwaysOnTop: child.isAlwaysOnTop(), resizable: child.isResizable(), minimizable: child.isMinimizable(), maximizable: child.isMaximizable(), bounds: child.getBounds(), minimum: child.getMinimumSize(),
       focusable: child.isFocusable(), title: child.getTitle(), url: child.webContents.getURL(), sameProcess: child.webContents.getOSProcessId() === win.webContents.getOSProcessId() }
-    assert.deepEqual([windowState.alwaysOnTop, windowState.resizable, windowState.minimizable, windowState.maximizable, windowState.sameProcess], [true, true, false, false, true])
+    assert.deepEqual([windowState.alwaysOnTop, windowState.resizable, windowState.minimizable, windowState.sameProcess], [true, true, false, true])
+    if (process.platform === 'darwin') {
+      // AppKit reports the zoom capability of a resizable, fullscreenable window even with a frameless title bar.
+      assert.equal(child.isFullScreenable(), true)
+      assert.equal(child.isVisibleOnAllWorkspaces(), true)
+      windowState.maximizableCheck = 'Windows only: AppKit shares the zoom/fullscreen capability'
+    } else assert.equal(windowState.maximizable, false)
     assert.deepEqual(windowState.minimum, [256, 144]); assert.ok(Math.abs(windowState.bounds.width / windowState.bounds.height - 16 / 9) < 0.05, '16:9 by default')
     const styled = await childPage.evaluate(`(()=>{const bar=document.querySelector('.popout-bar'),stage=document.querySelector('.live-player-stage'),mirror=document.querySelector('video.player-mirror'),s=getComputedStyle(bar)
       return {sheets:document.styleSheets.length,rules:[...document.styleSheets].reduce((n,sheet)=>{try{return n+sheet.cssRules.length}catch{return n}},0),barPosition:s.position,barDrag:s.getPropertyValue('-webkit-app-region')||s.webkitAppRegion,
@@ -218,19 +233,26 @@ module.exports = async ({ harness, report, save, output, flag }) => {
 
     // Full screen is the picture window's own; Esc leaves it; window shortcuts typed here do nothing to the main window.
     child.focus()
+    const mac = process.platform === 'darwin'
+    const entered = mac ? once(child, 'enter-full-screen') : Promise.resolve()
     await child.webContents.executeJavaScript('document.querySelector("[aria-label=全屏]").click()', true)
     await childPage.wait('document.fullscreenElement?.classList.contains("live-player-stage")')
-    await lib.until(() => child.isFullScreen(), 'picture window full screen')
+    await entered
+    await lib.until(() => child.isFullScreen() && child.isFocused(), 'focused picture window in full screen')
     const full = { child: await childPage.evaluate('({mirror:document.fullscreenElement.querySelector("video.player-mirror")?.clientWidth,width:innerWidth,screen:screen.width})'), main: await ui.evaluate('Boolean(document.fullscreenElement)'), mainWindowFullScreen: win.isFullScreen() }
     assert.equal(full.main, false, 'the main page is not in full screen'); assert.equal(full.mainWindowFullScreen, false); assert.ok(full.child.mirror >= full.child.width - 1, 'the mirror fills the screen')
     await lib.until(() => views.state(201).fullscreen === true, 'the main process knows the picture is full screen')
+    const left = mac ? once(child, 'leave-full-screen') : Promise.resolve()
     for (const type of ['keyDown', 'keyUp']) child.webContents.sendInputEvent({ type, keyCode: 'Escape' })
     await childPage.wait('!document.fullscreenElement'); await lib.until(() => !child.isFullScreen(), 'left full screen')
-    for (const [keyCode, modifiers] of [['F', ['alt']], ['W', ['alt']], ['R', ['control']]]) for (const type of ['keyDown', 'keyUp']) child.webContents.sendInputEvent({ type, keyCode, modifiers })
+    await left
+    const roomKeys = process.platform === 'darwin' ? ['alt', 'meta'] : ['alt']
+    const reloadKeys = process.platform === 'darwin' ? ['meta'] : ['control']
+    for (const [keyCode, modifiers] of [['F', roomKeys], ['W', roomKeys], ['R', reloadKeys]]) for (const type of ['keyDown', 'keyUp']) child.webContents.sendInputEvent({ type, keyCode, modifiers })
     await lib.delay(500)
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus,.app.is-wall"))'), false, 'Alt+F / Alt+W in the picture window leave the main window alone')
     assert.equal(await childPage.evaluate('Boolean(document.querySelector("video.player-mirror"))'), true, 'Ctrl+R does not reload the picture window\'s document away')
-    pass('小窗全屏用小窗自己的文档，Esc 退出；Alt+F、Alt+W、Ctrl+R 不影响主窗口和小窗内容', full)
+    pass('小窗全屏用小窗自己的文档，Esc 退出；聚焦、监控室和重新加载快捷键不影响主窗口和小窗内容', full)
 
     // Position and size are remembered (the service's part; dragging by hand is in the manual list).
     child.setBounds({ x: 180, y: 160, width: 640, height: 360 }); child.emit('moved'); child.emit('resized')

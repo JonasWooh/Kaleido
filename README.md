@@ -137,27 +137,30 @@ LapChat Nexus 是一个给**观众**用的本地直播工具（Electron + Vite +
 
 需要 [Bun](https://bun.sh)，在项目目录执行：
 
-```powershell
-bun install
-bun node_modules/electron/install.js   # 仅首次：下载 Electron 二进制
+```sh
+bun --version
+bun install --frozen-lockfile
+bun node_modules/electron/install.js   # 如果安装依赖时没有下载 Electron 二进制
 bun run dev
 ```
 
 ## 快捷键
 
-| 按键 | 作用 |
-| --- | --- |
-| `Ctrl+L` | 定位到房间号输入框；聚焦模式下打开左侧直播导航 |
-| `Ctrl+Tab` | 转到下一个直播间（`Ctrl+Shift+Tab` 转到上一个） |
-| `Alt+1 … 9` | 定位到第 1–9 个直播间的弹幕输入框 |
-| `↑` / `↓` | 在弹幕输入框里调出刚发过的内容 |
-| `Alt+F` | 聚焦当前直播间，再按一次或 `Esc` 退出 |
-| `Alt+W` | 进入或退出监控室 |
-| `Alt+R` | 重新连接当前直播间 |
-| `Ctrl+Shift+1 … 9` | 切换到第 1–9 个布局方案 |
-| `Ctrl+Alt+L` | 锁定／解锁置顶弹幕窗（全局） |
-| `Ctrl+,` | 打开设置 |
-| `Esc` | 关闭最上层的面板、对话框或表情框 |
+| Windows | macOS | 作用 |
+| --- | --- | --- |
+| `Ctrl+L` | `⌘L` | 定位到房间号输入框，聚焦时打开左侧直播导航 |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | `⌃Tab` / `⌃⇧Tab` | 切换到下一个／上一个直播间 |
+| `Alt+1…9` | `⌥⌘1…9` | 定位并展开第 1–9 个直播间的弹幕输入框 |
+| `↑` / `↓` | `↑` / `↓` | 在弹幕输入框调出发过的内容 |
+| `Alt+F` | `⌥⌘F` | 聚焦当前直播间，再按一次或按 Esc 退出 |
+| `Alt+W` | `⌥⌘W` | 进入或退出监控室 |
+| `Alt+R` | `⌥⌘R` | 重新连接当前直播间 |
+| `Alt+D` | `⇧⌘D` | 打开或关闭收藏动态 |
+| `Ctrl+Shift+1…9` | `⌃⇧1…9` | 切换布局方案 |
+| `Ctrl+Alt+L` | `⌥⌘L` | 锁定或解锁置顶弹幕窗（全局） |
+| `Ctrl+,` | `⌘,` | 打开设置 |
+| `Ctrl+R` | `⌘R` | 重新加载界面 |
+| `Esc` | `Esc` | 关闭最上层的面板、对话框或表情框 |
 
 完整列表也在「设置 → 快捷键」里。
 
@@ -168,7 +171,10 @@ bun run dev
 - 本地历史记录默认关闭，由你决定是否保存，可按房间清空。
 - 直播画面由主进程通过自定义协议 `laplace-stream://` 转发，画面增强在本机完成，不上传画面。
 
-所有数据都在 `%APPDATA%\laplace-chat-local\`，不会打进应用包：
+数据目录由 Electron 的 `app.getPath('userData')` 决定。「设置 → 关于」可以打开实际目录。默认路径如下。
+
+- Windows 为 `%APPDATA%\laplace-chat-local`。
+- macOS 为 `~/Library/Application Support/laplace-chat-local`。登录加密使用当前用户的钥匙串，开发版首次访问时可能显示系统授权。跨系统复制 `session.bin` 后需要重新登录。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -243,13 +249,17 @@ third-party/       随包分发的第三方资源及其许可
 | `LapChatNexus-<版本>-win-x64-Setup.exe` | 安装版，安装到当前用户 |
 | `win-unpacked/` | 解包目录，可直接运行，需保留同目录的其他文件 |
 
+在 macOS 上运行 `bun run package:mac` 会为 Apple Silicon（`arm64`）和 Intel（`x64`）各生成一份 `dist/LapChatNexus-<版本>-mac-<架构>.dmg` 和 `.zip`。可用 `bun run package:mac --arm64` 或 `bun run package:mac --x64` 只构建一种架构。
+
+双击 DMG 后可将应用拖到「应用程序」。ZIP 先完整解压。测试包使用本地 ad-hoc 签名和 Hardened Runtime。若 Gatekeeper 拦截来源已确认的测试包，尝试打开一次，再到「系统设置 → 隐私与安全性」对该应用选择「仍要打开」。
+
 包内只有编译输出和运行依赖，不包含源码、测试结果或本机登录信息。单文件自解压版启动较慢，默认不生成；需要时执行 `bun run package:portable`。
 
 ### 平台与发行状态
 
 - 当前版本 `0.2.6`，已在本机生成 Windows x64 的 ZIP 和 Setup，见 [0.2.6 发行记录](docs/release-0.2.6.md)。GitHub Releases 上最新的是 `v0.2.5`。
-- 只配置并验收了 Windows x64。macOS 可以从 `main` 继续开发，但透明分层窗口、全屏、快捷键、登录数据加密和签名公证都还没有在 Mac 上验证。
-- 未配置代码签名和自动更新。
+- Mac 移植支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包。具体硬件与验证范围见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
+- Mac 测试包未使用 Developer ID 签名或公证。自动更新未配置。
 - 应用名称为 LapChat Nexus（2026-11-05 由 Laplace Chat Nexus 更名）。为兼容旧版本，安装标识和数据目录 `laplace-chat-local` 保持不变。
 
 ## 文档

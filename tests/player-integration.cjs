@@ -1,5 +1,5 @@
 // Background: real decoder and persistent view. --desktop adds OS window operations only.
-const { ipcMain, protocol, webContents, WebContentsView } = require('electron')
+const { app, ipcMain, protocol, screen, webContents, WebContentsView } = require('electron')
 const { createServer } = require('node:http')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
@@ -19,6 +19,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
   const offscreen = !showWindow
+  const displays = () => showWindow && process.platform === 'darwin'
+    ? { workAreas: screen.getAllDisplays().map(display => display.workArea), primary: screen.getPrimaryDisplay().workArea }
+    : { workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }
   let joins = 0
   const joinFlags = [], wallOnlyCalls = [], leaveCalls = []
   const broadcast = (channel, value) => { for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(channel, value) }
@@ -126,11 +129,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       publish: state => { for (const c of webContents.getAllWebContents()) if (!c.isDestroyed() && views.roomFor(c) === undefined) c.send('player:view-changed', state) },
       publishPlayback: state => broadcast('player:playback-changed', state) })
     popout = new PopoutService({ file: join(dir, 'player-popout.json'),
-      displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
+      displays,
       createWindow: bounds => createPopoutWindow(bounds, { offscreen, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#popout') } }),
       publish: state => broadcast('popout:changed', state) })
     overlay = new OverlayService({ file: join(dir, 'player-overlay.json'),
-      displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
+      displays,
       shortcuts: { register: () => true, unregister: () => {} },
       createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
       publish: state => { if (win && !win.isDestroyed()) win.webContents.send('overlay:changed', state) },
@@ -144,7 +147,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // On a desktop the window must stay drawn: a window opened by a background process may come up behind the window
     // in front, and Chromium stops drawing a window that is covered entirely (E1 lost runs to it on 2026-11-27). Kept
     // above ordinary windows only; the picture window and the overlay stay above it.
-    if (desktop && showWindow) win.setAlwaysOnTop(true, 'floating')
+    if (desktop && showWindow && (process.platform !== 'darwin' || inDom)) win.setAlwaysOnTop(true, 'floating')
     const { createDomPlayerHost } = load('player-dom')
     domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
     // As app-window.ts: the one window the page may open is its own picture window.
@@ -157,6 +160,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
     if (!url.startsWith('file:')) await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
+    if (desktop && showWindow && !inDom && process.platform === 'darwin') {
+      win.show()
+      app.focus({ steal: true })
+      win.focus()
+      await until(() => win.isVisible() && win.isFocused(), 'visible and focused macOS desktop fixture window')
+      win.webContents.focus()
+    }
     if (inDom) {
       // The page reads the switch once, when it starts.
       await ui.evaluate('localStorage.setItem("player.inDom.v1","on");void 0')
@@ -188,7 +198,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const deadline = Date.now()+110000
       while ((!views.contents || views.uiState()?.phase !== 'playing') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,100))
       assert.equal(views.uiState()?.phase,'playing',JSON.stringify(views.uiState()))
-    } else await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing', sourceFactory ? 90000 : 8000)
+    } else await until(() => views.contents && views.uiState()?.phase === 'playing', 'real video playing', sourceFactory ? 90000 : 8000).catch(error => {
+      throw new Error(`${error.message}: ${JSON.stringify({ windowVisible: win.isVisible(), state: views.state(primaryRoomId), ui: views.uiState(primaryRoomId), connections })}`)
+    })
     const host = page(views.contents)
     const firstVideoReady = `document.querySelector("video").videoWidth${sourceFactory || roundFixture ? '>0' : `===${fixture.width}`} && document.querySelector("video").currentTime>0`
     await until(() => host.evaluate(firstVideoReady).then(Boolean), 'first video frame', sourceFactory ? 90000 : 8000)
@@ -339,7 +351,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
-    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:true,bubbles:true}))')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",bubbles:true}))')
     await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
     // With nothing typed, Enter takes the previewed room into focus.
     assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").textContent.startsWith("切换聚焦到")'), true)
@@ -666,7 +678,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector(".wall-tile.is-selected .live-player-stage:fullscreen")')
     await ui.click('.wall-tile.is-selected [aria-label="退出画面全屏"]')
     await ui.wait('!document.fullscreenElement')
-    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"f",code:"KeyF",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"f",code:"KeyF",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
     await until(() => views.state(202).variant === 'focus' && active === 3, 'Alt+F focuses the selected wall tile')
     await ui.click('.focus-exit')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall', 'Alt+F focus returns to the wall')
@@ -678,12 +690,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.contentsFor(202).id, wallRenderer202, 'wall-to-focus keeps the promoted room decoder')
     await ui.click('.focus-exit')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && views.state(202).variant === 'wall' && active === 3, 'leaving focus returns to the wall')
-    const altExit = await ui.evaluate('(()=>{const event=new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true});window.dispatchEvent(event);return event.defaultPrevented})()')
+    const altExit = await ui.evaluate('(()=>{const event=new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true});window.dispatchEvent(event);return event.defaultPrevented})()')
     assert.equal(altExit, true, 'Alt+W is handled')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await require('./wall-morph-integration.cjs')({ win, views, ui })
     await require('./wall-list-integration.cjs')({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls })
-    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
     await ui.wait('!document.querySelector(".app.is-wall")')

@@ -99,7 +99,11 @@ module.exports = async ({ harness, report, save, built }) => {
           await lib.until(() => views.state(201).fullscreen === true, 'the main process knows the column picture is full screen')
           const filled = await ui.evaluate('(()=>{const v=window.__playerProbe.room(201).video,r=v.getBoundingClientRect();return {video:[Math.round(r.width),Math.round(r.height)],window:[innerWidth,innerHeight],inStage:document.fullscreenElement.contains(v),shown:v.checkVisibility({visibilityProperty:true})}})()')
           assert.ok(filled.inStage && filled.shown && Math.abs(filled.video[0] - filled.window[0]) <= 1 && Math.abs(filled.video[1] - filled.window[1]) <= 1, `the picture fills the screen: ${JSON.stringify(filled)}`)
-          await ui.click('[aria-label="退出画面全屏"]'); await ui.wait('!document.fullscreenElement')
+          if (process.platform === 'darwin') {
+            // A BaseWindow's layered page owns the DOM fullscreen state. Exercise the app's exit control with activation.
+            await context.win.webContents.executeJavaScript('document.querySelector("[aria-label=退出画面全屏]").click()', true)
+          } else await ui.click('[aria-label="退出画面全屏"]')
+          await ui.wait('!document.fullscreenElement')
           await lib.until(() => views.state(201).fullscreen === false, 'full screen left')
           lib.continuous(calm, await lib.after(201, 'after full screen', calm))
           pass('栏内画面全屏进出', filled)

@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import type { AppSettings } from '@shared/types'
 import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
@@ -9,7 +10,7 @@ import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
 import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
-import { SHORTCUTS } from './shortcuts'
+import { shortcutList } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
@@ -121,7 +122,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)}, dynamicReminders:{...dynamicReminders,kinds:{...dynamicReminders.kinds},pollSeconds:Number(dynamicPoll)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
       sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       const pictureMode = nativePictures ? 'native' : 'page'
-      if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效`, 'info') }
+      if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 ${keyLabel('reload')} 重新加载界面后生效`, 'info') }
       close() }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
@@ -315,7 +316,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </>}
 
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">
-            <dl className="shortcut-list">{SHORTCUTS.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
+            <dl className="shortcut-list">{shortcutList().map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
           </section>}
 
           {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}

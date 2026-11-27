@@ -64,7 +64,8 @@ module.exports = async ({ ui, win, join, reload }) => {
   await reload()
   await ui.wait(`document.querySelector('${toggle}')?.getAttribute('aria-expanded')==='false'`)
   await ui.wait(`!document.querySelector('${field}').disabled`)
-  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: '1', modifiers: ['alt'] }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: '1', modifiers: ['alt'] })
+  const modifiers = process.platform === 'darwin' ? ['alt', 'meta'] : ['alt']
+  for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: '1', modifiers })
   await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='true' && document.activeElement===document.querySelector('${field}')`)
   await ui.settled(composer)
 

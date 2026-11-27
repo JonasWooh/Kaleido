@@ -12,7 +12,7 @@
   - 关闭弹幕、SC 或礼物时，已有的对应消息立即清除，不等待自然淡出；开关不会移除仍开启的其他类型。关闭弹幕后不再显示“等待消息／拖动标题栏”提示。列表和飞过模式一致。
 - **锁定后**：工具栏和边框隐藏，鼠标点击会穿透到下面的程序（游戏、播放器）。锁定的那一刻提示怎么解锁。
 - **解锁**：
-  - 全局快捷键 `Ctrl+Alt+L`：置顶弹幕窗开着时在任何程序里都有效，可以锁定或解锁。
+  - 全局快捷键 `Ctrl+Alt+L`（Windows）／`⌥⌘L`（macOS）：置顶弹幕窗开着时在任何程序里都有效，可以锁定或解锁。
   - 也可以在主窗口该直播间里点按钮。没开时点击是打开，已锁定时点击是解锁，打开且未锁定时点击是展开菜单（锁定、显示画面、关闭）。
   - 快捷键被其他程序占用时注册会失败，提示会改为让你用主窗口的按钮。
 - **两种显示方式**：
@@ -31,7 +31,9 @@
 
 ## 保存的内容
 
-`%APPDATA%\laplace-chat-local\overlay.json`：窗口位置和大小，以及显示设置（模式、字号、背景、淡出时间、显示哪些消息和画面对齐位置）。**不保存房间**，重启后不会自动打开。
+本机数据目录（`app.getPath('userData')`）下的 `overlay.json` 保存窗口位置、大小和显示设置（模式、字号、背景、淡出时间、显示哪些消息和画面对齐位置）。**不保存房间**，重启后不会自动打开。
+
+默认数据目录在 Windows 是 `%APPDATA%\laplace-chat-local`，在 macOS 是 `~/Library/Application Support/laplace-chat-local`。
 
 再次打开时，如果保存的位置已经不在任何显示器上（例如拔掉了副屏），窗口改放到主显示器右下角。
 
@@ -43,7 +45,7 @@
 - 窗口参数（`overlay-window.ts`）：
   - 和主窗口、小窗一样是分层窗口（`createLayeredWindow`）：下层放视频，上层是透明的界面。如果还用 `BrowserWindow`，子视图会盖在页面上面，弹幕就被视频挡住了。
   - `transparent`、`frame: false`、`skipTaskbar`、`alwaysOnTop` 级别 `screen-saver`（能盖住无边框全屏的游戏和播放器）。
-  - 用 `showInactive()` 显示，不抢焦点。
+  - 用 `showInactive()` 显示，不抢焦点。macOS 还请求跨 Space 显示（含原生全屏），主应用保留 Dock 图标。
   - 透明窗口的系统边框在 Windows 上调整大小不可靠，所以 `resizable: false`，改用页面里的拖动角，通过 IPC 调用 `setBounds`。
   - 创建后会再按保存的大小 `setBounds` 一次：无边框透明窗口在 Windows 上实际尺寸可能偏几个像素，不纠正的话每次重开都会变大一点。
 - 锁定：`setIgnoreMouseEvents(true, { forward: true })` 加 `setFocusable(false)`。

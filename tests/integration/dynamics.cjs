@@ -238,7 +238,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   const paused = { ...fresh, status: 'paused', pausedUntil: Date.now() + 10 * 60_000 }
   send('dynamics:changed', paused)
   // Alt+D opens the tab and closes it again.
-  const altD = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"d",code:"KeyD",altKey:true,bubbles:true,cancelable:true}));void 0')
+  const altD = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"d",code:"KeyD",altKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",shiftKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
   await altD()
   await ui.wait('/^B 站暂时限制了查询，\\d{2}:\\d{2} 后重试$/.test(document.querySelector(".dynamic-paused")?.textContent ?? "")')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=立即检查]").disabled'), true)

@@ -14,7 +14,7 @@ const { page, until } = require('./support/ui.cjs')
  */
 module.exports = async ({ win, views, ui }) => {
   const morphing = 'document.documentElement.classList.contains("wall-morphing")'
-  const altW = 'window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}))'
+  const altW = 'window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}))'
   const escape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
   const leftovers = () => ui.evaluate(`[document.querySelectorAll('[data-wall-dest],.focus-still').length,
     [...document.querySelectorAll('*')].filter(el=>el.style?.getPropertyValue('view-transition-name')).length,

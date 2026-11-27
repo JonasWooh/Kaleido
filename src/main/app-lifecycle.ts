@@ -100,6 +100,15 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
     if (quitting) return
     event.preventDefault()
     if (closing) return
+    // The native macOS Quit command reaches before-quit before the window's close guard.
+    if (process.platform === 'darwin' && !exitConfirmed && !mainWindow.isDestroyed() &&
+        describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) {
+      if (asking) return
+      void confirmLeaving('退出应用', '仍然退出').then(leave => {
+        if (leave) { exitConfirmed = true; app.quit() }
+      })
+      return
+    }
     closing = true
     revenue.reset()
     autoSend.dispose()

@@ -92,7 +92,6 @@ module.exports = async ({ harness, report, save, option, output }) => {
     const stop = 'window.__reader.stopped=true;window.__reader.samples'
     const source = await ui.evaluate(stop), mirror = await child.evaluate(stop)
     const after = await lib.snapshot(201, 'sampling ends')
-    lib.continuous(before, after)
     // One file per run: repeated runs (`--name=…`) must not write over each other's raw samples.
     const samples = join(output, `${option('name', 'result')}-samples.json`)
     writeFileSync(samples, JSON.stringify({ columns: ['frameNumber (-1 unreadable)', 'displayTimeEpochMs', 'presentedFrames'], source, mirror }))
@@ -101,8 +100,10 @@ module.exports = async ({ harness, report, save, option, output }) => {
     report.criteria = { delayMeanMs: `≤ ${limits.delayMeanMs}`, delayP95Ms: `≤ ${limits.delayP95Ms}`, pairingRate: `≥ ${limits.minPairingRate}` }
     report.checks = { mean: result.delayMs.mean !== null && result.delayMs.mean <= limits.delayMeanMs, p95: result.delayMs.p95 !== null && result.delayMs.p95 <= limits.delayP95Ms, pairing: result.pairingRate >= limits.minPairingRate }
     report.verdict = Object.values(report.checks).every(Boolean) ? 'pass' : 'fail'
+    report.continuity = { before, after }
     save()
     console.log('E2', JSON.stringify({ pairingRate: +result.pairingRate.toFixed(4), delayMs: result.delayMs, source: result.source, mirror: result.mirror, unpaired: result.unpaired }))
+    lib.continuous(before, after)
     for (const check of context.checks) check()
     assert.equal(report.verdict, 'pass', `E2 thresholds not met: ${JSON.stringify(report.checks)}`)
   } })

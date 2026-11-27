@@ -1,0 +1,73 @@
+# macOS 移植记录（2026-11-27）
+
+源码从 `main` 的 `23eab40` 开始。实机为 Apple Silicon、macOS 15.7.7，内屏 1512×982 点、Retina 2×、约 120 Hz。Bun 1.3.14、Electron 45.0.0、Chromium 156.0.8078.48。依赖由锁文件安装，Electron 二进制用 `bun node_modules/electron/install.js` 安装。Windows 方案 B 数字来自 [原实验第 4 节](dev-video-in-dom-2026-11-27.md#4-结果)。Windows 原始样本未随仓库提供，其环境是 360 Hz、125% 缩放。
+
+## 开发版和平台行为
+
+- 隔离开发版可启动并显示首次引导、主窗口和设置。未修改基线的系统菜单为空。macOS 现在有应用菜单和编辑菜单，由 Electron 原生角色处理退出和编辑命令。有进行中的付款或预约时，系统退出走原有的确认和保存路径。关闭最后一个窗口仍会退出，Dock 激活会显示或恢复已有主窗口。
+- macOS 用 `⌘L`、`⌘,` 和 `⌘R` 处理导航、设置与刷新。监控室、聚焦、重连及定位输入框使用 `⌥⌘`，让单独按 Option 仍可用于输入字符。收藏动态用 `⇧⌘D`，避开系统的 `⌥⌘D` Dock 快捷键。切房和布局保留 Control，全局浮窗快捷键是 `⌥⌘L`。按键标签来自本地 preload 提供的平台值。
+- 辅助窗口请求跨 Space 显示，含原生全屏空间，保留 Dock 图标。小窗使用原生 panel。置顶弹幕窗保留普通透明窗口，控制页曾在 panel 试验中停止收到动画帧，普通窗口在应用激活后完成了控制测试。AppKit 会把可调大小且支持全屏的无边框小窗报告为可以缩放。Mac 验证原生全屏、窗口比例及跨 Space 属性，Windows 仍检查不可最大化。
+- 方案 B 保持默认。置顶画面仍由 `createWindow` 接管 `about:blank` 并包成透明视图，小窗继续使用自己的文档全屏。0% 底色的画面余白通过应用页像素核对。方案 A 仍可从「设置 → 直播画面」切回。
+- 默认资料目录为 `~/Library/Application Support/laplace-chat-local`，以「设置 → 关于」的 `app.getPath('userData')` 为准。系统钥匙串探针用虚构 Cookie 和刷新令牌写入 `session.bin`，另一个进程通过真实 `safeStorage` 恢复，文件中没有明文。探针没有登录 B 站。首次普通开发启动的 CLI 参数转发失败，进程曾打开默认资料目录，随后停止。后续验证显式隔离 `userData` 和 `sessionData`，开发探针阻断外部请求。
+
+## 需要在 Windows 复测的共享入口
+
+| 文件或范围 | 复测内容 |
+| --- | --- |
+| `src/main/index.ts`、`app-menu.ts`、`app-lifecycle.ts` | Windows 无菜单、第二实例恢复、退出与保存顺序 |
+| `src/main/floating-window.ts`、`overlay-window.ts`、`player-dom.ts`、`layered-window.ts`、`player-view.ts` | A 和 B 小窗及置顶窗，含窗口比例、遮挡、锁定、透明像素、重载快捷键和销毁 |
+| `src/preload/index.ts`、`src/shared/keys.ts`、`types.ts`、`overlay.ts`、`shortcuts.ts`、`PlayerHostApp.tsx` | Windows 原来的 Ctrl 和 Alt 快捷键，旧版播放器视图的转发，全局解锁 |
+| `App`、`JoinForm`、`LayoutMenu`、`RoomColumn`、`FocusStage`、`MonitorWall`、`OverlayApp`、`DynamicDetail`、设置和引导 | 提示、使用说明和入口上的 Windows 按键名称 |
+| `package.json`、测试夹具 | Windows ZIP/Setup 配置与 Bun 测试入口，隐藏场景和桌面专项 |
+
+## 常规检查与界面
+
+| 检查 | 实测 | 本机证据 |
+| --- | --- | --- |
+| `bun run typecheck` | 通过 | `test-results/macos-port/typecheck.log` |
+| `bun run test` | 423 项逻辑测试通过 | `test-results/macos-port/quick-final.log` |
+| `bun run test:all` | 423 项逻辑测试、12 个后台集成场景通过 | `test-results/macos-port/all-current/latest.json` 和 `integration.json` |
+| `bun run test:desktop` | 36.86 秒。主窗三次最小化恢复，进入和退出原生及文档全屏，保留草稿、解码器与连接。继而跑完 14 项 E6 | `test-results/macos-port/desktop-regular.log` 和 `desktop-regular/` |
+| 真实 `safeStorage` | 两个隔离进程写入、恢复同一份 131 字节的密文，含测试 Cookie 和刷新令牌 | `test-results/macos-port/keychain.log` |
+
+开发探针记录的 Electron 进程相对首帧时间，基线为 1209 ms，接入菜单后的采样为 1422 ms。各有一次采样。查看了应用自身的首次引导和设置截图。方案 A 的开关及重载提示在 Retina 上完整可读，入口位于「设置 → 直播画面」。截图位于 `test-results/macos-port/` 及 `test-results/video-in-dom/e6/settings-picture-mode.png`。
+
+后台测试依旧使用隐藏窗口和本地模拟接口。Mac 桌面测试使用前台应用身份、可见窗口和 GPU，等待原生过渡事件。栏内画面的文档全屏和原生窗口全屏分别验证。可见实验使用实际显示器工作区。E6 既核对 0% 背景的 CSS，也断言画面页采样留白 alpha 为 0。测试最后有 Chromium 的 AppKit 诊断和夹具清理时的异步 IPC／临时文件日志，保存在原始输出中。
+
+## 本地画面实验
+
+结果位于 `test-results/video-in-dom/`。时间单位为 ms。E2 的固定门槛为配对率至少 95%、平均不超过 45、p95 不超过 90。两端分别记录预计显示时间。未改 `thresholds.json`。
+
+| 实验 | Mac | Windows 对照 | 证据 |
+| --- | --- | --- | --- |
+| E1 连续性 | 20 轮、182 步通过。同一源、实例、lease 和 1 次上游请求。原生 panel 复测 2126 帧、丢 1 帧，最长间隔 169 | 20 轮、182 步，2208 帧、丢 0，最长 147 | `e1/mac-panel.json`。早期运行在 `e1/result.json` |
+| E2 小窗 | 复测通过。配对率 100%，平均 32.49、p95 34.5。早期一轮配对率 80.23%，平均 14.45、p95 41.3，镜像帧号有重复和跳号 | 四轮配对率 99.93%–100%，平均 15.7–36.4、p95 32.7–68.7 | `e2/mac-repeat.json`、`e2/result.json` 及对应 `*-samples.json` |
+| E2 置顶窗 | 最终窗口通过。配对率 100%，平均 18.62、p95 24.9。早期一轮被热更新中断，另一次有暂停事件，单列保留 | 配对率 98.4%，平均 16.8、p95 41.1 | `e2/overlay.json`、`e2/overlay-samples.json`、`e2/overlay-interrupted.json`、`e2/panel-before-real-bounds.json` |
+| E5 流程覆盖 | 开发加载 31 项通过，含 FLV、轮播 MP4、仅听声音、播放上限与栏内全屏 | 开发和生产加载各 31 项通过 | `e5/result.json`、`test-results/macos-port/e5-corrected.log` |
+| E6 子窗口与方案 A | 自动 14 项通过。含 2× Retina、透明余白、页面归属、控制、重载、切回 A 的小窗和置顶画面。主窗最小化 10 秒期间置顶窗持续出帧 | 自动 14 项通过，最小化约 251 帧、最长 53 | `e6/result.json`、`e6/mac-activated.json`、`e6/overlay-picture.png`、`e6/picture-window.png` |
+| E9 崩溃恢复 | 开关两轮通过。清理 43／42，界面 4956／488，小窗首帧 5510／1039。恢复开启时离 5 秒界面门槛只剩 44 ms | 清理 54–55，界面 318–324，小窗与置顶画面约 870–880 | `e9/result-restore-on.json`、`e9/result-restore-off.json` |
+| E4 短时本地演练 | 收听本房间或其他房间时，最小化 40 秒、隐藏 20 秒。四段约 25 fps，最长帧间隔 50–51 | Windows 的真实直播 B 最长 43–49，测试流和时长不同 | `e4/rehearsal-mac.json`、`e4/rehearsal-mac-*-frames.json` |
+
+## 待验证
+
+- E3、E4 的真实直播需要用户提供 `LAPLACE_PROBE_ROOMS`。本次仅使用本地流，短时演练没有覆盖 App Nap 下的长时间行为。
+- 跨屏和不同缩放率、盖在其他应用的原生全屏或游戏上、真实鼠标穿透和拖动、全局解锁、系统级编辑快捷键、输入法和崩溃恢复对话框待手测。系统菜单角色已检查，自动化发送的网页按键不能代替系统快捷键验证。
+- 真实扫码登录及重启后账号状态、系统首次钥匙串授权、Intel 实机、Developer ID 签名和公证待验证。共享代码须在 Windows 回归后再合并到 `main`。
+
+## 本地执行
+
+```sh
+bun --version
+bun install --frozen-lockfile
+bun node_modules/electron/install.js  # 如果没有 Electron 二进制
+bun run dev
+bun run typecheck
+bun run test
+bun run test:all
+bun run test:desktop
+bun run package:mac
+```
+
+Mac 本地包在系统临时目录构建、签名和封装，再复制 DMG 与 ZIP 到 `dist/`。包内使用项目图标 ICNS、Hardened Runtime、Electron 所需的 JIT 权限及本地 ad-hoc 签名需要的库校验权限。Dev ID、公证和 Release 不属于这次本地构建。
+
+本次生成 `LapChatNexus-0.2.6-mac-{arm64,x64}.{dmg,zip}` 四个产物。两种 DMG 内的应用均通过 `codesign --verify --deep --strict`，可执行文件为对应的 Mach-O 架构。两个 ZIP 通过完整性检查，x64 ZIP 解包后的应用也通过严格签名检查。arm64 从只读挂载运行，在隔离资料目录加载 `file://` 构建并显示首次引导。x64 从 DMG 和解包目录分别用 Rosetta 启动，探针均未等到界面，Intel 实机启动待验。构建和 DMG 验证记录在 `test-results/macos-port/package-release-test.log` 和 `test-results/macos-port/verify-final-build.log`。

@@ -18,7 +18,7 @@ exports.run = async ({ ui, win, url, reveals, mountRequested, releaseMount, entr
   assert.equal(await ui.evaluate('document.querySelector(".tour-progress").textContent'), '第 1 / 5 步')
   assert.equal(await ui.evaluate('localStorage.getItem("onboarding.seen.v1")'), '1')
   assert.equal(await ui.evaluate('(()=>{const r=document.querySelector(".join-form").getBoundingClientRect();return !!document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest(".tour")})()'), true)
-  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"l",code:"KeyL",ctrlKey:true,bubbles:true}));void 0')
+  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"l",code:"KeyL",ctrlKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",bubbles:true}));void 0')
   assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".join-form input")'), false)
   await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=guide]')

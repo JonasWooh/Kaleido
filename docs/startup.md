@@ -34,7 +34,7 @@ bun run package
 
 生成 `dist/LaplaceChat-0.1.1-win-x64.zip` 与 `dist/LaplaceChat-0.1.1-win-x64-Setup.exe`。保留整个解压目录；不要单独移动 `LaplaceChat.exe`，也不要从 ZIP 查看器里每次临时打开它。
 
-应用内部名称和用户数据路径保持不变：`%APPDATA%\laplace-chat-local`。应用包不带本机登录信息。
+应用包不带本机登录信息。实际数据目录由 `app.getPath('userData')` 决定，默认是 Windows 的 `%APPDATA%\laplace-chat-local` 或 macOS 的 `~/Library/Application Support/laplace-chat-local`。
 
 ## 验证与测量边界
 

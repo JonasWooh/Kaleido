@@ -8,14 +8,15 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "package": "bun run package:win",
+    "package:mac": "bun run build && bun scripts/package-mac.cjs",
     "package:win": "bun run build && electron-builder --win --x64",
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node tests/run-tests.cjs quick",
-    "test:all": "node tests/run-tests.cjs all",
-    "test:integration": "node tests/run-tests.cjs integration",
-    "test:desktop": "node tests/run-tests.cjs desktop",
+    "test": "bun tests/run-tests.cjs quick",
+    "test:all": "bun tests/run-tests.cjs all",
+    "test:integration": "bun tests/run-tests.cjs integration",
+    "test:desktop": "bun tests/run-tests.cjs desktop",
     "test:text": "bun tests/text-corpus.ts"
   },
   "build": {
@@ -32,6 +33,21 @@
     ],
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
+      ],
+      "artifactName": "LapChatNexus-${version}-mac-${arch}.${ext}",
+      "icon": "build/icon.icns",
+      "category": "public.app-category.social-networking",
+      "minimumSystemVersion": "13.0",
+      "identity": "-",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false
+    },
     "win": {
       "executableName": "LapChat Nexus",
       "target": [{

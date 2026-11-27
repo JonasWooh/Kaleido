@@ -59,7 +59,6 @@ export interface OverlayState {
 }
 
 export const OVERLAY_SHORTCUT = 'CommandOrControl+Alt+L'
-export const OVERLAY_SHORTCUT_LABEL = 'Ctrl+Alt+L'
 export const OVERLAY_MIN_SIZE = { width: 240, height: 120 }
 /** Option B: the `about:blank` the main page opens to draw the overlay's picture; it becomes a view, not a window. */
 export const OVERLAY_PICTURE_WINDOW_NAME = 'lapchat-overlay-picture'

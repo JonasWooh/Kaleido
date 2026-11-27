@@ -1,5 +1,5 @@
 import { WebContentsView, type Rectangle, type WebContents } from 'electron'
-import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
+import { isReloadInput, reloadWindow, uiWindows, type UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
@@ -237,7 +237,7 @@ export class PlayerViewService {
         if (parent && !parent.isDestroyed() && parent.isFocused() && !parent.webContents.isDestroyed()) parent.webContents.focus()
       })
       s.view.webContents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
+        if (input.type === 'keyDown' && isReloadInput(input)) {
           event.preventDefault()
           if (s.parent) void reloadWindow(s.parent, input.shift)
         }

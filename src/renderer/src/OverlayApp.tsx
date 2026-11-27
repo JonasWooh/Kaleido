@@ -1,6 +1,7 @@
+import { keyLabel } from './keyLabel'
 import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
 import './styles.css'
-import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
+import { OVERLAY_LIMITS, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -70,7 +71,7 @@ export function OverlayApp() {
     let rules = '', changed = false, alive = true
     const receiveState = (next: OverlayState): void => {
       if (locked.current === false && next.locked) {
-        setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
+        setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${keyLabel('lock')} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
       }
       locked.current = next.locked
       const previous = prefs.current
@@ -244,7 +245,7 @@ export function OverlayApp() {
           setError(undefined); draft.current = { ...p.videoPosition }; setPositionDraft(draft.current)
           void window.api.overlay.previewVideoPosition(draft.current).catch(err => { draft.current = undefined; setPositionDraft(undefined); fail(err) })
         }}>调整画面</button>)}
-        <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
+        <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${keyLabel('lock')} 解锁`}
           onClick={() => void window.api.overlay.setLocked(true)}><Lock size={13}/>锁定</button>
       </div>
       <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={close}><X size={14}/></button>

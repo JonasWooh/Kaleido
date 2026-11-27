@@ -68,8 +68,8 @@ module.exports = context => {
     key: (code, key, modifiers = {}) => ui.evaluate(`(()=>{const event=new KeyboardEvent('keydown',{key:${JSON.stringify(key)},code:${JSON.stringify(code)},bubbles:true,cancelable:true,...${JSON.stringify(modifiers)}});window.dispatchEvent(event);return event.defaultPrevented})()`),
     async focus(roomId) { await ui.click(`${slot(roomId)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")'); await lib.owner(roomId, 'focus') },
     async unfocus(roomId) { await ui.click('.focus-exit'); await ui.wait('!document.querySelector(".app.is-focus")'); await lib.owner(roomId, 'column') },
-    async wall(roomId) { assert.equal(await lib.key('KeyW', 'w', { altKey: true }), true, 'Alt+W handled'); await ui.wait('document.querySelector(".app.is-wall")'); if (roomId) await lib.owner(roomId, 'wall') },
-    async leaveWall(roomId) { await lib.key('KeyW', 'w', { altKey: true }); await ui.wait('!document.querySelector(".app.is-wall")'); if (roomId) await lib.owner(roomId, 'column') },
+    async wall(roomId) { assert.equal(await lib.key('KeyW', 'w', { altKey: true, metaKey: process.platform === 'darwin' }), true, 'Alt+W handled'); await ui.wait('document.querySelector(".app.is-wall")'); if (roomId) await lib.owner(roomId, 'wall') },
+    async leaveWall(roomId) { await lib.key('KeyW', 'w', { altKey: true, metaKey: process.platform === 'darwin' }); await ui.wait('!document.querySelector(".app.is-wall")'); if (roomId) await lib.owner(roomId, 'column') },
     child: () => { const child = popoutChild(); return child && !child.isDestroyed() ? page(child.webContents) : undefined },
     async popout(roomId) {
       await ui.click(`${slot(roomId)} [aria-label="小窗播放"]`)

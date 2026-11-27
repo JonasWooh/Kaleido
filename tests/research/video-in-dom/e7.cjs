@@ -34,13 +34,13 @@ module.exports = async ({ harness, report, save, option, output }) => {
     const movements = {
       '进入聚焦': async () => { await ui.click(`${ab.slot(201)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")'); await variant(201, 'focus') },
       '退出聚焦': async () => { await ui.click('.focus-exit'); await ui.wait('!document.querySelector(".app.is-focus")'); await variant(201, 'column') },
-      '进入监控室': async () => { await key('KeyW', 'w', { altKey: true }); await ui.wait('document.querySelector(".app.is-wall")'); await variant(201, 'wall') },
+      '进入监控室': async () => { await key('KeyW', 'w', { altKey: true, metaKey: process.platform === 'darwin' }); await ui.wait('document.querySelector(".app.is-wall")'); await variant(201, 'wall') },
       '监控室换位': async () => { await key('ArrowRight', 'ArrowRight'); await key('ArrowRight', 'ArrowRight', { shiftKey: true }) },
-      '退出监控室': async () => { await key('KeyW', 'w', { altKey: true }); await ui.wait('!document.querySelector(".app.is-wall")'); await variant(201, 'column') },
-      '画面上打开对话框': async () => { await key('Comma', ',', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open]")') },
+      '退出监控室': async () => { await key('KeyW', 'w', { altKey: true, metaKey: process.platform === 'darwin' }); await ui.wait('!document.querySelector(".app.is-wall")'); await variant(201, 'column') },
+      '画面上打开对话框': async () => { await key('Comma', ',', process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open]")') },
       '关闭对话框': async () => { await escape(); await ui.wait('!document.querySelector("dialog[open]")') },
-      '画面上打开抽屉': async () => { await key('KeyD', 'd', { altKey: true }); await ui.wait('document.querySelector(".community-backdrop") && !document.querySelector(".community-backdrop").hidden') },
-      '关闭抽屉': async () => { await key('KeyD', 'd', { altKey: true }); await ui.wait('document.querySelector(".community-backdrop").hidden') },
+      '画面上打开抽屉': async () => { await key('KeyD', 'd', process.platform === 'darwin' ? { metaKey: true, shiftKey: true } : { altKey: true }); await ui.wait('document.querySelector(".community-backdrop") && !document.querySelector(".community-backdrop").hidden') },
+      '关闭抽屉': async () => { await key('KeyD', 'd', process.platform === 'darwin' ? { metaKey: true, shiftKey: true } : { altKey: true }); await ui.wait('document.querySelector(".community-backdrop").hidden') },
     }
     const names = Object.keys(movements), gaps = Object.fromEntries(names.map(name => [name, []])), hidden = Object.fromEntries(names.map(name => [name, 0]))
     report.observations = {}

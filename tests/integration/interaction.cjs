@@ -26,7 +26,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const hover = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));void 0`)
   await hover('[aria-label="打开设置"]'); await ui.wait('document.querySelector(".app-tooltip:popover-open")')
   await one(456, 'tip-1'); await one(457, 'tip-2')
-  assert.equal(await tooltip(), '设置（Ctrl+,）', 'new messages must not dismiss a tooltip outside the scrolling list')
+  const settingsLabel = process.platform === 'darwin' ? '设置（⌘,）' : '设置（Ctrl+,）'
+  assert.equal(await tooltip(), settingsLabel, 'new messages must not dismiss a tooltip outside the scrolling list')
   await ui.evaluate('document.body.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));void 0'); await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
   send('room:events', [{ roomId: 456, events: [said(456, 'tip-3')] }])
   await hover(`${slot(457)} .event-list > li:last-child .user-link`)
@@ -168,7 +169,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   send('room:status', { roomId: 457, state: 'connected', watched: 7043 }); await ui.wait(`${meta(457)}.includes('7,043')`, 'a hidden column still follows its own room status')
   // Hidden columns that kept receiving catch up in order and at the bottom when they come back.
   for (let i = 0; i < 600; i += 100) send('room:events', [{ roomId: 458, events: Array.from({ length: 100 }, (_, k) => said(458, `late-${i + k}`, 30, `聚焦期间到达的第 ${i + k} 条`)) }])
-  await key('Digit3', { altKey: true })
+  await key('Digit3', { altKey: true, metaKey: process.platform === 'darwin' })
   await ui.wait(`document.querySelector('.room-slot.is-focused')?.dataset.roomId==='458' && document.activeElement===document.querySelector('${slot(458)} .danmaku-input textarea')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${slot(457)} .composer.is-collapsed')`), true, 'a hidden room keeps its collapsed composer')
   await ui.wait(`${rows(458)}===500 && document.querySelector('[data-event-id="late-599"]')`)
@@ -181,7 +182,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(`document.querySelector('${slot(458)} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
   assert.equal(await focusMode(), true, 'Escape closes the picker before it leaves focus mode')
   assert.equal(await pickerOpen(), false)
-  await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  await key('Comma', process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
   for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
   await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
@@ -311,7 +312,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
       assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
     }
 
-    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
+    await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
     await ui.wait('document.querySelector(".app.is-wall") && document.querySelectorAll(".wall-tile").length===3')
     assert.equal(await ui.evaluate('document.querySelectorAll(".wall-tile").length'), 3, 'the wall is made from the three open rooms')
     send('room:events', [{ roomId: 457, events: [said(457, 'wall-asleep')] }])

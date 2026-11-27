@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
 import { ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from '@icons'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -51,7 +52,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
       <span className="focus-spacer"/>
       {navigation}
       <ListenButton roomId={info.roomId}/>
-      <button type="button" className="icon-btn" aria-label="刷新直播间连接" title="重新连接（Alt+R）" disabled={refreshing} onClick={onRefresh}>
+      <button type="button" className="icon-btn" aria-label="刷新直播间连接" title={`重新连接（${keyLabel('reconnect')}）`} disabled={refreshing} onClick={onRefresh}>
         <RefreshCw size={16} className={refreshing ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleFullscreen}>
         {fullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>

@@ -25,6 +25,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: BiliApi = {
+  platform: process.platform,
   startup: stage => ipcRenderer.send(IPC.startup, stage),
   riskDictionary: { get: () => invoke(IPC.riskDictionaryGet), preview: (text, limit, mode) => invoke(IPC.riskDictionaryPreview, text, limit, mode), update: value => invoke(IPC.riskDictionaryUpdate, value), onChanged: listener => subscribe<RiskDictionary>(IPC.riskDictionaryChanged, listener) },
   autoSend: {

@@ -2,7 +2,7 @@
 
 所有常规检查共用 `tests/run-tests.cjs`。日常修改使用快速检查，需要完整回归时使用一个命令：
 
-```powershell
+```sh
 bun run test          # 类型检查 + 逻辑测试，无窗口
 bun run test:all      # 上述检查 + 全部后台集成
 bun run dev          # 开发模式手动体验
@@ -12,7 +12,7 @@ bun run dev          # 开发模式手动体验
 
 ## 定向检查与稳定性复测
 
-```powershell
+```sh
 bun run test:integration -- --suite=chat,player
 bun run test:integration -- --suite=chat,player --repeat=20
 bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等于默认全部后台场景
@@ -67,9 +67,11 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 桌面操作单独运行，不重复整套后台播放器流程：
 
-```powershell
+```sh
 bun run test:desktop  # 会显示窗口、最小化/恢复三次并进入全屏；之后跑新版画面的 E6（小窗、置顶窗画面、重载清理、切回旧版），约 1 分钟
 ```
+
+macOS 的桌面检查等待原生最小化、恢复和全屏空间过渡完成。方案 B 的小窗和置顶窗额外检查跨 Space 属性。AppKit 会把可调大小、支持全屏的无边框小窗报告为可缩放，E6 只在 Windows 断言 `isMaximizable() === false`，两个平台都检查比例、原生全屏与 Esc 退出。真实鼠标穿透和第三方全屏窗口上的位置需要人工核对。结果见 [macOS 移植记录](dev-macos-port-2026-11-27.md)。
 
 压力运行也是按需专项，不进任何常规命令，只在想看高负载下有没有意外时手动跑：
 

@@ -1,3 +1,4 @@
+import { dynamicsShortcut, primaryShortcut, roomShortcut } from '@shared/keys'
 import { useEffect, useState } from 'react'
 import type { PlayerViewState } from '@shared/player'
 import { LivePlayer } from './LivePlayer'
@@ -10,7 +11,13 @@ export function PlayerHostApp() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && document.fullscreenElement)) return
-      if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.code === 'Tab' || event.code === 'Comma' || event.shiftKey)) || event.key === 'Escape')) return
+      const platform = window.api.platform
+      if (platform === 'darwin') {
+        const primary = primaryShortcut(event, platform) && !event.shiftKey && (event.code === 'KeyL' || event.code === 'Comma')
+        const control = event.ctrlKey && !event.altKey && !event.metaKey && (event.code === 'Tab' || (event.shiftKey && /^Digit[1-9]$/.test(event.code)))
+        const room = event.code === 'KeyD' ? dynamicsShortcut(event, platform) : roomShortcut(event, platform)
+        if (!(room || primary || control || event.key === 'Escape')) return
+      } else if (!(event.altKey || (event.ctrlKey && (event.code === 'KeyL' || event.code === 'Tab' || event.code === 'Comma' || event.shiftKey)) || event.key === 'Escape')) return
       event.preventDefault()
       void window.api.player.forwardKey({ key: event.key, code: event.code, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey }).catch(() => {})
     }

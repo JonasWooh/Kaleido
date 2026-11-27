@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { MAX_REPLY_LENGTH, type DynamicItem, type ReplyEmote, type ReplyItem, type ReplySort, type ReplyTarget } from '@shared/dynamics'
 import { ChevronLeft, LoaderCircle, MessageCircle, QrCode, SendHorizontal, Smile, ThumbsUp, X } from '@icons'
 import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -336,7 +337,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         <textarea ref={composer} value={text} rows={1} maxLength={MAX_REPLY_LENGTH + 200} disabled={!target}
           placeholder={answer ? `回复 @${answer.name}` : '发一条友善的评论'} aria-label={answer ? `回复 ${answer.name}` : '写评论'}
           onChange={event => setText(event.target.value)} onKeyDown={onComposerKey}/>
-        <button type="submit" className="primary" disabled={!target || !text.trim() || posting || length > MAX_REPLY_LENGTH} title="发布（Ctrl+Enter）">
+        <button type="submit" className="primary" disabled={!target || !text.trim() || posting || length > MAX_REPLY_LENGTH} title={`发布（${keyLabel('publish')}）`}>
           {posting ? <LoaderCircle className="spin" size={15} aria-hidden/> : <SendHorizontal size={15} aria-hidden/>}<span>发布</span>
         </button>
       </div>

@@ -1,7 +1,13 @@
-import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
+import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, type Input, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
 
 /** A native container with the video below a transparent, independently interactive UI. */
 export type UiWindow = BaseWindow & Pick<BrowserWindow, 'webContents' | 'loadURL' | 'loadFile'>
+
+export function isReloadInput(input: Pick<Input, 'code' | 'control' | 'meta' | 'alt'>): boolean {
+  return input.code === 'KeyR' && (process.platform === 'darwin'
+    ? input.meta && !input.alt && !input.control
+    : input.control || input.meta)
+}
 
 const reloadGuards = new WeakMap<BaseWindow, () => Promise<boolean>>()
 /** Asked before a keyboard reload, which would end work that only lives in this run of the app. */
@@ -21,7 +27,7 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
   ui.setBackgroundColor('#00000000')
   win.contentView.addChildView(ui)
   ui.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
+    if (input.type === 'keyDown' && isReloadInput(input)) {
       event.preventDefault()
       void reloadWindow(win, input.shift)
     }

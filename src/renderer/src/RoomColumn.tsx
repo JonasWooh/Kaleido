@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { pageHidden } from './playerMode'
 import { useRoomSnapshot, useStaggeredWake } from './useRooms'
 import { useColumnVisibility } from './useColumnVisibility'
@@ -272,7 +273,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           </div>
           <div className="room-actions">
             <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(roomId, !focused)}
-              title={focused ? '退出聚焦（Esc）' : '聚焦：画面在左、弹幕在右，占满窗口（Alt+F，或双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
+              title={focused ? '退出聚焦（Esc）' : `聚焦：画面在左、弹幕在右，占满窗口（${keyLabel('focus')}，或双击标题栏）`} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))}
@@ -281,7 +282,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
             </button>
             <OverlayControl roomId={info.roomId} className="icon-btn"/>
             <button type="button" className="icon-btn" onClick={() => void refresh()} disabled={refreshing}
-              title="重新连接（Alt+R）" aria-label="刷新直播间连接">
+              title={`重新连接（${keyLabel('reconnect')}）`} aria-label="刷新直播间连接">
               <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
             </button>
             <button type="button" className="icon-btn danger" onClick={() => onClose(roomId)} title="关闭直播间" aria-label="关闭直播间">

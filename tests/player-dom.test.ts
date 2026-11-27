@@ -44,6 +44,9 @@ class Child extends Emitter {
   isDestroyed() { return this.destroyed }
   setAspectRatio(value: number) { this.calls.push(`aspect ${value.toFixed(3)}`) }
   setAlwaysOnTop(on: boolean, level: string) { this.calls.push(`top ${on} ${level}`) }
+  setVisibleOnAllWorkspaces(on: boolean, options: { visibleOnFullScreen?: boolean; skipTransformProcessType?: boolean }) {
+    this.calls.push(`workspaces ${on} ${options.visibleOnFullScreen} ${options.skipTransformProcessType}`)
+  }
   setBounds(bounds: unknown) { this.bounds = bounds }
   showInactive() { this.calls.push('show') }
 }
@@ -129,15 +132,23 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     host.adopt(child as never, { frameName: POPOUT_WINDOW_NAME })
     expect(adopted).toEqual([child])
     expect(child.bounds).toEqual({ x: 1, y: 2, width: 640, height: 360 })
-    expect(child.calls).toEqual(['aspect 1.778', 'top true screen-saver', 'show'])
+    expect(child.calls).toEqual(['aspect 1.778', 'top true screen-saver',
+      ...(process.platform === 'darwin' ? ['workspaces true true true'] : []), 'show'])
     expect(child.webContents.throttling).toBe(false)
     expect(child.webContents.openHandler?.()).toEqual({ action: 'deny' })
     let prevented = false
     child.webContents.emit('will-navigate', { preventDefault: () => { prevented = true } })
     expect(prevented).toBe(true)
     let reloadBlocked = false
-    child.webContents.emit('before-input-event', { preventDefault: () => { reloadBlocked = true } }, { type: 'keyDown', control: true, code: 'KeyR' })
+    const mac = process.platform === 'darwin'
+    const reload = { type: 'keyDown', control: !mac, meta: mac, alt: false, code: 'KeyR' }
+    child.webContents.emit('before-input-event', { preventDefault: () => { reloadBlocked = true } }, reload)
     expect(reloadBlocked).toBe(true)
+    if (mac) {
+      reloadBlocked = false
+      child.webContents.emit('before-input-event', { preventDefault: () => { reloadBlocked = true } }, { ...reload, alt: true })
+      expect(reloadBlocked).toBe(false)
+    }
   })
 
   // The overlay keeps the round's mode (messages only) until the next page declares one: no native picture meanwhile.

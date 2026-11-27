@@ -405,6 +405,7 @@ export interface StyleAssets {
 
 /** The API the preload script exposes on `window.api`. */
 export interface BiliApi {
+  readonly platform: string
   startup(stage: 'shell' | 'paint' | 'ready'): void
   riskDictionary: { get(): Promise<RiskDictionary>; preview(text: string, limit: number, mode: 'repeat' | 'split'): Promise<TextPlan>; update(value: RiskDictionary): Promise<RiskDictionary>; onChanged(listener: (value: RiskDictionary) => void): () => void }
   autoSend: {

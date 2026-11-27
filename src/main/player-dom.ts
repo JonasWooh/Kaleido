@@ -2,7 +2,8 @@ import type { BrowserWindow, HandlerDetails, WebContents, WindowOpenHandlerRespo
 import { IPC } from '../shared/ipc'
 import { OVERLAY_PICTURE_WINDOW_NAME } from '../shared/overlay'
 import { POPOUT_MIN_SIZE, POPOUT_WINDOW_NAME, type PlayerHostState } from '../shared/player'
-import { markAuxiliaryWindow, type UiWindow } from './layered-window'
+import { isReloadInput, markAuxiliaryWindow, type UiWindow } from './layered-window'
+import { configureFloatingWindow, pictureWindowOptions } from './floating-window'
 import type { PlayerViewService } from './player-view'
 import type { PlaybackCoordinator } from './playback'
 import type { PopoutService } from './popout'
@@ -88,6 +89,7 @@ export function createDomPlayerHost(deps: Deps) {
       if (!bounds) return { action: 'deny' }
       return { action: 'allow', overrideBrowserWindowOptions: {
         ...bounds, minWidth: POPOUT_MIN_SIZE.width, minHeight: POPOUT_MIN_SIZE.height, show: false, frame: false, backgroundColor: '#000000',
+        ...pictureWindowOptions,
         resizable: true, maximizable: false, minimizable: false, fullscreenable: true, skipTaskbar: true, alwaysOnTop: true, title: '小窗播放',
         webPreferences: { backgroundThrottling: false },
       } }
@@ -103,12 +105,12 @@ export function createDomPlayerHost(deps: Deps) {
       const bounds = deps.popout.childBounds()
       if (bounds) child.setBounds(bounds)
       child.setAspectRatio(16 / 9)
-      child.setAlwaysOnTop(true, 'screen-saver')
+      configureFloatingWindow(child)
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       child.webContents.on('will-navigate', event => event.preventDefault())
       // Reloading would replace the document the main page draws into with an empty one.
       child.webContents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && ((input.control || input.meta) && input.code === 'KeyR' || input.code === 'F5')) event.preventDefault()
+        if (input.type === 'keyDown' && (isReloadInput(input) || input.code === 'F5')) event.preventDefault()
       })
       deps.popout.adopt(child as unknown as UiWindow)
       if (!child.isDestroyed()) child.showInactive()

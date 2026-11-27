@@ -1,3 +1,4 @@
+import { shortcutLabel } from '../../shared/keys'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { anchoredPosition, type PanelPosition } from './panelPosition'
 
@@ -16,8 +17,8 @@ export interface TourStep extends GuideItem {
 export const LOGIN_SAFETY = '这是 B 站官方的扫码登录：二维码由 B 站登录接口生成，在哔哩哔哩手机客户端上确认即可，不需要输入密码。登录凭证加密保存在本机，只用于访问 B 站；本软件没有自己的服务器，不会上传给开发者或其他第三方。'
 
 /** The only guide that appears by itself, once, on first launch. Settings → 使用说明 shows the same text. */
-export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接即可打开，可以同时开多个。按 Ctrl+L 快速定位到这里。' },
+export const guideSteps = (platform: string): TourStep[] => [
+  { target: '.join-form', title: '打开直播间', body: `输入房间号或粘贴链接即可打开，可以同时开多个。按 ${shortcutLabel('join', platform)} 快速定位到这里。` },
   { target: '.follow-trigger', title: '直播列表', body: '你的收藏和 B 站关注都在这里，点一下就能打开。旁边的按钮可以查看收藏主播的动态。' },
   { target: '.account > button.primary', title: '扫码登录', body: `${LOGIN_SAFETY}登录后才能发弹幕、送礼物和看到完整昵称。`, loggedOutOnly: true },
   { target: '.layout-chip', title: '布局方案', body: '把一组直播间存成方案，之后可以一键切换。' },
@@ -26,18 +27,18 @@ export const TOUR_STEPS: readonly TourStep[] = [
 ]
 
 /** Reference only: appearing in the middle of watching a room would get in the way. */
-export const ROOM_GUIDE: readonly GuideItem[] = [
+export const roomGuide = (platform: string): GuideItem[] => [
   { title: '直播间按钮', body: '标题右侧依次是聚焦、画面、置顶弹幕窗、重新连接和关闭。在置顶窗里点“调整画面”可以拖动位置，点“保存位置”确认，按 Esc 取消。' },
-  { title: '监控室', body: '按 Alt+W 或点顶栏的“监控室”，把已打开的房间排成画面墙。进入后开播的房间自动播放。单击格子切换声音，双击进入聚焦；按住格子拖到另一格上交换位置，一大多小里拖到大画面就换成主画面。鼠标在画面上移动时显示主播名字和播放控制，停下一会儿自动隐藏。鼠标移到顶部可以打开直播列表添加房间、换布局、只看开播或全部静音。监控室有自己的房间列表：格子右上角的 × 只把它从墙上拿掉，房间栏不变；在墙上新加的房间标着「仅监控室」，不会出现在房间栏，需要时点「加入房间栏」。「按房间栏重置」还原。按 Esc 退出。' },
+  { title: '监控室', body: `按 ${shortcutLabel('wall', platform)} 或点顶栏的“监控室”，把已打开的房间排成画面墙。进入后开播的房间自动播放。单击格子切换声音，双击进入聚焦；按住格子拖到另一格上交换位置，一大多小里拖到大画面就换成主画面。鼠标在画面上移动时显示主播名字和播放控制，停下一会儿自动隐藏。鼠标移到顶部可以打开直播列表添加房间、换布局、只看开播或全部静音。监控室有自己的房间列表：格子右上角的 × 只把它从墙上拿掉，房间栏不变；在墙上新加的房间标着「仅监控室」，不会出现在房间栏，需要时点「加入房间栏」。「按房间栏重置」还原。按 Esc 退出。` },
   { title: '自由排布', body: '监控室的布局选“自由排布”后，格子铺满整面墙。拖动格子之间的缝调整大小，双击缝均分；按住格子拖到另一格中央交换位置，拖到边上停靠在那一侧。' },
-  { title: '聚焦时切换直播间', body: '聚焦时按 Ctrl+L 打开直播导航。单击房间预览弹幕，双击切换过去；输入文字可以筛选，输入房间号后回车打开新房间。' },
-  { title: '弹幕列表', body: '右键弹幕可以复制、+1、屏蔽或高亮。房间多到放不下时，顶部会出现切换条，也可以按 Ctrl+Tab 切换。' },
-  { title: '发送弹幕', body: '回车发送，Shift+回车换行，↑ 调出最近发送。输入区中间的把手可以收起输入区，草稿和任务都会保留。Alt+1…9 定位到对应房间的输入框。' },
+  { title: '聚焦时切换直播间', body: `聚焦时按 ${shortcutLabel('join', platform)} 打开直播导航。单击房间预览弹幕，双击切换过去；输入文字可以筛选，输入房间号后回车打开新房间。` },
+  { title: '弹幕列表', body: `右键弹幕可以复制、+1、屏蔽或高亮。房间多到放不下时，顶部会出现切换条，也可以按 ${shortcutLabel('nextRoom', platform)} 切换。` },
+  { title: '发送弹幕', body: `回车发送，Shift+回车换行，↑ 调出最近发送。输入区中间的把手可以收起输入区，草稿和任务都会保留。${shortcutLabel('composer', platform)} 定位到对应房间的输入框。` },
   { title: '礼物和 SC', body: '在房间底部，登录后可用，付款前都会再次确认。' },
-  { title: '收藏动态', body: '点“直播列表”旁的动态按钮（Alt+D）查看收藏主播的动态，监控室的顶栏也有入口。默认关闭，开启后用当前账号定时查询，只包括你在 B 站关注了的主播。卡片下方可以点赞、看评论和发评论（输入框左边的笑脸选表情），只在你点按钮时发出；动态和评论里的图片点开看大图，直播推荐的封面点一下就在这里打开直播间。点头像只看一个人；在“我的收藏”里点铃铛可以关闭某个主播的提醒。' },
+  { title: '收藏动态', body: `点“直播列表”旁的动态按钮（${shortcutLabel('dynamics', platform)}）查看收藏主播的动态，监控室的顶栏也有入口。默认关闭，开启后用当前账号定时查询，只包括你在 B 站关注了的主播。卡片下方可以点赞、看评论和发评论（输入框左边的笑脸选表情），只在你点按钮时发出；动态和评论里的图片点开看大图，直播推荐的封面点一下就在这里打开直播间。点头像只看一个人；在“我的收藏”里点铃铛可以关闭某个主播的提醒。` },
 ]
 
-export const tourSteps = (loggedIn: boolean): TourStep[] => TOUR_STEPS.filter(step => !loggedIn || !step.loggedOutOnly)
+export const tourSteps = (loggedIn: boolean, platform: string): TourStep[] => guideSteps(platform).filter(step => !loggedIn || !step.loggedOutOnly)
 
 /** Any of these means the app has been used before this guide existed, so an upgrade does not interrupt anyone. */
 const EXISTING_USER_KEYS = [STORAGE_KEYS.display, STORAGE_KEYS.legacyDisplay, STORAGE_KEYS.favorites, STORAGE_KEYS.layouts]

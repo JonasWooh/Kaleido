@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel'
 import { ClipboardPaste, Plus, Search } from '@icons'
 import { type FormEvent, memo, type RefObject, useState } from 'react'
 import { errorMessage, toast } from './toasts'
@@ -48,7 +49,7 @@ export const JoinForm = memo(function JoinForm({ inputRef, onJoin }: Props) {
       <Search size={16} className="join-icon" aria-hidden />
       <input
         ref={inputRef}
-        title="Ctrl+L"
+        title={`${keyLabel('join')}`}
         value={roomInput}
         onChange={(e) => setRoomInput(e.target.value)}
         placeholder="直播间号或链接"

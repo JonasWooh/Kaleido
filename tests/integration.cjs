@@ -7,7 +7,8 @@ const root = join(__dirname, '..'), built = join(root, 'test-results/integration
 const { suites, repeat } = JSON.parse(process.env.LAPLACE_TEST_OPTIONS)
 const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.LAPLACE_TEST_REPORT, JSON.stringify(report, null, 2))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
+if (process.platform !== 'darwin' || !suites.includes('desktop')) app.disableHardwareAcceleration()
+app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
 protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 if (!suites.includes('desktop')) for (const Window of [BaseWindow, BrowserWindow]) {
@@ -37,6 +38,7 @@ async function run(name, context) {
   if (name === 'storage') { for (const test of ['archive', 'ledger', 'worker']) await require(`./${test}-integration.cjs`)(context); return }
   if (name === 'startup') return startup(context)
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
+    showWindow: name === 'desktop' && process.platform === 'darwin',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
   const scenario = require(`./integration/${name}.cjs`)
   const fixture = await require('./support/app.cjs')(context, scenario.options)
@@ -46,6 +48,7 @@ async function run(name, context) {
 app.whenReady().then(async () => {
   let code = 0
   try {
+    if (process.platform === 'darwin' && suites.includes('desktop')) app.setActivationPolicy('regular')
     server = await devServer(root); const url = server.resolvedUrls.local[0]
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)

@@ -1,4 +1,5 @@
 import { createWindow, loadRenderer } from './app-window'
+import { installApplicationMenu } from './app-menu'
 import { installAppLifecycle } from './app-lifecycle'
 import { createIpcHandler } from './ipc-handler'
 import { createPlayerRuntime } from './player-runtime'
@@ -14,7 +15,7 @@ import { release } from 'node:os'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { Menu, Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, shell } from 'electron'
+import { Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, shell } from 'electron'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
@@ -65,11 +66,13 @@ app.setName('LapChat Nexus')
 
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
-app.on('second-instance', () => {
+function revealMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show(); mainWindow.focus()
-})
+}
+app.on('second-instance', revealMainWindow)
+if (process.platform === 'darwin') app.on('activate', revealMainWindow)
 
 // Must run before `ready`: lets the renderer fetch/stream the proxied live video like an ordinary https resource.
 protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
@@ -82,8 +85,7 @@ const handle = createIpcHandler(() => sessionReady)
 
 app.whenReady().then(() => {
   traceStartup('Electron 就绪')
-  // Electron's default English menu would appear on Alt, and its Ctrl+W would close the window without any question.
-  Menu.setApplicationMenu(null)
+  installApplicationMenu()
   // Match the installer shortcut's AUMID; development uses Electron's executable identity.
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.laplace-chat.desktop' : process.execPath)
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
