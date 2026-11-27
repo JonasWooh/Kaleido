@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { LIVE_RENDER_LIMIT } = require('./support/limits.cjs')
 
 module.exports = async ({ ui, data, send, win }) => {
   const say = (id, text) => ({ kind: 'danmaku', id, roomId: 456, text, uid: 12, uname: '观众', ts: Date.now() })
@@ -16,10 +17,12 @@ module.exports = async ({ ui, data, send, win }) => {
     list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true }))
   })()`)
   await hideWord('屏蔽样本')
+  // 1000 messages: the live window holds the newest LIVE_RENDER_LIMIT of them, one memory page adds 100 more.
+  const first = `full-${1000 - LIVE_RENDER_LIMIT}`, paged = `full-${1000 - LIVE_RENDER_LIMIT - 100}`
   forward(Array.from({ length: 1000 }, (_, i) => say(`full-${i}`, `填满窗口 ${i}`)))
-  await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 500')
+  await ui.wait(`document.querySelectorAll(".event-list [data-event-id]").length === ${LIVE_RENDER_LIMIT}`)
   await ui.frames()
-  assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), 'full-500')
+  assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), first)
   assert.equal(await ui.evaluate('document.querySelector(".tools-trigger").classList.contains("is-recording")'), false)
   const originalRead = data.historyRead
   let diskReads = 0
@@ -28,21 +31,22 @@ module.exports = async ({ ui, data, send, win }) => {
     const top = await ui.evaluate(`(() => {
       const list = document.querySelector('.event-list')
       list.scrollTop = 0
-      const top = list.querySelector('[data-event-id="full-500"]').getBoundingClientRect().top
+      const top = list.querySelector('[data-event-id="${first}"]').getBoundingClientRect().top
       list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true }))
       return top
     })()`)
-    await ui.wait('document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-400"')
+    await ui.wait(`document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "${paged}"`)
     await ui.frames()
-    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), 600)
-    const anchored = await ui.evaluate('document.querySelector("[data-event-id=full-500]").getBoundingClientRect().top')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), LIVE_RENDER_LIMIT + 100)
+    const anchored = await ui.evaluate(`document.querySelector("[data-event-id=${first}]").getBoundingClientRect().top`)
     assert(Math.abs(anchored - top) < 2, `paging from memory preserves the row being read (${top} → ${anchored})`)
     assert.equal(diskReads, 0, 'the smaller live window still pages from memory with recording disabled')
     await ui.click('.jump-latest')
-    await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-500"`)
+    await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "${first}"`)
   } finally { data.historyRead = originalRead }
+  // A hidden message still counts toward the window, so the oldest row moves out.
   forward([say('blocked-while-following', '屏蔽样本')])
-  await ui.wait('!document.querySelector("[data-event-id=full-500]")')
+  await ui.wait(`!document.querySelector("[data-event-id=${first}]")`)
   assert.equal(await ui.evaluate('document.querySelector("[data-event-id=full-999]").classList.contains("ev-new")'), false)
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')

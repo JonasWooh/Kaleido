@@ -3,7 +3,12 @@ import type { ChatEvent } from './types'
 export const DEFAULT_LIVE_MESSAGE_LIMIT = 5000
 export const MIN_LIVE_MESSAGE_LIMIT = 100
 export const MAX_LIVE_MESSAGE_LIMIT = 50_000
-export const LIVE_RENDER_LIMIT = 500
+/**
+ * Rows a column mounts while it follows the latest message; scrolling up pages earlier ones in from memory, 100 at a
+ * time. Every frame does work for each mounted row, not just the dozen on screen: 200 instead of 500 roughly doubled
+ * the frame rate with many busy columns (docs/ui-frame-rate-2026-11-27.md).
+ */
+export const LIVE_RENDER_LIMIT = 200
 export const MAX_RENDERED_HISTORY_EVENTS = 2000
 export const MAX_HISTORY_WINDOW_IDS = MAX_LIVE_MESSAGE_LIMIT + MAX_RENDERED_HISTORY_EVENTS
 export const validLiveMessageLimit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= MIN_LIVE_MESSAGE_LIMIT && value <= MAX_LIVE_MESSAGE_LIMIT

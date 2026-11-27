@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
+const { LIVE_RENDER_LIMIT } = require('../support/limits.cjs')
 
 exports.run = async ({ ui, win, send, data, join }) => {
   const slot = id => `.room-slot[data-room-id="${id}"]`
@@ -171,9 +172,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await key('Digit3', { altKey: true })
   await ui.wait(`document.querySelector('.room-slot.is-focused')?.dataset.roomId==='458' && document.activeElement===document.querySelector('${slot(458)} .danmaku-input textarea')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${slot(457)} .composer.is-collapsed')`), true, 'a hidden room keeps its collapsed composer')
-  await ui.wait(`${rows(458)}===500 && document.querySelector('[data-event-id="late-599"]')`)
+  await ui.wait(`${rows(458)}===${LIVE_RENDER_LIMIT} && document.querySelector('[data-event-id="late-599"]')`)
   assert.deepEqual(await ui.evaluate(`(()=>{const list=document.querySelector('${slot(458)} .event-list'),ids=[...list.querySelectorAll(':scope > [data-event-id]')].map(el=>el.dataset.eventId);
-    return [ids.every((id,i)=>id==='late-'+(i+100)),list.scrollHeight-list.scrollTop-list.clientHeight<2]})()`), [true, true])
+    return [ids.every((id,i)=>id==='late-'+(i+${600 - LIVE_RENDER_LIMIT})),list.scrollHeight-list.scrollTop-list.clientHeight<2]})()`), [true, true])
 
   // Escape in focus mode: the pop-up first, focus mode only after it. A modal dialog keeps Escape to itself.
   await ui.click(`${slot(458)} .emoticon-toggle`); await ui.wait(`document.querySelector('${slot(458)} .emoticon-picker:not([hidden])')`)
