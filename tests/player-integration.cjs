@@ -7,7 +7,7 @@ const { page, until, trapErrors } = require('./support/ui.cjs')
 const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
 // `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
 // `research` once the first room plays; the scenario below is the native mode's.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -136,15 +136,17 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       publish: state => { if (win && !win.isDestroyed()) win.webContents.send('overlay:changed', state) },
       // As index.ts: in option B the main page's page for the overlay's picture becomes a view under the messages.
       pictureView: contents => { watch(contents); return new WebContentsView({ webContents: contents }) } })
-    win = createLayeredWindow({ show: showWindow, width: 1100, height: 820, webPreferences: {
+    win = createLayeredWindow({ show: showWindow && !behind, width: 1100, height: 820, webPreferences: {
       preload, contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
-    // On a desktop the window must stay drawn: a window opened by a background process may come up behind the window
-    // in front, and Chromium stops drawing a window that is covered entirely (E1 lost runs to it on 2026-11-27). Kept
-    // above ordinary windows only; the picture window and the overlay stay above it.
-    if (desktop && showWindow) win.setAlwaysOnTop(true, 'floating')
+    // On a desktop the window must stay drawn, and Chromium stops drawing a window that is covered entirely (E1 lost runs
+    // to it on 2026-11-27). `behind`: the caller has turned that detection off (video-in-dom.cjs does by default), so the
+    // window opens without taking the focus and stays wherever the user's own windows leave it, drawn even when covered.
+    // Otherwise it is kept above ordinary windows; the picture window and the overlay stay above it.
+    if (showWindow && behind) win.showInactive()
+    else if (desktop && showWindow) win.setAlwaysOnTop(true, 'floating')
     const { createDomPlayerHost } = load('player-dom')
     domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
     // As app-window.ts: the one window the page may open is its own picture window.

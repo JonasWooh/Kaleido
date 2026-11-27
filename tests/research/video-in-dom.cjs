@@ -62,6 +62,11 @@ if (!process.versions.electron) {
   mkdirSync(output, { recursive: true })
   app.setPath('userData', profile); app.setPath('sessionData', profile)
   app.on('window-all-closed', () => {})
+  // Someone may be using the machine meanwhile (2026-11-27: a window kept on top made it hard to use). The window opens
+  // behind without taking the focus, and is drawn even when covered: Chromium otherwise stops drawing a window hidden
+  // behind others. `--on-top` keeps it above ordinary windows instead, as runs did before.
+  const behind = !flag('on-top')
+  if (behind) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
   protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   // The load comparisons (E3, E4) run the optimized build from file://, as the packaged app does; development React is
   // several times slower under chat traffic and would measure itself. `--dev` uses the dev server for them, `--file` the build for any experiment.
@@ -82,17 +87,29 @@ if (!process.versions.electron) {
     await build({ configFile: false, root: join(root, 'src/renderer'), base: './', logLevel: 'warn', define: { __PLAYER_PROBE__: 'true' },
       resolve: { alias: { '@shared': join(root, 'src/shared'), '@icons': join(root, 'src/renderer/src/icons.ts') } },
       plugins: [react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/video-in-dom/icon-cache'))],
-      build: { outDir, emptyOutDir: true, minify: true } })
+      // A traced run keeps function names readable; production React either way.
+      build: { outDir, emptyOutDir: true, minify: !option('trace') } })
     return { url: pathToFileURL(join(outDir, 'index.html')).href, close: async () => {} }
   }
 
   app.whenReady().then(async () => {
     let server, code = 0
+    // Without the foreground window (and muted) the app counts as background work to Windows, which may then run it on
+    // efficiency cores at lower clocks: a run behind other windows got about 30 % fewer frames (2026-11-27). Every
+    // process of the app opts out of that through a Bun helper (Node has no FFI); only these processes, while they live.
+    let qos
+    if (behind && process.platform === 'win32') {
+      qos = require('node:child_process').spawn('bun', [join(__dirname, 'video-in-dom/high-qos.ts')], { stdio: ['pipe', 'ignore', 'inherit'] })
+      qos.on('error', error => console.error('[high-qos] not available:', error.message))
+      const send = () => { try { qos.stdin.write(app.getAppMetrics().map(metric => metric.pid).join(',') + '\n') } catch { /* the helper ended */ } }
+      send(); setInterval(send, 1000).unref()
+    }
     // A locked or sleeping screen stops all drawing, and someone using the machine can disturb the windows; both are noted.
     const { powerMonitor } = require('electron')
     const system = () => ({ at: new Date().toISOString(), idle: powerMonitor.getSystemIdleState(60), idleSeconds: powerMonitor.getSystemIdleTime() })
     const report = { experiment, startedAt: new Date().toISOString(), args, electron: process.versions.electron, chrome: process.versions.chrome,
-      loading: production ? 'file:// production build' : 'dev-server', thresholds: require('./video-in-dom/thresholds.json'), system: { start: system() } }
+      loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `behind, drawn when covered${qos ? ', full-speed QoS' : ''}` : 'on top',
+      thresholds: require('./video-in-dom/thresholds.json'), system: { start: system() } }
     const save = () => writeFileSync(join(output, option('name', flag('file') ? 'result-file' : 'result') + '.json'), JSON.stringify(report, null, 2))
     try {
       if (production) server = await fileBuild()
@@ -121,7 +138,7 @@ if (!process.versions.electron) {
         realSource = (roomId, qn) => stream.getPlayInfo(roomId, qn, request)
       }
       await scenario({ root, output, profile, url, report, save, flag, option, roomIds, real: REAL, realSource, built: join(root, 'test-results/integration'),
-        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, ...options }) })
+        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, behind, ...options }) })
       report.completedAt = new Date().toISOString()
     } catch (error) {
       report.error = error.stack ?? String(error); code = 1
@@ -133,6 +150,7 @@ if (!process.versions.electron) {
       for (const win of BaseWindow.getAllWindows()) win.destroy()
       await server?.close()
       try { rmSync(profile, { recursive: true, force: true }) } catch { /* Electron may still hold its profile files. */ }
+      qos?.stdin.end(); qos?.kill()
       app.exit(code)
     }
   }).catch(error => { console.error(error); app.exit(1) })

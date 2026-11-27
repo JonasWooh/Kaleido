@@ -6,8 +6,27 @@
 const assert = require('node:assert/strict')
 const createTraffic = require('../stress-traffic.cjs')
 
-module.exports = async ({ harness, report, save, option, roomIds, real, realSource }) => {
+//
+// Profiling (2026-11-27, where the page's time goes under this load):
+//   `--trace=S` records a Chromium trace of S seconds in the sustained traffic and S seconds in the burst instead of
+//   sampling, with the JS sampling profiler (trace-summary.cjs reads it). The build then keeps function names.
+//   `--throttle=N` slows the page's main thread N times (DevTools CPU throttling), as a slower computer would; in the
+//   native mode every player page as well.
+//   `--variant=a,b` switches page features off with injected CSS, to see what each costs: `no-cv` (message rows
+//   without content-visibility), `no-anim` (no arrival animation).
+//   Each sample also records the rows each column renders, how far its newest row is behind the newest message sent
+//   (`lists`), and the seconds since the last keyboard or mouse input (`userIdle`). Findings: docs/ui-frame-rate-2026-11-27.md.
+const { join } = require('node:path')
+const { writeFileSync } = require('node:fs')
+const TRACE_CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
+  'v8.execute', 'v8', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'media', 'ipc', 'mojom']
+
+module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
   const mode = option('mode', 'b'), streams = Number(option('streams', 4)), seed = Number(option('seed', 20261127))
+  const traceSeconds = Number(option('trace', 0)), throttle = Number(option('throttle', 1))
+  const variants = (option('variant', '') || '').split(',').filter(Boolean)
+  const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id]{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}' }
+  for (const name of variants) if (!VARIANT_CSS[name]) throw new Error(`Unknown --variant ${name}; known: ${Object.keys(VARIANT_CSS).join(', ')}`)
   const settleSeconds = Number(option('settle', 30)), sampleSeconds = Number(option('seconds', 180)), burstSeconds = Math.min(15, Math.floor(sampleSeconds / 4))
   const sustainedRate = Number(option('rate', 80)), burstRate = Number(option('burst', 500))
   const ids = real ? roomIds.slice(0, streams) : [201, 202, 203, 204, 205, 206].slice(0, streams)
@@ -23,6 +42,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     await ui.evaluate(`(()=>{const rooms=document.querySelector('.rooms'),s=getComputedStyle(rooms),inner=rooms.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),gap=parseFloat(s.columnGap)||0
       const width=Math.floor((inner-gap*(${streams}-1))/${streams})-2,style=document.createElement('style')
       style.textContent='.rooms{overflow:hidden!important}.room-slot{flex:0 0 '+width+'px!important;width:'+width+'px!important;min-width:0!important}.room-slot .room-column{width:100%!important;min-width:0!important}.room-slot .col-resizer{display:none!important}';document.head.append(style)})()`)
+    if (variants.length) {
+      await ui.evaluate(`(()=>{const style=document.createElement('style');style.textContent=${JSON.stringify(variants.map(name => VARIANT_CSS[name]).join('\n'))};document.head.append(style)})()`)
+      report.setup.variants = variants
+    }
     await ab.delay(400)
     for (const roomId of ids) await ab.playing(roomId)
     await ab.installUiRecorder()
@@ -32,6 +55,16 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     report.setup.layout = await ui.evaluate(`[...document.querySelectorAll('.room-slot[data-room-id]')].map(slot=>{const stage=slot.querySelector('.live-player-stage')?.getBoundingClientRect(),list=slot.querySelector('.event-list')?.getBoundingClientRect();return {roomId:Number(slot.dataset.roomId),stage:stage&&{x:Math.round(stage.x),width:Math.round(stage.width),height:Math.round(stage.height)},chatHeight:list&&Math.round(list.height),inView:Boolean(stage&&stage.left>=0&&stage.right<=innerWidth)}})`)
     assert.ok(report.setup.layout.every(item => item.inView), `every picture is in view: ${JSON.stringify(report.setup.layout)}`)
     report.setup.quality = Object.fromEntries(await Promise.all(ids.map(async roomId => [roomId, { ...(await ab.quality(roomId)), qn: views.uiState(roomId)?.current }])))
+    // Which processes are which in a trace: the page, and in the native mode each room's player page.
+    report.setup.processes = { page: win.webContents.getOSProcessId(), players: Object.fromEntries(ids.map(roomId => [roomId, views.contentsFor(roomId)?.getOSProcessId()]).filter(([, pid]) => pid)) }
+    if (throttle > 1) {
+      const targets = [win.webContents, ...ids.map(roomId => views.contentsFor(roomId)).filter(Boolean)]
+      for (const contents of targets) {
+        if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
+        await contents.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: throttle })
+      }
+      report.setup.throttle = { rate: throttle, pages: targets.length }
+    }
 
     // Traffic: one batch per room every 100 ms, as RoomManager hands them over.
     const traffic = createTraffic(seed), state = ids.map(id => ({ id, seq: 0, superChats: [], owed: 0 }))
@@ -50,6 +83,40 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     try {
       console.log(`E3 ${mode.toUpperCase()} ${streams} streams: settling ${settleSeconds} s`)
       await ab.delay(settleSeconds * 1000)
+      if (traceSeconds > 0) {
+        report.traces = {}
+        for (const name of ['sustained', 'burst']) {
+          rate = name === 'burst' ? burstRate : sustainedRate
+          if (name === 'burst') await ab.delay(3000)
+          const frames = { before: await ab.uiSample() }
+          // Through the page's DevTools session, as the Performance panel records: JSON, every process of the app.
+          // (Electron's contentTracing writes Perfetto's binary format.)
+          const session = win.webContents.debugger
+          if (!session.isAttached()) session.attach('1.3')
+          await session.sendCommand('Tracing.start', { traceConfig: { includedCategories: TRACE_CATEGORIES, recordMode: 'recordAsMuchAsPossible' }, transferMode: 'ReturnAsStream', streamFormat: 'json' })
+          await ab.delay(traceSeconds * 1000)
+          const complete = new Promise(resolve => {
+            const listen = (_event, method, params) => { if (method === 'Tracing.tracingComplete') { session.off('message', listen); resolve(params.stream) } }
+            session.on('message', listen)
+          })
+          await session.sendCommand('Tracing.end')
+          const stream = await complete, parts = []
+          for (;;) {
+            const chunk = await session.sendCommand('IO.read', { handle: stream, size: 4 << 20 })
+            parts.push(chunk.base64Encoded ? Buffer.from(chunk.data, 'base64') : Buffer.from(chunk.data, 'utf8'))
+            if (chunk.eof) break
+          }
+          await session.sendCommand('IO.close', { handle: stream })
+          const file = join(output, `${option('name', 'result')}-${name}.trace.json`)
+          writeFileSync(file, Buffer.concat(parts))
+          frames.after = await ab.uiSample()
+          report.traces[name] = { file, seconds: traceSeconds, rate, frames }
+          console.log(`E3 trace ${name}: ${file}`)
+          save()
+        }
+        report.messagesSent = sent
+        return
+      }
       for (const roomId of ids) await ab.countWaiting(roomId)
       report.samples = []
       const started = performance.now(), burstFrom = (sampleSeconds - 2 * burstSeconds) * 1000, burstTo = (sampleSeconds - burstSeconds) * 1000
@@ -61,7 +128,16 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         const rooms = Object.fromEntries(await Promise.all(ids.map(async roomId => [roomId, { ...(await ab.quality(roomId).catch(() => null)), waiting: await ab.countWaiting(roomId).catch(() => null), buffer: views.uiState(roomId)?.buffer?.ahead, phase: views.uiState(roomId)?.phase }])))
         const processes = ab.processes()
         const uiSample = await ab.uiSample()
-        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, totals: ab.totals(processes) })
+        // Per column: the rows it renders, and how many messages behind the latest one sent its newest row is (the
+        // generator numbers them `s<room>-<n>`; other viewers' gifts are never rows, so a few behind is normal).
+        const shown = await ui.evaluate(`Object.fromEntries([...document.querySelectorAll('.room-slot[data-room-id]')].map(slot=>{const rows=slot.querySelectorAll('.event-list > [data-event-id]'),last=rows[rows.length-1]?.dataset.eventId;return [slot.dataset.roomId,{rows:rows.length,last:last&&/^s\\d+-\\d+$/.test(last)?Number(last.split('-')[1]):null}]}))`)
+        const lists = Object.fromEntries(state.map(room => [room.id, { rows: shown[room.id]?.rows ?? null, behind: shown[room.id]?.last == null ? null : room.seq - shown[room.id].last }]))
+        // Seconds since the last keyboard or mouse input anywhere: someone using the machine makes a sample noisier.
+        const userIdle = require('electron').powerMonitor.getSystemIdleTime()
+        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, totals: ab.totals(processes) })
+        // Kept as it goes: an overloaded page (a throttled CPU, say) can stall a sample for minutes, and `--timeout` then
+        // ends the run without the summary below.
+        save()
         await ab.delay(Math.max(0, 2000 - (performance.now() - at)))
       }
     } finally { clearInterval(pump) }
