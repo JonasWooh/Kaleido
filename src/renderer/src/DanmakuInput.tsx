@@ -23,6 +23,9 @@ interface Props {
 
 export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
 const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
+const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发个弹幕'
+/** Field width the full placeholder needs at the composer's font, with a little to spare. */
+const PLACEHOLDER_PX = 158
 const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
 export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice }: Props) {
@@ -94,6 +97,16 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     field.style.overflowY = height > max ? 'auto' : 'hidden'
   }, [])
   useLayoutEffect(fitInput, [text, fitInput])
+  // A narrow column (many columns, a small window) leaves the field too little room for the full placeholder, which
+  // would be cut mid-character; the keys are still in the field's title.
+  const [roomy, setRoomy] = useState(true)
+  useLayoutEffect(() => {
+    const field = input.current
+    if (!field) return
+    const observer = new ResizeObserver(([entry]) => setRoomy(entry.contentBoxSize[0].inlineSize >= PLACEHOLDER_PX))
+    observer.observe(field)
+    return () => observer.disconnect()
+  }, [])
   useLayoutEffect(() => {
     const panel = historyPanel.current, anchor = form.current
     if (!historyOpen || !panel || !anchor) return
@@ -308,7 +321,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           aria-controls={historyOpen ? historyId : undefined}
           aria-activedescendant={historyOpen && recall.current ? `${historyId}-${recall.current.index}` : undefined}
           disabled={disabled}
-          placeholder={config ? (config.canSend ? '发个弹幕（Enter 发送）' : (config.reason ?? '无法发送弹幕')) : configError ? '发送配置读取失败' : '加载中…'}
+          placeholder={config ? (config.canSend ? (roomy ? PLACEHOLDER : SHORT_PLACEHOLDER) : (config.reason ?? '无法发送弹幕')) : configError ? '发送配置读取失败' : '加载中…'}
           aria-label="弹幕内容"
           title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
         />
