@@ -90,6 +90,10 @@
 .dynamic-video-play { position: absolute; left: 10px; bottom: 10px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgb(0 0 0 / 55%); color: #fff; }
 .dynamic-video small { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 5px; background: rgb(0 0 0 / 60%); color: #fff; font: 500 11px/18px var(--font-num); }
 .dynamic-video.is-live small { left: 8px; right: auto; top: 8px; bottom: auto; background: color-mix(in srgb, var(--room-live) 85%, #000); }
+/* A 直播推荐 cover is a button (it opens the room here), drawn like the video link: no button frame or press shrink. */
+button.dynamic-video { width: 100%; min-height: 0; padding: 0; border: 0; }
+button.dynamic-video:hover:not(:disabled) { background: var(--surface-3); }
+button.dynamic-video:active:not(:disabled) { transform: none; }
 .dynamic-origin { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-1); }
 .dynamic-origin-name { color: var(--accent); font-size: 12px; }
 .dynamic-missing { margin: 0; color: var(--text-3); font-size: 12px; }

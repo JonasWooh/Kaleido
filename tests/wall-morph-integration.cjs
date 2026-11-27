@@ -89,8 +89,9 @@ module.exports = async ({ win, views, ui }) => {
     // Every column on screen missed a message; once landed they catch up one per frame, not all in one long task.
     for (const roomId of shown) win.webContents.send('room:events', [{ roomId, events: [{ roomId, id: `wake-${roomId}`, ts: Date.now(), kind: 'danmaku', uid: 12, uname: '观众12', text: '醒来时补上', guardLevel: 0, isAdmin: false }] }])
     await new Promise(resolve => setTimeout(resolve, 150))
-    await ui.evaluate(`(()=>{window.wakeFrames=[];const frames=window.wakeFrames,ids=${JSON.stringify(shown)};let budget=600
-      const tick=()=>{if(window.wakeFrames!==frames||--budget<0)return
+    // Bounded by time, not frames: the wait in the wall and the movement back come first, and take longer on a busy machine.
+    await ui.evaluate(`(()=>{window.wakeFrames=[];const frames=window.wakeFrames,ids=${JSON.stringify(shown)},until=performance.now()+30000
+      const tick=()=>{if(window.wakeFrames!==frames||performance.now()>until)return
         const caught=ids.filter(id=>document.querySelector('.room-slot[data-room-id="'+id+'"] [data-event-id="wake-'+id+'"]')).length
         if(!document.documentElement.classList.contains('wall-morphing')&&!document.querySelector('.app.is-wall'))frames.push(caught)
         if(caught<ids.length)requestAnimationFrame(tick)}
@@ -110,6 +111,8 @@ module.exports = async ({ win, views, ui }) => {
     assert.deepEqual(exitFrames.filter(([, strip]) => strip !== 0), [], 'the room strip is there and does not open again')
     await ui.wait('document.querySelector(\'.room-slot[data-room-id="202"] [data-event-id="during-exit"]\')', 'the column catches up once it has landed')
     await ui.wait(`${JSON.stringify(shown)}.every(id=>document.querySelector('.room-slot[data-room-id="'+id+'"] [data-event-id="wake-'+id+'"]'))`)
+    // The page can show the last column caught up before the recorder's next frame has noted it.
+    await ui.wait(`window.wakeFrames.at(-1)===${shown.length}`, 'the frame recorder saw every column catch up')
     const wakeFrames = await ui.evaluate('window.wakeFrames')
     const steps = wakeFrames.filter((caught, i) => caught > (wakeFrames[i - 1] ?? 0)).length
     assert.ok(steps >= 2, `the columns caught up over several frames, not at once: ${JSON.stringify(wakeFrames)}`)

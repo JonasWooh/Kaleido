@@ -41,18 +41,23 @@ function DynamicText({ text, emotes, full = false }: { text: string; emotes?: Dy
   </>
 }
 
-/** Pictures and covers open the dynamic itself in the system browser (the main window hands https links over). */
-function DynamicMedia({ item }: { item: DynamicContent }) {
+/**
+ * A video cover opens the dynamic in the system browser (the main window hands https links over). A 直播推荐 cover
+ * opens its room here, like 进入直播间: the room is what the card points at, and this app is where rooms are watched.
+ */
+function DynamicMedia({ item, onOpenRoom }: { item: DynamicContent; onOpenRoom: (roomId: number) => void }) {
   const label = `在 B 站查看 ${item.name} 的${DYNAMIC_KIND_LABELS[item.kind]}`
   if (item.video) return <a className="dynamic-video" href={item.url} target="_blank" rel="noreferrer" aria-label={label}>
     {item.video.cover ? <ThumbnailImage src={item.video.cover} pixels={640} crop={false} alt="" loading="lazy" draggable={false} onLoad={shown}/> : <span className="dynamic-video-empty"/>}
     <span className="dynamic-video-play" aria-hidden><Play size={18}/></span>
     {item.video.duration && <small>{item.video.duration}</small>}
   </a>
-  if (item.live?.cover) return <a className="dynamic-video is-live" href={item.url} target="_blank" rel="noreferrer" aria-label={label}>
-    <ThumbnailImage src={item.live.cover} pixels={640} crop={false} alt="" loading="lazy" draggable={false} onLoad={shown}/>
+  const live = item.live
+  if (live?.cover) return <button type="button" className="dynamic-video is-live" aria-label={`打开 ${item.name} 的直播间`} title="打开直播间" onClick={() => onOpenRoom(live.roomId)}>
+    <ThumbnailImage src={live.cover} pixels={640} crop={false} alt="" loading="lazy" draggable={false} onLoad={shown}/>
+    <span className="dynamic-video-play" aria-hidden><MonitorPlay size={17}/></span>
     <small>直播推荐</small>
-  </a>
+  </button>
   if (!item.images.length) return null
   const single = item.images.length === 1
   const cols = single ? 1 : item.images.length <= 4 ? 2 : 3
@@ -67,11 +72,11 @@ function DynamicMedia({ item }: { item: DynamicContent }) {
   </div>
 }
 
-function DynamicBody({ item, full = false }: { item: DynamicContent; full?: boolean }) {
+function DynamicBody({ item, full = false, onOpenRoom }: { item: DynamicContent; full?: boolean; onOpenRoom: (roomId: number) => void }) {
   return <>
     {item.title && <h4 className="dynamic-title">{item.title}</h4>}
     {item.text.trim() && <DynamicText text={item.text} emotes={item.emotes} full={full}/>}
-    <DynamicMedia item={item}/>
+    <DynamicMedia item={item} onOpenRoom={onOpenRoom}/>
     {item.partial && !item.text.trim() && !item.title && !item.images.length && <p className="dynamic-missing">正文没有读到，可在 B 站查看</p>}
   </>
 }
@@ -101,9 +106,9 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
       </span>
       {unread && <i className="dynamic-new" title="新动态">新</i>}
     </header>
-    <DynamicBody item={item} full={full}/>
+    <DynamicBody item={item} full={full} onOpenRoom={onOpenRoom}/>
     {item.kind === 'forward' && <div className="dynamic-origin">
-      {item.origin ? <><strong className="dynamic-origin-name">@{item.origin.name}</strong><DynamicBody item={item.origin} full={full}/></>
+      {item.origin ? <><strong className="dynamic-origin-name">@{item.origin.name}</strong><DynamicBody item={item.origin} full={full} onOpenRoom={onOpenRoom}/></>
         : <p className="dynamic-missing">{item.origin === null ? '原动态已删除' : '原动态无法显示'}</p>}
     </div>}
     {item.kind === 'other' && !item.text && !item.title && !item.images.length && <p className="dynamic-missing">暂不支持这类动态，可在 B 站查看</p>}

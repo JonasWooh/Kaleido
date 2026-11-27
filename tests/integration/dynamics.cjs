@@ -217,6 +217,23 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await until(() => data.joins.includes(456), 'the room opens')
   await ui.wait('document.querySelector(".community-backdrop").hidden && document.querySelector(\'.room-slot[data-room-id="456"]\')')
 
+  // A 直播推荐 cover opens its room here too, whether or not the live monitor knows the room (a forwarded one: the
+  // original streamer's room). Never the web page: 在 B 站打开 is the way there.
+  const cover = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="pink"/></svg>').toString('base64')
+  const liveCards = { ...fresh, items: [dynamic(108, 790, '乙', 'live', { title: '在播', live: { roomId: 457, title: '在播', cover } }),
+    dynamic(107, 789, '测试主播', 'forward', { text: '来看', origin: { ...dynamic(90, 1, '别人', 'live', { title: '别人的直播' }), live: { roomId: 459, cover } } }), ...fresh.items] }
+  data.dynamics = liveCards; send('dynamics:changed', liveCards)
+  await ui.click('.dynamics-trigger')
+  await ui.wait('document.querySelector(".dynamic-card[data-dynamic-id=\\"108\\"] button.dynamic-video.is-live")')
+  assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"108\\"] .dynamic-video").getAttribute("aria-label")'), '打开 乙 的直播间')
+  assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-card[data-dynamic-id=\\"107\\"] .dynamic-origin button.dynamic-video.is-live")'), true)
+  assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-card a.dynamic-video.is-live")'), false)
+  // Drawn like the video cover: full width, no button frame.
+  assert.deepEqual(await ui.evaluate('(()=>{const b=document.querySelector(".dynamic-card[data-dynamic-id=\\"108\\"] .dynamic-video"),s=getComputedStyle(b);return [Math.round(b.getBoundingClientRect().width)===Math.round(b.parentElement.clientWidth-parseFloat(getComputedStyle(b.parentElement).paddingLeft)-parseFloat(getComputedStyle(b.parentElement).paddingRight)),s.borderTopWidth,s.paddingTop]})()'), [true, '0px', '0px'])
+  await ui.click('.dynamic-card[data-dynamic-id="107"] .dynamic-origin .dynamic-video')
+  await until(() => data.joins.includes(459), 'the forwarded live room opens')
+  await ui.wait('document.querySelector(".community-backdrop").hidden && document.querySelector(\'.room-slot[data-room-id="459"]\')')
+
   // Paused by risk control: said at the top of the tab, not in a toast.
   const paused = { ...fresh, status: 'paused', pausedUntil: Date.now() + 10 * 60_000 }
   send('dynamics:changed', paused)
