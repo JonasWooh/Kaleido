@@ -13,5 +13,7 @@ function constant(file, name) {
 const LIVE_RENDER_LIMIT = constant('src/shared/messageMemory.ts', 'LIVE_RENDER_LIMIT')
 /** Messages a room kept only for the monitor wall holds. */
 const WALL_ONLY_MESSAGE_LIMIT = constant('src/renderer/src/useRooms.ts', 'WALL_ONLY_MESSAGE_LIMIT')
+/** Rows per chunk of a column's list. */
+const CHUNK_ROWS = constant('src/renderer/src/MessageRows.tsx', 'CHUNK_ROWS')
 
-module.exports = { LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT }
+module.exports = { LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT, CHUNK_ROWS }

@@ -112,7 +112,7 @@ WebSocket 消息
 1. **取数**：`useRoomSnapshot` 订阅这个房间的消息。栏被横向滚出窗口（[useColumnVisibility.ts](../src/renderer/src/useColumnVisibility.ts)）或被聚焦模式隐藏时暂停订阅，这期间只有它自己房间的状态变化（标题、开播、观看人数）会让它渲染。整个窗口不可见（最小化、被完全遮住）时，`useRooms` 把各栏的通知合并成每秒一次。回到视野后补齐：积压多时由 [useStagedRows.ts](../src/renderer/src/useStagedRows.ts) 先挂载最新的约两屏，其余在随后几帧补上。
 2. **两种窗口**：跟随最新时取内存里最近 200 条（`LIVE_RENDER_LIMIT`；2026-11-27 从 500 降下来，每帧都要为挂着的每一行做事，依据见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md)）；一旦向上滚，冻结成“阅读窗口”，新消息只增加未读数。阅读窗口向上翻页时先取内存里更早的，再向主进程要磁盘记录，页面最多保留 2000 条。这些上限，以及每个房间在内存里保留的条数（默认 5000，可设 100–50000），都在 [shared/messageMemory.ts](../src/shared/messageMemory.ts)；设置页按抽样估算这些消息占用的内存。
 3. **过滤与合并**：屏蔽规则在 `useRoomTimeline` 里应用；重复弹幕合并和礼物连击在 `foldRepeated` 里计算。
-4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。每行有 `content-visibility: auto`，屏幕外的行不排版。
+4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。房间栏里的行按 25 行一块（`EventChunk`，2026-11-27 起），块按每条消息在房间消息流里的序号分（`useRoomTimeline` 的 `ordinals`；冻结阅读时沿用冻结那一刻的序号，往上补的页接着往前编号），同一条消息永远在同一块里：一批消息只改首尾两块，中间的块 React 直接跳过。`content-visibility: auto` 加在块上，屏幕外的块整块不排版、不绘制；最后一块始终绘制，新消息进来时不会先按占位高度撑开。聚焦模式的弹幕预览不分块，仍逐行 `content-visibility`。依据和实测见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md#分块渲染)。
 5. **滚动**：`useRoomTimeline` 自己判断是用户滚动还是布局变化引起的滚动（靠 `userScrollUntil` 时间戳），以决定跟随还是冻结。翻页前记下锚点行，渲染后把它放回原位。
 
 ### 3.4 面板与对话框的四种基础件

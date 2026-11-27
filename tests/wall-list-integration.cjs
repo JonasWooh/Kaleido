@@ -118,7 +118,7 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     escape()
     await ui.wait('!document.querySelector(".app.is-wall")')
     assert.deepEqual(await columns(), [201, 202, 203, 204, 205, 206], 'it is the last column')
-    const rows = () => ui.evaluate('[...document.querySelectorAll(\'.room-slot[data-room-id="206"] .event-list > [data-event-id]\')].map(row=>row.dataset.eventId)')
+    const rows = () => ui.evaluate('[...document.querySelectorAll(\'.room-slot[data-room-id="206"] .event-list [data-event-id]\')].map(row=>row.dataset.eventId)')
     await ui.evaluate('document.querySelector(".rooms").scrollLeft=1e6;void 0')
     const shown = Math.min(WALL_ONLY_MESSAGE_LIMIT, LIVE_RENDER_LIMIT), kept = `tail-${300 - WALL_ONLY_MESSAGE_LIMIT}`
     await until(async () => (await rows()).length === shown, `the new column shows the latest ${shown} messages`)

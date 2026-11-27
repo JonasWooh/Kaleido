@@ -1,13 +1,20 @@
 import type { ChatEvent } from '@shared/types'
 import { LIVE_RENDER_LIMIT, MAX_RENDERED_HISTORY_EVENTS, MAX_HISTORY_WINDOW_IDS } from '../../shared/messageMemory'
 export const MAX_READING_EVENTS = MAX_RENDERED_HISTORY_EVENTS
-export interface ReadingWindow { events: ChatEvent[]; historicalCount: number }
+/**
+ * `lastOrdinal`: the place in the room's stream of the window's newest live message (see useRoomTimeline), kept from
+ * when reading began; pages only add older messages above it.
+ */
+export interface ReadingWindow { events: ChatEvent[]; historicalCount: number; lastOrdinal?: number }
 /** Paging shifts a bounded window toward older records. Newer records remain available on disk. */
 export function prependHistory(current: ReadingWindow, incoming: ChatEvent[]): ReadingWindow {
   const ids = new Set(current.events.map((e) => e.id))
   const older = incoming.filter((e) => !ids.has(e.id))
-  return { events: [...older, ...current.events].slice(0, MAX_READING_EVENTS),
-    historicalCount: Math.min(MAX_READING_EVENTS, older.length + current.historicalCount) }
+  const all = [...older, ...current.events], dropped = Math.max(0, all.length - MAX_READING_EVENTS)
+  return { ...current, events: all.slice(0, MAX_READING_EVENTS),
+    historicalCount: Math.min(MAX_READING_EVENTS, older.length + current.historicalCount),
+    // The newest messages leave the bounded window first.
+    ...(current.lastOrdinal === undefined ? {} : { lastOrdinal: current.lastOrdinal - dropped }) }
 }
 
 export const liveWindow = (events: ChatEvent[]): ChatEvent[] => events.length > LIVE_RENDER_LIMIT ? events.slice(-LIVE_RENDER_LIMIT) : events

@@ -7,7 +7,9 @@ const { LIVE_RENDER_LIMIT } = require('../support/limits.cjs')
 exports.run = async ({ ui, win, send, data, join }) => {
   const slot = id => `.room-slot[data-room-id="${id}"]`
   const said = (roomId, id, uid = 9, text = '弹幕内容') => ({ roomId, id, ts: Date.now(), kind: 'danmaku', uid, uname: uid === 123 ? '测试账号' : `观众${uid}`, text, guardLevel: 0, isAdmin: false })
-  const rows = id => `document.querySelectorAll('${slot(id)} .event-list > [data-event-id]').length`
+  // Rows may sit in chunks of the list (MessageRows): find them as descendants, and the newest as the last of the last chunk.
+  const rows = id => `document.querySelectorAll('${slot(id)} .event-list [data-event-id]').length`
+  const newest = id => `${slot(id)} :is(.event-list > [data-event-id]:last-child, .event-list > .event-chunk:last-child [data-event-id]:last-child)`
   const fill = async (roomId, count, prefix) => {
     for (let i = 0; i < count; i += 100) send('room:events', [{ roomId, events: Array.from({ length: Math.min(100, count - i) }, (_, k) => said(roomId, `${prefix}-${i + k}`, 10 + (i + k) % 40, `第 ${i + k} 条，带一点长度的内容`)) }])
     await ui.wait(`document.querySelector('${slot(roomId)} [data-event-id="${prefix}-${count - 1}"]')`)
@@ -30,7 +32,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.equal(await tooltip(), '设置（Ctrl+,）', 'new messages must not dismiss a tooltip outside the scrolling list')
   await ui.evaluate('document.body.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));void 0'); await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
   send('room:events', [{ roomId: 456, events: [said(456, 'tip-3')] }])
-  await hover(`${slot(457)} .event-list > li:last-child .user-link`)
+  await hover(`${newest(457)} .user-link`)
   await ui.wait('document.querySelector(".app-tooltip:popover-open")', 'a tooltip still appears while another room keeps receiving')
   await one(457, 'tip-4')
   await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
@@ -68,7 +70,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.equal(await nativeTitle(chipPoint), null, 'a title that changes while hovered stays with the styled bubble')
   move(rest); await ui.wait(`document.querySelector('#watched-chip').title==='5,001 人看过'`)
 
-  const namePoint = await at(`${slot(456)} .event-list > li:last-child .user-link`)
+  const namePoint = await at(`${newest(456)} .user-link`)
   move(namePoint); await ui.wait(`${shownText}?.startsWith('查看')`)
   for (const id of ['tip-5', 'tip-6']) {
     await one(456, id); await ui.frames()
@@ -152,8 +154,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // start them again: leaving focus mode would otherwise fade in every row of every other room at once.
   for (let i = 0; i < 6; i++) await one(457, `entered-${i}`)
   await ui.wait(`!document.querySelector('${slot(457)} .event-list').getAnimations({subtree:true}).some(a=>a.animationName==='ev-in')`)
-  assert.equal(await ui.evaluate(`document.querySelectorAll('${slot(457)} .event-list > .ev-new[data-event-id^="entered-"]').length`), 6)
-  await ui.evaluate(`(()=>{window.rowEntrances=[];document.addEventListener('animationstart',e=>{if(e.target.matches('.event-list > .ev-new'))window.rowEntrances.push(e.target.dataset.eventId)})})()`)
+  assert.equal(await ui.evaluate(`document.querySelectorAll('${slot(457)} .event-list .ev-new[data-event-id^="entered-"]').length`), 6)
+  await ui.evaluate(`(()=>{window.rowEntrances=[];document.addEventListener('animationstart',e=>{if(e.target.matches('.event-list .ev-new[data-event-id]'))window.rowEntrances.push(e.target.dataset.eventId)})})()`)
   await ui.click(`${slot(456)} .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")')
   // A column renders for its own room only. A hidden one is not subscribed to messages, so anything that rendered it
   // would show: typing a room number and another room's status push must not; its own status still gets through.
@@ -173,7 +175,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(`document.querySelector('.room-slot.is-focused')?.dataset.roomId==='458' && document.activeElement===document.querySelector('${slot(458)} .danmaku-input textarea')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${slot(457)} .composer.is-collapsed')`), true, 'a hidden room keeps its collapsed composer')
   await ui.wait(`${rows(458)}===${LIVE_RENDER_LIMIT} && document.querySelector('[data-event-id="late-599"]')`)
-  assert.deepEqual(await ui.evaluate(`(()=>{const list=document.querySelector('${slot(458)} .event-list'),ids=[...list.querySelectorAll(':scope > [data-event-id]')].map(el=>el.dataset.eventId);
+  assert.deepEqual(await ui.evaluate(`(()=>{const list=document.querySelector('${slot(458)} .event-list'),ids=[...list.querySelectorAll('[data-event-id]')].map(el=>el.dataset.eventId);
     return [ids.every((id,i)=>id==='late-'+(i+${600 - LIVE_RENDER_LIMIT})),list.scrollHeight-list.scrollTop-list.clientHeight<2]})()`), [true, true])
 
   // Escape in focus mode: the pop-up first, focus mode only after it. A modal dialog keeps Escape to itself.

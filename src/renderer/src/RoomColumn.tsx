@@ -201,7 +201,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
-  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore,
+  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError,
     loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
   // The button fades out after returning to the latest message, still showing what it said when it was pressed.
@@ -347,7 +347,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
             : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
         </li>}
         {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} />
+        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} ordinals={ordinals} />
       </ul>
 
       {jump.mounted && (

@@ -25,7 +25,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
   const mode = option('mode', 'b'), streams = Number(option('streams', 4)), seed = Number(option('seed', 20261127))
   const traceSeconds = Number(option('trace', 0)), throttle = Number(option('throttle', 1))
   const variants = (option('variant', '') || '').split(',').filter(Boolean)
-  const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id]{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}' }
+  const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id],.event-chunk{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}' }
   for (const name of variants) if (!VARIANT_CSS[name]) throw new Error(`Unknown --variant ${name}; known: ${Object.keys(VARIANT_CSS).join(', ')}`)
   const settleSeconds = Number(option('settle', 30)), sampleSeconds = Number(option('seconds', 180)), burstSeconds = Math.min(15, Math.floor(sampleSeconds / 4))
   const sustainedRate = Number(option('rate', 80)), burstRate = Number(option('burst', 500))
@@ -83,6 +83,13 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     try {
       console.log(`E3 ${mode.toUpperCase()} ${streams} streams: settling ${settleSeconds} s`)
       await ab.delay(settleSeconds * 1000)
+      // `--capture`: a picture of the page itself (not the screen) once settled, to look at the columns.
+      if (option('capture')) {
+        const file = join(output, `${option('name', 'result')}-capture.png`)
+        writeFileSync(file, (await win.webContents.capturePage()).toPNG())
+        report.capture = file
+        console.log(`E3 capture: ${file}`)
+      }
       if (traceSeconds > 0) {
         report.traces = {}
         for (const name of ['sustained', 'burst']) {
@@ -130,8 +137,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         const uiSample = await ab.uiSample()
         // Per column: the rows it renders, and how many messages behind the latest one sent its newest row is (the
         // generator numbers them `s<room>-<n>`; other viewers' gifts are never rows, so a few behind is normal).
-        const shown = await ui.evaluate(`Object.fromEntries([...document.querySelectorAll('.room-slot[data-room-id]')].map(slot=>{const rows=slot.querySelectorAll('.event-list > [data-event-id]'),last=rows[rows.length-1]?.dataset.eventId;return [slot.dataset.roomId,{rows:rows.length,last:last&&/^s\\d+-\\d+$/.test(last)?Number(last.split('-')[1]):null}]}))`)
-        const lists = Object.fromEntries(state.map(room => [room.id, { rows: shown[room.id]?.rows ?? null, behind: shown[room.id]?.last == null ? null : room.seq - shown[room.id].last }]))
+        // Also how many chunks of rows (MessageRows) it has and whether its rows are in the order they were sent.
+        const shown = await ui.evaluate(`Object.fromEntries([...document.querySelectorAll('.room-slot[data-room-id]')].map(slot=>{const rows=[...slot.querySelectorAll('.event-list [data-event-id]')],seqs=rows.map(row=>/^s\\d+-\\d+$/.test(row.dataset.eventId)?Number(row.dataset.eventId.split('-')[1]):null).filter(seq=>seq!==null);
+          return [slot.dataset.roomId,{rows:rows.length,chunks:slot.querySelectorAll('.event-chunk').length,ordered:seqs.every((seq,i)=>i===0||seq>seqs[i-1]),last:seqs.at(-1)??null}]}))`)
+        const lists = Object.fromEntries(state.map(room => [room.id, { rows: shown[room.id]?.rows ?? null, chunks: shown[room.id]?.chunks ?? null, ordered: shown[room.id]?.ordered ?? null, behind: shown[room.id]?.last == null ? null : room.seq - shown[room.id].last }]))
         // Seconds since the last keyboard or mouse input anywhere: someone using the machine makes a sample noisier.
         const userIdle = require('electron').powerMonitor.getSystemIdleTime()
         report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, totals: ab.totals(processes) })
@@ -165,6 +174,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     }
     save()
     const w = report.windows.sustained
+    if (!w) { console.log(`E3 ${mode.toUpperCase()} ${streams}: too short a run for a summary`); return }
     console.log(`E3 ${mode.toUpperCase()} ${streams}: sustained frame p95 ${w.ui.frameP95Median} ms, long task max ${w.ui.longTaskMax} ms, cpu ${w.cpuMean}, memory ${w.workingSetMeanMB} MB, drop ${JSON.stringify(Object.values(w.perRoom).map(room => +(room.dropRate * 100).toFixed(2)))} %`)
   } })
 }

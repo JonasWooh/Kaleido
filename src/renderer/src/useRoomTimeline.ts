@@ -23,17 +23,25 @@ const SMOOTH_FOLLOW_MS = 700
 type Anchor = { id?: string; top: number; height: number; scroll: number }
 function readAnchor(list: HTMLUListElement): Anchor {
   const top = list.getBoundingClientRect().top
-  const rows = list.children
-  // Rows and separators flow in vertical order. The loading skeleton is positioned over the list.
+  const row = firstRowBelow(list, top)
+  return { id: row?.dataset.eventId, top: row?.getBoundingClientRect().top ?? top, height: list.scrollHeight, scroll: list.scrollTop }
+}
+/** The first message row whose bottom is below `top`, inside chunks of rows (MessageRows) as well. */
+function firstRowBelow(container: Element, top: number): HTMLElement | undefined {
+  const rows = container.children
+  // Rows, chunks and separators flow in vertical order. The loading skeleton is positioned over the list.
   let low = rows[0]?.classList.contains('history-skeleton') ? 1 : 0, high = rows.length
   while (low < high) {
     const mid = (low + high) >>> 1
     if (rows[mid].getBoundingClientRect().bottom > top) high = mid
     else low = mid + 1
   }
-  let row = rows[low] as HTMLElement | undefined
-  while (row && !row.dataset.eventId) row = row.nextElementSibling as HTMLElement | undefined
-  return { id: row?.dataset.eventId, top: row?.getBoundingClientRect().top ?? top, height: list.scrollHeight, scroll: list.scrollTop }
+  for (let item = rows[low] as HTMLElement | null; item; item = item.nextElementSibling as HTMLElement | null) {
+    if (item.dataset.eventId) return item
+    const inner = item.classList.contains('event-chunk') && item.firstElementChild ? firstRowBelow(item.firstElementChild, top) : undefined
+    if (inner) return inner
+  }
+  return undefined
 }
 /** Owns the frozen reading window, history paging, scroll anchoring and unread arrivals. */
 export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences, userScrollUntil: RefObject<number>) {
@@ -45,6 +53,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const readingRef = useRef(reading)
   const eventsRef = useRef(events)
   eventsRef.current = events
+  const receivedRef = useRef(room.received)
+  receivedRef.current = room.received
   const [historyMore, setHistoryMore] = useState(info.historyBefore !== 1)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState<string>()
@@ -74,6 +84,17 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const lastVisibilityRules = useRef(visibilityRules)
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
   const historicalCount = reading?.historicalCount ?? 0
+  // Each message's place in the room's stream: the newest one received is `received - 1`. While reading, the places
+  // stay those of when reading began, counted on backwards through the pages added above (saved history included),
+  // and the window's newest place moves back when its newest rows leave it. MessageRows groups rows into chunks by it,
+  // which therefore keep their rows as the window slides, pages are added or the bounded window drops rows.
+  const lastOrdinal = reading ? reading.lastOrdinal ?? room.received - 1 : room.received - 1
+  const ordinals = useMemo(() => {
+    const places = new Map<string, number>()
+    const first = lastOrdinal - (displayed.length - 1)
+    for (let index = 0; index < displayed.length; index++) places.set(displayed[index].id, first + index)
+    return places
+  }, [displayed, lastOrdinal])
   const { visible, visibleHistory } = useMemo(() => {
     // Saved history also holds other viewers' gifts; they stay out of the list there too.
     const allowed = (e: typeof events[number]) => filter.event(e) && isListedEvent(e, selfUid)
@@ -103,7 +124,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const holdReading = (): void => {
     if (readingRef.current) return
     readingFrom.current = seenCount.current
-    const snapshot = { events: liveWindow(eventsRef.current).slice(), historicalCount: 0 }
+    const snapshot = { events: liveWindow(eventsRef.current).slice(), historicalCount: 0, lastOrdinal: receivedRef.current - 1 }
     readingRef.current = snapshot
     setReading(snapshot)
   }
@@ -139,7 +160,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const generation = historyGeneration.current
     setHistoryLoading(true)
     setHistoryError(undefined)
-    const snapshot=readingRef.current ?? {events:liveWindow(eventsRef.current).slice(),historicalCount:0}
+    const snapshot=readingRef.current ?? {events:liveWindow(eventsRef.current).slice(),historicalCount:0,lastOrdinal:receivedRef.current-1}
     const requestedFirst=earliest()
     try {
       // The first page is located from the window itself (plus anything newer received since it was frozen), so
@@ -226,7 +247,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     if (!el) return
     if (anchor.current) {
       const saved = anchor.current
-      const item = saved.id && el.querySelector<HTMLElement>(`:scope > [data-event-id="${CSS.escape(saved.id)}"]`)
+      const item = saved.id && el.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(saved.id)}"]`)
       el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
       anchor.current = undefined
       if (smoothFollow.current) {
@@ -308,7 +329,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     }
   }, [])
 
-  return { listRef, visible: shownVisible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore,
+  return { listRef, visible: shownVisible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear: () => setClearAsked(false), jumpToLatest }
 }

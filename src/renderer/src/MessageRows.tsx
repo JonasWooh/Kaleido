@@ -17,12 +17,26 @@ export const settleArrival = (event: Event): void => {
   if (event.target instanceof Element && event.target.matches(ARRIVAL)) event.target.setAttribute('data-entered', '')
 }
 
+/** Rows per chunk; see `ordinals` below. */
+export const CHUNK_ROWS = 25
+
+/** A run of rows the browser can skip as a whole. Re-renders only when one of its rows is a different element. */
+const EventChunk = memo(function EventChunk({ rows }: { rows: ReactElement[] }) {
+  return <li className="event-chunk"><ul className="event-chunk-rows">{rows}</ul></li>
+}, (a, b) => a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
+
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
-export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, repeat, preferences }: {
+export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, repeat, preferences, ordinals }: {
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
   /** First visible arrival in the current window after returning to the latest message. */
   newBefore?: string
   selfUid: number; repeat?: (message: RepeatMessage) => void; preferences: DisplayPreferences
+  /**
+   * Each live message's place in the room's stream (see useRoomTimeline). Given, rows are grouped into chunks of
+   * CHUNK_ROWS by that place, so a chunk keeps its rows while the window slides: a batch changes the first and the last
+   * chunk only, and content-visibility skips the rest as wholes instead of looking at every row in every frame.
+   */
+  ordinals?: ReadonlyMap<string, number>
 }) {
   // Every preference change produces a new object. Rows depend only on the merge and highlight rules, so an unrelated
   // change (font size, the gift hint switch) must not rebuild every row in every room.
@@ -62,9 +76,26 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     cache.set(item.event.id, { item, live, entrance, bump, appearance, element })
     return element
   }
-  const olderElements=oldRows.map(item=>row(item,false))
-  const liveElements = liveRows.map(item => row(item, true))
-  if (divider >= 0) liveElements.splice(divider, 0, <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>)
+  const dividerElement = <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>
+  let olderElements: ReactElement[], liveElements: ReactElement[]
+  if (ordinals) {
+    // Saved history and live rows chunk apart (a chunk of places can straddle the 以上是本地记录 line).
+    const inChunks = (items: MessageRow[], live: boolean, prefix: string): ReactElement[] => {
+      let chunk = `${prefix}-`
+      return chunked(items.flatMap((item, index) => {
+        const ordinal = ordinals.get(item.event.id)
+        if (ordinal !== undefined) chunk = `${prefix}${Math.floor(ordinal / CHUNK_ROWS)}`
+        const element = row(item, live)
+        return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : [{ element, chunk }]
+      }))
+    }
+    olderElements = inChunks(oldRows, false, 'h')
+    liveElements = inChunks(liveRows, true, 'c')
+  } else {
+    olderElements = oldRows.map(item => row(item, false))
+    liveElements = liveRows.map(item => row(item, true))
+    if (divider >= 0) liveElements.splice(divider, 0, dividerElement)
+  }
   for(const id of cache.keys())if(!retained.has(id))cache.delete(id)
   return <>
     {olderElements}
@@ -73,3 +104,15 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     {liveElements}
   </>
 })
+
+/** Consecutive rows with the same chunk key, as one `EventChunk` each. */
+function chunked(rows: { element: ReactElement; chunk: string }[]): ReactElement[] {
+  const chunks: ReactElement[] = []
+  for (let start = 0; start < rows.length;) {
+    let end = start + 1
+    while (end < rows.length && rows[end].chunk === rows[start].chunk) end++
+    chunks.push(<EventChunk key={rows[start].chunk} rows={rows.slice(start, end).map(entry => entry.element)} />)
+    start = end
+  }
+  return chunks
+}
