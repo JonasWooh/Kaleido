@@ -45,7 +45,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   if (mode !== 'quick') {
     const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
       'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue',
-      'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'playback', 'stream-proxy', 'popout']
+      'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout']
     await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.includes('round') ? ['--mp4'] : []),
       'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)])
     const dir = resolve(mkdtempSync(join(tmpdir(), 'laplace-check-')))
@@ -60,6 +60,9 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
       report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8'))
       rmSync(dir, { recursive: true, force: true })
     }
+    // Pictures in the page are the default (option B): its child windows, overlay picture, reload and crash clean-up and
+    // the way back to the native views, in visible windows (E6 of plan-video-in-dom; results in test-results/video-in-dom/e6).
+    if (mode === 'desktop') await run('pictures', 'bun', [join(__dirname, 'research/video-in-dom.cjs'), 'e6'], process.env, 300000)
   }
   report.ok = true
   console.log(`PASS: ${mode}, total ${((performance.now() - start) / 1000).toFixed(2)}s`)

@@ -19,9 +19,9 @@
 └──────────────┘ └─────────────┘ └──────────────────┘
 ```
 
-- 同一份渲染层代码按地址 hash 分成四种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再按 hash 加载 `App`、`PlayerHostApp`、`OverlayApp` 或 `PopoutApp`。
+- 同一份渲染层代码按地址 hash 分成四种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再按 hash 加载 `App`、`PlayerHostApp`、`OverlayApp` 或 `PopoutApp`。播放器宿主（`#player`）和小窗页面（`#popout`）只在旧版画面下使用；新版画面里小窗由主界面直接画。
 - 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先等登录数据读完，再返回 `{ ok, data }` 或 `{ ok: false, error }`。
-- **视频不在主界面里**。每个打开画面的房间有一个独立的 `WebContentsView`（播放器宿主页面），叠在主界面视图的**下面**；主界面在对应位置挖一个透明的洞让画面透出来。这是理解播放器相关代码的前提，详见第四节。
+- **视频默认就在主界面里**（2026-11-27 起，方案 B）。每个打开画面的房间是主界面里的一个 `<video>`，在栏、聚焦、监控室之间移动的是同一个元素；小窗和置顶窗显示它的镜像。旧版画面（方案 A）作为回退保留一个版本周期：设置 → 直播画面 → 使用旧版画面后，每个房间又是一个独立的 `WebContentsView`（播放器宿主页面），叠在主界面视图的下面，主界面挖洞让画面透出来。两种方式都只通过 `PlayerSurface` 使用，详见第四节。
 
 ## 二、主进程分区
 
@@ -138,6 +138,33 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 进出聚焦的动画在 [focusMorph.ts](../src/renderer/src/focusMorph.ts)：状态切换包在一次 View Transition 里，弹幕栏、头像和名字、画面是命名分组，从原位移到新位置。画面是原生图层，由主进程取的一帧（`PlayerViewService.still`）代替它移动。画面和聚焦舞台的代码经 [roomPlayerLoader.tsx](../src/renderer/src/roomPlayerLoader.tsx) 加载，已加载时直接渲染，不经过 `React.lazy` 的占位。
 
 ## 四、播放：一个画面涉及的全部代码
+
+`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
+
+### 新版画面（方案 B，默认）
+
+```
+主界面（index.html）                                                   主进程
+PlayerSurface ─登记─▶ playerRegistry ─player:attach（每房间一个位置）─▶ PlayerViewService（页面托管）
+                       │ 每房间一个容器，LivePlayer 用 portal 渲染在里面          player-dom.ts：模式、开窗、收回
+                       ├─ 栏 / 聚焦 / 监控室：把容器移进槽位（同一个 <video>）
+                       ├─ 小窗：主界面打开的 about:blank 子窗口，里面是镜像
+                       └─ 置顶窗：主界面打开的页面，主进程包成视图垫在弹幕页下面，里面是镜像
+PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 LivePlayer ─player:ui-report─▶ 主进程 ─▶ 各窗口
+                                                          StreamProxy ◀── laplace-stream:// ── mpegts.js
+```
+
+| 环节 | 文件 | 工作方式 |
+| --- | --- | --- |
+| 模式与回退 | [playerMode.ts](../src/renderer/src/playerMode.ts)、[player-dom.ts](../src/main/player-dom.ts) | 启动时读 `localStorage['player.inDom.v1']`，`'off'`（设置 → 直播画面 → 使用旧版画面）走旧版，其他情况走新版；主进程确认后两边同一模式，直到下次加载。页面重载、崩溃或关闭时，主进程收回小窗、置顶窗画面页、会话和 lease，并记下小窗的房间，交给下一个页面重新打开。 |
+| 注册表 | [playerRegistry.ts](../src/renderer/src/playerRegistry.ts)、[PlayerSurfaceInDom.tsx](../src/renderer/src/PlayerSurfaceInDom.tsx)、[DomPlayers.tsx](../src/renderer/src/DomPlayers.tsx) | 每个房间一个固定容器。按「置顶窗 > 小窗 > 聚焦 > 监控室 > 栏」在有布局的位置里挑一个，在同一任务里把容器移进它的槽位（`moveBefore`），视频不重建；没有可用位置时停在 1 像素的停泊位。 |
+| 镜像 | [playerMirror.ts](../src/renderer/src/playerMirror.ts) | 小窗和置顶窗里是 `captureStream()` 的静音镜像，按视频轨切换，带看门狗；声音只从源元素出。 |
+| 子页面 | [childWindow.ts](../src/renderer/src/childWindow.ts)、[popoutWindow.ts](../src/renderer/src/popoutWindow.ts)、[overlayPictureWindow.ts](../src/renderer/src/overlayPictureWindow.ts)、[overlay.ts](../src/main/overlay.ts)、[popout.ts](../src/main/popout.ts) | 主界面打开 `about:blank`，复制自己的样式和主题再画进去。主进程只放行这两种请求：小窗是子窗口；置顶窗的画面页不建窗口，由 `OverlayService.adoptPicture` 放进置顶窗最底层。 |
+| 置顶窗控件 | [PlayerSurfaceRemote.tsx](../src/renderer/src/PlayerSurfaceRemote.tsx) | 置顶窗自己的页面盖在画面上，只画控件：读主进程广播的状态，发命令。 |
+| 可见性 | [playerMode.ts](../src/renderer/src/playerMode.ts) | 主界面不节流（小窗要在主窗口最小化时继续播），窗口最小化、隐藏由主进程告知，`pageHidden()` 代替 `document.hidden`。 |
+| 过渡 | [focusMorph.ts](../src/renderer/src/focusMorph.ts)、[wallMorph.ts](../src/renderer/src/wallMorph.ts) | 静帧直接从页面里的 `<video>` 画到 canvas，过渡期间两端的活画面盖 99% 的黑色遮罩。 |
+
+### 旧版画面（方案 A，回退一个版本周期）
 
 ```
 主界面                                主进程                         播放器宿主（#player）

@@ -85,4 +85,8 @@ export function createLayeredWindow(options: BaseWindowConstructorOptions & { we
 export function uiWindow(contents: WebContents): UiWindow | null {
   return uiWindows().find(win => win.webContents === contents) ?? null
 }
-export function uiWindows(): UiWindow[] { return BaseWindow.getAllWindows().filter(win => 'webContents' in win) as UiWindow[] }
+export function uiWindows(): UiWindow[] { return BaseWindow.getAllWindows().filter(win => 'webContents' in win && !auxiliary.has(win)) as UiWindow[] }
+
+const auxiliary = new WeakSet<BaseWindow>()
+/** A window a UI page opened and draws itself (the picture window of option B). It is no UI renderer of its own. */
+export function markAuxiliaryWindow(win: BaseWindow): void { auxiliary.add(win) }

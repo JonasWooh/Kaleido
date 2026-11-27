@@ -11,7 +11,7 @@ if (roomIds.length !== 9 || new Set(roomIds).size !== 9 || roomIds.some(roomId =
 }
 
 if (!process.versions.electron) {
-  const modules = ['player-view', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies']
+  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies']
   const build = spawnSync('bun', ['tests/build-integration.ts', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)], { cwd: root, stdio: 'inherit' })
   if (build.status !== 0) process.exit(build.status ?? 1)
   const result = spawnSync(require('./runtime-path.cjs')(), ['--mute-audio', __filename], { cwd: root, stdio: 'inherit', env: process.env })

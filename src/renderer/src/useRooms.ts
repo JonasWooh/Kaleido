@@ -1,3 +1,4 @@
+import { onPageVisibility, pageHidden } from './playerMode'
 import { layoutPlan, type LayoutRoom } from '@shared/layouts'
 import { parseRoomInput } from '@shared/roomInput'
 import { settledMap } from '../../shared/concurrency'
@@ -117,7 +118,7 @@ export function liveMemorySample() { return sampleMessageMemory([...liveRooms.va
 const HIDDEN_NOTIFY_MS = 1000
 const waitingRooms = new Set<number>()
 let hiddenTimer: ReturnType<typeof setTimeout> | undefined
-const windowHidden = (): boolean => typeof document !== 'undefined' && document.hidden
+const windowHidden = pageHidden
 function notifyRoom(roomId: number): void { subscribers.get(roomId)?.forEach(notify => notify()) }
 function flushWaitingRooms(): void {
   clearTimeout(hiddenTimer)
@@ -126,7 +127,7 @@ function flushWaitingRooms(): void {
   waitingRooms.clear()
   for (const roomId of rooms) notifyRoom(roomId)
 }
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) flushWaitingRooms() })
+if (typeof document !== 'undefined') onPageVisibility(() => { if (!pageHidden()) flushWaitingRooms() })
 
 function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)

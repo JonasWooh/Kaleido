@@ -1,3 +1,4 @@
+import { onPageVisibility, pageHidden } from './playerMode'
 import type { FavoriteRoom, FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
@@ -86,10 +87,10 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   const fetchedAt=useRef<Record<number,number>>({}),loadingRef=useRef(false)
   useEffect(()=>{
     // Only mounted while the directory is visible. Hidden windows wait until the user returns.
-    const refresh=()=>{if(!loadingRef.current && !lock.current && document.visibilityState==='visible')setRevision(n=>n+1)}
+    const refresh=()=>{if(!loadingRef.current && !lock.current && !pageHidden())setRevision(n=>n+1)}
     const timer=setInterval(refresh,60_000)
-    document.addEventListener('visibilitychange',refresh)
-    return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
+    const offVisibility=onPageVisibility(refresh)
+    return()=>{clearInterval(timer);offVisibility()}
   },[])
   const favoriteContext=mode==='favorites'?favorites:undefined
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])

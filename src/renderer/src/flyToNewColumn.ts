@@ -1,3 +1,4 @@
+import { pageHidden } from './playerMode'
 const FLIGHT_MS = 460
 
 /**
@@ -9,7 +10,7 @@ const FLIGHT_MS = 460
  * column is scrolled out of view.
  */
 export function flyToNewColumn(source: Element | null | undefined, roomId: number): void {
-  if (!(source instanceof HTMLElement) || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (!(source instanceof HTMLElement) || pageHidden() || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const from = source.getBoundingClientRect()
   if (!from.width) return
   const ghost = source.cloneNode(true) as HTMLElement

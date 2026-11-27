@@ -1,3 +1,4 @@
+import { pageHidden } from './playerMode'
 import { flushSync } from 'react-dom'
 
 let running = 0
@@ -11,7 +12,7 @@ let running = 0
  */
 export function crossFade(update: () => void, direction: -1 | 0 | 1 = 0): void {
   const root = document.documentElement
-  if (document.hidden || typeof document.startViewTransition !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return }
+  if (pageHidden() || typeof document.startViewTransition !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return }
   let ran = false, ended = false
   const run = (): void => { if (!ran) { ran = true; flushSync(update) } }
   // A second switch can start before the first has finished fading; the classes stay until the last one ends.

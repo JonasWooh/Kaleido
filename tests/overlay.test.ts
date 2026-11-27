@@ -79,8 +79,13 @@ class FakeWindow {
   bounds = { x: 0, y: 0, width: 0, height: 0 }
   private handlers = new Map<string, (() => void)[]>()
   webContents = { isDestroyed: () => false, send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) } }
-  contentView = { children: [{ webContents: this.webContents }] }
+  contentView = {
+    children: [{ webContents: this.webContents }] as unknown[],
+    addChildView: (view: unknown, index?: number) => { this.contentView.children.splice(index ?? this.contentView.children.length, 0, view) },
+    removeChildView: (view: unknown) => { this.contentView.children = this.contentView.children.filter(child => child !== view) },
+  }
   constructor(bounds: typeof this.bounds) { this.bounds = bounds }
+  getContentSize() { return [this.bounds.width, this.bounds.height] }
   on(event: string, fn: () => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); return this }
   emit(event: string) { for (const fn of this.handlers.get(event) ?? []) fn() }
   isDestroyed() { return this.closed }
@@ -133,6 +138,165 @@ describe('PopoutService', () => {
     popout.dispose()
     await new Promise((r) => setTimeout(r, 50))
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ bounds: { x: 10, y: 20, width: 640, height: 360 } })
+  })
+
+  // Option B (pictures in the page): the main page opens the window itself; see src/main/player-dom.ts.
+  test('hosted: a room is only noted until the page\'s own window arrives, and a window nobody asked for is closed', () => {
+    const created: FakeWindow[] = [], published: { open: boolean; roomId?: number }[] = []
+    const popout = new PopoutService({ file: join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json'), publish: (s) => published.push(s),
+      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
+    popout.setHosted(true)
+    expect(popout.childBounds()).toBeUndefined()
+    const stray = new FakeWindow(primary)
+    popout.adopt(stray as never)
+    expect(stray.closed).toBe(true)
+    // Asked for, but the window never comes: nothing was published as open, and closing forgets the request.
+    expect(popout.open({ roomId: 1, title: '甲', liveStatus: 1 })).toEqual({ open: false })
+    expect(created).toHaveLength(0)
+    expect(popout.childBounds()).toEqual({ x: 1416, y: 746, width: 480, height: 270 })
+    expect(published.some(state => state.open)).toBe(false)
+    popout.close()
+    expect(popout.childBounds()).toBeUndefined()
+    // Asked for and opened by the page.
+    popout.open({ roomId: 1, title: '甲', liveStatus: 1 })
+    const child = new FakeWindow(popout.childBounds()!)
+    popout.adopt(child as never)
+    expect(popout.state()).toEqual({ open: true, roomId: 1, title: '甲', liveStatus: 1 })
+    expect(popout.childBounds()).toBeUndefined()
+    expect(child.sent).toHaveLength(0)
+    expect(popout.open({ roomId: 2, title: '乙', liveStatus: 1 })).toMatchObject({ open: true, roomId: 2 })
+    // The page goes (a reload, a crash): its window goes with it, and the next page in option B gets the room back once.
+    popout.releaseWindow()
+    expect(child.closed).toBe(true)
+    expect(popout.state()).toEqual({ open: false })
+    expect(popout.takeRestore()).toBe(2)
+    expect(popout.takeRestore()).toBeUndefined()
+    // Closed by the user first: nothing to bring back.
+    popout.open({ roomId: 4, title: '丁', liveStatus: 1 })
+    const closedByHand = new FakeWindow(popout.childBounds()!)
+    popout.adopt(closedByHand as never)
+    popout.close()
+    popout.releaseWindow()
+    expect(popout.takeRestore()).toBeUndefined()
+    // The next page is a native one: the window is opened here again, on the same room.
+    popout.open({ roomId: 3, title: '丙', liveStatus: 1 })
+    const third = new FakeWindow(popout.childBounds()!)
+    popout.adopt(third as never)
+    popout.releaseWindow()
+    popout.setHosted(false)
+    expect(created).toHaveLength(1)
+    expect(popout.state()).toMatchObject({ open: true, roomId: 3, title: '丙' })
+    popout.dispose()
+  })
+})
+
+/** The page the main page opens for the overlay's picture (option B), as Electron hands it over. */
+class FakePicture {
+  destroyed = false
+  throttling = true
+  sent: string[] = []
+  openHandler?: () => unknown
+  private handlers = new Map<string, ((...args: unknown[]) => void)[]>()
+  on(event: string, fn: (...args: unknown[]) => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); return this }
+  once(event: string, fn: (...args: unknown[]) => void) { return this.on(event, fn) }
+  emit(event: string, ...args: unknown[]) { for (const fn of this.handlers.get(event) ?? []) fn(...args) }
+  isDestroyed() { return this.destroyed }
+  close() { if (this.destroyed) return; this.destroyed = true; this.emit('destroyed') }
+  send(channel: string) { this.sent.push(channel) }
+  setBackgroundThrottling(value: boolean) { this.throttling = value }
+  setWindowOpenHandler(fn: () => unknown) { this.openHandler = fn }
+}
+class FakeView {
+  bounds?: unknown
+  background?: string
+  constructor(readonly webContents: FakePicture) {}
+  setBounds(value: unknown) { this.bounds = value }
+  setBackgroundColor(value: string) { this.background = value }
+}
+
+describe('OverlayService in option B', () => {
+  test('the saved picture choice stays in force, and the window is told that the main page draws the picture', async () => {
+    const { overlay, published, file } = service()
+    overlay.update({ showVideo: true })
+    overlay.setHosted(true)
+    expect(overlay.state()).toMatchObject({ pagePicture: true, preferences: { showVideo: true } })
+    expect((published.at(-1) as { pagePicture?: boolean }).pagePicture).toBe(true)
+    expect(overlay.update({ showVideo: false, fontSize: 22 }).preferences).toMatchObject({ showVideo: false, fontSize: 22 })
+    overlay.update({ showVideo: true })
+    overlay.open(1, '甲')
+    expect(overlay.previewVideoPosition({ x: 0.2, y: 0.2 }).videoPositionPreview).toEqual({ x: 0.2, y: 0.2 })
+    overlay.dispose()
+    expect(JSON.parse(readFileSync(file, 'utf8')).preferences).toMatchObject({ showVideo: true, fontSize: 22 })
+    overlay.setHosted(false)
+    expect(overlay.state().pagePicture).toBeUndefined()
+  })
+
+  test('the picture page goes under the messages and fills the window; it goes when the picture, the window or the round does', async () => {
+    const windows: FakeWindow[] = [], published: unknown[] = [], views: FakeView[] = []
+    const file = join(mkdtempSync(join(tmpdir(), 'overlay-test-')), 'overlay.json')
+    const overlay = new OverlayService({ file, publish: (s) => published.push(s),
+      createWindow: (bounds) => { const w = new FakeWindow(bounds); windows.push(w); return w as never },
+      displays: () => ({ workAreas: [primary], primary }), shortcuts: { register: () => true, unregister: () => {} },
+      pictureView: (contents) => { const view = new FakeView(contents as never); views.push(view); return view as never } })
+    const adopt = (picture: FakePicture): FakePicture => overlay.adoptPicture(picture as never) as never
+    overlay.setHosted(true)
+    expect(overlay.wantsPicture()).toBe(false)
+    overlay.open(1, '甲')
+    // Not asked for (the picture is off): handed back as Electron requires, then closed.
+    const unwanted = new FakePicture()
+    expect(adopt(unwanted)).toBe(unwanted)
+    expect(views).toHaveLength(0)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(unwanted.destroyed).toBe(true)
+
+    overlay.update({ showVideo: true })
+    expect(overlay.wantsPicture()).toBe(true)
+    const first = new FakePicture()
+    adopt(first)
+    const win = windows[0]
+    expect(win.contentView.children[0]).toBe(views[0])
+    expect(win.contentView.children.at(-1)).toEqual({ webContents: win.webContents })
+    expect(views[0]).toMatchObject({ background: '#00000000', bounds: { x: 0, y: 0, width: 380, height: 460 } })
+    expect(first.throttling).toBe(false)
+    expect(first.openHandler?.()).toEqual({ action: 'deny' })
+    let prevented = false
+    first.emit('will-navigate', { preventDefault: () => { prevented = true } })
+    expect(prevented).toBe(true)
+    win.bounds = { ...win.bounds, width: 500, height: 300 }
+    win.emit('resize')
+    expect(views[0].bounds).toEqual({ x: 0, y: 0, width: 500, height: 300 })
+    // The overlay's state is for its own page; the picture page reads it in the main page.
+    overlay.update({ fontSize: 20 })
+    expect(first.sent).toEqual([])
+    expect(win.sent.some(([channel]) => channel === IPC.overlayChanged)).toBe(true)
+
+    // A second page replaces the first; a page that closes by itself leaves the window.
+    const second = new FakePicture()
+    adopt(second)
+    expect(first.destroyed).toBe(true)
+    expect(win.contentView.children.filter(child => child instanceof FakeView)).toEqual([views[1]])
+    second.close()
+    expect(win.contentView.children.some(child => child instanceof FakeView)).toBe(false)
+    expect(overlay.wantsPicture()).toBe(true)
+
+    // Turned off, the window closed, the round over: the page is closed each time.
+    const third = new FakePicture()
+    adopt(third)
+    overlay.update({ showVideo: false })
+    expect(third.destroyed).toBe(true)
+    expect(overlay.wantsPicture()).toBe(false)
+    overlay.update({ showVideo: true })
+    const fourth = new FakePicture()
+    adopt(fourth)
+    win.close()
+    expect(fourth.destroyed).toBe(true)
+    overlay.open(2, '乙')
+    const fifth = new FakePicture()
+    adopt(fifth)
+    overlay.setHosted(false)
+    expect(fifth.destroyed).toBe(true)
+    expect(overlay.wantsPicture()).toBe(false)
+    overlay.dispose()
   })
 })
 

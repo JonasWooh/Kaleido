@@ -14,7 +14,8 @@ import { release } from 'node:os'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { Menu, Notification, app, clipboard, globalShortcut, protocol, screen, shell } from 'electron'
+import { Menu, Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, shell } from 'electron'
+import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
@@ -143,6 +144,7 @@ app.whenReady().then(() => {
       unregister: (accelerator) => globalShortcut.unregister(accelerator),
     },
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.overlayChanged, state) },
+    pictureView: (contents) => new WebContentsView({ webContents: contents }),
   })
   void overlay.load()
   const lottery = new LotteryService({
@@ -161,8 +163,16 @@ app.whenReady().then(() => {
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.popoutChanged, state) },
   })
   void popout.load()
+  // Pictures in the page (option B): the main page declares it once per load; see player-dom.ts.
+  const domPlayers = createDomPlayerHost({ window: () => mainWindow, playerView, playback, popout, overlay })
+  ipcMain.handle(IPC.playerHost, async (event, inDom: unknown) => {
+    try {
+      await sessionReady
+      return { ok: true, data: domPlayers.declare(event.sender, inDom) }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
 
-  const send = (channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
+  const send =(channel: string, payload: RoomEventBatch[] | RoomStatus): void => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
   }
   /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
@@ -548,7 +558,7 @@ app.whenReady().then(() => {
   handle(IPC.overlayVideoPreview, (position: unknown) => overlay.previewVideoPosition(position))
   registerLedgerIpc(handle, () => mainWindow, ledger)
 
-  mainWindow = createWindow()
+  mainWindow = createWindow(domPlayers)
   installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null }, manualSendRooms,
     autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger })

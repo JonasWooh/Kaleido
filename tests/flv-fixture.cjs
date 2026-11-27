@@ -17,8 +17,11 @@ function generateMp4(fixture, MP4) {
 }
 
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
-const generate = ({ width = 320, height = 180, bitrate = 400000 } = {}) => `(async () => {
-  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024
+// `barcode` adds the frame's number to the picture itself, so two elements showing the stream can be compared frame by
+// frame: 16 blocks along the top, a ninth of the height. Blocks 0–7 are the number's bits (white = 1), blocks 8–15 the
+// same bits inverted, which tells a clean read from a blend of two frames. Numbers repeat every 4 s (100 frames).
+const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false } = {}) => `(async () => {
+  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024, BARCODE = ${barcode ? 'true' : 'false'}
   const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   const video = []; let vdesc
   const venc = new VideoEncoder({ error: (e) => { throw e }, output: (chunk, meta) => {
@@ -30,7 +33,11 @@ const generate = ({ width = 320, height = 180, bitrate = 400000 } = {}) => `(asy
   const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d')
   for (let i = 0; i < FPS * SECONDS; i++) {
     ctx.fillStyle = 'hsl(' + (i * 9 % 360) + ' 70% 45%)'; ctx.fillRect(0, 0, W, H)
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 64px sans-serif'; ctx.fillText(String(i), 24, 120)
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 64px sans-serif'; ctx.fillText(String(i), 24, BARCODE ? Math.round(H / 9) + 80 : 120)
+    if (BARCODE) for (let k = 0; k < 16; k++) {
+      const bit = k < 8 ? (i >> k) & 1 : ((~i) >> (k - 8)) & 1
+      ctx.fillStyle = bit ? '#fff' : '#000'; ctx.fillRect(Math.round(k * W / 16), 0, Math.ceil(W / 16), Math.round(H / 9))
+    }
     const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS) })
     venc.encode(frame, { keyFrame: i % FPS === 0 }); frame.close()
   }

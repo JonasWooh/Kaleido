@@ -3,7 +3,7 @@ import type { DisplayPreferences } from '../shared/community'
 import { readFile } from 'node:fs/promises'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Rectangle, WebContentsView } from 'electron'
+import type { Rectangle, WebContents, WebContentsView } from 'electron'
 import type { UiWindow } from './layered-window'
 import {
   normalizeOverlayPreferences, overlayShowsEvent, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, type OverlayVideoPosition, validOverlayPatch, validOverlayVideoPosition,
@@ -40,6 +40,8 @@ interface Deps {
   displays: () => { workAreas: Rectangle[]; primary: Rectangle }
   shortcuts: { register: (accelerator: string, run: () => void) => boolean; unregister: (accelerator: string) => void }
   publish: (state: OverlayState) => void
+  /** Option B: puts the page the main page opened for the picture into a view (`new WebContentsView({ webContents })`). */
+  pictureView?: (contents: WebContents) => WebContentsView
 }
 
 export class OverlayService {
@@ -60,8 +62,75 @@ export class OverlayService {
   private bounds?: Partial<Rectangle>
   private saveTimer?: ReturnType<typeof setTimeout>
   private videoPositionPreview?: OverlayVideoPosition
+  /**
+   * Option B (player-dom.ts): the main page plays every room itself, so it also draws this window's picture, into a
+   * page of its own that becomes `picture`, a view under this window's page. This page draws the controls over it.
+   */
+  private hosted = false
+  /** The contents are kept apart: a view no longer gives its contents once they are destroyed. */
+  private picture?: { view: WebContentsView; contents: WebContents }
 
   constructor(private readonly deps: Deps) {}
+
+  setHosted(hosted: boolean): void {
+    if (this.hosted === hosted) return
+    this.hosted = hosted
+    this.videoPositionPreview = undefined
+    this.dropPicture()
+    this.publish()
+  }
+
+  /** Whether the main page may give this window its picture now: open on a room, set to show the picture. */
+  wantsPicture(): boolean {
+    return this.hosted && !!this.deps.pictureView && !!this.win && !this.win.isDestroyed() && this.roomId !== undefined && this.prefs.showVideo
+  }
+
+  /**
+   * The page the main page opened for the picture. It fills the window under the messages and never takes input: the
+   * page above gets every click, as it does over a native picture. Returned as Electron's `createWindow` requires, also
+   * when it is no longer wanted; it is then closed a moment later.
+   */
+  adoptPicture(contents: WebContents): WebContents {
+    const win = this.win
+    if (!win || !this.wantsPicture()) {
+      setImmediate(() => { if (!contents.isDestroyed()) contents.close() })
+      return contents
+    }
+    this.dropPicture()
+    const view = this.deps.pictureView!(contents)
+    const picture = { view, contents }
+    view.setBackgroundColor('#00000000')
+    // Drawn whatever happens to the main window, which may be minimized under this always-on-top one.
+    contents.setBackgroundThrottling(false)
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', event => event.preventDefault())
+    contents.once('destroyed', () => {
+      if (this.picture !== picture) return
+      this.picture = undefined
+      if (!win.isDestroyed()) win.contentView.removeChildView(view)
+    })
+    win.contentView.addChildView(view, 0)
+    this.picture = picture
+    this.fitPicture()
+    return contents
+  }
+
+  /** The page that drew the picture is gone; the window keeps its mode and shows messages until it gets a new one. */
+  releasePicture(): void { this.dropPicture() }
+
+  private dropPicture(): void {
+    const picture = this.picture
+    if (!picture) return
+    this.picture = undefined
+    if (this.win && !this.win.isDestroyed()) this.win.contentView.removeChildView(picture.view)
+    if (!picture.contents.isDestroyed()) picture.contents.close()
+  }
+
+  private fitPicture(): void {
+    if (!this.picture || !this.win || this.win.isDestroyed()) return
+    const [width, height] = this.win.getContentSize()
+    if (width > 0 && height > 0) this.picture.view.setBounds({ x: 0, y: 0, width, height })
+  }
 
   async load(): Promise<void> {
     try {
@@ -73,7 +142,8 @@ export class OverlayService {
 
   state(): OverlayState {
     return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, locked: this.locked,
-      display: this.display, preferences: { ...this.prefs, videoPosition: { ...this.prefs.videoPosition } }, videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
+      display: this.display, preferences: { ...this.prefs, videoPosition: { ...this.prefs.videoPosition } },
+      ...(this.hosted ? { pagePicture: true } : {}), videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
@@ -94,6 +164,7 @@ export class OverlayService {
       }
       win.on('moved', remember)
       win.on('resized', remember)
+      win.on('resize', () => this.fitPicture())
       win.on('closed', () => {
         if (this.win !== win) return
         this.videoPositionPreview = undefined
@@ -101,6 +172,7 @@ export class OverlayService {
         this.roomId = undefined
         this.roomName = undefined
         this.liveStatus = undefined
+        this.dropPicture()
         this.unregister()
         this.publish()
       })
@@ -135,6 +207,7 @@ export class OverlayService {
     if (!validOverlayPatch(patch)) throw new Error('无效的置顶弹幕窗设置')
     this.prefs = normalizeOverlayPreferences({ ...this.prefs, ...patch })
     if ('videoPosition' in patch || !this.prefs.showVideo) this.videoPositionPreview = undefined
+    if (!this.prefs.showVideo) this.dropPicture()
     // Dragging the background slider sends a patch per step; they share one write.
     this.scheduleSave()
     this.publish()
@@ -183,6 +256,7 @@ export class OverlayService {
   dispose(): void {
     this.save()
     this.unregister()
+    this.dropPicture()
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = undefined
   }
@@ -196,10 +270,12 @@ export class OverlayService {
   private publish(): void {
     const state = this.state()
     this.deps.publish(state)
+    // The main page's picture page reads the overlay's state in the main page itself.
     if (this.win && !this.win.isDestroyed()) for (const view of this.win.contentView.children) {
-      if ('webContents' in view) {
-        const contents = (view as WebContentsView).webContents
-        if (!contents.isDestroyed()) contents.send(IPC.overlayChanged, state)
+      if (view !== this.picture?.view && 'webContents' in view) {
+        // A view gives no contents any more once they are destroyed.
+        const contents = (view as WebContentsView).webContents as WebContents | undefined
+        if (contents && !contents.isDestroyed()) contents.send(IPC.overlayChanged, state)
       }
     }
   }

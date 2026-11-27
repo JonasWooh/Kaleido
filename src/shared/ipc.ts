@@ -106,6 +106,8 @@ export const IPC = {
   playerRelease: 'player:release',
   playerChanged: 'player:changed',
   playerInfo: 'player:info',
+  playerHost: 'player:host',
+  windowVisibility: 'window:visibility',
   playbackState: 'player:playback-state',
   playbackMode: 'player:playback-mode',
   playbackLimit: 'player:playback-limit',

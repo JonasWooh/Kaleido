@@ -18,12 +18,15 @@ export function TitleTooltip() {
   const [tip, setTip] = useState<{ text: string; left: number; top: number; below: boolean; open: boolean }>()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    // The document this bubble is rendered in. With pictures in the page (option B) the picture window is a second
+    // document drawn from this page, with element classes and a frame clock of its own.
+    const doc = box.current?.ownerDocument ?? document, view = doc.defaultView ?? window
     let current: HTMLElement | undefined
     let keyboard = true, fromFocus = false, shown = false
     let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, settle = 0, recentlyShown = -Infinity, scrolledAt = -Infinity
     // Where the pointer last was, to find what a scroll brought under it.
     let hovered: Element | undefined, point: { x: number; y: number } | undefined
-    const targetOf = (target: EventTarget | null | undefined) => target instanceof Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
+    const targetOf = (target: EventTarget | null | undefined) => target instanceof view.Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
     const place = (target: HTMLElement, text: string): boolean => {
       const r = target.getBoundingClientRect()
       if (!r.width) return false
@@ -35,7 +38,7 @@ export function TitleTooltip() {
     /** Ends the bubble and any pending one. The element keeps its title held. */
     const conceal = (): void => {
       clearTimeout(timer)
-      cancelAnimationFrame(frame)
+      view.cancelAnimationFrame(frame)
       if (!current || !shown) return
       const descriptions = (current.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(token => token && token !== id)
       if (descriptions.length) current.setAttribute('aria-describedby', descriptions.join(' '))
@@ -85,13 +88,13 @@ export function TitleTooltip() {
         target.setAttribute('aria-describedby', descriptions ? `${descriptions} ${id}` : id)
       }
       const now = performance.now()
-      if (focus) frame = requestAnimationFrame(draw)
+      if (focus) frame = view.requestAnimationFrame(draw)
       // Rows passing under a resting pointer each wait the full delay, so a busy chat does not flash a bubble per batch.
       else timer = setTimeout(draw, now - recentlyShown < 300 && now - scrolledAt > SCROLL_SETTLE_MS ? FOLLOW_DELAY_MS : SHOW_DELAY_MS)
     }
     const track = (event: PointerEvent, over: EventTarget | null): void => {
       point = { x: event.clientX, y: event.clientY }
-      hovered = over instanceof Element ? over : undefined
+      hovered = over instanceof view.Element ? over : undefined
     }
     const over = (event: PointerEvent): void => {
       if (event.pointerType === 'touch') return
@@ -125,38 +128,38 @@ export function TitleTooltip() {
     // pointer does not have to move for another row's title to arrive under it.
     const scrolled = (event: Event): void => {
       if (fromFocus || !point) return
-      if (hovered?.isConnected && !(event.target instanceof Node && event.target.contains(hovered))) return
+      if (hovered?.isConnected && !(event.target instanceof view.Node && event.target.contains(hovered))) return
       scrolledAt = performance.now()
       if (settle) return
-      settle = requestAnimationFrame(() => {
+      settle = view.requestAnimationFrame(() => {
         settle = 0
         if (fromFocus || !point) return
-        hovered = document.elementFromPoint(point.x, point.y) ?? undefined
+        hovered = doc.elementFromPoint(point.x, point.y) ?? undefined
         const target = targetOf(hovered)
         if (target !== current) show(target)
         else if (target && shown && !place(target, target.dataset.tipTitle ?? '')) conceal()
       })
     }
-    document.addEventListener('pointerover', over, { passive: true })
-    document.addEventListener('pointerout', leave, { passive: true })
-    document.addEventListener('pointermove', move, { passive: true })
-    document.addEventListener('pointerdown', press, { capture: true, passive: true })
-    document.addEventListener('focusin', focusIn)
-    document.addEventListener('focusout', focusOut)
-    window.addEventListener('keydown', keyDown, true)
-    window.addEventListener('blur', conceal)
-    window.addEventListener('scroll', scrolled, { capture: true, passive: true })
+    doc.addEventListener('pointerover', over, { passive: true })
+    doc.addEventListener('pointerout', leave, { passive: true })
+    doc.addEventListener('pointermove', move, { passive: true })
+    doc.addEventListener('pointerdown', press, { capture: true, passive: true })
+    doc.addEventListener('focusin', focusIn)
+    doc.addEventListener('focusout', focusOut)
+    view.addEventListener('keydown', keyDown, true)
+    view.addEventListener('blur', conceal)
+    view.addEventListener('scroll', scrolled, { capture: true, passive: true })
     return () => {
-      document.removeEventListener('pointerover', over)
-      document.removeEventListener('pointerout', leave)
-      document.removeEventListener('pointermove', move)
-      document.removeEventListener('pointerdown', press, true)
-      document.removeEventListener('focusin', focusIn)
-      document.removeEventListener('focusout', focusOut)
-      window.removeEventListener('keydown', keyDown, true)
-      window.removeEventListener('blur', conceal)
-      window.removeEventListener('scroll', scrolled, true)
-      cancelAnimationFrame(settle)
+      doc.removeEventListener('pointerover', over)
+      doc.removeEventListener('pointerout', leave)
+      doc.removeEventListener('pointermove', move)
+      doc.removeEventListener('pointerdown', press, true)
+      doc.removeEventListener('focusin', focusIn)
+      doc.removeEventListener('focusout', focusOut)
+      view.removeEventListener('keydown', keyDown, true)
+      view.removeEventListener('blur', conceal)
+      view.removeEventListener('scroll', scrolled, true)
+      view.cancelAnimationFrame(settle)
       release()
     }
   }, [id])
@@ -169,7 +172,7 @@ export function TitleTooltip() {
     if (!open) return
     element.style.marginLeft = ''
     const rect = element.getBoundingClientRect()
-    const overflow = Math.max(0, rect.right - innerWidth + 8) - Math.max(0, 8 - rect.left)
+    const overflow = Math.max(0, rect.right - (element.ownerDocument.defaultView ?? window).innerWidth + 8) - Math.max(0, 8 - rect.left)
     if (overflow) element.style.marginLeft = `${-overflow}px`
   }, [tip])
   return <div id={id} ref={box} popover="manual" role="tooltip" className={`app-tooltip${tip?.below ? ' is-below' : ''}`}

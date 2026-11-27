@@ -14,6 +14,8 @@ import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, t
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, MAX_LIVE_MESSAGE_LIMIT, MIN_LIVE_MESSAGE_LIMIT, memoryRange, validLiveMessageLimit } from '@shared/messageMemory'
 import { liveMemorySample } from './useRooms'
+import { inDomPlayers, savedPictureMode, savePictureMode } from './playerMode'
+import { toast } from './toasts'
 import type { Theme, ThemePreference } from './theme'
 import { PALETTES, type Palette as PaletteId } from '@shared/palette'
 
@@ -62,6 +64,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [markedWords, setMarkedWords] = useState(preferences.highlightKeywords.join('\n')), [markedPeople, setMarkedPeople] = useState(userLines(preferences.highlightUsers))
   const [chatFont, setChatFont] = useState(preferences.chatFontSize), [compact, setCompact] = useState(preferences.chatCompact), [showTime, setShowTime] = useState(preferences.showMessageTime)
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
+  // The way back to the native views for one release cycle; read when the page starts, so it applies on a reload.
+  const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
@@ -115,7 +119,10 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     if (busy || !valid) return
     setBusy(true); setError(undefined)
     try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)}, dynamicReminders:{...dynamicReminders,kinds:{...dynamicReminders.kinds},pollSeconds:Number(dynamicPoll)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
-      sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)})); close() }
+      sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
+      const pictureMode = nativePictures ? 'native' : 'page'
+      if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效`, 'info') }
+      close() }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
   }
@@ -236,6 +243,9 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <h4>启动</h4>
             <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={19}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
+            <h4>画面</h4>
+            <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>使用旧版画面</strong><small>每路画面改回独立的原生视图，新版画面出问题时临时切回；重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
+            {nativePictures === inDomPlayers() && <p className="hint">现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。</p>}
           </section>}
 
           {section === 'reminders' && <>

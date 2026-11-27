@@ -21,8 +21,13 @@ function mediaEvent(video: HTMLMediaElement, event: 'loadedmetadata' | 'seeked',
 }
 
 /** Metadata must be known before seeking; abort always removes listeners, including a pending start timeout. */
-export async function playRound(video: HTMLMediaElement, url: string, round: NonNullable<StreamInfo['round']>, signal: AbortSignal): Promise<void> {
-  await mediaEvent(video, 'loadedmetadata', () => { video.src = url; video.load() }, signal)
+export async function playRound(video: HTMLMediaElement, url: string, round: NonNullable<StreamInfo['round']>, signal: AbortSignal, capturable = false): Promise<void> {
+  await mediaEvent(video, 'loadedmetadata', () => {
+    // Option B mirrors the picture with captureStream(), which refuses an element holding cross-origin data. The
+    // stream protocol answers with `Access-Control-Allow-Origin`; the attribute has to be there before the address.
+    if (capturable) video.crossOrigin = 'anonymous'
+    video.src = url; video.load()
+  }, signal)
   if (signal.aborted) throw new DOMException('播放已停止', 'AbortError')
   video.currentTime = roundPosition(round, video.duration)
   await video.play()

@@ -1,12 +1,13 @@
 import { app, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { createLayeredWindow, type UiWindow } from './layered-window'
+import type { DomPlayerHost } from './player-dom'
 import { prepareStartup, traceStartup } from './startup'
 import { readWindowState, restoredBounds, trackWindowState } from './window-state'
 
 const MIN_WINDOW = { width: 720, height: 480 }
 
-export function createWindow(): UiWindow {
+export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adopt'>): UiWindow {
   const stateFile = join(app.getPath('userData'), 'window-state.json')
   const saved = readWindowState(stateFile)
   const bounds = restoredBounds(saved, screen.getAllDisplays().map(d => d.workArea), screen.getPrimaryDisplay().workArea, MIN_WINDOW)
@@ -33,10 +34,14 @@ export function createWindow(): UiWindow {
   trackWindowState(win, stateFile)
 
   // Links (e.g. a streamer's space page) open in the system browser, never inside the app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+  // The one window the page may open is its own picture window (option B), and only while the main process expects it.
+  win.webContents.setWindowOpenHandler((details) => {
+    const picture = pictures?.windowOpen(details)
+    if (picture) return picture
+    if (details.url.startsWith('https://')) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
+  if (pictures) win.webContents.on('did-create-window', (child, details) => pictures.adopt(child, details))
 
   loadRenderer(win)
   return win

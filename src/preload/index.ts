@@ -161,8 +161,10 @@ const api: BiliApi = {
     setLimit: limit => invoke(IPC.playbackLimit, limit),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
+    declareHost: inDom => invoke(IPC.playerHost, inDom),
   },
   appWindow: {
+    onVisibility: listener => subscribe<boolean>(IPC.windowVisibility, listener),
     fullscreen: (on) => invoke(IPC.windowFullscreen, on),
     openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
     info: () => invoke(IPC.appInfo),

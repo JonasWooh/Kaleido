@@ -15,14 +15,16 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
   useEffect(() => { if (!editingLimit && state.limit !== null) setCustomLimit(String(state.limit)) }, [state.limit, editingLimit])
   useLayoutEffect(() => {
     if (!open) return
+    // The window the menu is in: with pictures in the page (option B) the picture window is another document.
+    const view = button.current!.ownerDocument.defaultView ?? window
     const place = () => {
       const r = button.current!.getBoundingClientRect(), size = { width: panel.current!.offsetWidth, height: panel.current!.offsetHeight }
-      setPosition({ left: Math.max(8, Math.min(innerWidth - size.width - 8, r.right - size.width)), top: Math.max(8, Math.min(innerHeight - size.height - 8, r.bottom + 8)) })
+      setPosition({ left: Math.max(8, Math.min(view.innerWidth - size.width - 8, r.right - size.width)), top: Math.max(8, Math.min(view.innerHeight - size.height - 8, r.bottom + 8)) })
     }
-    const resize = new ResizeObserver(place)
+    const resize = new view.ResizeObserver(place)
     resize.observe(panel.current!); place()
-    window.addEventListener('resize', place)
-    return () => { resize.disconnect(); window.removeEventListener('resize', place) }
+    view.addEventListener('resize', place)
+    return () => { resize.disconnect(); view.removeEventListener('resize', place) }
   }, [open])
   const audible = state.rooms.filter(r => r.listening)
   const label = audible.length > 1 ? `${audible.length} 路声音` : audible[0]?.title ?? '静音'

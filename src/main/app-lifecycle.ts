@@ -72,7 +72,19 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
   // Reloads/crashes never leave a sender running without its visible controls.
   // Reservations too: their countdown (the last chance to cancel) must always be on screen.
   mainWindow.webContents.on('did-navigate', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
-  mainWindow.webContents.on('render-process-gone', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消') })
+  let recovering = false
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消')
+    // A crashed page takes no keys, so Ctrl+R cannot bring it back; the way back is offered from here. With pictures
+    // in the page (option B) they stopped with it, and its picture window and leases are already taken back.
+    if (details.reason === 'clean-exit' || recovering || closing || mainWindow.isDestroyed()) return
+    recovering = true
+    void dialog.showMessageBox(mainWindow, { type: 'error', title: 'LapChat Nexus', message: '界面意外退出', detail: '重新加载后，已打开的直播间会重新连接；进行中的独轮车和预约已取消。',
+      buttons: ['重新加载界面', '退出应用'], defaultId: 0, cancelId: 0, noLink: true }).then(({ response }) => {
+      if (response === 1) { app.quit(); return }
+      if (!mainWindow.isDestroyed()) mainWindow.webContents.reload()
+    }).catch(error => console.error('[recovery]', error)).finally(() => { recovering = false })
+  })
   mainWindow.on('closed', () => {
     onClosed()
     // Closing the window ends 独轮车 right away, without waiting for the app to finish quitting.

@@ -24,8 +24,64 @@ export class PopoutService {
   private room?: Omit<PopoutState, 'open'>
   private bounds?: Partial<Rectangle>
   private saveTimer?: ReturnType<typeof setTimeout>
+  /**
+   * Option B: the main page opens the window itself (`window.open`) and draws it, so `open` only notes the room and
+   * `adopt` receives the window Electron made for that page. The room is not published until the window exists, so a
+   * window that never comes leaves the picture where it was.
+   */
+  private hosted = false
+  private requested?: Omit<PopoutState, 'open'>
+  /**
+   * The room the window showed when its page went (a reload, a crash). The next page gets it back: in option B it opens
+   * the window again itself (`takeRestore`); in the native mode the window is opened here. As in the native mode before,
+   * where the picture window outlived a reload of the main page.
+   */
+  private restore?: Omit<PopoutState, 'open'>
 
   constructor(private readonly deps: Deps) {}
+
+  /** The mode of the next page. Its window belongs to the page that opened it; a room left to restore comes back. */
+  setHosted(hosted: boolean): void {
+    if (this.hosted === hosted) return
+    this.requested = undefined
+    if (this.win && this.room) this.restore = { ...this.room }
+    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    this.hosted = hosted
+    const room = this.restore
+    if (!hosted && room?.roomId !== undefined) { this.restore = undefined; this.open({ ...room, roomId: room.roomId, title: room.title ?? `直播间 ${room.roomId}` }) }
+  }
+
+  /** The page that drew the window is gone: the window goes with it, and its room is kept for the next page. */
+  releaseWindow(): void {
+    this.requested = undefined
+    if (!this.hosted || !this.win) return
+    if (this.room) this.restore = { ...this.room }
+    if (!this.win.isDestroyed()) this.win.destroy()
+  }
+
+  /** For the next page in option B: the room to open its picture window for again, once. */
+  takeRestore(): number | undefined {
+    const room = this.restore
+    this.restore = undefined
+    return this.hosted ? room?.roomId : undefined
+  }
+
+  /** Where the page's window may open; nothing unless a room was asked for and no window is up. */
+  childBounds(): Rectangle | undefined {
+    if (!this.hosted || !this.requested || this.win) return undefined
+    const { workAreas, primary } = this.deps.displays()
+    return fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE)
+  }
+
+  /** The window the page opened. One that nobody asked for is closed again. */
+  adopt(win: UiWindow): void {
+    const room = this.requested
+    if (!this.hosted || !room || this.win) { win.destroy(); return }
+    this.requested = undefined
+    this.track(win)
+    this.room = room
+    this.publish()
+  }
 
   async load(): Promise<void> {
     try { this.bounds = (JSON.parse(await readFile(this.deps.file, 'utf8')) as { bounds?: Partial<Rectangle> }).bounds }
@@ -36,30 +92,36 @@ export class PopoutService {
 
   open(room: { roomId: number; title: string; subtitle?: string; liveStatus?: LiveStatus }): PopoutState {
     if (!this.win) {
+      if (this.hosted) { this.requested = { ...room }; return this.state() }
       const { workAreas, primary } = this.deps.displays()
-      const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE))
-      this.win = win
-      const remember = (): void => {
-        if (win.isDestroyed()) return
-        this.bounds = win.getBounds()
-        clearTimeout(this.saveTimer)
-        this.saveTimer = setTimeout(() => void this.save(), 500)
-      }
-      win.on('moved', remember)
-      win.on('resized', remember)
-      win.on('closed', () => {
-        if (this.win !== win) return
-        this.win = undefined
-        this.room = undefined
-        this.publish()
-      })
+      this.track(this.deps.createWindow(fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE)))
     }
     this.room = { ...room }
     this.publish()
     return this.state()
   }
 
+  private track(win: UiWindow): void {
+    this.win = win
+    const remember = (): void => {
+      if (win.isDestroyed()) return
+      this.bounds = win.getBounds()
+      clearTimeout(this.saveTimer)
+      this.saveTimer = setTimeout(() => void this.save(), 500)
+    }
+    win.on('moved', remember)
+    win.on('resized', remember)
+    win.on('closed', () => {
+      if (this.win !== win) return
+      this.win = undefined
+      this.room = undefined
+      this.publish()
+    })
+  }
+
   close(): PopoutState {
+    this.requested = undefined
+    this.restore = undefined
     if (this.win && !this.win.isDestroyed()) this.win.close()
     return this.state()
   }
@@ -72,7 +134,10 @@ export class PopoutService {
     this.publish()
   }
 
-  roomClosed(roomId: number): void { if (this.room?.roomId === roomId) this.close() }
+  roomClosed(roomId: number): void {
+    if (this.restore?.roomId === roomId) this.restore = undefined
+    if (this.room?.roomId === roomId) this.close()
+  }
 
   dispose(): void {
     clearTimeout(this.saveTimer)
@@ -84,7 +149,8 @@ export class PopoutService {
   private publish(): void {
     const state = this.state()
     this.deps.publish(state)
-    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.popoutChanged, state)
+    // A window the main page draws has no page of its own to tell.
+    if (!this.hosted && this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.popoutChanged, state)
   }
 
   private async save(): Promise<void> {

@@ -1,6 +1,7 @@
 import { StrictMode, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { watchIdleMotion } from './idleMotion'
+import { declarePlayerHost, inDomPlayers } from './playerMode'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 /** Kept here too because `preferencesTransfer` only loads when an import needs recovering. */
@@ -43,9 +44,15 @@ export async function mount(): Promise<void> {
         })
       }
     }
+    // Where pictures live this run is settled before anything can play (playerMode.ts); it costs the app's load nothing.
+    const [{ default: App }] = await Promise.all([import('./App'), declarePlayerHost()])
     watchIdleMotion()
-    const { default: App } = await import('./App')
-    page = <Ready><App /></Ready>
+    if (inDomPlayers()) {
+      // Beside the app, not inside it: keys and clicks in the picture window must not bubble into the app's handlers.
+      const [{ DomPlayers }, { installPlayerProbe }] = await Promise.all([import('./DomPlayers'), import('./playerProbe')])
+      installPlayerProbe()
+      page = <><Ready><App /></Ready><DomPlayers /></>
+    } else page = <Ready><App /></Ready>
   }
   createRoot(document.getElementById('root')!).render(<StrictMode>{page}</StrictMode>)
 }

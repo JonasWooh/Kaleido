@@ -1,11 +1,13 @@
 // Background: real decoder and persistent view. --desktop adds OS window operations only.
-const { ipcMain, protocol, webContents } = require('electron')
+const { ipcMain, protocol, webContents, WebContentsView } = require('electron')
 const { createServer } = require('node:http')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until, trapErrors } = require('./support/ui.cjs')
 const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 } }) => {
+// `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
+// `research` once the first room plays; the scenario below is the native mode's.
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -15,7 +17,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
   const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
-  const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected' }]))
+  const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
   const offscreen = !showWindow
   let joins = 0
   const joinFlags = [], wallOnlyCalls = [], leaveCalls = []
@@ -26,6 +28,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
     connections++; active++; response.once('close', () => active--)
+    if (upstreamHook?.(req, response, roomId)) return
     if(path.startsWith('/round/')) {
       const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
       response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
@@ -34,7 +37,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   })
   let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
   let popoutOpenFails = false, popoutCloseFails = false
-  const playback = new PlaybackCoordinator(leases => { const owners = leases.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
+  // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
+  // scenario can flip to make the picture window fail at either step.
+  let domHost, popoutChild
+  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
+  const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
   const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
@@ -49,15 +56,20 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
     'settings:get': () => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
+    // The settings dialog saves through here (E6 switches the picture mode the way a user does).
+    'settings:update': (_event, patch) => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
     'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'overlay:state': () => overlay ? overlay.state() : ({ open: false }), 'sc-reservation:list': () => [], 'auto-send:state': () => null,
-    'overlay:update': (_event, patch) => overlay.update(patch), 'overlay:lock': (_event, locked) => overlay.setLocked(locked),
+    // One picture per room, as index.ts: the overlay and the picture window take it from each other.
+    'overlay:update': (_event, patch) => { const state = overlay.update(patch); if (state.preferences.showVideo && state.roomId !== undefined) popout.roomClosed(state.roomId); return state },
+    'overlay:lock': (_event, locked) => overlay.setLocked(locked),
     'overlay:video-preview': (_event, position) => overlay.previewVideoPosition(position),
-    'overlay:close': () => overlay.close(), 'overlay:open': (_event, id) => overlay.open(id, rooms.get(id).anchorName, 1),
+    'overlay:close': () => overlay.close(),
+    'overlay:open': (_event, id) => { const state = overlay.open(id, rooms.get(id).anchorName, 1); if (state.preferences.showVideo) popout.roomClosed(id); return state },
     'lottery:state': (_event, id) => ({ roomId: id, lotteries: [], icon: true, popup: false }), 'auto-send:list': () => [],
     'room:join': (_event, input, wallOnly) => {
       const id = Number(/(?:^|\/)(\d+)\/?$/.exec(input)?.[1])
@@ -72,7 +84,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn) => proxy.info(id, qn),
-    'player:claim': (event, owner, id) => playback.claim(owner, id, event.sender.id),
+    // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
+    'player:host': (event, wanted) => domHost.declare(event.sender, inDom ? wanted : false),
+    'player:claim': (event, owner, id) => {
+      // As player-runtime.ts: only the room's own player may claim, and only while the room is meant to play.
+      if (inDom && (!views.hosts(event.sender, id) || !views.canStream(id))) throw Error('播放已停止')
+      return playback.claim(owner, id, event.sender.id)
+    },
     'player:release': (event, owner) => playback.release(owner, event.sender.id),
     'player:view-state': (event, id) => views.state(views.roomFor(event.sender) ?? id), 'player:ui-state': (event, id) => views.uiState(views.roomFor(event.sender) ?? id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
@@ -81,10 +99,15 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:command': (event, command) => views.command(event.sender, command),
     // As player-runtime.ts: a window shortcut typed while a picture has the keyboard goes on to the main window.
     'player:key': (event, key) => { const shortcut = views.shortcut(event.sender, key); if (shortcut) win.webContents.send('player:shortcut', shortcut) },
+    // As player-runtime.ts: one frame of a room's native picture for a transition. The native scenario below runs with
+    // view transitions off and never asks; the A/B experiments (tests/research/video-in-dom) run with them on.
+    'player:still': (event, id) => uiWindow(event.sender) ? views.still(id).catch(() => undefined) : undefined,
     'player:attach': (event, spec) => views.attach(uiWindow(event.sender), spec),
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
     'popout:state': () => popout.state(), 'popout:open': (_event, id) => {
-      if (popoutOpenFails) throw Error('模拟小窗打开失败')
+      if (popoutOpenFails || faults.popoutIpc) throw Error('模拟小窗打开失败')
+      const shown = overlay.state()
+      if (shown.open && shown.roomId === id && shown.preferences.showVideo) overlay.update({ showVideo: false })
       return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
     },
     'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
@@ -93,7 +116,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const watch = contents => { checks.push(trapErrors(contents)) }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
-    protocol.handle('laplace-stream', request => proxy.handle(request))
+    protocol.handle('laplace-stream', request => {
+      const id = Number(new URL(request.url).pathname.slice(1))
+      proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
+      return proxy.handle(request)
+    })
     views = new PlayerViewService({ preload, offscreen, room: id => rooms.get(id),
       load: view => { watch(view.webContents); void view.webContents.loadURL(url + '#player') },
       publish: state => { for (const c of webContents.getAllWebContents()) if (!c.isDestroyed() && views.roomFor(c) === undefined) c.send('player:view-changed', state) },
@@ -106,17 +133,37 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
       shortcuts: { register: () => true, unregister: () => {} },
       createWindow: bounds => (overlayWindow = createOverlayWindow(bounds, { offscreen, preload, load: view => { watch(view.webContents); void view.loadURL(url + '#overlay') } })),
-      publish: state => win.webContents.send('overlay:changed', state) })
+      publish: state => { if (win && !win.isDestroyed()) win.webContents.send('overlay:changed', state) },
+      // As index.ts: in option B the main page's page for the overlay's picture becomes a view under the messages.
+      pictureView: contents => { watch(contents); return new WebContentsView({ webContents: contents }) } })
     win = createLayeredWindow({ show: showWindow, width: 1100, height: 820, webPreferences: {
       preload, contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
+    // On a desktop the window must stay drawn: a window opened by a background process may come up behind the window
+    // in front, and Chromium stops drawing a window that is covered entirely (E1 lost runs to it on 2026-11-27). Kept
+    // above ordinary windows only; the picture window and the overlay stay above it.
+    if (desktop && showWindow) win.setAlwaysOnTop(true, 'floating')
+    const { createDomPlayerHost } = load('player-dom')
+    domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
+    // As app-window.ts: the one window the page may open is its own picture window.
+    win.webContents.setWindowOpenHandler(details => (!faults.popoutWindow && domHost.windowOpen(details)) || { action: 'deny' })
+    win.webContents.on('did-create-window', (child, details) => { popoutChild = child; watch(child.webContents); child.once('closed', () => { if (popoutChild === child) popoutChild = undefined }); domHost.adopt(child, details) })
+    // As app-lifecycle.ts does on a reload. Only here: the native scenario below was written without it.
+    if (inDom) win.webContents.on('did-navigate', () => proxy.dispose())
     const ui = page(win.webContents)
     const wallPixel = roomId => ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="${roomId}"]'),r=(tile.querySelector('.live-player-stage')??tile).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
-    await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
+    if (!url.startsWith('file:')) await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
+    if (inDom) {
+      // The page reads the switch once, when it starts.
+      await ui.evaluate('localStorage.setItem("player.inDom.v1","on");void 0')
+      const loaded = new Promise(resolve => win.webContents.once('did-finish-load', resolve))
+      win.webContents.reload(); await loaded
+      await until(() => domHost.host === win.webContents, 'the page hosts its pictures')
+    }
     await ui.wait('document.querySelector(".account-name")')
     await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
     await ui.evaluate('document.startViewTransition=undefined;void 0')
@@ -124,7 +171,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     serve = liveFlv(encoded)
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
-    await ui.wait('document.querySelector(".player-toggle")'); await ui.click('.player-toggle')
+    await ui.wait('document.querySelector(".player-toggle")')
+    if (inDom) {
+      const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
+        roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built }
+      if (autoplay) {
+        await ui.click('.player-toggle')
+        await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)
+        await until(() => ui.evaluate('(()=>{const v=document.querySelector(".player-source video");return Boolean(v&&v.videoWidth>0&&v.currentTime>0)})()'), 'first video frame in the page', sourceFactory ? 90000 : 8000)
+      }
+      await research(context)
+      return
+    }
+    await ui.click('.player-toggle')
     if (round) {
       const deadline = Date.now()+110000
       while ((!views.contents || views.uiState()?.phase !== 'playing') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,100))

@@ -82,12 +82,14 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   ipcMain.handle(IPC.playerClaim, async (event, owner: string, roomId: number) => {
     try {
       await sessionReady
-      if (playerView.roomFor(event.sender) !== roomId || !playerView.canStream(roomId)) throw new Error('播放已停止')
+      if (!playerView.hosts(event.sender, roomId) || !playerView.canStream(roomId)) throw new Error('播放已停止')
       if (!playbackClients.has(event.sender.id)) {
         playbackClients.add(event.sender.id)
         const id = event.sender.id
         event.sender.once('destroyed', () => { playback.releaseClient(id); playbackClients.delete(id) })
         event.sender.on('did-start-loading', () => playback.releaseClient(id))
+        // A crashed page neither loads nor is destroyed; its leases would outlive every player it had.
+        event.sender.on('render-process-gone', () => playback.releaseClient(id))
       }
       playback.claim(owner, roomId, event.sender.id)
       return { ok: true, data: undefined }

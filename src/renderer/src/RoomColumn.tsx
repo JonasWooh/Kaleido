@@ -1,3 +1,4 @@
+import { pageHidden } from './playerMode'
 import { useRoomSnapshot, useStaggeredWake } from './useRooms'
 import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
@@ -190,7 +191,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     if (!selfUid || inactive || leaving) return
     const timer = setTimeout(() => {
       const rect = columnRef.current?.getBoundingClientRect()
-      if (!document.hidden && rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth) preloadRevenuePanel()
+      if (!pageHidden() && rect && rect.width > 0 && rect.right > 0 && rect.left < innerWidth) preloadRevenuePanel()
     }, 800)
     return () => clearTimeout(timer)
   }, [selfUid, inactive, leaving])

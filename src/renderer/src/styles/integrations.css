@@ -54,6 +54,38 @@ body:has(.player-surface .live-player-stage:fullscreen) > .floating-host { visib
 .monitor-wall .player-surface.variant-wall .live-player-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; max-height: none; border: 0; border-radius: 0; }
 /* Status text has its own layout; the native-video slot must remain an ordinary block. */
 .player-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; align-content: center; gap: 6px; padding: 16px; text-align: center; }
+/* Pictures in the page (option B, playerRegistry.ts). Each room's player sits in one container that is moved into the
+   slot of the surface showing it; the slot lies under the surface's controls, inside its stage. Nothing here applies
+   to the native mode, which has no slot. */
+/* Where a room's player waits while the picture window shows its mirror. One nearly transparent pixel, not hidden: a
+   <video> that is not drawn at all loses the compositor's frame clock, and its captured frames then stall for about a
+   quarter of a second before a slower fallback takes over (E1 measured 255–267 ms on every move to the picture window). */
+.player-parking { position: fixed; left: 0; top: 0; z-index: 2147483647; width: 1px; height: 1px; overflow: hidden; opacity: 0.01; pointer-events: none; contain: strict; }
+.player-source-slot, .player-source, .live-source, .live-source-stage { position: absolute; inset: 0; }
+/* Only the picture is black. Around a picture that is not playing the surface shows through (a wall tile's blurred face). */
+.live-source video, .player-mirror { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.player-mirror { position: absolute; inset: 0; }
+/* A mirror keeps its last frame when its source stops; the notice over a stopped picture stands on black instead. */
+.live-player:not(.phase-playing) > .live-player-stage > .player-source-slot,
+.live-player.audio-only > .live-player-stage > .player-source-slot { visibility: hidden; }
+/* During the focus and wall transitions one frame of a picture travels, as in the native mode, and the live picture at
+   either end is covered meanwhile, as a native view is hidden behind the page then; it shows again under the frame as
+   the frame fades. Covered, not hidden: a <video> that is not drawn loses its frame clock for a moment. And not quite
+   opaque: under a fully opaque cover the compositor leaves the video out as well, with the same result (E1 measured a
+   260–300 ms stall of the picture on every move into focus with #000). */
+html.players-in-dom.focus-morphing [data-focus-cover] .live-player-stage::after,
+html.players-in-dom.wall-morphing [data-wall-dest] .live-player-stage::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / 99%); pointer-events: none; }
+/* The overlay's picture: a page of the main page's own under the overlay's messages page, which draws the controls.
+   Only the picture is drawn here. Around it the overlay's 底色 (0 = the desktop shows through), as over a native view. */
+html.overlay-picture-root, html.overlay-picture-root body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+html.overlay-picture-root.players-in-dom body::before { content: none; }
+.player-surface.overlay-picture { position: fixed; inset: 0; width: 100%; height: 100%; min-height: 0; background: rgb(0 0 0 / var(--player-backdrop, 0)); animation: none; }
+.overlay-picture .player-mirror { background: transparent; object-position: var(--player-position, center center); }
+.overlay-picture.is-idle .player-source-slot { visibility: hidden; }
+/* Full screen needs no see-through backdrop here: the picture is in the stage itself. */
+.player-surface.is-in-dom .live-player-stage:fullscreen, .player-surface.is-in-dom .live-player-stage::backdrop { background: #000; }
+/* Its window is minimized or hidden, yet this page is never throttled in option B: stop every looping decoration. */
+html.window-hidden *, html.window-hidden *::before, html.window-hidden *::after { animation-play-state: paused !important; }
 .revenue-loading { display: grid; place-items: center; min-height: 180px; color: var(--text-3); }
 .revenue-actions button[aria-expanded='true'], .focus-actions > button[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .transfer-groups { border: 0; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }

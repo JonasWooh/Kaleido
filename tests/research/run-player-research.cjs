@@ -5,7 +5,7 @@ const { mkdtempSync, rmSync, mkdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const root = resolve(__dirname, '../..'), mode = process.argv.find(a => ['navigation', 'enhancement', 'round', 'round-local', 'client-revision'].includes(a)) || 'navigation'
 if (!process.versions.electron) {
-  const modules = ['player-view', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream']
+  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream']
   const build = spawnSync('bun', ['build', 'src/preload/index.ts', ...modules.map(n => `src/main/${n}.ts`), '--root=src', '--target=node', '--format=cjs', '--external=electron', '--outdir=test-results/player-research'], { cwd: root, stdio: 'inherit' })
   if (build.status !== 0) process.exit(1)
   if(mode==='round-local') {

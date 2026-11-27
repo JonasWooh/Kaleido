@@ -10,6 +10,7 @@ import { errorMessage } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
+import { probeAttempt, probeInstance, probeTick } from './playerProbe'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
@@ -74,8 +75,7 @@ const LATENCY_KEY = STORAGE_KEYS.playerLatency
 const WORKER_KEY = 'player.worker.v1'
 function workerEnabled(): boolean {
   try { return localStorage.getItem(WORKER_KEY) !== 'off' } catch { return true }
-}
-function readLatency(): LatencyMode {
+}function readLatency(): LatencyMode {
   try { const v = localStorage.getItem(LATENCY_KEY); return v === 'low' || v === 'normal' || v === 'stable' ? v : 'normal' } catch { return 'normal' }
 }
 
@@ -88,7 +88,12 @@ function bufferAhead(el: HTMLVideoElement): number | undefined {
  * The room's live picture, fetched through the main process (`laplace-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible }: {
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible, embedded = false }: {
+  /**
+   * Option B: the player is a part of the main page, inside the container the registry moves between surfaces, and not
+   * the whole of a native view's page. It then draws nothing but the picture and takes no layout rules of its own.
+   */
+  embedded?: boolean
   videoPosition?: OverlayPreferences['videoPosition']
   /** Overlay padding only; the decoded picture keeps its original opacity. */
   background?: number
@@ -109,6 +114,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   variant?: PlayerVariant
 }) {
   const video = useRef<HTMLVideoElement>(null)
+  const [instance] = useState(probeInstance)
   const audio = useRef<HTMLAudioElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [videoSize, setVideoSize] = useState<PlayerUiState['videoSize']>()
@@ -196,6 +202,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       setPhase('loading')
       retryTimer = setTimeout(() => { if (!disposed) setAttempt((n) => n + 1) }, wait)
     }
+    probeAttempt(roomId, owner, instance)
     void (async () => {
       try {
         await window.api.player.claim(owner, roomId)
@@ -226,8 +233,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           }
           const error = () => fail('轮播视频中断')
           media.addEventListener('ended', ended); media.addEventListener('error', error)
-          nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.load() }
-          await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal), startup.signal, ROUND_START_TIMEOUT_MS)
+          nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.removeAttribute('crossorigin'); media.load() }
+          await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal, embedded && media === el), startup.signal, ROUND_START_TIMEOUT_MS)
           if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
           return
         }
@@ -238,7 +245,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         const useWorker = workerEnabled()
         player = mpegts.createPlayer(
           { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly },
-          // Demuxing runs in a worker; keeping MSE here orders its shutdown with video detach.
+          // Demuxing runs in a worker; keeping MSE here orders its shutdown with video detach. MSE in the worker too was
+          // tried for pictures in the page (2026-11-27): no clear gain, and the worker then logs errors on every shutdown.
           { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true,
             // Catching up is done by the adaptive controller below (warm-up cushion, stall-aware target), not mpegts.js.
             liveSync: false, liveBufferLatencyChasing: false })
@@ -308,6 +316,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       return old && old.ahead === next.ahead && old.target === next.target ? old : next
     })
     const timer = setInterval(() => {
+      probeTick(roomId)
       const ahead = bufferAhead(el) ?? 0
       const now = Date.now()
       // Start-up hold (see latencyController.ts): pause until a small cushion exists, then play.
@@ -381,8 +390,9 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement, videoSize }).catch(() => {})
   }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement, videoSize])
   const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
-  return <div className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
-    <div className="live-player-stage"><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
+  // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
+  return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
+    <div className={embedded ? 'live-source-stage' : 'live-player-stage'}><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
       <canvas ref={canvas} className="enhanced-video" aria-hidden style={{ visibility: enhanced ? 'visible' : 'hidden' }}/><audio ref={audio} hidden/></div>
   </div>
 }

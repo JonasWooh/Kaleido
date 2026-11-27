@@ -8,9 +8,21 @@ import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerChrome } from './PlayerChrome'
 import { presentation } from './playerPresentation'
 import { registerPlayerSurface } from './playerLayout'
+import { inDomPlayers } from './playerMode'
+import { PlayerSurfaceInDom } from './PlayerSurfaceInDom'
+
+interface Props { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void }
+
+/**
+ * Where a room's picture shows. The five callers (column, focus stage, wall tile, picture window, overlay) only know
+ * this component; which implementation draws it is fixed for the page's whole life (playerMode.ts).
+ */
+export function PlayerSurface(props: Props) {
+  return inDomPlayers() ? <PlayerSurfaceInDom {...props}/> : <NativePlayerSurface {...props}/>
+}
 
 /** Geometry uses a shared frame scheduler; only actual playback state enters React. */
-export function PlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }: { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void }) {
+function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }: Props) {
   const slot = useRef<HTMLDivElement>(null)
   const registration = useRef<ReturnType<typeof registerPlayerSurface>>(undefined)
   const [id] = useState(() => crypto.randomUUID()), [state, setState] = useState<PlayerViewState>()

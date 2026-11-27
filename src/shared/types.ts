@@ -12,7 +12,7 @@ import type {
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 
 /** For the About page. */
@@ -561,8 +561,12 @@ export interface BiliApi {
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
     /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
     info(roomId: number, qn: number): Promise<StreamInfo>
+    /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
+    declareHost(inDom: boolean): Promise<PlayerHostState>
   }
   appWindow: {
+    /** Option B only: whether the main window is minimized or hidden. The page itself always reads as visible there. */
+    onVisibility(listener: (hidden: boolean) => void): () => void
     /** Puts the main window in (or out of) full screen; resolves with the requested state. */
     fullscreen(on: boolean): Promise<boolean>
     /** Bilibili's own page for the room, in the system browser. */

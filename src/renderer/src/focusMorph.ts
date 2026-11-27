@@ -1,3 +1,4 @@
+import { inDomPlayers, pageHidden } from './playerMode'
 import { flushSync } from 'react-dom'
 import { loadRoomPlayer } from './roomPlayerLoader'
 
@@ -10,6 +11,8 @@ const STAGE_LOAD_MS = 300
 /** Once loaded, the stage still mounts a tick after the state change. */
 const STAGE_WAIT_MS = 200
 const STILL_FADE_MS = 160
+/** The widest frame worth drawing for a picture that is on screen for a third of a second, moving (as the main process caps it). */
+const STILL_MAX_WIDTH = 1280
 
 /**
  * Entering and leaving focus mode as one movement instead of a cut: the room's chat column, its avatar and name, and
@@ -19,21 +22,47 @@ const STILL_FADE_MS = 160
  * The parts are named view-transition groups, so the browser moves snapshots on the compositor and nothing reflows
  * per frame. The picture itself is a native view under the page and cannot be part of a snapshot, so one captured
  * frame stands in for it while it travels; the live picture is underneath at its new place when the frame fades.
+ *
+ * With pictures in the page (option B) the frame is drawn from the room's `<video>` here, and the live picture at both
+ * ends is covered while the frame travels, as the native view is hidden behind the page then. Moving the live picture's
+ * box itself instead showed the old and the new picture at different sizes, one over the other (E7, 2026-11-27): the
+ * focus stage is not 16:9, so the picture sits inside the two boxes differently.
  */
 type Part = 'chat' | 'video' | 'avatar' | 'name' | 'bar' | 'actions' | 'topbar'
+/** A frame standing in for a picture: decoded from the main process's capture, or drawn from the page's own video (option B). */
+export type Still = HTMLImageElement | HTMLCanvasElement
+const stillSize = (frame: Still) => frame instanceof HTMLCanvasElement ? { width: frame.width, height: frame.height } : { width: frame.naturalWidth, height: frame.naturalHeight }
 
 let preparing = false, generation = 0
-const requested = new Map<number, { at: number; frame: Promise<HTMLImageElement | undefined> }>()
+const requested = new Map<number, { at: number; frame: Promise<Still | undefined> }>()
 const wait = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
 const slotOf = (roomId: number) => document.querySelector<HTMLElement>(`.room-slot[data-room-id="${roomId}"]`)
 const playingSurface = (slot: Element | null) => slot?.querySelector<HTMLElement>('.player-surface.is-active:has(.live-player.phase-playing)') ?? null
 
 export function canMorphFocus(): boolean {
-  return !document.hidden && typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  return !pageHidden() && typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/**
+ * Option B: the room's current frame, drawn from its `<video>` in this page. It costs a millisecond or so and needs no
+ * round trip, so it is drawn when asked for and never kept. Nothing while the picture has no frame to show.
+ */
+function pageStill(roomId: number): HTMLCanvasElement | undefined {
+  const video = document.querySelector<HTMLVideoElement>(`.player-source[data-room-id="${roomId}"] video`)
+  if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return undefined
+  const scale = Math.min(1, STILL_MAX_WIDTH / video.videoWidth)
+  const canvas = document.createElement('canvas')
+  canvas.className = 'focus-still'
+  canvas.setAttribute('aria-hidden', 'true')
+  canvas.width = Math.round(video.videoWidth * scale)
+  canvas.height = Math.round(video.videoHeight * scale)
+  try { canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height) } catch { return undefined }
+  return canvas
 }
 
 /** One decoded frame of the room's picture, or nothing. Shared with the wall transition (wallMorph.ts). */
-export function requestStill(roomId: number): Promise<HTMLImageElement | undefined> {
+export function requestStill(roomId: number): Promise<Still | undefined> {
+  if (inDomPlayers()) return Promise.resolve(pageStill(roomId))
   const recent = requested.get(roomId)
   if (recent && performance.now() - recent.at < STILL_FRESH_MS) return recent.frame
   const frame = Promise.resolve().then(() => window.api.player.still(roomId)).then(async url => {
@@ -57,7 +86,8 @@ const loadStage = (): Promise<undefined> => loadRoomPlayer().then(() => undefine
 export function warmFocusMorph(roomId: number): void {
   if (!canMorphFocus()) return
   void loadStage()
-  if (playingSurface(slotOf(roomId))) void requestStill(roomId)
+  // Option B draws its frame at the click itself; there is nothing to fetch ahead.
+  if (!inDomPlayers() && playingSurface(slotOf(roomId))) void requestStill(roomId)
 }
 
 function clearParts(): void {
@@ -65,6 +95,7 @@ function clearParts(): void {
 }
 function clearDestination(): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-focus-dest]')) delete element.dataset.focusDest
+  for (const element of document.querySelectorAll<HTMLElement>('[data-focus-cover]')) delete element.dataset.focusCover
 }
 function tag(element: Element | null | undefined, part: Part): void {
   if (element instanceof HTMLElement) element.dataset.focusPart = part
@@ -75,8 +106,10 @@ function tag(element: Element | null | undefined, part: Part): void {
  * on both sides means it only grows or shrinks; the letterbox around it belongs to the layout behind. Without a
  * frame the box itself travels, black. The surface's own entrance fade is dropped so the first snapshot is solid.
  */
-function cover(surface: HTMLElement, frame: HTMLImageElement | undefined): void {
+function cover(surface: HTMLElement, frame: Still | undefined): void {
   surface.style.animation = 'none'
+  // Option B: the live picture in this surface is covered until the transition ends (styles/integrations.css).
+  surface.dataset.focusCover = ''
   const box = surface.querySelector<HTMLElement>('.live-player-stage') ?? surface
   if (!frame) { tag(box, 'video'); return }
   if (frame.parentElement !== surface) surface.append(frame)
@@ -88,10 +121,10 @@ function cover(surface: HTMLElement, frame: HTMLImageElement | undefined): void 
  * placeholder of a fixed height until its player draws the stage at the height the user chose, so this runs again
  * whenever the surface changes size; the frame stays a child of the surface and is never renamed or moved in the tree.
  */
-export function place(surface: HTMLElement, frame: HTMLImageElement): void {
+export function place(surface: HTMLElement, frame: Still): void {
   const outer = surface.getBoundingClientRect(), box = (surface.querySelector('.live-player-stage') ?? surface).getBoundingClientRect()
-  const scale = Math.min(box.width / frame.naturalWidth, box.height / frame.naturalHeight)
-  const w = frame.naturalWidth * scale, h = frame.naturalHeight * scale
+  const size = stillSize(frame), scale = Math.min(box.width / size.width, box.height / size.height)
+  const w = size.width * scale, h = size.height * scale
   Object.assign(frame.style, { left: `${box.left - outer.left + (box.width - w) / 2}px`, top: `${box.top - outer.top + (box.height - h) / 2}px`, width: `${w}px`, height: `${h}px` })
 }
 /** How much of the column lies below its message list. Focus mode drops the gift row there, which moves every line. */
@@ -129,7 +162,7 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
   if (!canMorphFocus() || !slot) { update(); return }
   if (preparing) return
   preparing = true
-  let frame: HTMLImageElement | undefined
+  let frame: Still | undefined
   try {
     // A room whose picture was never opened has not loaded the stage's code yet. Without it the new layout would be
     // captured empty, so this waits longer than for the frame; it is a one-time cost and both waits are bounded.
@@ -215,7 +248,7 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     root.classList.remove('focus-morphing', 'focus-leaving', 'focus-local')
     measured()
     clearParts(); clearDestination()
-    for (const image of document.querySelectorAll<HTMLImageElement>('.focus-still')) {
+    for (const image of document.querySelectorAll<HTMLElement>('.focus-still')) {
       if (image !== frame) { image.remove(); continue }
       // The live picture is underneath by now.
       image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: STILL_FADE_MS, easing: 'ease-out' }).finished.then(() => image.remove(), () => image.remove())
@@ -246,7 +279,7 @@ export async function morphPlayer(roomId: number, opening: boolean, update: () =
   const plain = (): boolean => !canMorphFocus() || !slot?.isConnected || root.classList.contains('focus-morphing') || slot.classList.contains('is-focused')
   if (plain() || preparing || !slot) { update(); return }
   preparing = true
-  let frame: HTMLImageElement | undefined
+  let frame: Still | undefined
   try {
     const [still] = await Promise.all([
       !opening && playingSurface(slot) ? Promise.race([requestStill(roomId), wait(STILL_WAIT_MS)]) : undefined,

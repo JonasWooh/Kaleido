@@ -1,5 +1,6 @@
+import { inDomPlayers, pageHidden } from './playerMode'
 import { flushSync } from 'react-dom'
-import { place, requestStill } from './focusMorph'
+import { place, requestStill, type Still } from './focusMorph'
 import { loadMonitorWall } from './wallLoader'
 
 export type WallView = 'columns' | 'wall'
@@ -13,7 +14,8 @@ export type WallView = 'columns' | 'wall'
  * Like focusMorph.ts, the parts are view-transition groups named for the length of one transition, so the browser
  * moves snapshots on the compositor. The native pictures cannot be part of a snapshot and are not moved frame by
  * frame either (several of them resizing every frame would stutter): they jump to their new places at once, hidden
- * while the transition runs, and the captured frames fade away over them when it ends.
+ * while the transition runs, and the captured frames fade away over them when it ends. With pictures in the page
+ * (option B) the frames are drawn from the rooms' own videos and the live pictures are covered instead of hidden.
  *
  * Asking for the other view while it runs turns it around from wherever it is: the animations run back, and the page
  * returns to where it started just before they reach their beginning.
@@ -44,7 +46,7 @@ interface Morph {
   preparing: boolean
   reduced: boolean
   transition?: ViewTransition
-  stills: Map<number, HTMLImageElement>
+  stills: Map<number, Still>
   named: HTMLElement[]
   /**
    * Rooms that travel between a column on screen and their tile; only their parts are named. Every other tile is part
@@ -72,9 +74,9 @@ export function subscribeWallMorph(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 /** Which switch a frame belongs to now. A frame reused by the next switch is not removed by the previous one's fade. */
-const owner = new WeakMap<HTMLImageElement, number>()
+const owner = new WeakMap<Still, number>()
 const wait = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
-const canMorph = (): boolean => !document.hidden && typeof document.startViewTransition === 'function'
+const canMorph = (): boolean => !pageHidden() && typeof document.startViewTransition === 'function'
 const reducedMotion = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches
 const domView = (): WallView => document.querySelector('.app.is-wall') ? 'wall' : 'columns'
 
@@ -84,7 +86,8 @@ export function wallHeading(): WallView | undefined { return heading }
 /** Call when a press on the 监控室 button or the wall's 退出 begins: the code and the frames are then usually ready for the click. */
 export function warmWallMorph(): void {
   void loadMonitorWall().catch(() => {})
-  if (!canMorph() || reducedMotion() || current) return
+  // Option B draws its frames when the switch begins; there is nothing to fetch ahead.
+  if (!canMorph() || reducedMotion() || current || inDomPlayers()) return
   for (const roomId of playingRooms(domView())) void requestStill(roomId)
 }
 
@@ -120,7 +123,7 @@ function unname(morph: Morph): void {
 }
 
 /** The frame goes where the picture is inside the surface; the surface around it is black, as it is around the live picture. */
-function cover(surface: HTMLElement, still: HTMLImageElement): void {
+function cover(surface: HTMLElement, still: Still): void {
   surface.dataset.wallDest = ''
   if (still.parentElement !== surface) surface.append(still)
   place(surface, still)
@@ -179,7 +182,7 @@ function land(morph: Morph): void {
   }
 }
 
-function fade(still: HTMLImageElement, turn: number): void {
+function fade(still: Still, turn: number): void {
   if (owner.get(still) !== turn || !still.isConnected) return
   const remove = (): void => { if (owner.get(still) === turn) { owner.delete(still); still.remove() } }
   still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: STILL_FADE_MS, easing: 'ease-out' }).finished.then(remove, remove)

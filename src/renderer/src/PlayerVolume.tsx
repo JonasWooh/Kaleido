@@ -25,23 +25,27 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
     editLevel(next)
     // One command per frame is as fast as the sound can follow a drag.
     queued.current = next
-    if (!frame.current) frame.current = requestAnimationFrame(() => flushRef.current())
+    // The frame clock of the window the slider is in: this page's own may be asleep while its picture window is used.
+    if (!frame.current) frame.current = (button.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => flushRef.current())
   }
   useEffect(() => {
     const player = button.current?.closest('.live-player')
     if (!player) return
-    const resize = new ResizeObserver(entries => setNarrow(entries[0].contentRect.width <= 430))
+    // The window the control is in: with pictures in the page (option B) the picture window is another document.
+    const Observer = player.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver
+    const resize = new Observer(entries => setNarrow(entries[0].contentRect.width <= 430))
     resize.observe(player); return () => resize.disconnect()
   }, [])
   useLayoutEffect(() => {
     if (!open) return
+    const view = button.current?.ownerDocument.defaultView ?? window
     const place = () => {
       if (!button.current) return
       const r = button.current.getBoundingClientRect(), width = narrow ? 54 : 200, height = narrow ? 190 : 52
-      setPosition({ left: Math.max(8, Math.min(innerWidth - width - 8, r.x + r.width / 2 - width / 2)), top: Math.max(8, Math.min(innerHeight - height - 8, r.top - height - 8)) })
+      setPosition({ left: Math.max(8, Math.min(view.innerWidth - width - 8, r.x + r.width / 2 - width / 2)), top: Math.max(8, Math.min(view.innerHeight - height - 8, r.top - height - 8)) })
     }
-    place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+    place(); view.addEventListener('resize', place); view.addEventListener('scroll', place, true)
+    return () => { view.removeEventListener('resize', place); view.removeEventListener('scroll', place, true) }
   }, [open, narrow])
   // The speaker shows the level (the headphones beside it choose which room is heard).
   const Icon = volume.muted || volume.volume === 0 ? VolumeX : volume.volume < 0.5 ? Volume1 : Volume2

@@ -90,6 +90,19 @@ export interface PopoutState {
   subtitle?: string
   liveStatus?: LiveStatus
 }
+/**
+ * Pictures in the page (plan-video-in-dom, option B) are the default since 2026-11-27. `localStorage[IN_DOM_KEY] = 'off'`
+ * (设置 → 播放 → 使用旧版画面) brings back the native views for one release cycle. The main page reads it once when it
+ * starts and tells the main process; changing it takes a reload.
+ */
+export const IN_DOM_KEY = 'player.inDom.v1'
+/**
+ * What the main page hears back when it declares its mode: the mode in force, whether the window is out of sight, and
+ * in option B the room whose picture window the page before it had open (the new page opens it again).
+ */
+export interface PlayerHostState { inDom: boolean; hidden: boolean; popout?: number }
+/** `window.open` target of the picture window the main page opens for itself in option B. */
+export const POPOUT_WINDOW_NAME = 'lapchat-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
 
