@@ -2,6 +2,8 @@
 
 源码从 `main` 的 `23eab40` 开始。实机为 Apple Silicon、macOS 15.7.7，内屏 1512×982 点、Retina 2×、约 120 Hz。Bun 1.3.14、Electron 45.0.0、Chromium 156.0.8078.48。依赖由锁文件安装，Electron 二进制用 `bun node_modules/electron/install.js` 安装。Windows 方案 B 数字来自 [原实验第 4 节](dev-video-in-dom-2026-11-27.md#4-结果)。Windows 原始样本未随仓库提供，其环境是 360 Hz、125% 缩放。
 
+合入 Windows `main` 的分块渲染后，实机数据、合并冲突和回归入口见 [macOS 播放性能复测](dev-macos-performance-2026-11-27.md)。
+
 ## 开发版和平台行为
 
 - 隔离开发版可启动并显示首次引导、主窗口和设置。未修改基线的系统菜单为空。macOS 现在有应用菜单和编辑菜单，由 Electron 原生角色处理退出和编辑命令。有进行中的付款或预约时，系统退出走原有的确认和保存路径。关闭最后一个窗口仍会退出，Dock 激活会显示或恢复已有主窗口。
