@@ -291,9 +291,9 @@ app.whenReady().then(async () => {
         await ui.click(`${slot(id)} .room-fold-toggle`); await ui.wait(`document.querySelector('${slot(id)} .room-fold-toggle').getAttribute('aria-expanded')==='false'`)
       },
       async rank(id) {
-        const toggle = `document.querySelectorAll('${slot(id)} .room-fold-toggle')[1]`
-        await ui.evaluate(`${toggle}.click()`); await ui.wait(`${toggle}.getAttribute('aria-expanded')==='true' && document.querySelector('${slot(id)} .room-fold-panel')`); await delay(700)
-        await ui.evaluate(`${toggle}.click()`); await ui.wait(`${toggle}.getAttribute('aria-expanded')==='false'`)
+        const toggle = `${slot(id)} .room-fold-toggle`
+        await ui.click(toggle); await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='true' && document.querySelector('${slot(id)} .room-fold-panel')`); await delay(700)
+        await ui.click(toggle); await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='false'`)
       },
       async resize(id) {
         const width = () => ui.evaluate(`Math.round(document.querySelector('${slot(id)}').getBoundingClientRect().width)`), before = await width()
@@ -302,7 +302,7 @@ app.whenReady().then(async () => {
         await ui.evaluate(`document.querySelector('${slot(id)} .col-resizer').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));void 0`); await delay(200)
       },
       async settings() {
-        await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await delay(600)
+        await key('Comma', process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await delay(600)
         nativeEscape(); await ui.wait('!document.querySelector(".settings-modal")')
       },
       async ticker(id) {

@@ -21,6 +21,7 @@
 | `src/preload/index.ts`、`src/shared/keys.ts`、`types.ts`、`overlay.ts`、`shortcuts.ts`、`PlayerHostApp.tsx` | Windows 原来的 Ctrl 和 Alt 快捷键，旧版播放器视图的转发，全局解锁 |
 | `App`、`JoinForm`、`LayoutMenu`、`RoomColumn`、`FocusStage`、`MonitorWall`、`OverlayApp`、`DynamicDetail`、设置和引导 | 提示、使用说明和入口上的 Windows 按键名称 |
 | `src/renderer/src/useRoomTimeline.ts`、`RoomColumn.tsx`、`RoomComposer.tsx`、`useRoomColumnResize.ts` | 跟随/暂停只由用户输入与滚动位移决定，布局尺寸变化不能误判；空历史、滚轮、按键、滚动条拖动和迟加载图片场景需在 Windows 重跑 `follow` 集成测试 |
+| `tests/research/stress.cjs` | 压测里的设置快捷键在 Mac 用 Command、Windows 用 Ctrl；排行榜动作点实际存在的按钮。Windows 重跑压力场景并确认动作无失败 |
 | `package.json`、测试夹具 | Windows ZIP/Setup 配置与 Bun 测试入口，隐藏场景和桌面专项 |
 
 ## Windows 聊天列表修复迁移（2026-11-27）
@@ -31,6 +32,15 @@
 - `bun run build` 通过，renderer 产物中 `lib` 分块为 3,449.34 kB，Vite 提示其超过 500 kB 建议值。本次未调整分块策略；构建输出在 `test-results/macos-port/follow-update-2026-11-27/production-build.log`。
 - `bun run test:all` 通过，423 项逻辑测试和 13 个后台集成场景通过，总计 144.14 秒。报告与日志归档在 `test-results/macos-port/follow-update-2026-11-27/all/`。
 - `bun run test:desktop` 最终整轮通过，总计 37.37 秒，主窗口桌面检查 8.4 秒、E6 14 项检查 27.02 秒。归档在 `test-results/macos-port/follow-update-2026-11-27/desktop/`。前两次重跑中，一次 E6 记录到单次播放暂停事件，另一次在进入 E6 前等待原生最小化事件超时；单独重跑 E6 和第三次完整桌面套件都通过，没有改动断言或 E6 阈值。
+- 在同一台 Mac 上，用同一个 `follow` 用例验证两版。`935dee7` 首项失败，短列表的历史为空时，向上滚后弹出「回到最新」并留在暂停状态。更新版完整通过，耗时 17.35 秒。报告为 `test-results/macos-port/follow-update-2026-11-27/performance/follow-before.json` 和 `follow-integration.json`。
+
+### macOS 性能复核
+
+- 在同一台 Apple Silicon Mac 上，用相同的 Electron 45 和锁文件依赖比对 `935dee7` 与合并后的 `429d550`。两版本各跑三轮 `bun tests/research/stress.cjs --quick --gpu`。离屏窗口有五个本地房间，每间以 500 条/秒突发 5 秒、80 条/秒持续 30 秒、20 条/秒持续 30 秒。六轮动作全部成功，渲染器未报错。
+- 离屏压力测试取三轮中位数。两版三个负载阶段的帧间隔 p95 均为 16.8 ms。持续阶段每秒 UI 线程忙碌时间为 0.30 → 0.31 秒，消息显示 p95 为 24 → 33 ms，空操作应答 p95 为 4 → 20 ms。两版都没有采到长任务。实验结束强制 GC 后的渲染器堆为 20.6 → 21.1 MB。重开房间后，旧版和更新版分别出现一次 729 ms 和 481 ms 的消息探针延迟。更新版另外有两次普通消息探针超过 250 ms。
+- 两版各加测一轮 60 秒持续阶段，分别处理 24,065 和 24,109 条事件，执行 31 和 32 次动作，均成功。空操作应答 p95 为 4 → 5 ms，消息显示 p95 为 14 → 19 ms，每秒 UI 线程忙碌时间为 0.31 → 0.35 秒，帧间隔 p95 中位数为 16.8 → 16.7 ms，长任务均为零。更新版最高探针延迟为 257 ms。查阅四轮更新版日志，254–257 ms 的四次探针都紧跟在同一房间的菜单测试之后。该测试派发了不会移动列表的合成上滚事件，列表等待位移的 250 ms 与这些样本的延迟吻合。原始数据为 `before-60s.json` 和 `after-60s.json`。
+- Retina 2× 屏上使用可见的 1512×944 点窗口，两版本各跑四轮方案 B，同样的六路 720p25 本地视频，每轮预热 15 秒、采样 60 秒。每间持续 80 条/秒，含 15 秒的 500 条/秒突发。持续阶段帧间隔 p95 的中位数为 34.50 → 34.55 ms，八轮持续和突发阶段的播放等待均为零。旧版四轮零丢帧，更新版首轮持续阶段各路丢帧 0.7%–1%，同轮有一次 534.4 ms 的界面帧间隔。之后三轮零丢帧，持续阶段最长帧间隔均不超过 35.3 ms。
+- 压测脚本让设置动作按当前平台选择 Command 或 Ctrl，并按实际按钮选择器打开排行榜。两版使用同一份修正后的脚本。原始报告与汇总位于 `test-results/macos-port/follow-update-2026-11-27/performance/`。当前样本支持在这台 Mac 上保留滚动修复，六路播放中的一次丢帧仍未查明原因。真实直播 E3/E4、物理触控板的惯性滚动和 Intel Mac 仍待验证。
 
 ## 常规检查与界面
 
