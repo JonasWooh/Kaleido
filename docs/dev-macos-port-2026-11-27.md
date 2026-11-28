@@ -20,7 +20,16 @@
 | `src/main/floating-window.ts`、`overlay-window.ts`、`player-dom.ts`、`layered-window.ts`、`player-view.ts` | A 和 B 小窗及置顶窗，含窗口比例、遮挡、锁定、透明像素、重载快捷键和销毁 |
 | `src/preload/index.ts`、`src/shared/keys.ts`、`types.ts`、`overlay.ts`、`shortcuts.ts`、`PlayerHostApp.tsx` | Windows 原来的 Ctrl 和 Alt 快捷键，旧版播放器视图的转发，全局解锁 |
 | `App`、`JoinForm`、`LayoutMenu`、`RoomColumn`、`FocusStage`、`MonitorWall`、`OverlayApp`、`DynamicDetail`、设置和引导 | 提示、使用说明和入口上的 Windows 按键名称 |
+| `src/renderer/src/useRoomTimeline.ts`、`RoomColumn.tsx`、`RoomComposer.tsx`、`useRoomColumnResize.ts` | 跟随/暂停只由用户输入与滚动位移决定，布局尺寸变化不能误判；空历史、滚轮、按键、滚动条拖动和迟加载图片场景需在 Windows 重跑 `follow` 集成测试 |
 | `package.json`、测试夹具 | Windows ZIP/Setup 配置与 Bun 测试入口，隐藏场景和桌面专项 |
+
+## Windows 聊天列表修复迁移（2026-11-27）
+
+- Windows `main` 的 `c160aa0` 以 `f8ae1a3` 为父提交，正好是此分支已有的基线。合并 `origin/main` 后的合并提交为 `429d550`，原始 `c160aa0` 保留为父提交，macOS 移植历史也继续保留。
+- 共享实现移除了 `userScrollUntil` 时间窗，依据列表输入、实际滚动位移及列表/行块尺寸区分用户滚动和布局变化。冻结窗口末尾继续向下滚轮或按键可恢复跟随，迟到图片和分块移出期间继续贴底。新增 `follow` 集成场景覆盖空历史、排行抽屉、末尾恢复、迟到图片、行块移出和滚动条拖动。具体规则见 [阅读记录](reading.md#跟随最新与暂停)。
+- macOS Apple Silicon 上 `bun run typecheck` 通过，`bun run test` 的 423 项逻辑测试通过。首次在 Codex 命令沙盒内启动 Electron 时，AppKit 注册进程失败并返回 `SIGABRT`，未进入用例；沙盒外的 Electron 版本探针正常，之后的测试均在沙盒外完成。崩溃记录位于 `~/Library/Logs/DiagnosticReports/Electron-2026-11-27-205940.ips`。
+- `bun run test:all` 通过，423 项逻辑测试和 13 个后台集成场景通过，总计 144.14 秒。报告与日志归档在 `test-results/macos-port/follow-update-2026-11-27/all/`。
+- `bun run test:desktop` 最终整轮通过，总计 37.37 秒，主窗口桌面检查 8.4 秒、E6 14 项检查 27.02 秒。归档在 `test-results/macos-port/follow-update-2026-11-27/desktop/`。前两次重跑中，一次 E6 记录到单次播放暂停事件，另一次在进入 E6 前等待原生最小化事件超时；单独重跑 E6 和第三次完整桌面套件都通过，没有改动断言或 E6 阈值。
 
 ## 常规检查与界面
 
