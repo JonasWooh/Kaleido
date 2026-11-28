@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { LIVE_RENDER_LIMIT, CHUNK_ROWS } = require('./support/limits.cjs')
 
 module.exports = async ({ ui, data, send, win }) => {
   const say = (id, text) => ({ kind: 'danmaku', id, roomId: 456, text, uid: 12, uname: '观众', ts: Date.now() })
@@ -16,10 +17,12 @@ module.exports = async ({ ui, data, send, win }) => {
     list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true }))
   })()`)
   await hideWord('屏蔽样本')
+  // 1000 messages: the live window holds the newest LIVE_RENDER_LIMIT of them, one memory page adds 100 more.
+  const first = `full-${1000 - LIVE_RENDER_LIMIT}`, paged = `full-${1000 - LIVE_RENDER_LIMIT - 100}`
   forward(Array.from({ length: 1000 }, (_, i) => say(`full-${i}`, `填满窗口 ${i}`)))
-  await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 500')
+  await ui.wait(`document.querySelectorAll(".event-list [data-event-id]").length === ${LIVE_RENDER_LIMIT}`)
   await ui.frames()
-  assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), 'full-500')
+  assert.equal(await ui.evaluate('document.querySelector(".event-list [data-event-id]").dataset.eventId'), first)
   assert.equal(await ui.evaluate('document.querySelector(".tools-trigger").classList.contains("is-recording")'), false)
   const originalRead = data.historyRead
   let diskReads = 0
@@ -28,25 +31,50 @@ module.exports = async ({ ui, data, send, win }) => {
     const top = await ui.evaluate(`(() => {
       const list = document.querySelector('.event-list')
       list.scrollTop = 0
-      const top = list.querySelector('[data-event-id="full-500"]').getBoundingClientRect().top
+      const top = list.querySelector('[data-event-id="${first}"]').getBoundingClientRect().top
       list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true }))
       return top
     })()`)
-    await ui.wait('document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-400"')
+    await ui.wait(`document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "${paged}"`)
     await ui.frames()
-    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), 600)
-    const anchored = await ui.evaluate('document.querySelector("[data-event-id=full-500]").getBoundingClientRect().top')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), LIVE_RENDER_LIMIT + 100)
+    const anchored = await ui.evaluate(`document.querySelector("[data-event-id=${first}]").getBoundingClientRect().top`)
     assert(Math.abs(anchored - top) < 2, `paging from memory preserves the row being read (${top} → ${anchored})`)
     assert.equal(diskReads, 0, 'the smaller live window still pages from memory with recording disabled')
     await ui.click('.jump-latest')
-    await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "full-500"`)
+    await ui.wait(`${bottom} && document.querySelector(".event-list [data-event-id]")?.dataset.eventId === "${first}"`)
   } finally { data.historyRead = originalRead }
+  // A hidden message still counts toward the window, so the oldest row moves out.
   forward([say('blocked-while-following', '屏蔽样本')])
-  await ui.wait('!document.querySelector("[data-event-id=full-500]")')
+  await ui.wait(`!document.querySelector("[data-event-id=${first}]")`)
   assert.equal(await ui.evaluate('document.querySelector("[data-event-id=full-999]").classList.contains("ev-new")'), false)
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 1)
+
+  // Rows come in chunks (MessageRows) that keep their rows while the window slides: a batch changes the first chunk,
+  // which rows leave, and the last, which they join, never the ones between. A chunk boundary looks like any other gap
+  // between rows (measured at the bottom, where both chunks are on screen and laid out for real, with the newest row's
+  // entrance, which slides it a few pixels, run to its end).
+  const chunking = await ui.evaluate(`(()=>{const list=document.querySelector('.event-list'),chunks=[...list.querySelectorAll(':scope > .event-chunk')];
+    for(const animation of list.getAnimations({subtree:true}))animation.finish();
+    window.chunkChanges=new Set();window.chunkObserver=new MutationObserver(records=>{for(const record of records){const chunk=record.target.closest?.('.event-chunk');if(chunk)window.chunkChanges.add(chunks.indexOf(chunk))}});
+    window.chunkObserver.observe(list,{subtree:true,childList:true});
+    const rowsOf=chunk=>[...chunk.querySelectorAll('[data-event-id]')],upper=rowsOf(chunks.at(-2)),lower=rowsOf(chunks.at(-1));
+    const gap=(a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().bottom;
+    // The newest chunk is drawn at once (messages.css): the newest row ends at the bottom of the list, not above a
+    // placeholder's worth of blank space.
+    const listBox=list.getBoundingClientRect(),newest=lower.at(-1).getBoundingClientRect();
+    return {count:chunks.length,across:gap(upper.at(-1),lower[0]),within:gap(upper.at(-2),upper.at(-1)),newestBottom:Math.round(listBox.bottom-newest.bottom),lastChunkHeight:Math.round(chunks.at(-1).getBoundingClientRect().height)}})()`)
+  assert(chunking.newestBottom >= 0 && chunking.newestBottom < 40, `the newest row ends at the bottom of the list: ${JSON.stringify(chunking)}`)
+  assert(chunking.count >= Math.ceil(LIVE_RENDER_LIMIT / CHUNK_ROWS), `the rows come in chunks: ${JSON.stringify(chunking)}`)
+  assert(Math.abs(chunking.across - chunking.within) < 0.5, `a chunk boundary looks like any other gap between rows: ${JSON.stringify(chunking)}`)
+  forward(Array.from({ length: 5 }, (_, i) => say(`slide-${i}`, `窗口滑动 ${i}`)))
+  await ui.wait('document.querySelector("[data-event-id=slide-4]")')
+  await ui.frames()
+  const changed = await ui.evaluate('(()=>{window.chunkObserver.disconnect();return [...window.chunkChanges].sort((a,b)=>a-b)})()')
+  // Five rows leaving can empty the first chunk and reach into the second; the others must not change at all.
+  assert(changed.every(index => index <= 1 || index === chunking.count - 1), `a batch changes only the chunks at the two ends: ${JSON.stringify({ changed, count: chunking.count })}`)
 
   await pause()
   await ui.wait('document.querySelector(".jump-latest")')

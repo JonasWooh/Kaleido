@@ -3,7 +3,7 @@ import { foldRepeated } from '../src/renderer/src/foldRepeated'
 import { DEFAULT_DISPLAY, normalizeDisplay, readDisplay, saveDisplay } from '../src/renderer/src/displayPreferences'
 import { normalizeFavorites, readFavorites, saveFavorites } from '../src/renderer/src/favorites'
 import type { ChatEvent } from '../src/shared/types'
-import { DEFAULT_LIVE_MESSAGE_LIMIT, estimateMessageMemory, liveMessageLimit, sampleMessageMemory, validLiveMessageLimit } from '../src/shared/messageMemory'
+import { DEFAULT_LIVE_MESSAGE_LIMIT, LIVE_RENDER_LIMIT, estimateMessageMemory, liveMessageLimit, sampleMessageMemory, validLiveMessageLimit } from '../src/shared/messageMemory'
 import { bufferedPage, historyWindowIds, liveWindow, MAX_READING_EVENTS, prependBuffered } from '../src/renderer/src/chatWindow'
 const event=(i:number,text='相同弹幕',ts=i*1000):ChatEvent=>({kind:'danmaku',id:`d${i}`,roomId:1,ts,uid:i+1,uname:`观众${i}`,text,guardLevel:0,isAdmin:false})
 const prefs=normalizeDisplay({mergeRepeated:true,mergeWindowSeconds:5,mergeMinCount:3})
@@ -29,7 +29,7 @@ test('retention estimates scale with counts, rooms and actual message size while
 test('a large live cache pages entirely in memory with bounded rendering and preserves disk lookup anchors', () => {
   const buffer = Array.from({length:50000}, (_, i) => event(i))
   let view = { events: liveWindow(buffer), historicalCount: 0 }
-  expect(view.events).toHaveLength(500); expect(view.events[0].id).toBe('d49500')
+  expect(view.events).toHaveLength(LIVE_RENDER_LIMIT); expect(view.events[0].id).toBe(`d${50000 - LIVE_RENDER_LIMIT}`)
   const bufferedCount = buffer.length - view.events.length
   for (let i = 0; i < bufferedCount; i += 100) {
     const older = bufferedPage(view, buffer)

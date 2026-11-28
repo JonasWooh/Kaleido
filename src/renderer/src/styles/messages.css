@@ -27,6 +27,17 @@
 /* An arrival plays once: MessageRows marks the node when it ends, so a column shown again does not replay it. */
 .ev-new:where(:not([data-entered])) { animation: ev-in var(--dur) var(--ease-out); }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
+/* A room's rows come in chunks (MessageRows): the browser skips a chunk off screen as a whole, so its work per frame
+   stays with the rows near the screen however many are mounted. A chunk is always a formatting context of its own
+   (skipped or drawn, so its remembered height never changes with that), and its first row drops the margin that used
+   to collapse with the row above. */
+.event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
+/* New rows join the last chunk, and a new chunk starts every 25 rows. A chunk just inserted counts as off screen until
+   the browser next checks, so with content-visibility it would stand at the placeholder height when the list scrolls to
+   its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
+.event-chunk:last-child { content-visibility: visible; }
+.event-chunk-rows { margin: 0; padding: 0; list-style: none; }
+.event-chunk-rows > :first-child { margin-top: 0; }
 .ev:hover { background: var(--surface-hover); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
 .ev-line > * { vertical-align: middle; }

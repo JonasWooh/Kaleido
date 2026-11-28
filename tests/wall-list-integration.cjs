@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
 const { until } = require('./support/ui.cjs')
+const { LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT } = require('./support/limits.cjs')
 
 /**
  * The wall's own list (App's wallHidden plus useRooms' wall-only rooms). Runs inside the player scenario in the
@@ -117,12 +118,17 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     escape()
     await ui.wait('!document.querySelector(".app.is-wall")')
     assert.deepEqual(await columns(), [201, 202, 203, 204, 205, 206], 'it is the last column')
-    const rows = () => ui.evaluate('[...document.querySelectorAll(\'.room-slot[data-room-id="206"] .event-list > [data-event-id]\')].map(row=>row.dataset.eventId)')
+    const rows = () => ui.evaluate('[...document.querySelectorAll(\'.room-slot[data-room-id="206"] .event-list [data-event-id]\')].map(row=>row.dataset.eventId)')
     await ui.evaluate('document.querySelector(".rooms").scrollLeft=1e6;void 0')
-    await until(async () => (await rows()).length === 200, 'the new column shows the latest 200 messages')
-    assert.deepEqual([(await rows())[0], (await rows()).at(-1)], ['tail-100', 'tail-299'], 'a wall-only room kept only its latest 200')
+    const shown = Math.min(WALL_ONLY_MESSAGE_LIMIT, LIVE_RENDER_LIMIT), kept = `tail-${300 - WALL_ONLY_MESSAGE_LIMIT}`
+    await until(async () => (await rows()).length === shown, `the new column shows the latest ${shown} messages`)
+    assert.deepEqual([(await rows())[0], (await rows()).at(-1)], [`tail-${300 - shown}`, 'tail-299'], `a wall-only room kept only its latest ${WALL_ONLY_MESSAGE_LIMIT}`)
     win.webContents.send('room:events', [{ roomId: 206, events: said('more', 0, 100) }])
-    await until(async () => (await rows()).length === 300, 'as a column it keeps more than 200')
+    await until(async () => (await rows()).at(-1) === 'more-99', 'the column follows the new messages')
+    // The column renders only the latest LIVE_RENDER_LIMIT; what it keeps shows when reading back, as the older ones
+    // page in from memory. A room still kept for the wall alone would have dropped them.
+    const readBack = () => ui.evaluate(`(()=>{const list=document.querySelector('.room-slot[data-room-id="206"] .event-list');list.scrollTop=0;list.dispatchEvent(new WheelEvent('wheel',{deltaY:-20,bubbles:true,cancelable:true}))})()`)
+    await until(async () => { if ((await rows())[0] !== kept) await readBack(); return (await rows())[0] === kept }, `as a column it keeps more than ${WALL_ONLY_MESSAGE_LIMIT}: reading back brings ${kept} in from memory`)
     await ui.evaluate('document.querySelector(".rooms").scrollLeft=0;void 0')
 
     // Focus needs a column: focusing a wall-only room from the wall gives it one first.

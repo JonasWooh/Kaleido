@@ -32,7 +32,7 @@ const rooms = [456, 457, 458]
 const trials = [1000, 500, 300, 300, 500, 1000]
 const batchCount = 24, batchInterval = 100, rowsPerRoom = 8
 const slot = id => `.room-slot[data-room-id="${id}"]`
-const rowSelector = id => `${slot(id)} .event-list > [data-event-id]`
+const rowSelector = id => `${slot(id)} .event-list [data-event-id]`
 const eventId = (id, index) => `ab-${id}-${index}`
 const round = n => Math.round(n * 10) / 10
 const percentile = (values, p) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1]

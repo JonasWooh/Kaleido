@@ -17,6 +17,21 @@ exports.run = async context => {
     await ui.evaluate(`document.querySelector('.room-slot').style.flex='0 0 ${width}px';void 0`); await ui.frames()
     assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...root.querySelectorAll('.auto-send-toolbar button')].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
   }
+  // An empty field stays one line at any width (its placeholder used to wrap and size it several lines tall). A narrow
+  // row hides 0/20 until the first character, a narrower one the send button's label. 260 px is below the narrowest
+  // column the app allows (340 px), as when many columns are forced into a window.
+  // Its placeholder is the full one where it fits and 发个弹幕 where it does not, measured in the field's own font.
+  for (const [width, shown] of [[500, { count: true, label: true, full: true }], [340, { count: false, label: true, full: true }], [260, { count: false, label: false, full: false }]]) {
+    await ui.evaluate(`(()=>{const slot=document.querySelector('.room-slot');slot.style.flex='0 0 ${width}px';slot.style.minWidth='${width < 340 ? '0' : ''}'})()`); await ui.frames()
+    const row = await ui.evaluate(`(()=>{const row=document.querySelector('.send-row'),field=row.querySelector('textarea'),count=row.querySelector('.send-count'),label=row.querySelector('.send-label');
+      const s=getComputedStyle(field),pen=document.createElement('canvas').getContext('2d');pen.font=s.fontStyle+' '+s.fontWeight+' '+s.fontSize+' '+s.fontFamily;
+      const room=field.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),text=Math.ceil(pen.measureText(field.placeholder).width);
+      return {empty:field.matches(':placeholder-shown'),field:Math.round(field.getBoundingClientRect().height),row:Math.round(row.getBoundingClientRect().height),count:!!count&&count.offsetParent!==null,label:label.offsetParent!==null,
+        full:field.placeholder.includes('Enter'),placeholder:field.placeholder,text,room:Math.floor(room)}})()`)
+    assert(row.empty && row.field <= 31 && row.row <= 42, `${width}px: the empty field stays one line: ${JSON.stringify(row)}`)
+    assert.deepEqual({ count: row.count, label: row.label, full: row.full }, shown, `${width}px: what the send row shows: ${JSON.stringify(row)}`)
+    assert(row.text <= row.room, `${width}px: the placeholder fits the field: ${JSON.stringify(row)}`)
+  }
   await ui.evaluate(`(()=>{const slot=document.querySelector('.room-slot');${originalSlotStyle === null ? 'slot.removeAttribute("style")' : `slot.setAttribute('style',${JSON.stringify(originalSlotStyle)})`}})()`)
   await ui.pointerClick('.composer-toggle')
   await ui.wait('document.querySelector(".composer-auto-summary").textContent==="独轮车运行中"')

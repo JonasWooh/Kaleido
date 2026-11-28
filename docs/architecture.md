@@ -1,6 +1,6 @@
 # 代码分区与工作逻辑
 
-整理日期：2026-11-20，已包含当天复查后的修复。这份文件回答两件事：**每个功能由哪些文件负责**，以及**它们怎样协作**。修改某个功能前先看对应分区，就能知道会牵动哪些文件。各功能的使用说明和取舍仍在各自的文档里（见 [文档导航](index.md)），这里只讲代码。
+整理日期：2026-11-20，已包含当天复查后的修复；2026-11-27 补入监控室（3.6 节）和此前没写到的文件。这份文件回答两件事：**每个功能由哪些文件负责**，以及**它们怎样协作**。修改某个功能前先看对应分区，就能知道会牵动哪些文件。各功能的使用说明和取舍仍在各自的文档里（见 [文档导航](index.md)），这里只讲代码。
 
 本次复查的发现和优化办法在 [客户端复查 2026-11-20](client-review-2026-11-20.md)。
 
@@ -20,7 +20,7 @@
 ```
 
 - 同一份渲染层代码按地址 hash 分成四种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再按 hash 加载 `App`、`PlayerHostApp`、`OverlayApp` 或 `PopoutApp`。播放器宿主（`#player`）和小窗页面（`#popout`）只在旧版画面下使用；新版画面里小窗由主界面直接画。
-- 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先等登录数据读完，再返回 `{ ok, data }` 或 `{ ok: false, error }`。
+- 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。它的类型 `BiliApi` 和各进程共用的数据类型（房间、消息事件、设置、付款等）都在 [shared/types.ts](../src/shared/types.ts)。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先等登录数据读完，再返回 `{ ok, data }` 或 `{ ok: false, error }`。
 - **视频默认就在主界面里**（2026-11-27 起，方案 B）。每个打开画面的房间是主界面里的一个 `<video>`，在栏、聚焦、监控室之间移动的是同一个元素；小窗和置顶窗显示它的镜像。旧版画面（方案 A）作为回退保留一个版本周期：设置 → 直播画面 → 使用旧版画面后，每个房间又是一个独立的 `WebContentsView`（播放器宿主页面），叠在主界面视图的下面，主界面挖洞让画面透出来。两种方式都只通过 `PlayerSurface` 使用，详见第四节。
 
 ## 二、主进程分区
@@ -32,18 +32,20 @@
 | 启动与窗口 | [startup.ts](../src/main/startup.ts)、[app-window.ts](../src/main/app-window.ts)、[layered-window.ts](../src/main/layered-window.ts)、[window-state.ts](../src/main/window-state.ts) | 创建“分层窗口”：一个原生窗口里放界面视图，视频视图插在它下面。记住窗口位置和最大化状态；`Ctrl+R` 刷新和 `F12` 也在这里拦截。 |
 | 退出与刷新 | [app-lifecycle.ts](../src/main/app-lifecycle.ts)、[exit-guard.ts](../src/main/exit-guard.ts) | 有预约或付款在进行时用系统对话框确认；关闭、刷新、崩溃和退出按固定顺序停止任务，最后等本地记录落盘（最多 15 秒）。 |
 | 账号 | [bili/auth.ts](../src/main/bili/auth.ts)、[bili/cookies.ts](../src/main/bili/cookies.ts)、[bili/http.ts](../src/main/bili/http.ts)、[bili/wbi.ts](../src/main/bili/wbi.ts) | 扫码登录、登录状态、Cookie 加密落盘、统一请求头和 wbi 签名。登录或退出后，`index.ts` 重置播放器、独轮车、预约、付款缓存并重连所有房间。 |
-| 房间连接 | [rooms.ts](../src/main/rooms.ts)、[bili/room.ts](../src/main/bili/room.ts)、[bili/parse.ts](../src/main/bili/parse.ts)、[bili/gifts.ts](../src/main/bili/gifts.ts)、[bili/interactions.ts](../src/main/bili/interactions.ts) | 每个房间一条 WebSocket（`RoomConnection`），带看门狗和退避重连。原始命令经 `parseCommand` 变成统一事件。`RoomManager` 每 100ms 把所有房间的事件合成一批推给界面；自己账号的弹幕回显不等这 100ms，立即合批发出。 |
-| 发送 | [bili/danmaku.ts](../src/main/bili/danmaku.ts)、[bili/emoticons.ts](../src/main/bili/emoticons.ts) | 手动弹幕、+1、表情共用一个发送器和每房间 1.5 秒间隔。发送前复核房间仍然打开。 |
-| 独轮车 | [auto-send.ts](../src/main/auto-send.ts)、[risk-planner.ts](../src/main/risk-planner.ts)、[risk-worker.ts](../src/main/risk-worker.ts)、[risk-dictionary.ts](../src/main/risk-dictionary.ts)，规则在 [shared/autoSend.ts](../src/shared/autoSend.ts)、[shared/textPlan.ts](../src/shared/textPlan.ts)、[shared/riskMatcher.ts](../src/shared/riskMatcher.ts) | 定时重复文字、表情或拆分长文。风险词过滤和分段在 Worker 线程规划；发送走上面的同一个发送器。条件动作（主播发言、改标题、开播）由 `index.ts` 把房间事件转给它。 |
+| 房间连接 | [rooms.ts](../src/main/rooms.ts)、[bili/room.ts](../src/main/bili/room.ts)、[bili/parse.ts](../src/main/bili/parse.ts)、[bili/gifts.ts](../src/main/bili/gifts.ts)、[bili/interactions.ts](../src/main/bili/interactions.ts) | 每个房间一条 WebSocket（`RoomConnection`），带看门狗和退避重连。原始命令经 `parseCommand` 变成统一事件。`RoomManager` 每 100ms 把所有房间的事件合成一批推给界面；自己账号的弹幕回显不等这 100ms，立即合批发出。排查昵称缺失时，设环境变量 `LAPLACE_TRACE_SELF_DANMAKU=1`，[bili/identity-trace.ts](../src/main/bili/identity-trace.ts) 会记下自己弹幕回显的身份字段（最多 40 条，不记整包和登录数据），见 [按需诊断开关](identity-diagnostics.md)。 |
+| 发送 | [bili/danmaku.ts](../src/main/bili/danmaku.ts)、[bili/emoticons.ts](../src/main/bili/emoticons.ts) | 手动弹幕、+1、表情共用一个发送器和每房间 1.5 秒间隔。发送前复核房间仍然打开。间隔和自定义字数上限在 [shared/danmaku.ts](../src/shared/danmaku.ts)，界面的发送冷却用同一个常量。 |
+| 独轮车 | [auto-send.ts](../src/main/auto-send.ts)、[risk-planner.ts](../src/main/risk-planner.ts)、[risk-worker.ts](../src/main/risk-worker.ts)、[risk-dictionary.ts](../src/main/risk-dictionary.ts)，规则在 [shared/autoSend.ts](../src/shared/autoSend.ts)、[shared/textPlan.ts](../src/shared/textPlan.ts)、[shared/riskMatcher.ts](../src/shared/riskMatcher.ts) | 定时重复文字、表情或拆分长文。风险词过滤和分段在 Worker 线程规划；发送走上面的同一个发送器。条件动作（主播发言、改标题、开播）由 `index.ts` 把房间事件转给它。内置风险词库 [shared/risk-data/lexicons.ts](../src/shared/risk-data/lexicons.ts) 由 [scripts/update-risk-lexicons.mjs](../scripts/update-risk-lexicons.mjs) 生成，只在 Worker 里按需加载；来源和条数在 [risk-data/metadata.ts](../src/shared/risk-data/metadata.ts)，词典编辑器显示它们；出处和许可证在 `third-party/risk-lexicons/`。 |
 | 付款 | [bili/revenue.ts](../src/main/bili/revenue.ts)、[bili/revenue-api.ts](../src/main/bili/revenue-api.ts)、[ledger.ts](../src/main/ledger.ts)、[ledger-db.ts](../src/main/ledger-db.ts)，金额换算在 [shared/money.ts](../src/shared/money.ts)、[shared/ledger.ts](../src/shared/ledger.ts) | 先报价（`prepare`）再确认（`confirm`），订单只提交一次，付款前同步写入账本。账本是独立的 SQLite 文件。 |
 | 预约 | [sc-reservations.ts](../src/main/sc-reservations.ts)，规则在 [shared/scReservation.ts](../src/shared/scReservation.ts)、[shared/superChatEligibility.ts](../src/shared/superChatEligibility.ts) | 预约弹幕和预约 SC。有自己的房间连接引用，关闭房间栏不会取消。SC 走与手动相同的付款路径，付款前有可取消的倒计时。不跨重启、不重试。 |
-| 本地记录 | [buffered-archive.ts](../src/main/buffered-archive.ts)、[archive-client.ts](../src/main/archive-client.ts)、[archive-worker.ts](../src/main/archive-worker.ts)、[archive.ts](../src/main/archive.ts)，查询类型在 [shared/history.ts](../src/shared/history.ts) | 三层：`BufferedArchive` 是内存队列，按设置的间隔（默认 30 秒）成批写入；`ArchiveClient` 把请求转给 Worker；`ArchiveStore` 在 Worker 里操作 SQLite。读历史前先把队列写完，保证先写后读。 |
-| 设置与搬运 | [settings.ts](../src/main/settings.ts)、[preferences-files.ts](../src/main/preferences-files.ts)、[atomic-file.ts](../src/main/atomic-file.ts)、[data-ipc.ts](../src/main/data-ipc.ts) | `settings.json` 的读写和校验；设置导出、导入和导入前备份。`data-ipc.ts` 集中注册设置搬运、历史、账本这三组 IPC。 |
+| 本地记录 | [buffered-archive.ts](../src/main/buffered-archive.ts)、[archive-client.ts](../src/main/archive-client.ts)、[archive-worker.ts](../src/main/archive-worker.ts)、[archive.ts](../src/main/archive.ts)，查询类型在 [shared/history.ts](../src/shared/history.ts) | 三层：`BufferedArchive` 是内存队列，按设置的间隔（默认 30 秒）成批写入；`ArchiveClient` 把请求转给 Worker；`ArchiveStore` 在 Worker 里操作 SQLite。读历史前先把队列写完，保证先写后读。只在监控室里打开的房间不写入，见 3.6 节。 |
+| 设置与搬运 | [settings.ts](../src/main/settings.ts)、[preferences-files.ts](../src/main/preferences-files.ts)、[atomic-file.ts](../src/main/atomic-file.ts)、[data-ipc.ts](../src/main/data-ipc.ts) | `settings.json` 的读写和校验；设置导出、导入和导入前备份。`data-ipc.ts` 集中注册设置搬运、历史、账本这三组 IPC。设置文件的格式、六个分组、校验和合并规则在 [shared/preferences.ts](../src/shared/preferences.ts)，主进程和设置页共用；任何一项无效或超出上限就整份拒收，不悄悄截断。 |
 | 播放 | [player-runtime.ts](../src/main/player-runtime.ts)、[player-view.ts](../src/main/player-view.ts)、[playback.ts](../src/main/playback.ts)、[stream-proxy.ts](../src/main/stream-proxy.ts)、[stream-readiness.ts](../src/main/stream-readiness.ts)、[bili/stream.ts](../src/main/bili/stream.ts) | 见第四节。 |
-| 置顶弹幕窗与小窗 | [overlay.ts](../src/main/overlay.ts)、[overlay-window.ts](../src/main/overlay-window.ts)、[popout.ts](../src/main/popout.ts) | 两个置顶窗口的创建、位置记忆、锁定（鼠标穿透）和全局快捷键。`overlay.forward` 把所选房间的事件按显示规则过滤后转给置顶窗。 |
-| 直播工具 | [bili/community.ts](../src/main/bili/community.ts)、[live-monitor.ts](../src/main/live-monitor.ts)、[session-rank.ts](../src/main/session-rank.ts)、[lottery.ts](../src/main/lottery.ts)、[bili/lottery.ts](../src/main/bili/lottery.ts)、[bili/assets.ts](../src/main/bili/assets.ts) | 关注列表、用户卡片、粉丝牌、官方榜单（按账号缓存）；收藏房间的开播轮询和提醒；本机累计贡献；抽奖和红包提示；粉丝牌、气泡等装饰素材。 |
+| 置顶弹幕窗与小窗 | [overlay.ts](../src/main/overlay.ts)、[overlay-window.ts](../src/main/overlay-window.ts)、[popout.ts](../src/main/popout.ts) | 两个置顶窗口的创建、位置记忆、锁定（鼠标穿透）和全局快捷键。`overlay.forward` 把所选房间的事件按显示规则过滤后转给置顶窗。置顶窗的偏好、默认值和范围，以及按消息类型过滤的 `overlayShowsEvent`，在 [shared/overlay.ts](../src/shared/overlay.ts)。 |
+| 直播工具 | [bili/community.ts](../src/main/bili/community.ts)、[live-monitor.ts](../src/main/live-monitor.ts)、[session-rank.ts](../src/main/session-rank.ts)、[lottery.ts](../src/main/lottery.ts)、[bili/lottery.ts](../src/main/bili/lottery.ts)、[bili/assets.ts](../src/main/bili/assets.ts) | 关注列表、用户卡片、粉丝牌、官方榜单（按账号缓存）；收藏房间的开播轮询和提醒；本机累计贡献；抽奖和红包提示；粉丝牌、气泡等装饰素材。数据类型在 [shared/community.ts](../src/shared/community.ts)（关注、粉丝牌、用户卡片、榜单、本机贡献、收藏、进场与关注提示）、[shared/live.ts](../src/shared/live.ts)（开播提醒的设置和房间快照）和 [shared/lottery.ts](../src/shared/lottery.ts)（抽奖与倒计时格式）。 |
 | 收藏动态 | [bili/dynamics.ts](../src/main/bili/dynamics.ts)、[dynamics-monitor.ts](../src/main/dynamics-monitor.ts)、[dynamics-store.ts](../src/main/dynamics-store.ts)，类型与文案在 [shared/dynamics.ts](../src/shared/dynamics.ts) | 关注动态流的解析与只读请求；收藏房间批量识别主播；按间隔轮询、基线、退避、未读和提示；`dynamics.json` 缓存（与账号绑定）。收藏列表沿用 `live:watch`，两个监控各取所需。 |
 | 动态点赞与评论 | [bili/replies.ts](../src/main/bili/replies.ts)、[dynamic-interactions.ts](../src/main/dynamic-interactions.ts) | 评论列表、回复与动态详情的解析；点赞、评论点赞、发评论只经 `DynamicInteractions`：校验输入、要求登录与 CSRF、防重复、换账号丢弃结果，成功的点赞写回动态缓存。没有定时调用。 |
+
+直播工具和收藏动态这些接口返回的图片地址（头像、封面、动态和评论图片）经 [bili/image.ts](../src/main/bili/image.ts) 的 `biliImage` 再交给界面：只放行 B 站图片 CDN（`hdslb.com`），一律改成 https，因为界面的内容安全策略只允许这些。
 
 ### 一条弹幕在主进程里的路径
 
@@ -65,16 +67,18 @@ WebSocket 消息
 
 | 功能 | 文件 |
 | --- | --- |
-| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用 |
+| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用；正在打开或打开失败的房间先由 [RoomPlaceholder.tsx](../src/renderer/src/RoomPlaceholder.tsx) 占住栏位（失败时可重试或移除），房间到了一排也不跳 |
 | 顶栏的房间号输入框 | [JoinForm.tsx](../src/renderer/src/JoinForm.tsx)：输入的文字留在这个组件里，打字不经过 `App` |
 | 栏宽记忆 | [useColumnWidths.ts](../src/renderer/src/useColumnWidths.ts) |
 | 拖动和键盘排序 | [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)、[useFlip.ts](../src/renderer/src/useFlip.ts) |
 | 快捷键 | [shortcuts.ts](../src/renderer/src/shortcuts.ts) |
 | 房间切换条和定位光圈 | [RoomStrip.tsx](../src/renderer/src/RoomStrip.tsx)、[spotlight.ts](../src/renderer/src/spotlight.ts) |
-| 主题和配色 | [theme.ts](../src/renderer/src/theme.ts) |
-| 显示偏好（屏蔽、高亮、字号等） | [displayPreferences.ts](../src/renderer/src/displayPreferences.ts)，规则在 [shared/display.ts](../src/shared/display.ts) |
+| 主题和配色 | [theme.ts](../src/renderer/src/theme.ts)；三套浅色配色的名称和色样在 [shared/palette.ts](../src/shared/palette.ts)，色值本身在 `tokens.css` 的 `[data-palette]` 下 |
+| 显示偏好（屏蔽、高亮、字号等） | [displayPreferences.ts](../src/renderer/src/displayPreferences.ts)，规则在 [shared/display.ts](../src/shared/display.ts)，类型 `DisplayPreferences` 和字号等范围在 [shared/community.ts](../src/shared/community.ts) |
 | 布局方案 | [LayoutMenu.tsx](../src/renderer/src/LayoutMenu.tsx)、[layouts.ts](../src/renderer/src/layouts.ts)，匹配规则在 [shared/layouts.ts](../src/shared/layouts.ts) |
+| 监控室 | [wallLoader.tsx](../src/renderer/src/wallLoader.tsx) 按需加载 [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx)，进出过渡在 [wallMorph.ts](../src/renderer/src/wallMorph.ts)；`App` 持有进出状态和墙自己的房间列表，见 3.6 节 |
 | 开播提醒 | [useLiveMonitor.ts](../src/renderer/src/useLiveMonitor.ts) |
+| 收藏列表 | [favorites.ts](../src/renderer/src/favorites.ts)：存在本机 `localStorage`，同一窗口内用自定义事件、其他窗口靠 `storage` 事件同步；规整规则（去重、最多 100 个）在 [shared/favorites.ts](../src/shared/favorites.ts)，设置搬运也用它 |
 | 收藏动态 | [useDynamics.ts](../src/renderer/src/useDynamics.ts)；「直播列表」抽屉的「动态」标签是 [DynamicsFeed.tsx](../src/renderer/src/DynamicsFeed.tsx)（按需加载）和 [DynamicCard.tsx](../src/renderer/src/DynamicCard.tsx)；点赞与评论按钮在 [DynamicActions.tsx](../src/renderer/src/DynamicActions.tsx)，评论页 [DynamicDetail.tsx](../src/renderer/src/DynamicDetail.tsx) 以传送门盖在抽屉上，动态列表留在下面；评论表情面板是 [ReplyEmotePicker.tsx](../src/renderer/src/ReplyEmotePicker.tsx)（窗口内共用一份表情包）；正文和评论里的表情图片由 [EmoteText.tsx](../src/renderer/src/EmoteText.tsx) 绘制；看大图是 App 里只挂一次的 [ImageViewer.tsx](../src/renderer/src/ImageViewer.tsx)，任何地方调用 `showImages` 打开；屏幕上的卡片通过 `dynamics:stats` 让主进程刷新计数 |
 | 通知、提示气泡 | [toasts.tsx](../src/renderer/src/toasts.tsx)、[TitleTooltip.tsx](../src/renderer/src/TitleTooltip.tsx) |
 | 首次引导 | [OnboardingTour.tsx](../src/renderer/src/OnboardingTour.tsx)、[onboarding.ts](../src/renderer/src/onboarding.ts) |
@@ -106,9 +110,9 @@ WebSocket 消息
 ### 3.3 消息列表的工作逻辑
 
 1. **取数**：`useRoomSnapshot` 订阅这个房间的消息。栏被横向滚出窗口（[useColumnVisibility.ts](../src/renderer/src/useColumnVisibility.ts)）或被聚焦模式隐藏时暂停订阅，这期间只有它自己房间的状态变化（标题、开播、观看人数）会让它渲染。整个窗口不可见（最小化、被完全遮住）时，`useRooms` 把各栏的通知合并成每秒一次。回到视野后补齐：积压多时由 [useStagedRows.ts](../src/renderer/src/useStagedRows.ts) 先挂载最新的约两屏，其余在随后几帧补上。
-2. **两种窗口**：跟随最新时取内存里最近 500 条（`LIVE_RENDER_LIMIT`）；一旦向上滚，冻结成“阅读窗口”，新消息只增加未读数。阅读窗口向上翻页时先取内存里更早的，再向主进程要磁盘记录，页面最多保留 2000 条。
+2. **两种窗口**：跟随最新时取内存里最近 200 条（`LIVE_RENDER_LIMIT`；2026-11-27 从 500 降下来，每帧都要为挂着的每一行做事，依据见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md)）；一旦向上滚，冻结成“阅读窗口”，新消息只增加未读数。阅读窗口向上翻页时先取内存里更早的，再向主进程要磁盘记录，页面最多保留 2000 条。这些上限，以及每个房间在内存里保留的条数（默认 5000，可设 100–50000），都在 [shared/messageMemory.ts](../src/shared/messageMemory.ts)；设置页按抽样估算这些消息占用的内存。
 3. **过滤与合并**：屏蔽规则在 `useRoomTimeline` 里应用；重复弹幕合并和礼物连击在 `foldRepeated` 里计算。
-4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。每行有 `content-visibility: auto`，屏幕外的行不排版。
+4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。房间栏里的行按 25 行一块（`EventChunk`，2026-11-27 起），块按每条消息在房间消息流里的序号分（`useRoomTimeline` 的 `ordinals`；冻结阅读时沿用冻结那一刻的序号，往上补的页接着往前编号），同一条消息永远在同一块里：一批消息只改首尾两块，中间的块 React 直接跳过。`content-visibility: auto` 加在块上，屏幕外的块整块不排版、不绘制；最后一块始终绘制，新消息进来时不会先按占位高度撑开。聚焦模式的弹幕预览不分块，仍逐行 `content-visibility`。依据和实测见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md#分块渲染)。
 5. **滚动**：`useRoomTimeline` 自己判断是用户滚动还是布局变化引起的滚动（靠 `userScrollUntil` 时间戳），以决定跟随还是冻结。翻页前记下锚点行，渲染后把它放回原位。
 
 ### 3.4 面板与对话框的四种基础件
@@ -127,9 +131,17 @@ WebSocket 消息
 - [dismissStack.ts](../src/renderer/src/dismissStack.ts)：打开时登记，Esc 按下时由 `App` 的 `closeTop` 从最上面的一个关起，不要求焦点在它里面。
 - [usePresence.ts](../src/renderer/src/usePresence.ts)：关闭后多挂载一小段时间播放退场。SC 详情与历史、“回到最新”按钮也用它。
 
-Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App.tsx` 的 `closeTop` 里：原生 popover 和模态对话框各自处理自己的 Esc，全局处理让出；其余依次是用户卡片、抽屉、上面这四个弹出层、浮动面板、直播导航、退出聚焦。
+Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App.tsx` 的 `closeTop` 里：原生 popover 和模态对话框各自处理自己的 Esc，全局处理让出；其余依次是用户卡片、抽屉、上面这四个弹出层、浮动面板、直播导航、退出聚焦、退出监控室。
 
 对话框内容：[SettingsDialog.tsx](../src/renderer/src/SettingsDialog.tsx)（含 [SettingsAbout.tsx](../src/renderer/src/SettingsAbout.tsx)、[SettingsGuide.tsx](../src/renderer/src/SettingsGuide.tsx)、[SettingsTransfer.tsx](../src/renderer/src/SettingsTransfer.tsx)、[preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts)）、[LoginDialog.tsx](../src/renderer/src/LoginDialog.tsx)、[LedgerPanel.tsx](../src/renderer/src/LedgerPanel.tsx) 与 [useLedger.ts](../src/renderer/src/useLedger.ts)、[HistoryToolsPanel.tsx](../src/renderer/src/HistoryToolsPanel.tsx) 与 [HistoryManager.tsx](../src/renderer/src/HistoryManager.tsx)、[CommunityPanel.tsx](../src/renderer/src/CommunityPanel.tsx) 与 [LiveDirectory.tsx](../src/renderer/src/LiveDirectory.tsx)、[UserCardDialog.tsx](../src/renderer/src/UserCardDialog.tsx)。
+
+到处都在用的几个小件：
+
+- [icons.ts](../src/renderer/src/icons.ts)：所有图标都从这里导入（别名 `@icons`）。它只转出用到的 lucide 图标，开发模式预打包的图标因此只有这些。
+- [ThumbnailImage.tsx](../src/renderer/src/ThumbnailImage.tsx)：B 站图片 CDN 上的头像、封面和动态图片改取缩小的 webp，加载失败时退回原图。
+- [useTransient.ts](../src/renderer/src/useTransient.ts)：过一会儿自己清掉的提示文字，默认 2.4 秒。
+- [errorText.ts](../src/renderer/src/errorText.ts)：`errorMessage` 去掉 `Error:` 和 Electron 的 IPC 前缀，只留给人看的那句。
+- [compactCount.ts](../src/renderer/src/compactCount.ts)：大数字写成「1.2万」「1.2亿」。
 
 ### 3.5 聚焦模式
 
@@ -137,9 +149,35 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 进出聚焦的动画在 [focusMorph.ts](../src/renderer/src/focusMorph.ts)：状态切换包在一次 View Transition 里，弹幕栏、头像和名字、画面是命名分组，从原位移到新位置。画面是原生图层，由主进程取的一帧（`PlayerViewService.still`）代替它移动。画面和聚焦舞台的代码经 [roomPlayerLoader.tsx](../src/renderer/src/roomPlayerLoader.tsx) 加载，已加载时直接渲染，不经过 `React.lazy` 的占位。
 
+### 3.6 监控室
+
+监控室也不换页面：`App` 的 `view` 从 `'columns'` 换成 `'wall'`，在 `.rooms` 之后挂上 `MonitorWall`。房间栏照常挂载，只是隐藏在墙后面；`columnsAsleep` 让它们像聚焦时被隐藏的栏一样 `inactive`、暂停订阅，所以退出后草稿、阅读位置和面板状态都在。从墙上进入聚焦时墙只隐藏（`hidden`），退出聚焦回到墙上。用法见 [直播画面 · 监控室](player.md#监控室)，行为规格和实施记录见 [开发文档](dev-monitor-wall-and-dynamics-2026-11-25.md)。
+
+| 部分 | 文件 | 工作方式 |
+| --- | --- | --- |
+| 进出 | `App.tsx` 的 `toggleWall`、`leaveWall`；`Alt+W` 在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) | 单画面播放模式下先确认并切到「多画面 · 单声音」；关掉弹出层、抽屉和直播导航后再切换。房间栏和墙之间走 `wallMorph`；墙和聚焦之间用 [crossFade.ts](../src/renderer/src/crossFade.ts) 整窗淡入淡出，在聚焦房间之间切换也用它。`Esc` 在 `closeTop` 的最后一步退出监控室。 |
+| 代码加载 | [wallLoader.tsx](../src/renderer/src/wallLoader.tsx) | 墙的代码单独成块，鼠标移到「监控室」按钮上或按钮得到焦点时就开始取。已经加载过就直接渲染，不经过 `React.lazy` 的占位：进场过渡在状态切换后立即截取新布局，占位会让墙晚出现几百毫秒。 |
+| 墙和格子 | [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx) | 顶部细栏，加上每个房间一个 `WallTile`，格子里是 `PlayerSurface variant="wall"`（画面怎样移进格子见第四节）。按「同时播放上限」挑出能播的格子：进入前已在播的优先，其余按房间顺序补位。拖动换位、拖缝、键盘选择和换位都在这个文件里；拖缝时每帧直接写格子位置，并且写在 `playerLayout` 的同一帧里（`addLayoutMotion`），旧版画面的原生视图才能同帧跟上，松手才保存。名字和控件随鼠标出现，只改 `data-awake` 属性，不重新渲染格子。`WallTile` 的 `memo` 逐项比较属性，**给格子加属性时要一起加进比较函数**，否则这个属性变了格子也不重绘。 |
+| 自动布局 | [shared/wallLayout.ts](../src/shared/wallLayout.ts) | 「等分宫格」和「一大多小」：按格子数和墙的尺寸算出整数像素、互不重叠的 16:9 矩形。一大多小在主画面右侧放一列或两列、或在底部放一行或两行，取主画面最大的一种。拖动换位后墙有自己的顺序，`orderWallRooms` 把它和房间栏的顺序合并：记住的房间在前，新房间接在后面。 |
+| 自由排布 | [shared/wallTiles.ts](../src/shared/wallTiles.ts) | 一棵分割树，叶子是房间；格子铺满整面墙、互不重叠，每路画面都有自己的矩形。初次按露出画面最多的行列均分；新房间分走最大格子的一半，关掉的房间把空间让给相邻格子；拖到格子中央交换，靠边停靠；拖缝时每格最小 160×90，在 16:9 和均分处吸附。「只看开播中」隐藏的格子仍在树里：`wallView` 记下每个可见分割对应的存储分割，隐藏期间调的大小按比例写回。 |
+| 偏好 | [wallPreferences.ts](../src/renderer/src/wallPreferences.ts)，键名在 [shared/storageKeys.ts](../src/shared/storageKeys.ts) | 布局类型、主画面、只看开播中、自由排布的树和自动布局的顺序，存在本机 `localStorage`（`wall.*.v1`）。读取时用上面两个文件的解析函数校验，格式不对的整份不用。切到别的布局时树保留，切回来还原。 |
+| 进出过渡 | [wallMorph.ts](../src/renderer/src/wallMorph.ts)，样式是 `styles/wall.css` 里的 `html.wall-morphing` | 一次 View Transition，屏幕上的每一栏变成它的格子：正在播的画面截一帧飞进格子（`requestStill`，与 `focusMorph` 共用），没有画面的栏从栏头展开，名字飞到格子角上。只有屏幕上的栏对应的格子单独移动，其余格子随整窗淡入淡出，二十个格子不会截成六十张图。过渡中再按一次就原路返回。回程中房间栏保持休眠，落定后才补消息，`App` 经 `subscribeWallMorph` 得知。 |
+| 墙自己的房间列表 | `App.tsx` 的 `wallHidden`、`addToWall`、`removeFromWall`、`resetWall`、`focusFromWall`；[useRooms.ts](../src/renderer/src/useRooms.ts) 的 `wallRooms`、`joinWall`、`keepAsColumn`、`parkWallRooms`、`wakeWallRooms` | 见下文。 |
+| 主进程 | [index.ts](../src/main/index.ts) 的 `wallOnlyRooms`，判断在 [shared/settings.ts](../src/shared/settings.ts) 的 `archivesRoom` | 主进程只知道哪些房间是仅监控室的：`room:join` 带上 `wallOnly` 时在连接开始前就标记，这些房间的消息一批也不写入本地记录；加入房间栏时由 `room:wall-only` 取消标记。墙的布局和房间列表都在渲染层。 |
+
+**墙上的房间由三份数据拼成**，这是改监控室时最容易漏的一点：
+
+- 房间栏的房间（`useRooms` 的 `rooms`），减去 `App` 里的 `wallHidden`。在墙上移除的房间栏房间只是不在墙上画，栏、连接和栏里的画面都不动；关掉的栏也从 `wallHidden` 里清掉。
+- 加上 `useRooms` 的 `wallRooms`，即仅监控室的房间：有连接和画面，没有栏；不进保存的房间顺序，重启后不恢复；内存里只留最近 200 条消息（`WALL_ONLY_MESSAGE_LIMIT`）。加入房间栏（`keepAsColumn`）后排到最后，从此是普通房间。
+- 离开监控室 2 分钟后（`App.tsx` 的 `WALL_ONLY_LINGER_MS`），仅监控室的房间被停放：断开连接，按最后的样子留在 `parked` 里，墙上照样列出。下次进入时 `wakeWallRooms` 用 [shared/concurrency.ts](../src/shared/concurrency.ts) 的 `settledMap` 最多同时重连 3 个，失败的格子显示「重新连接」。停放和唤醒排在同一个队列里，同一个房间不会一边断开一边连接。
+
+墙打开时，抽屉里的「已打开」表示“在墙上”，抽屉的添加和关闭换成 `addToWall` 和 `removeFromWall`；从动态或开播提醒进入的房间也加到墙上（`openNotifiedRoom`）。聚焦需要房间栏，从墙上聚焦仅监控室的房间会先 `keepAsColumn`。
+
+测试：纯布局在 [wall-layout.test.ts](../tests/wall-layout.test.ts) 和 [wall-tiles.test.ts](../tests/wall-tiles.test.ts)；界面部分由 `player` 场景（[player-integration.cjs](../tests/player-integration.cjs)）依次调用 [wall-order-integration.cjs](../tests/wall-order-integration.cjs)、[wall-free-integration.cjs](../tests/wall-free-integration.cjs)、[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)、[wall-list-integration.cjs](../tests/wall-list-integration.cjs)，各自覆盖什么见 [本地测试](testing.md)。
+
 ## 四、播放：一个画面涉及的全部代码
 
-`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
+`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。主进程和界面共用的协议名（`laplace-stream`）、画面位置的种类、播放模式和上限、命令与状态类型都在 [shared/player.ts](../src/shared/player.ts)。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
 
 ### 新版画面（方案 B，默认）
 
@@ -163,6 +201,7 @@ PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 L
 | 置顶窗控件 | [PlayerSurfaceRemote.tsx](../src/renderer/src/PlayerSurfaceRemote.tsx) | 置顶窗自己的页面盖在画面上，只画控件：读主进程广播的状态，发命令。 |
 | 可见性 | [playerMode.ts](../src/renderer/src/playerMode.ts) | 主界面不节流（小窗要在主窗口最小化时继续播），窗口最小化、隐藏由主进程告知，`pageHidden()` 代替 `document.hidden`。 |
 | 过渡 | [focusMorph.ts](../src/renderer/src/focusMorph.ts)、[wallMorph.ts](../src/renderer/src/wallMorph.ts) | 静帧直接从页面里的 `<video>` 画到 canvas，过渡期间两端的活画面盖 99% 的黑色遮罩。 |
+| 测试探针 | [playerProbe.ts](../src/renderer/src/playerProbe.ts) | 只在 [tests/research/video-in-dom.cjs](../tests/research/video-in-dom.cjs) 打的测试构建里启用（`__PLAYER_PROBE__`）：让实验读每个房间的源元素、镜像、连接次数、租约和媒体事件。正式构建里不启用，也不改变播放。 |
 
 ### 旧版画面（方案 A，回退一个版本周期）
 
@@ -198,16 +237,19 @@ PlayerChrome  ──命令────────────────player
 | `tokens.css` | 颜色、圆角、阴影、时长和缓动曲线等变量；三套浅色配色。 |
 | `base.css`、`app-shell.css` | 基础元素、顶栏、通知。 |
 | `rooms.css`、`messages.css`、`gifts-superchat.css`、`composer.css` | 房间栏、消息、礼物和 SC、输入区。 |
-| `player.css`、`overlay.css`、`integrations.css` | 画面与聚焦、置顶窗、原生视频透明区域等末尾覆写。 |
-| `community.css`、`revenue.css`、`ledger.css`、`dialogs.css`、`layouts.css`、`onboarding.css` | 各面板和对话框。 |
+| `player.css`、`wall.css`、`overlay.css`、`integrations.css` | 画面与聚焦、监控室（墙总是深色；进出过渡是 `html.wall-morphing`）、置顶窗、原生视频透明区域等末尾覆写。 |
+| `community.css`、`dynamics.css`、`revenue.css`、`ledger.css`、`dialogs.css`、`layouts.css`、`onboarding.css` | 各面板和对话框；`dynamics.css` 是直播列表抽屉的「动态」标签。 |
+| `viewer.css` | 动态和评论里的看大图层，任何主题下都是深色。 |
 | `motion-settings.css`、`activity.css` | 公共关键帧、设置页，以及较晚加入的动效（提示气泡、定位光圈、切换条等）。 |
 | `accessibility.css` | 窗口失焦时暂停循环动画（配合 [idleMotion.ts](../src/renderer/src/idleMotion.ts)）、减少动态效果。 |
 
-动效有三种写法，改动时要找对地方：
+动效有五种写法，改动时要找对地方：
 
 1. **纯 CSS**：`@keyframes`、`@starting-style` 入场和 popover 的 `allow-discrete` 退场。
 2. **脚本驱动的位移**（FLIP）：[useFlip.ts](../src/renderer/src/useFlip.ts) 用于房间栏和 SC 金额条换位；拖动排序在 [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)。凡是会移动画面的动画都要通知 `playerLayout`，否则视频不跟着走。
 3. **带退场延时的卸载**：`Modal`、`FloatingPanel`、通知、关闭房间栏都是先加退场样式，等固定毫秒数再卸载。CSS 里的时长和脚本里的常量必须一起改（例如 `COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`）。
+4. **脚本里的一次性动画**（Web Animations）：[useSwapIn.ts](../src/renderer/src/useSwapIn.ts) 在原地换内容时补一个短入场（换标签页、换了筛选的列表），内容不重新挂载；涉及付款的控件传 0，不让它在指针下移动。[flyToNewColumn.ts](../src/renderer/src/flyToNewColumn.ts) 让直播列表卡片的头像飞到新开的栏：抽屉挡住了后面那一排，不然看不出房间开在了哪里。系统开启减少动态效果时都跳过。
+5. **整窗的 View Transition**：进出聚焦（`focusMorph.ts`）、进出监控室（`wallMorph.ts`），以及只需整窗淡入淡出的切换（`crossFade.ts`），见 3.5、3.6 节。
 
 ## 六、测试对应关系
 
@@ -232,3 +274,5 @@ PlayerChrome  ──命令────────────────player
 6. **滚动事件的全局捕获**。提示气泡、弹出菜单、音量面板、发送历史都在 `window` 上捕获 `scroll`。消息列表自动跟随时会不断触发滚动事件，这些监听都会被叫到。所以这类监听只能用来重新定位，或者像提示气泡那样先确认滚动的容器包含自己所指的元素；不能一听到滚动就关闭自己（右键菜单曾经这样做，已改为只听用户的滚轮）。
 7. **退场时长常量**。脚本里的毫秒数与 CSS 里的时长靠注释对应，没有单一来源（`COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`、`POPOVER_EXIT_MS`、`SC_FOLD_EXIT_MS`、`JUMP_EXIT_MS`）。
 8. **Esc 有三个处理者**。原生 popover、模态对话框、全局的 `closeTop`。新增弹出层时要么用原生 popover 或 `Modal`，要么登记到 `dismissStack`，否则 Esc 会越过它去关后面的东西。
+9. **打开房间的入口要考虑监控室**。墙打开时，从抽屉、动态、开播提醒打开的房间都加到墙上，不在墙后面开一栏；聚焦则要先给仅监控室的房间一栏。新增打开房间的入口时照这两条处理，细节见 3.6 节。
+10. **窗口快捷键有两份清单**。主窗口的按键在 `shortcuts.ts`；旧版画面里画面是独立页面，它拿到键盘时，主进程只把 [shared/player.ts](../src/shared/player.ts) 的 `PLAYER_SHORTCUT_CODES` 里的键转给主窗口（`PlayerViewService.shortcut`）。新加窗口快捷键要两处都加：`Alt+W` 曾经漏过，画面有焦点时按了没反应。

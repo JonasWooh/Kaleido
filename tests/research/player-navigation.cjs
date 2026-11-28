@@ -37,7 +37,7 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections }) => {
         await new Promise(resolve=>{let old=root.scrollLeft,stable=0;const check=()=>{const x=root.scrollLeft;stable=Math.abs(x-old)<.5?stable+1:0;old=x;if(stable>=5 && performance.now()-start>150)resolve();else requestAnimationFrame(check)};requestAnimationFrame(check)});
         ticking=false;const sorted=times.slice(1).sort((a,b)=>a-b);samples.push({id,duration:performance.now()-start,frames:sorted.length,p95:sorted[Math.floor(sorted.length*.95)],max:Math.max(...sorted),over25:sorted.filter(n=>n>25).length});
       }
-      observer.disconnect();return {samples,longTasks:long,columns:document.querySelectorAll('.room-slot').length,rows:document.querySelectorAll('.event-list > [data-event-id]').length};
+      observer.disconnect();return {samples,longTasks:long,columns:document.querySelectorAll('.room-slot').length,rows:document.querySelectorAll('.event-list [data-event-id]').length};
     })()`)
     assert.deepEqual([...roomConnections.entries()], connections, 'navigation keeps all five streams')
     const { profile } = await win.webContents.debugger.sendCommand('Profiler.stop')

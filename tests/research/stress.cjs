@@ -179,7 +179,7 @@ app.whenReady().then(async () => {
         await within(ui.evaluate('window.__st.start();void 0'), 20000, 'frame recorder'); await delay(1000)
         const frames = await within(ui.evaluate(`(()=>{window.__st.stop();const g=window.__st.gaps.splice(0).slice(1).sort((a,b)=>a-b),l=window.__st.long.splice(0),at=p=>g.length?+g[Math.min(g.length-1,Math.floor(g.length*p))].toFixed(1):null;
           return{frames:g.length,p50:at(.5),p95:at(.95),p99:at(.99),max:at(1),long:l.length,longMs:Math.round(l.reduce((a,b)=>a+b,0)),longMax:Math.round(Math.max(0,...l)),
-            rows:[...document.querySelectorAll('.room-slot')].map(s=>s.querySelector('.event-list')?.childElementCount??0),chips:document.querySelectorAll('.sc-chip').length}})()`), 20000, 'frame statistics')
+            rows:[...document.querySelectorAll('.room-slot')].map(s=>s.querySelectorAll('.event-list [data-event-id]').length),chips:document.querySelectorAll('.sc-chip').length}})()`), 20000, 'frame statistics')
         const processes = {}
         for (const item of app.getAppMetrics()) { const entry = processes[item.type] ??= { count: 0, cpu: 0, memoryMB: 0 }; entry.count++; entry.cpu += item.cpu.percentCPUUsage; entry.memoryMB += item.memory.workingSetSize / 1024 }
         for (const entry of Object.values(processes)) { entry.cpu = +entry.cpu.toFixed(1); entry.memoryMB = Math.round(entry.memoryMB) }
@@ -219,7 +219,7 @@ app.whenReady().then(async () => {
 
     // ---- Checks that should hold at any moment -------------------------------------------------------------------
     const invariants = async label => {
-      const columns = await ui.evaluate(`[...document.querySelectorAll('.room-slot')].map(slot=>{const ids=[...slot.querySelectorAll('.event-list > [data-event-id]')].map(el=>el.dataset.eventId);
+      const columns = await ui.evaluate(`[...document.querySelectorAll('.room-slot')].map(slot=>{const ids=[...slot.querySelectorAll('.event-list [data-event-id]')].map(el=>el.dataset.eventId);
         let outOfOrder=0,duplicates=0,prev=-1;const seen=new Set();for(const id of ids){if(seen.has(id))duplicates++;seen.add(id);const m=/^s\\d+-(\\d+)$/.exec(id);if(!m)continue;const n=+m[1];if(n<prev)outOfOrder++;prev=n}
         return{room:+slot.dataset.roomId,rows:ids.length,outOfOrder,duplicates,last:prev,reading:!!slot.querySelector('.jump-latest:not(.is-leaving)')}})`)
       report.invariants.push({ t: Math.round((performance.now() - started) / 1000), phase, label, columns })
@@ -233,7 +233,7 @@ app.whenReady().then(async () => {
     // ---- Latency probe and user actions --------------------------------------------------------------------------
     const slot = id => `.room-slot[data-room-id="${id}"]`
     const visibleRooms = () => ui.evaluate(`[...document.querySelectorAll('.room-slot:not(.is-leaving)')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1&&!el.querySelector('.jump-latest:not(.is-leaving)')}).map(el=>+el.dataset.roomId)`)
-    const lastRow = id => ui.evaluate(`[...document.querySelectorAll('${slot(id)} .event-list > [data-event-id]')].at(-1)?.dataset.eventId`)
+    const lastRow = id => ui.evaluate(`[...document.querySelectorAll('${slot(id)} .event-list [data-event-id]')].at(-1)?.dataset.eventId`)
     let probeNumber = 0
     const probe = async (id, label = 'flow') => {
       const room = roomOf(id); if (!room?.open) return -1
@@ -257,7 +257,7 @@ app.whenReady().then(async () => {
         await ui.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));void 0`); await ui.wait('!document.querySelector(".app.is-focus")')
       },
       async menu(id) {
-        await ui.evaluate(`(()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list > [data-event-id]')].at(-3),r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+8}))})()`)
+        await ui.evaluate(`(()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list [data-event-id]')].at(-3),r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+8}))})()`)
         await ui.wait('document.querySelector(".message-menu:popover-open")'); await delay(500)
         if (!await ui.evaluate('!!document.querySelector(".message-menu:popover-open")')) throw Error('the menu closed by itself while messages kept arriving')
         await ui.evaluate(`document.querySelector('${slot(id)} .event-list').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-40}));void 0`); await ui.wait('!document.querySelector(".message-menu")')
@@ -274,7 +274,7 @@ app.whenReady().then(async () => {
         if (after !== before) throw Error(`the chat list changed height during a send: ${before} -> ${after}`)
       },
       async plusOne(id) {
-        if (!await ui.evaluate(`(()=>{const b=[...document.querySelectorAll('${slot(id)} .event-list > li [aria-label=加一发送相同弹幕]')].at(-1);if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
+        if (!await ui.evaluate(`(()=>{const b=[...document.querySelectorAll('${slot(id)} .event-list [data-event-id] [aria-label=加一发送相同弹幕]')].at(-1);if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
         await ui.wait(`document.querySelector('${slot(id)} .send-feedback')`)
       },
       async read(id) {

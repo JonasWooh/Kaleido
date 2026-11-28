@@ -109,6 +109,8 @@
   border-radius: 20px;
   background: var(--surface-1);
   transition: border-color var(--dur), box-shadow var(--dur);
+  /* Narrow columns (a small window, many columns, focus mode's chat) give up what the text needs least; see below. */
+  container: send-row / inline-size;
 }
 .send-row:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .send-row.over { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
@@ -116,7 +118,19 @@
 @supports (field-sizing: content) {
   .send-row textarea { field-sizing: content; overflow-y: auto; }
 }
-.send-row textarea::placeholder { color: var(--text-3); }
+/* `field-sizing: content` sizes an empty field by its placeholder: in a narrow column 发个弹幕（Enter 发送） wrapped and
+   made the empty field several lines tall. An empty field is one line, and its placeholder ends in … when it is cut. */
+.send-row textarea:placeholder-shown { field-sizing: fixed; }
+.send-row textarea::placeholder { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 0/20 tells nothing before the first character, so a narrow row drops it until then (the full placeholder fits at the
+   narrowest column, 340 px); narrower still, the send button keeps its icon only (its aria-label still names it). */
+@container send-row (max-width: 330px) {
+  .send-row:has(> textarea:placeholder-shown) > .send-count { display: none; }
+}
+@container send-row (max-width: 290px) {
+  .send-btn { padding: 0 9px; }
+  .send-btn .send-label { display: none; }
+}
 .send-row textarea:disabled { cursor: not-allowed; }
 .send-count { align-self: flex-end; padding-bottom: 8px; color: var(--text-3); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .send-count.over { color: var(--danger); }

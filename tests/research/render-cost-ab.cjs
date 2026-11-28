@@ -45,7 +45,7 @@ const cases = {
       roomId, events: Array.from({ length: count }, (_, i) => said(roomId, first + i)),
     })))
     batch(0, 500)
-    await ui.wait('document.querySelectorAll(".event-list > [data-event-id]").length === 1500')
+    await ui.wait('document.querySelectorAll(".event-list [data-event-id]").length === 1500')
     await ui.settled()
     await ui.evaluate('window.__composerRenders=0;void 0')
     const measured = await sample(async () => {
