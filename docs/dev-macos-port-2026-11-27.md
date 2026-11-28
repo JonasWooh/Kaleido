@@ -28,6 +28,7 @@
 - Windows `main` 的 `c160aa0` 以 `f8ae1a3` 为父提交，正好是此分支已有的基线。合并 `origin/main` 后的合并提交为 `429d550`，原始 `c160aa0` 保留为父提交，macOS 移植历史也继续保留。
 - 共享实现移除了 `userScrollUntil` 时间窗，依据列表输入、实际滚动位移及列表/行块尺寸区分用户滚动和布局变化。冻结窗口末尾继续向下滚轮或按键可恢复跟随，迟到图片和分块移出期间继续贴底。新增 `follow` 集成场景覆盖空历史、排行抽屉、末尾恢复、迟到图片、行块移出和滚动条拖动。具体规则见 [阅读记录](reading.md#跟随最新与暂停)。
 - macOS Apple Silicon 上 `bun run typecheck` 通过，`bun run test` 的 423 项逻辑测试通过。首次在 Codex 命令沙盒内启动 Electron 时，AppKit 注册进程失败并返回 `SIGABRT`，未进入用例；沙盒外的 Electron 版本探针正常，之后的测试均在沙盒外完成。崩溃记录位于 `~/Library/Logs/DiagnosticReports/Electron-2026-11-27-205940.ips`。
+- `bun run build` 通过，renderer 产物中 `lib` 分块为 3,449.34 kB，Vite 提示其超过 500 kB 建议值。本次未调整分块策略；构建输出在 `test-results/macos-port/follow-update-2026-11-27/production-build.log`。
 - `bun run test:all` 通过，423 项逻辑测试和 13 个后台集成场景通过，总计 144.14 秒。报告与日志归档在 `test-results/macos-port/follow-update-2026-11-27/all/`。
 - `bun run test:desktop` 最终整轮通过，总计 37.37 秒，主窗口桌面检查 8.4 秒、E6 14 项检查 27.02 秒。归档在 `test-results/macos-port/follow-update-2026-11-27/desktop/`。前两次重跑中，一次 E6 记录到单次播放暂停事件，另一次在进入 E6 前等待原生最小化事件超时；单独重跑 E6 和第三次完整桌面套件都通过，没有改动断言或 E6 阈值。
 
