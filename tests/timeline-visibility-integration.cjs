@@ -95,35 +95,47 @@ module.exports = async ({ ui, data, send, win }) => {
   const reduced = value => emulation.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] })
   try {
     await reduced('no-preference')
+    // The way back glides: the list passes through the rows in between over a few frames. Rows arriving meanwhile move
+    // its end; they never snap it there before its time (GLIDE_MS, 320 ms).
     await ui.evaluate(`(() => {
-      const list = document.querySelector('.event-list')
-      const scrollTo = list.scrollTo.bind(list), property = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-      window.smoothProbe = { start: 0, snaps: 0 }
-      list.scrollTo = options => {
-        if (options.behavior === 'smooth') window.smoothProbe.start = performance.now()
-        scrollTo(options)
-      }
+      const list = document.querySelector('.event-list'), property = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+      window.glideProbe = { start: 0, writes: [] }
+      document.addEventListener('click', () => { window.glideProbe.start = performance.now() }, { capture: true, once: true })
       Object.defineProperty(list, 'scrollTop', {
         configurable: true,
         get: () => property.get.call(list),
         set: value => {
-          if (window.smoothProbe.start && performance.now() - window.smoothProbe.start < 500) window.smoothProbe.snaps++
+          const end = list.scrollHeight - list.clientHeight
+          window.glideProbe.writes.push([Math.round(performance.now() - window.glideProbe.start), Math.round(end - Math.min(value, end))])
           property.set.call(list, value)
         },
       })
     })()`)
     await ui.click('.jump-latest')
-    await ui.wait('window.smoothProbe.start > 0')
     assert.equal(await ui.evaluate('document.querySelector(".new-divider").nextElementSibling.dataset.eventId'), 'visible-unread')
     forward([say('during-smooth-1', '连续到达一'), say('during-smooth-2', '连续到达二')])
     await ui.wait('document.querySelector("[data-event-id=during-smooth-2]")')
-    assert.equal(await ui.evaluate('window.smoothProbe.snaps'), 0, 'incoming rows do not snap a smooth return to the bottom')
-    await ui.evaluate(`(() => {
-      const list = document.querySelector('.event-list')
-      list.dispatchEvent(new WheelEvent('wheel', { deltaY: -30, bubbles: true }))
-      list.scrollTo({ top: list.scrollTop - 200, behavior: 'instant' })
-    })()`)
+    await ui.evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    // [ms after the click, pixels short of the end the write left the list]
+    const writes = await ui.evaluate('delete document.querySelector(".event-list").scrollTop, window.glideProbe.writes')
+    // The first 200 ms: an eased glide is still a few pixels short of the end until close to its time.
+    const gliding = writes.filter(([t]) => t < 200)
+    assert(gliding.length >= 4 && gliding.every(([, short]) => short > 2), `the return glides and incoming rows do not snap it to the bottom early ${JSON.stringify(writes)}`)
+    assert.equal(await ui.evaluate(bottom), true, `the glide ends on the newest row ${JSON.stringify(writes)}`)
+
+    // Any upward gesture during the glide stops it, and the list stays paused.
+    await pause()
     await ui.wait('document.querySelector(".jump-latest")')
+    await ui.evaluate(`new Promise(resolve => {
+      const list = document.querySelector('.event-list')
+      document.querySelector('.jump-latest').click()
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        list.dispatchEvent(new WheelEvent('wheel', { deltaY: -30, bubbles: true }))
+        list.scrollTo({ top: list.scrollTop - 200, behavior: 'instant' })
+        resolve()
+      }))
+    })`)
+    await ui.wait('document.querySelector(".jump-latest:not(.is-leaving)")')
     forward([say('after-upward-gesture', '向上阅读期间')])
     await ui.wait('document.querySelector(".jump-latest").textContent.includes("1 条新消息")')
     await ui.evaluate('new Promise(resolve => setTimeout(resolve, 760))')

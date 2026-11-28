@@ -4,9 +4,10 @@ const { session } = require('electron')
 const { until } = require('./support/ui.cjs')
 
 // Following the latest message is decided by what the user does, never by layout. The user's actions here are native
-// input events (sendInputEvent) or clicks on the app's own controls, and the list's scroll position is never written;
-// the one synthetic wheel stands for a wheel that does not move the list. Each check failed before 2026-11-27: the list
-// froze at the bottom and scrolling down could not bring it back.
+// input events (sendInputEvent) or clicks on the app's own controls. The one synthetic wheel stands for a wheel that does
+// not move the list, and the one write to the list's scroll position stands for the browser moving it by itself. The
+// checks up to the scrollbar drag failed before 2026-11-27 (the list froze at the bottom and scrolling down could not
+// bring it back); the three after it failed before 2026-11-28 (the list paused by itself).
 module.exports = async ({ ui, send, win, url, reads }) => {
   const input = event => win.webContents.sendInputEvent(event)
   const say = id => ({ kind: 'danmaku', id, roomId: 456, ts: Date.now(), uid: 12, uname: '跟随测试', text: `消息 ${id}`, guardLevel: 0, isAdmin: false })
@@ -176,5 +177,70 @@ module.exports = async ({ ui, send, win, url, reads }) => {
   for (let i = 1; i <= 10; i++) { input({ type: 'mouseMove', x: bar.x, y: bar.y - 120 + 16 * i, modifiers: ['leftbuttondown'] }); await delay(40) }
   input({ type: 'mouseUp', x: bar.x, y: bar.y + 40, button: 'left', clickCount: 1 })
   await resumed('dragging the scrollbar slowly to the end', 'drag-unread')
-  console.log('PASS: following resumes from the end of a frozen window; layout, chunks leaving and late pictures never pause it.')
+
+  // Only the user pauses it. Something else moving a following list up (the browser keeping its scroll anchor, a
+  // position snapping) is put back at the end. Before 2026-11-28 any upward movement without a size change paused it.
+  await watchJump()
+  await ui.evaluate("document.querySelector('.event-list').scrollTop-=60;void 0")
+  await ui.frames(); await settle()
+  const putBack = await state()
+  assert(!putBack.paused && putBack.fromEnd < 2, `moved up by something other than the user, the list is put back at the end ${JSON.stringify(putBack)}`)
+  await assertFollowing('the list moved up by something other than the user', 'moved-after')
+
+  // 「回到最新」 glides back and lands on the newest message on time while messages keep arriving, and the button does not
+  // come back. Before 2026-11-28 the glide stopped short of rows that arrived during it and jumped the rest at 0.7 s.
+  await wheel(240)
+  await ui.wait('document.querySelector(".jump-latest:not(.is-leaving)")')
+  forward(many('unread', 3)); await ui.wait('document.querySelector(".jump-latest")?.textContent.includes("3 条新消息")')
+  // Each frame from the click on: time, distance from the end, and whether the button is showing.
+  await ui.evaluate(`(()=>{const l=document.querySelector('.event-list');window.__glide=[];
+    document.addEventListener('click',()=>{const t0=performance.now();const f=()=>{const t=performance.now()-t0;
+      window.__glide.push([Math.round(t),+(l.scrollHeight-l.clientHeight-l.scrollTop).toFixed(1),!!document.querySelector('.jump-latest:not(.is-leaving)')]);
+      if(t<900)requestAnimationFrame(f)};requestAnimationFrame(f)},{capture:true,once:true})})()`)
+  await ui.pointerClick('.jump-latest:not(.is-leaving)')
+  const clicked = performance.now()
+  for (let i = 0; i < 8; i++) { forward(many(`glide-${i}`, 2)); await delay(40) }
+  // And one after the glide's time is up: it lands at the bottom at once, as when the list was following all along.
+  await delay(Math.max(0, 500 - (performance.now() - clicked))); forward([say('glide-late')])
+  await shown('glide-late'); await delay(500)
+  const frames = await ui.evaluate('window.__glide')
+  const late = frames.filter(([t]) => t >= 380), early = frames.filter(([t]) => t < 200)
+  assert(early.some(([, distance]) => distance > 20), `it glides rather than jumps ${JSON.stringify(frames.slice(0, 12))}`)
+  assert(late.length > 5 && late.every(([, distance, button]) => distance < 2 && !button), `on the newest message once the glide is over, following ${JSON.stringify(frames)}`)
+  await watchJump()
+  await assertFollowing('after gliding back while messages arrived', 'glide-after')
+
+  // Dragging the column's edge with its picture open, at 125 % scaling (this machine's display). The picture follows
+  // 16:9 of the column width, so the list's height changes by fractions of a pixel, often without its rounded
+  // clientHeight changing, and the browser snaps the scroll position by a device pixel (0.8 px; in this software-rendered
+  // window, not in a visible one with GPU compositing). That is not the user scrolling up; before 2026-11-28 it paused
+  // the list. The fixture's pictures are stubs with no stage of their own, so
+  // the surface gets a height that follows the column width the same way (half of 16:9, to leave the list room in the
+  // test window).
+  const zoom = 1.25
+  win.webContents.setZoomFactor(zoom)
+  await ui.click('.room-slot .player-toggle')
+  await ui.wait('document.querySelector(".room-column > .player-surface")')
+  await ui.evaluate(`(()=>{const s=document.createElement('style');s.id='test-picture';
+    s.textContent='.room-column{container-type:inline-size}.room-column>.player-surface{flex:none;min-height:0!important;height:calc(28.125cqw)!important}';document.head.append(s)})()`)
+  await ui.frames(); await ui.settled('.room-slot'); await settle()
+  const picture = await ui.evaluate('document.querySelector(".room-column > .player-surface").getBoundingClientRect().height')
+  assert(picture > 40 && picture % 1 !== 0, `the picture's height is a fraction of the column width (${picture})`)
+  await watchJump()
+  // Scroll events that moved the list by under 2 px with neither size changing.
+  await ui.evaluate(`(()=>{const l=document.querySelector('.event-list');let p={t:l.scrollTop,h:l.scrollHeight,c:l.clientHeight};window.__snaps=0;
+    l.addEventListener('scroll',()=>{const n={t:l.scrollTop,h:l.scrollHeight,c:l.clientHeight};if(n.h===p.h&&n.c===p.c&&n.t!==p.t&&Math.abs(n.t-p.t)<2)window.__snaps++;p=n},{passive:true})})()`)
+  const handle = await ui.evaluate(`(()=>{const r=document.querySelector('.col-resizer').getBoundingClientRect();return {x:Math.round((r.left+r.width/2)*${zoom}),y:Math.round((r.top+r.height/2)*${zoom})}})()`)
+  input({ type: 'mouseMove', ...handle }); input({ type: 'mouseDown', ...handle, button: 'left', clickCount: 1 })
+  for (const [from, to] of [[0, -100], [-100, 0]]) for (let i = 1; i <= 50; i++) {
+    input({ type: 'mouseMove', x: handle.x + Math.round(from + (to - from) * i / 50), y: handle.y, modifiers: ['leftbuttondown'] }); await delay(30)
+  }
+  input({ type: 'mouseUp', ...handle, button: 'left', clickCount: 1 })
+  await delay(300); await settle()
+  assert((await ui.evaluate('window.__snaps')) > 0, 'the drag snapped the list by a device pixel at least once')
+  await assertFollowing('dragging the column edge with a 16:9 picture at 125 %', 'resize-after')
+  await ui.evaluate("document.getElementById('test-picture').remove();void 0")
+  await ui.click('.room-slot .player-toggle')
+  win.webContents.setZoomFactor(1)
+  console.log('PASS: following resumes from the end of a frozen window; nothing but the user pauses it (layout, chunks leaving, late pictures, snapping); 回到最新 lands on time.')
 }

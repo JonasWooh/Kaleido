@@ -7,6 +7,7 @@ import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHis
 import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
 import { useStagedRows } from './useStagedRows'
+import { AT_END_PX, boxOf, fromEnd, GLIDE_MS, glideStep, scrollChange, type ListBox } from './followScroll'
 
 /** Pixels from the bottom within which scrolling down returns to following new messages. */
 const STICK_THRESHOLD = 48
@@ -17,8 +18,6 @@ const MAX_ANIMATED_ARRIVALS = 8
 const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 /** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
 const NEW_DIVIDER_MS = 4000
-/** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
-const SMOOTH_FOLLOW_MS = 700
 /** An upward wheel or key that has not moved the list this long after the last one gives its hold back (holdForGesture). */
 const HOLD_SETTLE_MS = 250
 
@@ -45,8 +44,8 @@ function firstRowBelow(container: Element, top: number): HTMLElement | undefined
   }
   return undefined
 }
-/** Pixels between the list's scroll position and the end of its range; under 1 px is the end (positions can be fractional). */
-const fromEnd = (list: HTMLElement): number => list.scrollHeight - list.clientHeight - list.scrollTop
+/** At the end of its scroll range, within the rounding of fractional display scaling (followScroll.ts). */
+const atEnd = (list: Element): boolean => fromEnd(boxOf(list)) < AT_END_PX
 /** Which way a key press scrolls: -1 up, 1 down, 0 for a key that does not scroll. */
 function scrollKeyDirection(event: KeyboardEvent): -1 | 0 | 1 {
   if (event.altKey || event.metaKey) return 0
@@ -63,9 +62,11 @@ function scrollKeyDirection(event: KeyboardEvent): -1 | 0 | 1 {
 /**
  * Owns the frozen reading window, history paging, scroll anchoring and unread arrivals.
  *
- * Whether the list follows new messages is decided by what the user does, never guessed from timing: an upward wheel, key
- * or movement pauses it; scrolling down to the end, or on past the end of a frozen window (wheel, End, PageDown), resumes
- * it. A scroll whose scrollHeight or clientHeight changed came from layout and changes neither.
+ * Whether the list follows new messages is decided by what the user does, never guessed from timing or from the list's
+ * position alone. It pauses on an upward wheel or key, or when the user drags it up (its scrollbar, a selection reaching
+ * its top edge, a finger); scrolling down to the end, or on past the end of a frozen window (wheel, End, PageDown),
+ * resumes it. Nothing else moving the list counts: our own scrolling, layout (a scroll whose scrollHeight or clientHeight
+ * changed), the browser keeping its scroll anchor, or a position snapping by a device pixel at fractional scaling.
  */
 export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences) {
   const { info, events } = room
@@ -141,9 +142,49 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const added = following ? visibleArrivals(fresh.current.received, latestWindow) : []
     fresh.current = { received, ids: added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
   }
-  const smoothFollow = useRef(false)
-  const smoothUntil = useRef(0)
-  const smoothTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /**
+   * Where the list stood when last looked at: each scroll event is compared with it (see the scroll listener). Our own
+   * scrolling moves it along, so a scroll we caused never reads as the user's.
+   */
+  const baseline = useRef<ListBox>({ top: 0, height: 0, client: 0 })
+  const place = (top: number): void => {
+    const el = listRef.current
+    if (!el) return
+    el.scrollTop = top
+    baseline.current = boxOf(el)
+  }
+  /** The glide back to the latest message (startGlide); while it runs, it alone moves the list. */
+  const glide = useRef<{ frame: number; start: number; last: number }>(undefined)
+  /** Glide once the frozen window has been swapped for the live list (jumpToLatest). */
+  const glideNext = useRef(false)
+  const stopGlide = (): void => {
+    if (glide.current) cancelAnimationFrame(glide.current.frame)
+    glide.current = undefined
+  }
+  /** While following, the list stays on the latest message. */
+  const keepAtEnd = (): void => {
+    const el = listRef.current
+    if (el && stuckRef.current && !glide.current) place(el.scrollHeight)
+  }
+  // Each frame covers part of the way to the end as it is then, so rows arriving meanwhile move the target and the glide
+  // still lands on the newest one after GLIDE_MS. Any way the user pauses the list stops it (pauseFollowing).
+  const startGlide = (): void => {
+    stopGlide()
+    const el = listRef.current
+    if (!el || atEnd(el)) return
+    const run = { frame: 0, start: performance.now(), last: 0 }
+    const step = (time: number): void => {
+      if (glide.current !== run) return
+      const list = listRef.current, elapsed = Math.max(0, time - run.start)
+      if (!list || !stuckRef.current) { glide.current = undefined; return }
+      if (elapsed >= GLIDE_MS || atEnd(list)) { glide.current = undefined; place(list.scrollHeight); return }
+      place(list.scrollTop + glideStep(fromEnd(boxOf(list)), elapsed, run.last))
+      run.last = elapsed
+      run.frame = requestAnimationFrame(step)
+    }
+    glide.current = run
+    run.frame = requestAnimationFrame(step)
+  }
   /** An upward wheel or key has frozen the window, but the list has not moved up yet (see holdForGesture). */
   const holdingRef = useRef(false)
   const [holding, setHolding] = useState(false)
@@ -156,12 +197,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     setReading(snapshot)
   }
   const pauseFollowing = (): void => {
-    if (smoothUntil.current) {
-      const el = listRef.current
-      smoothUntil.current = 0
-      clearTimeout(smoothTimer.current)
-      el?.scrollTo({ top: el.scrollTop, behavior: 'instant' })
-    }
+    // A glide under way stops where it is.
+    stopGlide()
     stuckRef.current = false
     setStuck(false)
     holdReading()
@@ -180,9 +217,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const holdForGesture = (): void => {
     if (stuckRef.current) {
       pauseFollowing()
-      // Away from the end already (a smooth return under way), the gesture has nothing to prove: it is a pause.
+      // Away from the end already (a glide under way), the gesture has nothing to prove: it is a pause.
       const el = listRef.current
-      if (el && fromEnd(el) >= 1) return
+      if (el && !atEnd(el)) return
       holdingRef.current = true
       setHolding(true)
     }
@@ -195,7 +232,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     // A history page asked for by this gesture is still on its way; it decides.
     if (historyLock.current) { holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), 100); return }
     const el = listRef.current
-    if (el && fromEnd(el) < 1) followLatest()
+    if (el && atEnd(el)) followLatest()
     else endHold()
   }
   const followLatest = (): void => {
@@ -256,8 +293,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
 
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
-  const scrollActions = useRef({ pauseFollowing, followLatest, holdForGesture, settleHold, endHold, historyMore })
-  scrollActions.current = { pauseFollowing, followLatest, holdForGesture, settleHold, endHold, historyMore }
+  const scrollActions = useRef({ pauseFollowing, followLatest, holdForGesture, settleHold, endHold, keepAtEnd, historyMore })
+  scrollActions.current = { pauseFollowing, followLatest, holdForGesture, settleHold, endHold, keepAtEnd, historyMore }
 
   // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
   // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
@@ -268,19 +305,16 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const timer = setTimeout(() => setNewBefore(undefined), NEW_DIVIDER_MS)
     return () => clearTimeout(timer)
   }, [newBefore])
-  useEffect(() => () => { clearTimeout(smoothTimer.current); clearTimeout(holdTimer.current) }, [])
+  useEffect(() => () => { stopGlide(); clearTimeout(holdTimer.current) }, [])
   const jumpToLatest = (): void => {
     const el = listRef.current
     if (unseen > 0) setNewBefore(visibleArrivals(readingFrom.current, latestWindow)[0]?.id)
-    if (el) {
-      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!reduced && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
+    // The live list replaces the frozen window in the next render, which then goes to its end (the layout effect).
+    if (el && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (fromEnd(boxOf(el)) < el.clientHeight * 2) {
         anchor.current = readAnchor(el)
-        smoothFollow.current = true
-      } else {
-        el.scrollTop = el.scrollHeight
-        if (!reduced) el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' })
-      }
+        glideNext.current = true
+      } else el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' })
     }
     followLatest()
   }
@@ -310,19 +344,10 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     if (anchor.current) {
       const saved = anchor.current
       const item = saved.id && el.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(saved.id)}"]`)
-      el.scrollTop = item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height
+      place(item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height)
       anchor.current = undefined
-      if (smoothFollow.current) {
-        smoothFollow.current = false
-        smoothUntil.current = performance.now() + SMOOTH_FOLLOW_MS
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-        clearTimeout(smoothTimer.current)
-        smoothTimer.current = setTimeout(() => {
-          smoothUntil.current = 0
-          if (stuckRef.current) el.scrollTop = el.scrollHeight
-        }, SMOOTH_FOLLOW_MS)
-      }
-    } else if (stuckRef.current && performance.now() >= smoothUntil.current) el.scrollTop = el.scrollHeight
+      if (glideNext.current) { glideNext.current = false; startGlide() }
+    } else keepAtEnd()
   }, [displayed, shownVisible, historicalCount, selfUid, stuck, preferences])
 
   // Count messages that arrive while the user is reading history.
@@ -340,16 +365,22 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   useEffect(() => {
     const el = listRef.current
     if (!el) return
-    // Where the list stood when last looked at. A scroll whose scrollHeight or clientHeight differs from this came from
-    // layout: the rank drawer, SC board or composer folding, a chunk of rows leaving the top, rows or images reaching
-    // their real height. Those never change whether the list follows; only a scroll with no size change is the user's.
-    let seen = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight }
-    // Looked at again when the user starts a scroll, so a layout shift that has not reached a scroll event yet is not
-    // counted as their movement.
-    const look = (): void => { seen = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight } }
+    // Each scroll is compared with the baseline (where the list stood when last looked at). A scroll whose scrollHeight or
+    // clientHeight differs from it came from layout: the rank drawer, SC board or composer folding, a chunk of rows
+    // leaving the top, rows or images reaching their real height. Those never change whether the list follows. The
+    // baseline is looked at again when the user starts a scroll, so a layout shift that has not reached a scroll event
+    // yet is not counted as their movement.
+    const look = (): void => { baseline.current = boxOf(el) }
+    look()
     let wheelDirection = 0
     /** The last press was in this list: with nothing focused, the keyboard scrolls it. */
     let pressedHere = false
+    /**
+     * A pointer is held on the list (dragging its scrollbar, selecting text towards its top edge) or a finger is on it:
+     * the ways the user moves it without a wheel or key. A middle-button press starts the browser's autoscroll, which
+     * lasts until the next press.
+     */
+    let pressing = false, autoscroll = false, touching = false
     const onWheel = (event: WheelEvent): void => {
       if (event.ctrlKey || !event.deltaY) return
       look()
@@ -358,7 +389,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       if (event.deltaY > 0) {
         // At the end of a frozen window the browser has nowhere to scroll and no scroll event follows: scrolling on
         // past the end is what returns to the latest message.
-        if (!stuckRef.current && fromEnd(el) < 1) actions.followLatest()
+        if (!stuckRef.current && atEnd(el)) actions.followLatest()
         return
       }
       const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
@@ -372,7 +403,14 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     }
     const onPress = (event: PointerEvent): void => {
       pressedHere = event.target instanceof Node && el.contains(event.target)
+      pressing = pressedHere
+      autoscroll = pressedHere && event.button === 1
       if (pressedHere) { look(); wheelDirection = 0 }
+    }
+    const onRelease = (): void => { pressing = autoscroll }
+    const onBlur = (): void => { pressing = autoscroll = false }
+    const onTouch = (event: TouchEvent): void => {
+      touching = [...event.touches].some(touch => touch.target instanceof Node && el.contains(touch.target))
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
@@ -383,30 +421,33 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       look()
       wheelDirection = 0
       const actions = scrollActions.current
-      if (direction > 0) { if (!stuckRef.current && fromEnd(el) < 1) actions.followLatest(); return }
+      if (direction > 0) { if (!stuckRef.current && atEnd(el)) actions.followLatest(); return }
       const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
       if (el.scrollTop > 0 || loads) actions.holdForGesture()
       if (loads) void loadHistoryRef.current()
     }
     const onScroll = (): void => {
-      const top = el.scrollTop, height = el.scrollHeight, client = el.clientHeight
-      const layout = height !== seen.height || client !== seen.client
-      const movement = top - seen.top
-      seen = { top, height, client }
+      const now = boxOf(el), change = scrollChange(baseline.current, now)
+      // Under a few pixels (a position snapping to a device pixel) nothing is counted yet. The baseline stays, so a slow
+      // drag still adds up.
+      if (change === 'still') return
+      baseline.current = now
       const actions = scrollActions.current
-      if (!layout && movement < 0) {
-        // The user moved up: reading starts, or a held gesture's pause stands. Any way of reaching the top (scrollbar
-        // drag, keyboard, wheel) loads the next page.
-        if (stuckRef.current) actions.pauseFollowing()
-        else actions.endHold()
-        if (top <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
-      } else if (!layout && movement > 0 && !stuckRef.current && height - client - top < STICK_THRESHOLD && wheelDirection >= 0) {
-        actions.followLatest()
-      } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = height
+      if (change === 'up') {
+        if (stuckRef.current) {
+          // A wheel or key pauses the list before it moves, so while it follows only a held pointer or a finger moves it
+          // up as the user. Anything else moving it up (the browser keeping its scroll anchor, say) is put back.
+          if (!pressing && !touching) { actions.keepAtEnd(); return }
+          actions.pauseFollowing()
+        } else actions.endHold() // A held gesture's pause stands.
+        // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
+        if (now.top <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
+      } else if (change === 'down' && !stuckRef.current && fromEnd(now) < STICK_THRESHOLD && wheelDirection >= 0) actions.followLatest()
+      else actions.keepAtEnd()
     }
     // While following, stay on the latest message whenever the list or anything in it changes size: the SC board or
     // composer folding, a row reaching its real height, an image loading after its row arrived.
-    const sizes = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
+    const sizes = new ResizeObserver(() => scrollActions.current.keepAtEnd())
     const watched = new Set<Element>()
     const watchRows = (): void => {
       for (const child of el.children) if (!watched.has(child)) { watched.add(child); sizes.observe(child) }
@@ -421,6 +462,12 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     el.addEventListener('animationend', settleArrival)
     el.addEventListener('animationcancel', settleArrival)
     document.addEventListener('pointerdown', onPress, true)
+    document.addEventListener('pointerup', onRelease, true)
+    document.addEventListener('pointercancel', onRelease, true)
+    window.addEventListener('blur', onBlur)
+    el.addEventListener('touchstart', onTouch, { passive: true })
+    document.addEventListener('touchend', onTouch, { capture: true, passive: true })
+    document.addEventListener('touchcancel', onTouch, { capture: true, passive: true })
     document.addEventListener('keydown', onKeyDown)
     return () => {
       el.removeEventListener('wheel', onWheel)
@@ -428,6 +475,12 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       el.removeEventListener('animationend', settleArrival)
       el.removeEventListener('animationcancel', settleArrival)
       document.removeEventListener('pointerdown', onPress, true)
+      document.removeEventListener('pointerup', onRelease, true)
+      document.removeEventListener('pointercancel', onRelease, true)
+      window.removeEventListener('blur', onBlur)
+      el.removeEventListener('touchstart', onTouch)
+      document.removeEventListener('touchend', onTouch, true)
+      document.removeEventListener('touchcancel', onTouch, true)
       document.removeEventListener('keydown', onKeyDown)
       rows.disconnect()
       sizes.disconnect()
