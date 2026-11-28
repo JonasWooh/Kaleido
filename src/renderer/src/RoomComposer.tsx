@@ -15,7 +15,7 @@ export interface ComposerControls {
 }
 
 /** Collapsing changes layout, never the lifetime of a draft, sender or scheduled task. */
-export const RoomComposer = memo(function RoomComposer({ roomId, children, onBeforeLayoutChange }: { roomId: number; children: (controls: ComposerControls) => ReactNode; onBeforeLayoutChange: () => void }) {
+export const RoomComposer = memo(function RoomComposer({ roomId, children }: { roomId: number; children: (controls: ComposerControls) => ReactNode }) {
   const key = `composer.collapsed.v1:${roomId}`
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
   const [input, setInput] = useState<ComposerInputState>({ hasDraft: false, sending: false })
@@ -24,9 +24,7 @@ export const RoomComposer = memo(function RoomComposer({ roomId, children, onBef
   const focusPending = useRef(false)
   const root = useRef<HTMLElement>(null), focusFrame = useRef(0)
   const bodyId = useId()
-  const beforeLayout = useRef(onBeforeLayoutChange); beforeLayout.current = onBeforeLayoutChange
   const change = useCallback((next: boolean) => {
-    beforeLayout.current()
     setCollapsed(next)
     try { if (next) localStorage.setItem(key, '1'); else localStorage.removeItem(key) } catch { /* Optional layout memory. */ }
   }, [key])

@@ -197,14 +197,13 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     return () => clearTimeout(timer)
   }, [selfUid, inactive, leaving])
 
-  const userScrollUntil = useRef(0)
   const { dragging, applyWidth, startResize, resizeByKey } = useRoomColumnResize({
-    roomId: info.roomId, slotRef, columnRef, userScrollUntil, leaving, width, onWidthChange,
+    roomId: info.roomId, slotRef, columnRef, leaving, width, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError,
-    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, userScrollUntil)
+    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
   // The button fades out after returning to the latest message, still showing what it said when it was pressed.
   const jump = usePresence(!stuck, JUMP_EXIT_MS)
   const jumpLabel = useRef('')
@@ -216,7 +215,6 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const live = status.liveStatus === 1
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
-  const beforeComposerLayout = useCallback(() => { userScrollUntil.current = 0 }, [])
   const composerLiveStatus = status.liveStatus ?? info.liveStatus
   const historyLimit = preferences.sentHistoryLimit
   const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
@@ -340,7 +338,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         event.preventDefault()
         const selected = getSelection()
         setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
-      }} onPointerDown={() => { userScrollUntil.current = performance.now() + 2000 }} onPointerMove={event=>{if(event.buttons)userScrollUntil.current=performance.now()+2000}} onKeyDown={() => { userScrollUntil.current = performance.now() + 1000 }}>
+      }}>
         {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
         {/* It keeps its height while a page loads, so the message being read never moves. */}
         {(historyMore || historyLoading || historyError) && <li className="history-more" role={historyError ? 'alert' : undefined}>
@@ -363,7 +361,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         </button>
       )}
 
-      <RoomComposer key={info.roomId} roomId={info.roomId} onBeforeLayoutChange={beforeComposerLayout}>{renderComposer}</RoomComposer>
+      <RoomComposer key={info.roomId} roomId={info.roomId}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}
       {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}
     </section>

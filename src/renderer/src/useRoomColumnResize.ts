@@ -5,14 +5,13 @@ interface Options {
   roomId: number
   slotRef: RefObject<HTMLDivElement | null>
   columnRef: RefObject<HTMLElement | null>
-  userScrollUntil: RefObject<number>
   leaving: boolean
   width: number
   onWidthChange: (roomId: number, width: number | undefined) => void
 }
 
 /** Keeps pointer listeners, frame-batched width updates and their cleanup together. */
-export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUntil, leaving, width, onWidthChange }: Options) {
+export function useRoomColumnResize({ roomId, slotRef, columnRef, leaving, width, onWidthChange }: Options) {
   // While the slot folds, the column keeps its width and is clipped, so its messages are not re-laid out per frame.
   useLayoutEffect(() => {
     const column = columnRef.current
@@ -32,7 +31,6 @@ export function useRoomColumnResize({ roomId, slotRef, columnRef, userScrollUnti
     const slot = slotRef.current
     if (!slot || event.button !== 0) return
     event.preventDefault()
-    userScrollUntil.current = 0
     const handle = event.currentTarget
     const startX = event.clientX
     const startWidth = slot.getBoundingClientRect().width

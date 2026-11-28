@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
 import { isListedEvent, type RoomView } from './useRooms'
@@ -8,7 +8,7 @@ import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
 import { useStagedRows } from './useStagedRows'
 
-/** Pixels from the bottom within which the list keeps following new messages. */
+/** Pixels from the bottom within which scrolling down returns to following new messages. */
 const STICK_THRESHOLD = 48
 /** Pixels from the top at which a user scroll loads the next history page. */
 const HISTORY_TRIGGER_PX = 80
@@ -19,6 +19,8 @@ const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 const NEW_DIVIDER_MS = 4000
 /** Upper bound for a smooth scroll to the bottom; during it the list does not snap to the bottom. */
 const SMOOTH_FOLLOW_MS = 700
+/** An upward wheel or key that has not moved the list this long after the last one gives its hold back (holdForGesture). */
+const HOLD_SETTLE_MS = 250
 
 type Anchor = { id?: string; top: number; height: number; scroll: number }
 function readAnchor(list: HTMLUListElement): Anchor {
@@ -43,8 +45,29 @@ function firstRowBelow(container: Element, top: number): HTMLElement | undefined
   }
   return undefined
 }
-/** Owns the frozen reading window, history paging, scroll anchoring and unread arrivals. */
-export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences, userScrollUntil: RefObject<number>) {
+/** Pixels between the list's scroll position and the end of its range; under 1 px is the end (positions can be fractional). */
+const fromEnd = (list: HTMLElement): number => list.scrollHeight - list.clientHeight - list.scrollTop
+/** Which way a key press scrolls: -1 up, 1 down, 0 for a key that does not scroll. */
+function scrollKeyDirection(event: KeyboardEvent): -1 | 0 | 1 {
+  if (event.altKey || event.metaKey) return 0
+  switch (event.key) {
+    case 'Home': return -1
+    case 'End': return 1
+    case 'ArrowUp': case 'PageUp': return event.ctrlKey ? 0 : -1
+    case 'ArrowDown': case 'PageDown': return event.ctrlKey ? 0 : 1
+    // Space presses a focused button or link instead of scrolling.
+    case ' ': return event.ctrlKey || (event.target instanceof Element && event.target.closest('button, a, input, textarea, select, summary, [contenteditable]')) ? 0 : event.shiftKey ? -1 : 1
+    default: return 0
+  }
+}
+/**
+ * Owns the frozen reading window, history paging, scroll anchoring and unread arrivals.
+ *
+ * Whether the list follows new messages is decided by what the user does, never guessed from timing: an upward wheel, key
+ * or movement pauses it; scrolling down to the end, or on past the end of a frozen window (wheel, End, PageDown), resumes
+ * it. A scroll whose scrollHeight or clientHeight changed came from layout and changes neither.
+ */
+export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences) {
   const { info, events } = room
   const listRef = useRef<HTMLUListElement>(null)
   const [stuck, setStuck] = useState(true)
@@ -121,6 +144,10 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const smoothFollow = useRef(false)
   const smoothUntil = useRef(0)
   const smoothTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /** An upward wheel or key has frozen the window, but the list has not moved up yet (see holdForGesture). */
+  const holdingRef = useRef(false)
+  const [holding, setHolding] = useState(false)
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const holdReading = (): void => {
     if (readingRef.current) return
     readingFrom.current = seenCount.current
@@ -139,10 +166,40 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     setStuck(false)
     holdReading()
   }
+  /** The pause of a held gesture stands (the list moved up, or a history page came in). */
+  const endHold = (): void => {
+    clearTimeout(holdTimer.current)
+    if (!holdingRef.current) return
+    holdingRef.current = false
+    setHolding(false)
+  }
+  // An upward wheel or key freezes the window before the browser scrolls, so arrivals cannot pull the gesture back to
+  // the bottom. At the end of the list the pause is only held until the list actually moves up: the 「回到最新」
+  // button stays away, and a gesture that never moves the list (a tiny touchpad delta, a wheel latched to another
+  // scroller, an empty history page) gives the hold back and the list follows again.
+  const holdForGesture = (): void => {
+    if (stuckRef.current) {
+      pauseFollowing()
+      // Away from the end already (a smooth return under way), the gesture has nothing to prove: it is a pause.
+      const el = listRef.current
+      if (el && fromEnd(el) >= 1) return
+      holdingRef.current = true
+      setHolding(true)
+    }
+    if (!holdingRef.current) return
+    clearTimeout(holdTimer.current)
+    holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), HOLD_SETTLE_MS)
+  }
+  const settleHold = (): void => {
+    if (!holdingRef.current) return
+    // A history page asked for by this gesture is still on its way; it decides.
+    if (historyLock.current) { holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), 100); return }
+    const el = listRef.current
+    if (el && fromEnd(el) < 1) followLatest()
+    else endHold()
+  }
   const followLatest = (): void => {
-    // Swapping a tall history window for a short live list generates its own upward scroll event.
-    // That layout change must not be mistaken for another user gesture and freeze the list again.
-    userScrollUntil.current = 0
+    endHold()
     stuckRef.current = true
     setStuck(true)
     historyGeneration.current++
@@ -181,21 +238,26 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       anchor.current = readAnchor(el)
       if (!fromMemory) historyBefore.current = page.before
       const next = fromMemory ? prependBuffered(snapshot, page.events) : prependHistory(snapshot, page.events)
-      userScrollUntil.current = 0
       stuckRef.current = false
       setStuck(false)
       if (!readingRef.current) readingFrom.current = seenCount.current
       readingRef.current = next
       setReading(next)
+      // The page is what an upward gesture was for: its pause stands.
+      endHold()
       setHistoryMore(fromMemory ? bufferedPage(next, eventsRef.current).length > 0 || diskMayHaveEarlier() : page.hasMore)
     } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
-    finally { historyLock.current = false; setHistoryLoading(false) }
+    finally {
+      historyLock.current = false; setHistoryLoading(false)
+      // An empty or failed page leaves a held gesture with nothing to show for it.
+      if (holdingRef.current) { clearTimeout(holdTimer.current); holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), 0) }
+    }
   }
 
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
-  const scrollActions = useRef({ pauseFollowing, followLatest, historyMore })
-  scrollActions.current = { pauseFollowing, followLatest, historyMore }
+  const scrollActions = useRef({ pauseFollowing, followLatest, holdForGesture, settleHold, endHold, historyMore })
+  scrollActions.current = { pauseFollowing, followLatest, holdForGesture, settleHold, endHold, historyMore }
 
   // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
   // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
@@ -206,7 +268,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const timer = setTimeout(() => setNewBefore(undefined), NEW_DIVIDER_MS)
     return () => clearTimeout(timer)
   }, [newBefore])
-  useEffect(() => () => clearTimeout(smoothTimer.current), [])
+  useEffect(() => () => { clearTimeout(smoothTimer.current); clearTimeout(holdTimer.current) }, [])
   const jumpToLatest = (): void => {
     const el = listRef.current
     if (unseen > 0) setNewBefore(visibleArrivals(readingFrom.current, latestWindow)[0]?.id)
@@ -278,58 +340,102 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   useEffect(() => {
     const el = listRef.current
     if (!el) return
-    let previousScroll = el.scrollTop
+    // Where the list stood when last looked at. A scroll whose scrollHeight or clientHeight differs from this came from
+    // layout: the rank drawer, SC board or composer folding, a chunk of rows leaving the top, rows or images reaching
+    // their real height. Those never change whether the list follows; only a scroll with no size change is the user's.
+    let seen = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight }
+    // Looked at again when the user starts a scroll, so a layout shift that has not reached a scroll event yet is not
+    // counted as their movement.
+    const look = (): void => { seen = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight } }
     let wheelDirection = 0
+    /** The last press was in this list: with nothing focused, the keyboard scrolls it. */
+    let pressedHere = false
     const onWheel = (event: WheelEvent): void => {
       if (event.ctrlKey || !event.deltaY) return
-      userScrollUntil.current = performance.now() + 1000
+      look()
       wheelDirection = Math.sign(event.deltaY)
-      previousScroll = el.scrollTop
-      if (event.deltaY >= 0) return
-      // Detach before the browser scrolls, including small deltas within the bottom threshold.
-      // New arrivals and resize callbacks must not pull an upward gesture back to the bottom.
-      if (el.scrollHeight > el.clientHeight || scrollActions.current.historyMore) scrollActions.current.pauseFollowing()
-      if (el.scrollTop <= HISTORY_TRIGGER_PX && scrollActions.current.historyMore) {
+      const actions = scrollActions.current
+      if (event.deltaY > 0) {
+        // At the end of a frozen window the browser has nowhere to scroll and no scroll event follows: scrolling on
+        // past the end is what returns to the latest message.
+        if (!stuckRef.current && fromEnd(el) < 1) actions.followLatest()
+        return
+      }
+      const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
+      if (el.scrollTop > 0 || loads) actions.holdForGesture()
+      if (loads) {
         // An initially short list has no native scroll range. Cancel that wheel so Chromium does not
         // latch the gesture to an outer container while the asynchronous history page creates one.
         if (el.scrollHeight <= el.clientHeight + 1) event.preventDefault()
         void loadHistoryRef.current()
       }
     }
-    const resetWheelDirection = (): void => { wheelDirection = 0; previousScroll = el.scrollTop }
-    const onScroll = (): void => {
-      const movement = el.scrollTop - previousScroll
-      previousScroll = el.scrollTop
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
-      const byUser = performance.now() < userScrollUntil.current
-      if (atBottom && movement > 0 && wheelDirection >= 0 && !historyLock.current && byUser) scrollActions.current.followLatest()
-      else if (byUser && (!atBottom || movement < 0 || wheelDirection < 0)) {
-        scrollActions.current.pauseFollowing()
-        // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
-        if (el.scrollTop <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
-      } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight
+    const onPress = (event: PointerEvent): void => {
+      pressedHere = event.target instanceof Node && el.contains(event.target)
+      if (pressedHere) { look(); wheelDirection = 0 }
     }
-    // The list shrinks when the SC board or its history opens; stay on the latest message if we were there.
-    const observer = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
+      const direction = scrollKeyDirection(event), target = event.target
+      if (!direction || !(target instanceof Node)) return
+      // Keys scroll this list when focus is inside it, or when nothing has focus and it was the last thing pressed.
+      if (!el.contains(target) && !(pressedHere && (target === document.body || target === document.documentElement))) return
+      look()
+      wheelDirection = 0
+      const actions = scrollActions.current
+      if (direction > 0) { if (!stuckRef.current && fromEnd(el) < 1) actions.followLatest(); return }
+      const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
+      if (el.scrollTop > 0 || loads) actions.holdForGesture()
+      if (loads) void loadHistoryRef.current()
+    }
+    const onScroll = (): void => {
+      const top = el.scrollTop, height = el.scrollHeight, client = el.clientHeight
+      const layout = height !== seen.height || client !== seen.client
+      const movement = top - seen.top
+      seen = { top, height, client }
+      const actions = scrollActions.current
+      if (!layout && movement < 0) {
+        // The user moved up: reading starts, or a held gesture's pause stands. Any way of reaching the top (scrollbar
+        // drag, keyboard, wheel) loads the next page.
+        if (stuckRef.current) actions.pauseFollowing()
+        else actions.endHold()
+        if (top <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
+      } else if (!layout && movement > 0 && !stuckRef.current && height - client - top < STICK_THRESHOLD && wheelDirection >= 0) {
+        actions.followLatest()
+      } else if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = height
+    }
+    // While following, stay on the latest message whenever the list or anything in it changes size: the SC board or
+    // composer folding, a row reaching its real height, an image loading after its row arrived.
+    const sizes = new ResizeObserver(() => { if (stuckRef.current && performance.now() > smoothUntil.current) el.scrollTop = el.scrollHeight })
+    const watched = new Set<Element>()
+    const watchRows = (): void => {
+      for (const child of el.children) if (!watched.has(child)) { watched.add(child); sizes.observe(child) }
+      for (const child of watched) if (child.parentNode !== el) { watched.delete(child); sizes.unobserve(child) }
+    }
+    const rows = new MutationObserver(watchRows)
+    sizes.observe(el)
+    watchRows()
+    rows.observe(el, { childList: true })
     el.addEventListener('wheel', onWheel, { passive: false })
-    el.addEventListener('pointerdown', resetWheelDirection)
-    el.addEventListener('keydown', resetWheelDirection)
     el.addEventListener('scroll', onScroll, { passive: true })
     el.addEventListener('animationend', settleArrival)
     el.addEventListener('animationcancel', settleArrival)
-    observer.observe(el)
+    document.addEventListener('pointerdown', onPress, true)
+    document.addEventListener('keydown', onKeyDown)
     return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('scroll', onScroll)
       el.removeEventListener('animationend', settleArrival)
       el.removeEventListener('animationcancel', settleArrival)
-      el.removeEventListener('wheel', onWheel)
-      el.removeEventListener('pointerdown', resetWheelDirection)
-      el.removeEventListener('keydown', resetWheelDirection)
-      el.removeEventListener('scroll', onScroll)
-      observer.disconnect()
+      document.removeEventListener('pointerdown', onPress, true)
+      document.removeEventListener('keydown', onKeyDown)
+      rows.disconnect()
+      sizes.disconnect()
     }
   }, [])
 
+  // A held gesture keeps the 「回到最新」 button away until its pause stands.
   return { listRef, visible: shownVisible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore, ordinals,
-    stuck, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
+    stuck: stuck || holding, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
     loadHistory, clearHistory, cancelClear: () => setClearAsked(false), jumpToLatest }
 }
