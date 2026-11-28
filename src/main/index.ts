@@ -523,7 +523,7 @@ app.whenReady().then(() => {
     }
   })
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
-  handle(IPC.playerInfo, (roomId: unknown, qn: unknown) => streams.info(roomId, qn))
+  handle(IPC.playerInfo, (roomId: unknown, qn: unknown, decoders: unknown) => streams.info(roomId, qn, decoders))
   handle(IPC.windowFullscreen, (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
     if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)

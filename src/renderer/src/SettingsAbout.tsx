@@ -12,6 +12,7 @@ const THIRD_PARTY: [string, string, string][] = [
   ['React', 'MIT', 'https://react.dev/'],
   ['@laplace.live/ws', 'MIT', 'https://github.com/laplace-live/ws'],
   ['mpegts.js', 'Apache-2.0', 'https://github.com/xqq/mpegts.js'],
+  ['hls.js', 'Apache-2.0', 'https://github.com/video-dev/hls.js'],
   ['Anime4K WebGPU', 'MIT', 'https://github.com/Anime4KWebBoost/Anime4K-WebGPU'],
   ['AMD FidelityFX CAS', 'MIT', 'https://github.com/GPUOpen-Effects/FidelityFX-CAS'],
   ['Lucide', 'ISC', 'https://lucide.dev/'],

@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
-import { canEnhancePlayer, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
+import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
@@ -28,7 +28,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   /** Option B: receives the element, under the controls and inside the stage, that the room's picture is moved into. */
   slot?: (element: HTMLDivElement | null) => void
 }) {
-  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, enhancement } = state ?? {}
+  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
   const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
@@ -104,7 +104,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
-        title={`缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽`}>
+        title={`缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽${stream?.format === 'hls' ? '。这个直播间只提供 HLS 直播流，画面按分段到达，目标至少 1.5 个分段，整体比 FLV 直播间晚 1–2 秒' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
       {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="低延迟更接近实时，但网络不稳时更容易卡顿" value={latency}
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
@@ -120,7 +120,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'unavailable' && <span role="status">已回退原画</span>}
         {enhancement?.status === 'active' && enhancement.message && <span role="status">轻量增强</span>}
       </label>}
-      <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
+      <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}

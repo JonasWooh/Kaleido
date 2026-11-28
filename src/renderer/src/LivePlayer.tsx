@@ -1,10 +1,12 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl, type VideoDecoders } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
+import type Hls from 'hls.js'
+import type { HlsConfig } from 'hls.js'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import {
-  createLatencyState, decide, effectiveTarget, holdAtStart, type LatencyState, type LatencyTargets, recordStall, START_BUFFER,
+  createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
 import { errorMessage } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -41,6 +43,42 @@ function teardown(player: Mpegts.Player): void {
 
 let library: Promise<typeof Mpegts> | undefined
 const loadLibrary = (): Promise<typeof Mpegts> => (library ??= import('mpegts.js').then((m) => m.default))
+
+/**
+ * hls.js plays the rooms that only offer HLS. The light build (no subtitles, alternate audio or DRM) reads fMP4 with
+ * H.264, H.265 or AV1 and MPEG-TS with H.264. Its UMD file is the one that carries its own worker (a blob, like
+ * mpegts.js's); the ES module build would demux on the page's thread. Loaded the first time an HLS room plays.
+ */
+let hlsLibrary: Promise<typeof Hls> | undefined
+const loadHls = (): Promise<typeof Hls> => (hlsLibrary ??= import('hls.js/dist/hls.light.min.js').then((m) => m.default))
+/**
+ * hls.js's own catch-up stays off: the adaptive controller below keeps the delay, with targets widened to the segment
+ * length (`segmentedTargets`). It starts where the proxy's playlist says (the newest segment that starts on a keyframe,
+ * see hls-playlist.ts), or else two segments behind the live edge, and keeps only a few seconds behind the playhead.
+ */
+const HLS_CONFIG: Partial<HlsConfig> = { lowLatencyMode: false, liveDurationInfinity: true, liveSyncDurationCount: 2, maxLiveSyncPlaybackRate: 1,
+  backBufferLength: 10, maxBufferLength: 10 }
+const stoppedHls = new WeakSet<Hls>()
+/** Stops loading at once; the rest is deferred out of hls.js's event stack, as for mpegts.js. */
+function teardownHls(player: Hls): void {
+  if (stoppedHls.has(player)) return
+  stoppedHls.add(player)
+  try { player.stopLoad() } catch { /* never started */ }
+  queueMicrotask(() => { try { player.destroy() } catch (error) { console.warn('[player] teardown failed', error) } })
+}
+
+/**
+ * Codecs beyond H.264 this computer decodes, asked once (they do not change while the app runs). The main process
+ * picks an H.265 or AV1 stream only when it is told they work here: Chromium decodes H.265 only with a hardware decoder.
+ */
+let decoderSupport: VideoDecoders | undefined
+export function videoDecoders(): VideoDecoders {
+  if (decoderSupport) return decoderSupport
+  try {
+    decoderSupport = { hevc: MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"'), av1: MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.08"') }
+  } catch { decoderSupport = { hevc: false, av1: false } }
+  return decoderSupport
+}
 
 /**
  * mpegts.js lets the MediaSource duration grow with the buffered data, so Chromium treats the stream as a finite video
@@ -80,7 +118,7 @@ function workerEnabled(): boolean {
 }
 
 /** Seconds of picture buffered ahead of what is shown: the part of the delay this app controls. */
-function bufferAhead(el: HTMLVideoElement): number | undefined {
+function bufferAhead(el: HTMLMediaElement): number | undefined {
   return el.buffered.length ? Math.max(0, el.buffered.end(el.buffered.length - 1) - el.currentTime) : undefined
 }
 
@@ -141,6 +179,15 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [current, setCurrent] = useState<number>()
   const [audioOnly, setAudioOnly] = useState(false)
   const [round, setRound] = useState(false)
+  const [stream, setStream] = useState<PlayerUiState['stream']>()
+  const hls = stream?.format === 'hls'
+  /** Target segment length of the HLS stream playing, from its playlist. */
+  const segment = useRef(0)
+  /** HLS keeps a cushion of at least 1.5 segments; FLV uses the mode as it is. */
+  const targetsFor = (mode: LatencyMode): LatencyTargets => hls ? segmentedTargets(LATENCY[mode], segment.current || 1) : LATENCY[mode]
+  const targetsRef = useRef(targetsFor); targetsRef.current = targetsFor
+  /** Round-play and HLS play sound-only through the audio element; FLV drops its video track in mpegts.js instead. */
+  const soundElement = (): HTMLMediaElement | null => (round || hls) && audioOnly ? audio.current : video.current
   const [level, setLevel] = useState(() => readVolume(roomId))
   const volume = { volume: level, muted: !listening }
   const volumeRef = useRef(volume); volumeRef.current = volume
@@ -182,14 +229,20 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     let failed = false
     const startup = new AbortController()
     let player: Mpegts.Player | undefined
+    let hlsPlayer: Hls | undefined
     let nativeCleanup: (() => void) | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const owner = crypto.randomUUID()
     let ownsLease = false
+    const stopPlayers = (): void => {
+      if (player) teardown(player)
+      if (hlsPlayer) teardownHls(hlsPlayer)
+      player = undefined; hlsPlayer = undefined
+    }
     const offLease = window.api.player.onChanged(next => {
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
-      if (ownsLease && !disposed) { disposed = true; startup.abort(); clearTimeout(retryTimer); if (player) teardown(player); nativeCleanup?.(); setWanted(false); setPhase('yielded') }
+      if (ownsLease && !disposed) { disposed = true; startup.abort(); clearTimeout(retryTimer); stopPlayers(); nativeCleanup?.(); setWanted(false); setPhase('yielded') }
     })
     setPhase('loading'); setMessage(undefined)
     const fail = (text: string): void => {
@@ -207,11 +260,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       try {
         await window.api.player.claim(owner, roomId)
         if (disposed) { await window.api.player.release(owner); return }
-        const info = await window.api.player.info(roomId, qn)
+        const info = await window.api.player.info(roomId, qn, videoDecoders())
         if (disposed) return
         setQualities(info.qualities)
         setCurrent(info.qn)
         setRound(info.format === 'mp4')
+        setStream(info.format === 'mp4' ? { format: 'mp4' } : { format: info.format, codec: info.codec })
         const el = video.current!
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         if (info.format === 'mp4' && info.round) {
@@ -239,6 +293,31 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           return
         }
         endedRound.current = undefined
+        if (info.format === 'hls') {
+          const Hls = await loadHls()
+          if (disposed) return
+          if (!Hls.isSupported()) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
+          const media = audioOnly ? audio.current! : el
+          media.volume = volumeRef.current.volume; media.muted = volumeRef.current.muted
+          const instance = new Hls({ ...HLS_CONFIG, enableWorker: workerEnabled() })
+          hlsPlayer = instance
+          instance.on(Hls.Events.LEVEL_LOADED, (_event, data) => { segment.current = data.details.targetduration })
+          instance.on(Hls.Events.ERROR, (_event, data) => {
+            // hls.js recovers from most errors itself (a stalled buffer, a segment loaded again); only fatal ones end the stream.
+            if (!data.fatal) { console.debug('[player] hls', data.details, data.error?.message ?? ''); return }
+            console.warn('[player] hls stopped', data.details, data.error?.message ?? '')
+            if (hlsPlayer !== instance) return
+            teardownHls(instance)
+            hlsPlayer = undefined
+            fail(data.type === Hls.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${data.details}）`)
+          })
+          const attached = new Promise<void>(resolve => instance.once(Hls.Events.MEDIA_ATTACHED, () => resolve()))
+          instance.loadSource(streamUrl(roomId, qn, `${Date.now()}`, owner))
+          instance.attachMedia(media)
+          await awaitPlaybackStart(() => attached.then(() => media.play()), startup.signal)
+          if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+          return
+        }
         const mpegts = await loadLibrary()
         if (disposed) return
         if (!mpegts.getFeatureList().mseLivePlayback) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
@@ -263,8 +342,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       } catch (err) {
         startup.abort()
         nativeCleanup?.(); nativeCleanup = undefined
-        if (player) teardown(player)
-        player = undefined
+        stopPlayers()
         // The main process explains offline rooms and unsupported streams; those are not retried.
         const text = errorMessage(err)
         if (/未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
@@ -275,7 +353,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       disposed = true
       startup.abort()
       clearTimeout(retryTimer)
-      if (player) teardown(player)
+      stopPlayers()
       nativeCleanup?.()
       offLease()
       void window.api.player.release(owner).catch(() => {})
@@ -291,9 +369,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [starting, setStarting] = useState(false)
   const catchUp = (): void => {
     if (round) { start(); return }
-    const el = video.current
+    const el = soundElement()
     if (!el?.buffered.length) return
-    const keep = controller.current ? effectiveTarget(controller.current, LATENCY[latency], Date.now()) : LATENCY[latency].target
+    const targets = targetsFor(latency)
+    const keep = jumpLead(targets, controller.current ? effectiveTarget(controller.current, targets, Date.now()) : targets.target)
     jumpedAt.current = Date.now()
     el.currentTime = Math.max(el.currentTime, el.buffered.end(el.buffered.length - 1) - keep)
   }
@@ -303,7 +382,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // Adaptive latency: every 250 ms adjust the playback rate or jump (see latencyController.ts); stalls raise the
   // target for a while. The buffered lead and the target in effect are shown in the bar.
   useEffect(() => {
-    const el = video.current
+    const el = hls && audioOnly ? audio.current : video.current
     if (phase !== 'playing' || !el || round) { setBuffer(undefined); return }
     const state = createLatencyState(Date.now())
     controller.current = state
@@ -327,7 +406,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       }
       if (holding.current) { holding.current = false; setStarting(false); void el.play().catch(() => {}) }
       if (el.paused || !el.buffered.length) return
-      const decision = decide(state, LATENCY[latencyRef.current], ahead, now)
+      const decision = decide(state, targetsRef.current(latencyRef.current), ahead, now)
       if (decision.jumpTo !== undefined) {
         jumpedAt.current = now
         el.currentTime = el.buffered.end(el.buffered.length - 1) - decision.jumpTo
@@ -343,12 +422,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       setStarting(false)
       controller.current = undefined
     }
-  }, [phase, round])
+  }, [phase, round, hls, audioOnly])
 
   // The system media controls (media keys) get 回到最新 as "next track"; there is nothing to seek.
   // Resuming after a pause (the stream kept arriving) jumps back to the live edge instead of playing stale video.
   useEffect(() => {
-    const el = round && audioOnly ? audio.current : video.current
+    const el = soundElement()
     if (phase !== 'playing' || !listening || !el || !('mediaSession' in navigator)) return
     const session = navigator.mediaSession
     try { session.metadata = new MediaMetadata({ title: title || `直播间 ${roomId}`, artist: subtitle ?? '' }) } catch { /* optional */ }
@@ -365,7 +444,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       el.removeEventListener('play', onPlay)
       try { session.setActionHandler('nexttrack', null) } catch { /* unsupported */ }
     }
-  }, [phase, listening, roomId, title, subtitle, round, audioOnly])
+  }, [phase, listening, roomId, title, subtitle, round, hls, audioOnly])
   const commands = useRef<(command: PlayerCommand) => void>(() => {})
   commands.current = command => {
     if (command.roomId !== roomId) return
@@ -387,8 +466,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement, videoSize])
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, videoSize])
   const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
   // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
   return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>

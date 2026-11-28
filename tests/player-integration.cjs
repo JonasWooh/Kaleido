@@ -4,10 +4,11 @@ const { createServer } = require('node:http')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until, trapErrors } = require('./support/ui.cjs')
-const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
+const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
 // `research` once the first room plays; the scenario below is the native mode's.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+// `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, round = false, roundFixture = false, hlsFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -25,17 +26,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const roomConnections = new Map()
   const sourceReads = new Map()
   const channels = [], checks = [], upstream = createServer((req, response) => {
-    const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.split('/').at(-1))
+    const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.startsWith('/hls') ? path.split('/')[2] : path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
     connections++; active++; response.once('close', () => active--)
     if (upstreamHook?.(req, response, roomId)) return
+    if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
     if(path.startsWith('/round/')) {
       const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
       response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
     }
     response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
   })
-  let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
+  let win, views, popout, overlay, overlayWindow, serve, mp4, hls, port, connections = 0, active = 0
+  const hlsHosts = [], hlsLog = []
   let popoutOpenFails = false, popoutCloseFails = false
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
@@ -45,7 +48,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
-    playInfo: async (roomId, qn) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn) : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
+    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : hlsFixture
+      ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }, { qn: 250, name: '超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
   const handle = (channel, fn) => {
     channels.push(channel)
     ipcMain.handle(channel, async (event, ...args) => {
@@ -83,7 +87,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
-    'player:info': (_event, id, qn) => proxy.info(id, qn),
+    'player:info': (_event, id, qn, decoders) => proxy.info(id, qn, decoders),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
     'player:host': (event, wanted) => domHost.declare(event.sender, inDom ? wanted : false),
     'player:claim': (event, owner, id) => {
@@ -117,7 +121,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('laplace-stream', request => {
-      const id = Number(new URL(request.url).pathname.slice(1))
+      const id = Number(new URL(request.url).pathname.split('/')[1])
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
     })
@@ -141,6 +145,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
+    // hls.js's own recoveries (logged by LivePlayer at debug level) tell a clean start from one that had to retry.
+    win.webContents.on('console-message', event => { if (event.message.startsWith('[player] hls')) hlsLog.push(event.message.slice(0, 200)) })
     // On a desktop the window must stay drawn, and Chromium stops drawing a window that is covered entirely (E1 lost runs
     // to it on 2026-11-27). `behind`: the caller has turned that detection off (video-in-dom.cjs does by default), so the
     // window opens without taking the focus and stays wherever the user's own windows leave it, drawn even when covered.
@@ -172,11 +178,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const encoded=await ui.evaluate(generate(fixture))
     serve = liveFlv(encoded)
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
+    if (hlsFixture) hls = liveHls(encoded, require(join(built, 'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".player-toggle")')
     if (inDom) {
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
-        roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built }
+        roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
+        hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)

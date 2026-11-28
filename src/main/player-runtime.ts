@@ -96,7 +96,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
-  const streams = new StreamProxy({ canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: getPlayInfo, fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  const streams = new StreamProxy({ canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
   protocol.handle(STREAM_SCHEME, async (request) => { await sessionReady; return streams.handle(request) })
   return { playerView, playback, streams }
 }

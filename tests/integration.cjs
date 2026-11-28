@@ -36,6 +36,9 @@ async function startup(context) {
 async function run(name, context) {
   if (name === 'storage') { for (const test of ['archive', 'ledger', 'worker']) await require(`./${test}-integration.cjs`)(context); return }
   if (name === 'startup') return startup(context)
+  // A keyframe every 4 s against 1 s segments, as Bilibili's (~4.2 s): three segments in four cannot start a picture.
+  if (name === 'hls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    research: require('./integration/hls.cjs') })
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
   const scenario = require(`./integration/${name}.cjs`)

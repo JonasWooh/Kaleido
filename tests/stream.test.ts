@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
-import { streamUrl } from '../src/shared/player'
+import { streamUrl, type VideoDecoders } from '../src/shared/player'
 
 const codec = (name: string, extra: object = {}) => ({ codec_name: name, current_qn: 10000, accept_qn: [10000, 400, 150], base_url: '/live/abc.flv',
   url_info: [{ host: 'https://cn-a.bilivideo.com', extra: '?sig=1' }, { host: 'https://cn-b.bilivideo.com', extra: '?sig=2' }, { host: 'http://insecure', extra: '' }], ...extra })
@@ -9,23 +10,109 @@ const data = (streams: unknown[], live = 1) => ({ room_id: 5, live_status: live,
   g_qn_desc: [{ qn: 10000, desc: '原画' }, { qn: 400, desc: '蓝光' }, { qn: 150, desc: '高清' }] } } })
 const flv = new Uint8Array([70, 76, 86, 1, 5, 0, 0, 0, 9, 0, 0, 0, 0, 8, 9, 10])
 
+const hlsStream = (...codecs: object[]) => ({ protocol_name: 'http_hls', format: [{ format_name: 'fmp4', codec: codecs }] })
+const flvStream = (...codecs: object[]) => ({ protocol_name: 'http_stream', format: [{ format_name: 'flv', codec: codecs }] })
+const allDecoders = { hevc: true, av1: true }
+
 describe('parsePlayInfo', () => {
   test('picks HTTP-FLV H.264 and lists every https host as a fallback', () => {
     const source = parsePlayInfo(5, data([
-      { protocol_name: 'http_hls', format: [{ format_name: 'fmp4', codec: [codec('avc', { base_url: '/hls.m3u8' })] }] },
-      { protocol_name: 'http_stream', format: [{ format_name: 'flv', codec: [codec('hevc', { base_url: '/hevc.flv' }), codec('avc')] }] },
-    ]))
-    expect(source).toEqual({ roomId: 5, liveStatus: 1, qn: 10000,
+      hlsStream(codec('avc', { base_url: '/hls.m3u8' })),
+      flvStream(codec('hevc', { base_url: '/hevc.flv' }), codec('avc')),
+    ]), allDecoders)
+    expect(source).toEqual({ roomId: 5, liveStatus: 1, qn: 10000, codec: 'avc',
       qualities: [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }, { qn: 150, name: '高清' }],
       urls: ['https://cn-a.bilivideo.com/live/abc.flv?sig=1', 'https://cn-b.bilivideo.com/live/abc.flv?sig=2'] })
   })
 
-  test('explains offline rooms and unsupported streams instead of guessing', () => {
+  test('a room that only offers HLS plays it (room 1907445415, 2026-11-28: fMP4 H.264 and H.265, no FLV)', () => {
+    const source = parsePlayInfo(5, data([hlsStream(
+      codec('avc', { base_url: '/live-bvc/1/live_x_2500/index.m3u8', current_qn: 250, accept_qn: [10000, 400, 250] }),
+      codec('hevc', { base_url: '/live-bvc/2/live_x_minihevc/index.m3u8', current_qn: 250, accept_qn: [400, 250] }),
+    )]), allDecoders)
+    expect(source).toMatchObject({ format: 'hls', container: 'fmp4', codec: 'avc', qn: 250,
+      urls: ['https://cn-a.bilivideo.com/live-bvc/1/live_x_2500/index.m3u8?sig=1', 'https://cn-b.bilivideo.com/live-bvc/1/live_x_2500/index.m3u8?sig=2'] })
+    expect(source.qualities.map(q => q.qn)).toEqual([10000, 400, 250])
+    // MPEG-TS segments play too (H.264 only: the light hls.js build has no H.265 in TS).
+    expect(parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'ts', codec: [codec('avc')] }] }]))).toMatchObject({ format: 'hls', container: 'ts' })
+  })
+
+  test('H.265 and AV1 only where this computer decodes them; a room offering nothing else says why', () => {
+    const hevcOnly = data([flvStream(codec('hevc'))])
+    expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).toMatchObject({ codec: 'hevc' })
+    expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).not.toHaveProperty('format')
+    expect(() => parsePlayInfo(5, hevcOnly)).toThrow('只提供 H.265 画面，这台电脑不支持解码')
+    expect(() => parsePlayInfo(5, data([hlsStream(codec('av1'))]), { hevc: true, av1: false })).toThrow('只提供 AV1 画面')
+    expect(parsePlayInfo(5, data([hlsStream(codec('av1'))]), allDecoders)).toMatchObject({ format: 'hls', codec: 'av1' })
+  })
+
+  test('the quality asked for comes before the preferred kind, then FLV before HLS and H.264 before H.265', () => {
+    const offers = data([
+      flvStream(codec('avc', { current_qn: 400, accept_qn: [400, 150] }), codec('hevc', { base_url: '/hevc.flv', current_qn: 10000, accept_qn: [10000, 400] })),
+      hlsStream(codec('avc', { base_url: '/a.m3u8', current_qn: 10000, accept_qn: [10000, 400, 150] })),
+    ])
+    // 原画 only exists as H.265 FLV and H.264 HLS: H.265 FLV wins (FLV first) where it decodes, else H.264 HLS.
+    expect(parsePlayInfo(5, offers, allDecoders, 10000)).toMatchObject({ qn: 10000, codec: 'hevc', urls: ['https://cn-a.bilivideo.com/hevc.flv?sig=1', 'https://cn-b.bilivideo.com/hevc.flv?sig=2'] })
+    expect(parsePlayInfo(5, offers, undefined, 10000)).toMatchObject({ qn: 10000, codec: 'avc', format: 'hls' })
+    // Asking for 蓝光 (400): H.264 FLV has it exactly.
+    expect(parsePlayInfo(5, offers, allDecoders, 400)).toMatchObject({ qn: 400, codec: 'avc' })
+    expect(parsePlayInfo(5, offers, allDecoders, 400)).not.toHaveProperty('format')
+    // Nothing matches exactly: the best below the request, never a higher (heavier) quality first.
+    const below = data([flvStream(codec('avc', { current_qn: 150 }), codec('hevc', { base_url: '/hevc.flv', current_qn: 400 }))])
+    expect(parsePlayInfo(5, below, allDecoders, 250)).toMatchObject({ qn: 150, codec: 'avc' })
+    // The menu lists what any playable stream offers.
+    expect(parsePlayInfo(5, offers, allDecoders, 10000).qualities.map(q => q.qn)).toEqual([10000, 400, 150])
+  })
+
+  test('explains offline rooms and unknown streams instead of guessing', () => {
     expect(() => parsePlayInfo(5, { live_status: 0, playurl_info: null })).toThrow('主播未开播')
-    expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'fmp4', codec: [codec('avc')] }] }])))
-      .toThrow('暂不支持')
-    expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_stream', format: [{ format_name: 'flv', codec: [codec('avc', { url_info: [] })] }] }])))
+    expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'ts', codec: [codec('hevc')] }] }]), allDecoders))
+      .toThrow('暂不支持的直播流（HLS/ts/H.265）')
+    expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))
       .toThrow('没有可用的直播流地址')
+  })
+})
+
+describe('rewritePlaylist', () => {
+  const P = (uri: string) => `P(${uri})`
+  test('every address goes through the proxy, the start point is dropped and the rest is kept', () => {
+    const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-MEDIA-SEQUENCE:328625114', '#EXT-X-TARGETDURATION:1',
+      '#EXT-X-MAP:URI="h1795845849.m4s"', '#EXT-BILI-AUX:3f942b|K|5041d|ade187e0', '#EXTINF:1.00,5041d|ade187e0', '328625114.m4s', '',
+      '#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x1', '#EXTINF:0.17,', 'https://other.example/abs.m4s?x=1'].join('\r\n')
+    expect(rewritePlaylist(playlist, P)).toEqual({ first: 328625114, text: ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-MEDIA-SEQUENCE:328625114',
+      '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="P(h1795845849.m4s)"', '#EXT-BILI-AUX:3f942b|K|5041d|ade187e0', '#EXTINF:1.00,5041d|ade187e0',
+      'P(328625114.m4s)', '', '#EXT-X-KEY:METHOD=AES-128,URI="P(key.bin)",IV=0x1', '#EXTINF:0.17,', 'P(https://other.example/abs.m4s?x=1)'].join('\n') })
+  })
+
+  // Room 1907445415, 2026-11-28: a keyframe every ~4.2 s against 1 s segments, marked K in Bilibili's aux tag.
+  const bilibili = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-MEDIA-SEQUENCE:114', '#EXT-X-TARGETDURATION:1',
+    '#EXT-X-MAP:URI="h1.m4s"', '#EXT-BILI-AUX:a|K|1|1', '#EXTINF:1.00,', '114.m4s', '#EXT-BILI-AUX:b|N|2|2', '#EXTINF:1.00,', '115.m4s',
+    '#EXT-BILI-AUX:c|N|3|3', '#EXTINF:0.17,', '116.m4s', '#EXT-BILI-AUX:d|K|4|4', '#EXTINF:1.00,', '117.m4s', '#EXT-BILI-AUX:e|N|5|5', '#EXTINF:1.00,', '118.m4s'].join('\n')
+
+  test('the playlist a player starts with begins at the newest keyframe segment and says to start there', () => {
+    expect(rewritePlaylist(bilibili, P, { start: true })).toEqual({ first: 117, text: ['#EXTM3U', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-VERSION:7',
+      '#EXT-X-MEDIA-SEQUENCE:117', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="P(h1.m4s)"', '#EXT-BILI-AUX:d|K|4|4', '#EXTINF:1.00,', 'P(117.m4s)',
+      '#EXT-BILI-AUX:e|N|5|5', '#EXTINF:1.00,', 'P(118.m4s)'].join('\n') })
+    // Later playlists never reach back before where the player started.
+    expect(rewritePlaylist(bilibili, P, { floor: 116 })).toMatchObject({ first: 116 })
+    expect(rewritePlaylist(bilibili, P, { floor: 116 }).text).not.toContain('115.m4s')
+    expect(rewritePlaylist(bilibili, P, { floor: 116 }).text).not.toContain('EXT-X-START')
+    expect(rewritePlaylist(bilibili, P, { floor: 100 })).toMatchObject({ first: 114 })
+    expect(rewritePlaylist(bilibili, P, { floor: 999 })).toMatchObject({ first: 118 })
+    // Without Bilibili's marks the playlist is left whole and the player starts near the live edge.
+    const plain = bilibili.replace(/#EXT-BILI-AUX:[^\n]*\n/g, '')
+    expect(rewritePlaylist(plain, P, { start: true })).toMatchObject({ first: 114 })
+    expect(rewritePlaylist(plain, P, { start: true }).text).not.toContain('EXT-X-START')
+  })
+
+  test('dropping segments keeps the discontinuity count and the init segment in force', () => {
+    const playlist = ['#EXTM3U', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"', '#EXT-X-DISCONTINUITY', '#EXT-X-MAP:URI="h2.m4s"',
+      '#EXT-BILI-AUX:a|N|1|1', '#EXTINF:1,', '0.m4s', '#EXT-BILI-AUX:b|K|1|1', '#EXTINF:1,', '1.m4s'].join('\n')
+    expect(rewritePlaylist(playlist, P, { start: true })).toEqual({ first: 1, text: ['#EXTM3U', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-MEDIA-SEQUENCE:1',
+      '#EXT-X-DISCONTINUITY-SEQUENCE:1', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="P(h1.m4s)"', '#EXT-X-MAP:URI="P(h2.m4s)"', '#EXT-BILI-AUX:b|K|1|1',
+      '#EXTINF:1,', 'P(1.m4s)'].join('\n') })
+    // A multivariant playlist only has its addresses rewritten.
+    expect(rewritePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8', P, { start: true }).text).toBe('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nP(low.m3u8)')
   })
 })
 
@@ -278,5 +365,173 @@ describe('StreamProxy', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(p.service.streams).toBe(0)
     expect(cancelled).toBe(1 + MAX_STREAMS + 1)
+  })
+
+  test('info hands the decoders to the lookup, with a cache of its own per decoder set', async () => {
+    const seen: VideoDecoders[] = []
+    const service = new StreamProxy({ userAgent: 'UA', fetch: async () => new Response(flv),
+      playInfo: async (roomId, qn, decoders) => { seen.push(decoders); return { roomId, qn, liveStatus: 1, qualities: [], urls: ['https://a/x'] } } })
+    await service.info(5, 250, { hevc: true, av1: false })
+    await service.info(5, 250, { hevc: true, av1: false })
+    await service.info(5, 250, { hevc: 'yes', av1: false })
+    expect(seen).toEqual([{ hevc: true, av1: false }, { hevc: false, av1: false }])
+  })
+})
+
+describe('StreamProxy HLS', () => {
+  const A = 'https://a.test/live/x/index.m3u8?sig=1', B = 'https://b.test/live/x/index.m3u8?sig=2'
+  const playlist = (sequence: number) => ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-START:TIME-OFFSET=0', `#EXT-X-MEDIA-SEQUENCE:${sequence}`,
+    '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"', '#EXTINF:1.00,', `${sequence}.m4s`, '#EXTINF:1.00,', `${sequence + 1}.m4s`].join('\n')
+  const m3u8 = (text: string) => () => new Response(text, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
+  const segment = new Uint8Array([0, 0, 0, 8, 109, 111, 111, 102])
+  const m4s = () => new Response(segment, { headers: { 'Content-Type': 'video/iso.segment' } })
+  const media = (id: number, owner = 'o1', room = 5) => new Request(`laplace-stream://live/${room}/m/${id}?owner=${owner}`)
+  function hlsProxy(routes: Record<string, () => Response | Promise<Response>>) {
+    const calls: { url: string; init: RequestInit }[] = []
+    let lookups = 0
+    const service = new StreamProxy({ userAgent: 'UA', staggerMs: 200,
+      playInfo: async (roomId, qn) => { lookups++; return { roomId, qn, liveStatus: 1, qualities: [], urls: [A, B], format: 'hls', container: 'fmp4', codec: 'avc' } },
+      fetch: async (url, init) => { calls.push({ url, init }); return routes[url]?.() ?? new Response('missing', { status: 404 }) } })
+    return { service, calls, urls: () => calls.map(c => c.url), lookups: () => lookups }
+  }
+
+  test('the playlist comes back with every address replaced by an id and without its start point', async () => {
+    const p = hlsProxy({ [A]: m3u8(playlist(100)) })
+    const res = await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
+    const text = await res.text()
+    expect(text).not.toContain('a.test')
+    expect(text).not.toContain('EXT-X-START')
+    expect(text.split('\n').filter(line => line.includes('laplace-stream'))).toEqual(
+      ['#EXT-X-MAP:URI="laplace-stream://live/5/m/0?owner=o1"', 'laplace-stream://live/5/m/1?owner=o1', 'laplace-stream://live/5/m/2?owner=o1'])
+    expect(p.calls[0].init.headers).toMatchObject({ Referer: 'https://live.bilibili.com/', 'User-Agent': 'UA' })
+    // Between hls.js's requests the session still holds the room's playback slot.
+    expect(p.service.streams).toBe(1)
+    p.service.dispose()
+  })
+
+  test('segments come through their ids, and another host stands in for one that fails', async () => {
+    const p = hlsProxy({ [A]: m3u8(playlist(100)), 'https://a.test/live/x/h1.m4s': m4s,
+      'https://a.test/live/x/100.m4s': () => new Response('gone', { status: 404 }), 'https://b.test/live/x/100.m4s': m4s })
+    await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    expect(new Uint8Array(await (await p.service.handle(media(0))).arrayBuffer())).toEqual(segment)
+    const res = await p.service.handle(media(1))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('video/iso.segment')
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(segment)
+    expect(p.urls()).toEqual([A, 'https://a.test/live/x/h1.m4s', 'https://a.test/live/x/100.m4s', 'https://b.test/live/x/100.m4s'])
+    expect(p.calls[3].init.headers).toMatchObject({ Referer: 'https://live.bilibili.com/' })
+    p.service.dispose()
+  })
+
+  test('playlist reloads reuse the session: no new lookup, the host that answered goes first, ids stay the same', async () => {
+    const p = hlsProxy({ [A]: () => new Response('busy', { status: 503 }), [B]: m3u8(playlist(100)) })
+    const first = await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    const second = await (await p.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))).text()
+    expect(p.lookups()).toBe(1)
+    expect(p.urls()).toEqual([A, B, B])
+    expect(second).toBe(first)
+    p.service.dispose()
+  })
+
+  test('a reload served by the other host keeps every segment id (regression: hls.js stopped with "media sequence mismatch")', async () => {
+    let calls = 0
+    const p = hlsProxy({ [A]: () => ++calls === 1 ? m3u8(playlist(100))() : new Response('busy', { status: 503 }), [B]: m3u8(playlist(100)),
+      'https://b.test/live/x/100.m4s': m4s })
+    const first = await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    const second = await (await p.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))).text()
+    expect(p.urls()).toEqual([A, A, B])
+    expect(second).toBe(first)
+    // The id still reaches the segment through the host that answered.
+    expect(new Uint8Array(await (await p.service.handle(media(1))).arrayBuffer())).toEqual(segment)
+    p.service.dispose()
+  })
+
+  test('the init segment keeps its id for the whole stream; only addresses no longer listed are forgotten', async () => {
+    let sequence = 100
+    const p = hlsProxy({ [A]: () => m3u8(playlist(sequence))() })
+    const map = (text: string) => text.split('\n').find(line => line.startsWith('#EXT-X-MAP'))
+    const first = map(await (await p.service.handle(new Request(streamUrl(5, 250, 0, 'o1')))).text())
+    // More segments than the proxy remembers (256), as in about five minutes of 1 s segments.
+    for (let reload = 1; reload <= 300; reload++) {
+      sequence++
+      expect(map(await (await p.service.handle(new Request(streamUrl(5, 250, reload, 'o1')))).text())).toBe(first)
+    }
+    expect((await p.service.handle(media(1))).status).toBe(409) // segment 100 went out of the window long ago
+    p.service.dispose()
+  })
+
+  test('a player starts at the newest keyframe segment; its reloads keep that floor', async () => {
+    const marked = (sequence: number) => ['#EXTM3U', '#EXT-X-START:TIME-OFFSET=0', `#EXT-X-MEDIA-SEQUENCE:${sequence}`, '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"',
+      ...[0, 1, 2, 3].flatMap(i => [`#EXT-BILI-AUX:x|${(sequence + i) % 4 === 2 ? 'K' : 'N'}|0|0`, '#EXTINF:1.00,', `${sequence + i}.m4s`])].join('\n')
+    let sequence = 100
+    const p = hlsProxy({ [A]: () => m3u8(marked(sequence))() })
+    const first = await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    expect(first.split('\n').slice(0, 3)).toEqual(['#EXTM3U', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-MEDIA-SEQUENCE:102'])
+    expect(first.split('\n').filter(line => line.startsWith('laplace-stream:'))).toHaveLength(2)
+    sequence = 101
+    const reload = await (await p.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))).text()
+    expect(reload).toContain('#EXT-X-MEDIA-SEQUENCE:102')
+    expect(reload).not.toContain('EXT-X-START')
+    p.service.dispose()
+  })
+
+  test('a media playlist behind a multivariant playlist is rewritten the same way', async () => {
+    const p = hlsProxy({ [A]: m3u8('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nlow/index.m3u8'),
+      'https://a.test/live/x/low/index.m3u8': m3u8(playlist(7)), 'https://a.test/live/x/low/7.m4s': m4s })
+    expect(await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()).toContain('laplace-stream://live/5/m/0?owner=o1')
+    const variant = await p.service.handle(media(0))
+    expect(variant.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
+    expect(await variant.text()).toContain('laplace-stream://live/5/m/2?owner=o1')
+    expect(new Uint8Array(await (await p.service.handle(media(2))).arrayBuffer())).toEqual(segment)
+    p.service.dispose()
+  })
+
+  test('the session ends when another player takes the room, the lease goes or the room stops; it counts toward the limit', async () => {
+    let cancelled = 0
+    const p = hlsProxy({ [A]: m3u8(playlist(100)), 'https://a.test/live/x/100.m4s': () => endless(() => { cancelled++ }) })
+    await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    await (await p.service.handle(new Request(streamUrl(5, 250, 2, 'o2')))).text()
+    expect(p.service.streams).toBe(1)
+    expect((await p.service.handle(media(1, 'o1'))).status).toBe(409)
+    // A segment in flight is cut when the room stops.
+    const reader = (await p.service.handle(media(1, 'o2'))).body!.getReader()
+    await reader.read()
+    p.service.stop(5)
+    await Bun.sleep(0)
+    expect(cancelled).toBe(1)
+    expect(p.service.streams).toBe(0)
+    // The limit counts sessions, not requests in flight.
+    for (const room of [5, 6, 7]) expect((await p.service.handle(new Request(streamUrl(room, 250, 3, `r${room}`)))).status).toBe(200)
+    expect((await p.service.handle(new Request(streamUrl(8, 250, 3, 'r8')))).status).toBe(429)
+    p.service.retainOwners(['r6', 'r7'])
+    await Bun.sleep(150)
+    expect(p.service.streams).toBe(2)
+    expect((await p.service.handle(media(0, 'r5'))).status).toBe(409)
+    p.service.dispose()
+  })
+
+  test('hosts that fail or send something other than a playlist give 502, and the next attempt asks Bilibili again', async () => {
+    const p = hlsProxy({ [A]: () => new Response('<html>error</html>', { headers: { 'Content-Type': 'text/html' } }), [B]: () => new Response('denied', { status: 403 }) })
+    const res = await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))
+    expect(res.status).toBe(502)
+    expect(await res.text()).toContain('所有线路')
+    await p.service.info(5, 250)
+    expect(p.lookups()).toBe(2)
+    p.service.dispose()
+  })
+
+  test('malformed media addresses and ids of another room, owner or none at all are refused', async () => {
+    const p = hlsProxy({ [A]: m3u8(playlist(100)) })
+    await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    for (const url of ['laplace-stream://live/5/m/abc?owner=o1', 'laplace-stream://live/5/x/1?owner=o1', 'laplace-stream://live/5/m/1/2?owner=o1']) {
+      expect((await p.service.handle(new Request(url))).status).toBe(400)
+    }
+    expect((await p.service.handle(media(99))).status).toBe(409)
+    expect((await p.service.handle(media(0, 'o2'))).status).toBe(409)
+    expect((await p.service.handle(media(0, 'o1', 6))).status).toBe(409)
+    expect(p.urls()).toEqual([A])
+    p.service.dispose()
   })
 })

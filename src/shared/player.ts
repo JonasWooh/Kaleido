@@ -73,6 +73,8 @@ export interface PlayerUiState {
   buffer?: { ahead: number; target: number }
   starting: boolean
   round?: boolean
+  /** The stream being played, for tooltips (HLS rooms run a little further behind). */
+  stream?: Pick<StreamInfo, 'format' | 'codec'>
   enhancement?: { mode: EnhancementMode; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string }
 }
 export type PlayerCommand = { roomId: number } & (
@@ -112,7 +114,31 @@ export interface StreamInfo {
   liveStatus: LiveStatus
   qn: number
   qualities: StreamQuality[]
-  /** Round-play is a finite archive video, not an FLV live edge. Seconds on the server's current item. */
-  format?: 'mp4'
+  /**
+   * How the picture arrives. Absent: HTTP-FLV, one long response (lowest delay). `hls`: playlists of short segments, for
+   * rooms that offer nothing else. `mp4`: round-play, a finite archive video rather than a live edge.
+   */
+  format?: 'mp4' | 'hls'
+  /** Video codec of a live stream (round-play leaves it out). */
+  codec?: StreamCodec
+  /** Segment container of an HLS stream. */
+  container?: 'fmp4' | 'ts'
+  /** Seconds on the server's current round-play item. */
   round?: { id?: number; position: number; syncedAt: number; duration: number }
+}
+export type StreamCodec = 'avc' | 'hevc' | 'av1'
+/**
+ * Codecs beyond H.264 this computer decodes through MediaSource, as the page reports them with each `info` call. H.265
+ * needs a hardware decoder (Chromium has no software one), so it differs between computers.
+ */
+export interface VideoDecoders { hevc: boolean; av1: boolean }
+export const NO_EXTRA_DECODERS: VideoDecoders = { hevc: false, av1: false }
+export const validDecoders = (value: unknown): VideoDecoders => {
+  const v = value as Partial<VideoDecoders> | null | undefined
+  return { hevc: v?.hevc === true, av1: v?.av1 === true }
+}
+/** "FLV · H.264", "HLS · H.265"…, for the player's tooltips. */
+export function streamLabel(stream: Pick<StreamInfo, 'format' | 'codec'>): string {
+  const format = stream.format === 'hls' ? 'HLS' : stream.format === 'mp4' ? 'MP4' : 'FLV'
+  return stream.format === 'mp4' ? `轮播 ${format}` : `${format} · ${stream.codec === 'hevc' ? 'H.265' : stream.codec === 'av1' ? 'AV1' : 'H.264'}`
 }

@@ -12,7 +12,7 @@ import type {
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 
 /** For the About page. */
@@ -559,8 +559,11 @@ export interface BiliApi {
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
-    /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
-    info(roomId: number, qn: number): Promise<StreamInfo>
+    /**
+     * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
+     * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
+     */
+    info(roomId: number, qn: number, decoders?: VideoDecoders): Promise<StreamInfo>
     /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
     declareHost(inDom: boolean): Promise<PlayerHostState>
   }
