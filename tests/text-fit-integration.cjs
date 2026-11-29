@@ -3,8 +3,8 @@ const path = require('node:path')
 const { problems } = require('./support/fit.cjs')
 
 // The tools menu and every tab of the records tool (the user's screenshots), then the other menus, popovers and panels:
-// the top bar and its menus, the ledger, every settings category, and a room's message menu, sticker picker, gift and SC
-// panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
+// the top bar and its menus, the ledger, every settings category, and a room's message menu, sticker picker, locked
+// payment buttons and their risk confirmation, gift and SC panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
 // window runs at a device pixel ratio of 1) in the default window, the narrowest the app allows (720) and narrower
 // still. Names and numbers are the ones from the user's screenshots, plus long names, a long hot word and a large sum.
 // LAPLACE_FIT_SHOTS=<folder> also saves each state as a PNG of this window, to look at the real pixels.
@@ -113,6 +113,22 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-picker:not([hidden])")')
       await check('.room-slot .emoticon-picker:not([hidden])', `${at} emoticon picker`)
       await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-toggle").getAttribute("aria-expanded")==="false"')
+      // Payments locked, as on a new install: switched off in the settings, then the grey buttons and the risk
+      // confirmation they open; confirming opens the gift panel.
+      await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
+      await ui.wait('document.querySelector(".settings-payments input")?.checked')
+      await ui.click('.settings-payments input'); await ui.wait('!document.querySelector(".settings-payments input").checked')
+      await ui.evaluate('document.querySelector(".settings-payments").scrollIntoView({ block: "nearest" });void 0')
+      await check('dialog[open] .settings-modal', `${at} settings chat (payments off)`)
+      await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>b.textContent.trim()==="取消").click()')
+      await ui.wait('!document.querySelector(".settings-modal") && document.querySelector(".room-slot .action-gift[data-locked]")')
+      // At 480 px (below the app's 720 px minimum) the column itself is wider than the window, locked or not.
+      if (width !== 480) await check('.room-slot .revenue-actions', `${at} locked payment buttons`)
+      await ui.click('.room-slot .action-gift'); await ui.wait('document.querySelector("dialog[open] .payment-unlock")')
+      await check('dialog[open] .payment-unlock', `${at} payment unlock`)
+      await ui.click('.payment-unlock-agree input'); await ui.button('.payment-unlock', '启用付款功能')
+      await ui.wait('!document.querySelector(".payment-unlock") && document.querySelector(".floating-panel .gift-card")')
+      await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
       for (const [trigger, ready, name] of [['.action-gift', '.gift-card', 'gift panel'], ['.action-sc', '.revenue-modal textarea', 'SC panel']]) {
         await ui.click(`.room-slot ${trigger}`); await ui.wait(`document.querySelector(".floating-panel ${ready}")`)
         await check('.floating-panel', `${at} ${name}`)

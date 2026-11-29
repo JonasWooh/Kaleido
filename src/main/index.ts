@@ -19,6 +19,7 @@ import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
+import { PaymentConsentStore } from './payment-consent'
 import { StyleAssetsService } from './bili/assets'
 import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
@@ -89,6 +90,8 @@ app.whenReady().then(() => {
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
   const dictionary = new RiskDictionaryStore(join(app.getPath('userData'), 'risk-dictionary.json'))
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  // Per account, apart from settings.json: nothing that saves or imports settings can switch payments on.
+  const paymentConsent = new PaymentConsentStore(join(app.getPath('userData'), 'payment-consent.json'))
   const dynamicsStore = new DynamicsStore(join(app.getPath('userData'), 'dynamics.json'))
   const archiveClient = new ArchiveClient(join(app.getPath('userData'), 'history.sqlite'))
   const reportArchiveError = (error: unknown): void => {
@@ -99,7 +102,7 @@ app.whenReady().then(() => {
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
   /** While a pause request is being applied, new batches are no longer queued for saving. */
   let pausing = 0
-  sessionReady = Promise.all([jar.load(), settings.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
+  sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     liveMonitor.configure(settings.get().liveReminders)
     dynamics.configure(settings.get().dynamicReminders)
@@ -132,7 +135,7 @@ app.whenReady().then(() => {
     const csrf = jar.get('bili_jct')
     if (!status.loggedIn || !csrf) throw new Error('请先登录后再赠送礼物或发送 SC')
     return { uid: status.user.uid, csrf }
-  }, Date.now, ledger)
+  }, Date.now, ledger, uid => paymentConsent.allowed(uid))
 
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),
@@ -274,6 +277,7 @@ app.whenReady().then(() => {
         beforeSubmit()
       }, 'reservation')
     },
+    paymentsAllowed: uid => paymentConsent.allowed(uid),
     publish: (list) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)
       // The countdown is the last chance to cancel; surface it even when the app is in the background.
@@ -290,6 +294,16 @@ app.whenReady().then(() => {
   handle(IPC.scReservationCreate, (request: ScReservationRequest) => reservations.create(request))
   handle(IPC.scReservationCancel, (id: string) => reservations.cancel(id))
   handle(IPC.scReservationDismiss, (id: string) => reservations.dismiss(id))
+  handle(IPC.paymentsGet, (uid: unknown) => paymentConsent.enabledAt(uid))
+  // Only for the account signed in now: a window still showing the previous account cannot switch this one.
+  handle(IPC.paymentsSet, async (uid: unknown, on: unknown) => {
+    if (!auth.uid) await auth.ensureChecked()
+    if (!auth.uid || uid !== auth.uid) throw new Error('登录账号已变化，请重新确认')
+    // Locked in memory before the first await; the account's reserved SCs end in the same step.
+    const saved = paymentConsent.set(uid, on)
+    if (on === false) reservations.cancelPayments(auth.uid)
+    return saved
+  })
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true),
     publish: (snapshots) => {

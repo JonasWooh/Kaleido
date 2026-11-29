@@ -1,7 +1,9 @@
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
-import { ExternalLink, Eye, Gift, Maximize, Minimize, Minimize2, RefreshCw, Zap } from '@icons'
+import { ExternalLink, Eye, Maximize, Minimize, Minimize2, RefreshCw } from '@icons'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DanmakuReservationButton } from './DanmakuReservation'
+import { RevenueButtons } from './RevenueButtons'
+import { paymentsLocked, usePaymentLock } from './paymentLock'
 import { OverlayControl } from './OverlayControl'
 import { PlayerSurface } from './PlayerSurface'
 import { ListenButton } from './ListenButton'
@@ -26,6 +28,8 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
 }) {
   const live = status.liveStatus === 1
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
+  // The room's column decides what a click does (ask first or open); this only draws the buttons to match.
+  const payments = usePaymentLock()
   const [fullscreen, setFullscreen] = useState(false)
   const fullscreenRef = useRef(false)
   const toggleFullscreen = (): void => {
@@ -63,8 +67,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
     </div>
 
     <footer className="focus-actions">
-      <button type="button" className="action-gift" aria-expanded={revenueSource !== undefined && revenueSource !== 'superchat'} disabled={!uid} onPointerEnter={() => onRevenueIntent('gold')} onFocus={() => onRevenueIntent('gold')} onClick={event => onRevenue('gold', event.currentTarget)}><Gift size={14} aria-hidden/>赠送礼物</button>
-      <button type="button" className="action-sc" aria-expanded={revenueSource === 'superchat'} disabled={!uid} onPointerEnter={() => onRevenueIntent('superchat')} onFocus={() => onRevenueIntent('superchat')} onClick={event => onRevenue('superchat', event.currentTarget)}><Zap size={14} aria-hidden/>发送 SC</button>
+      <RevenueButtons uid={uid} locked={paymentsLocked(payments, uid)} active={revenueSource} onIntent={onRevenueIntent} onOpen={onRevenue}/>
       <DanmakuReservationButton room={{ ...info, liveStatus: status.liveStatus ?? info.liveStatus }} uid={uid}/>
       <span className="focus-spacer"/>
       <OverlayControl roomId={info.roomId} className="focus-overlay-toggle">置顶弹幕窗</OverlayControl>

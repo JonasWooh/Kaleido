@@ -7,6 +7,7 @@ import {
   type ScReservationRequest, titleMatches,
 } from '../shared/scReservation'
 import type { RevenueCatalog, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, ChatEvent, SendDanmakuResult } from '../shared/types'
+import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../shared/payments'
 
 type Timer = ReturnType<typeof setTimeout>
 /** Failed fallback reads back off up to this interval so an outage never turns into a request storm. */
@@ -77,6 +78,8 @@ export class ScReservationService {
     watch: (room: RoomInfo, onStatus: (status: RoomStatus) => void, onEvent: (event: ChatEvent) => void) => () => void
     /** Calls beforeSubmit immediately before the once-only POST. Throws only before submission. */
     pay: (payment: ScReservationPayment, beforeSubmit: () => void) => Promise<RevenueReceipt>
+    /** The payment lock: an SC can only be reserved while the account has payments switched on. */
+    paymentsAllowed: (uid: number) => boolean
     /** Danmaku: the account's send permission and length limit in the room. */
     danmakuConfig?: (roomId: number) => Promise<RoomSendConfig>
     /** Danmaku: sends once; `beforePost` runs right before the POST. */
@@ -117,8 +120,10 @@ export class ScReservationService {
     const generation = this.generation
     let room: RoomInfo, tierId = 0, price = 0, totalGold = 0, amountText = ''
     if (request.action === 'superchat') {
+      if (!this.deps.paymentsAllowed(uid)) throw new Error(PAYMENTS_LOCKED)
       const catalog = await this.deps.catalog(request.roomId)
       if (this.disposed || generation !== this.generation || this.deps.uid() !== uid) throw new Error('登录状态已变化，未设置预约')
+      if (!this.deps.paymentsAllowed(uid)) throw new Error(PAYMENTS_LOCKED)
       const tier = catalog.tiers.find(item => item.id === request.tierId)
       if (!tier) throw new Error('该 SC 档位已不可用，请刷新')
       const blocked = superChatBlockedReason(tier)
@@ -197,6 +202,16 @@ export class ScReservationService {
     this.generation++
     // Work already being submitted completes on its own and keeps its real result.
     for (const task of [...this.tasks.values()]) if (task.state.phase !== 'sending') this.finish(task, 'cancelled', reason)
+  }
+
+  /**
+   * Payments were switched off for this account: its reserved SCs end, its reserved danmaku stay. One already being
+   * submitted completes and keeps its real result, as with every other cancel.
+   */
+  cancelPayments(uid: number): void {
+    for (const task of [...this.tasks.values()]) {
+      if (task.state.action === 'superchat' && task.state.uid === uid && task.state.phase !== 'sending') this.finish(task, 'cancelled', PAYMENTS_LOCKED_RESERVATION)
+    }
   }
 
   dispose(): void {

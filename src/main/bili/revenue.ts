@@ -5,6 +5,7 @@ import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
 import { superChatBlockedReason } from '../../shared/superChatEligibility'
 import type { LedgerOrigin } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
+import { PAYMENTS_LOCKED } from '../../shared/payments'
 
 interface Session { uid: number; csrf: string }
 interface Prepared {
@@ -31,7 +32,11 @@ export class RevenueService {
     private readonly now: () => number = Date.now,
     /** Local ledger; it records, it never decides whether a payment goes ahead. */
     private readonly recorder?: PaymentRecorder,
+    /** The payment lock (payment-consent.ts). Without one, nothing is ever paid. */
+    private readonly allowed: (uid: number) => boolean = () => false,
   ) {}
+
+  private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
 
   reset(): void { this.generation++; this.quotes.clear(); this.reads.clear() }
 
@@ -71,6 +76,7 @@ export class RevenueService {
     if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
     const generation = this.generation
     const session = await this.session()
+    this.unlocked(session.uid)
     // Copy only the supported request fields; never accept a price or recipient UID from the renderer.
     const request = this.validate(input)
     const prepared = await this.build(request, session)
@@ -91,6 +97,7 @@ export class RevenueService {
     const prepared = this.quotes.get(id)
     if (!prepared) throw new Error('确认已失效或已使用，请重新核对赠送信息')
     this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
+    this.unlocked(prepared.quote.uid)
     if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
     if (prepared.quote.requiresAmountInput && (typeof amountText !== 'string' || !amountMatches(amountText, prepared.quote.totalGold))) {
       throw new Error('请输入本次人民币合计金额以确认大额支付')
@@ -119,6 +126,8 @@ export class RevenueService {
         // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
         receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
           if (generation !== this.generation || prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          // Switched off while this order was being checked: the last moment it can still be stopped.
+          this.unlocked(session.uid)
           beforeSubmit?.(fresh.quote)
           // Written before the request leaves, so a crash during it still leaves a record to check.
           entry = this.recorder?.begin(fresh.quote, origin)

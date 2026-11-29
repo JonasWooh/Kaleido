@@ -7,6 +7,7 @@ import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
+import { PaymentSetting } from './PaymentSetting'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
 import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
 import { SHORTCUTS } from './shortcuts'
@@ -218,6 +219,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>别人送礼时在弹幕上方短暂显示，不占用弹幕列表</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
+            <PaymentSetting disabled={busy}/>
           </>}
 
           {section === 'filters' && <>

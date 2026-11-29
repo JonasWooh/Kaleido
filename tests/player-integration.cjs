@@ -85,6 +85,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
+    // Payments switched on for the fixture account, so the gift and SC buttons behave as they did before the lock.
+    'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn, decoders) => proxy.info(id, qn, decoders),

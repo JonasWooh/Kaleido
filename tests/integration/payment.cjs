@@ -1,13 +1,35 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
-exports.run = async ({ ui, join, room, data, ledger, reservations, send }) => {
+// The words agreed with the user (src/shared/payments.ts).
+const PAYMENT_UNLOCK = { title: '您确定要启用该功能吗？', points: { length: 4 }, confirm: '启用付款功能' }
+// Starts as a new install does: the account has not switched payments on.
+exports.options = { payments: false }
+exports.run = async ({ ui, join, room, data, ledger, reservations, send, paymentConsent }) => {
   await ui.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: false }); void 0")
   await join()
   await ui.evaluate('new Promise(resolve => setTimeout(resolve, 950))')
   assert.deepEqual(data.catalogReads, [], 'mounting a visible room does not request payment catalogs')
+
+  // Locked: grey, with a lock, and nothing reads the wallet or the gift list, not even on hover.
+  await ui.wait('document.querySelector(".action-sc[data-locked]") && document.querySelector(".action-gift[data-locked]")')
   await ui.evaluate("document.querySelector('.action-sc').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); void 0")
-  await until(() => data.catalogReads.some(read => read.id === room.roomId && read.source === 'superchat'), 'hover warms the SC catalog')
-  await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]")')
+  await ui.evaluate('new Promise(resolve => setTimeout(resolve, 300))')
+  assert.deepEqual(data.catalogReads, [], 'a locked button does not warm any catalog')
+  await ui.click('.action-sc'); await ui.wait('document.querySelector("dialog[open] .payment-unlock")')
+  assert.deepEqual(await ui.evaluate(`(() => { const d = document.querySelector('.payment-unlock'), on = [...d.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(PAYMENT_UNLOCK.confirm)})
+    return { title: d.querySelector('h2').textContent, points: d.querySelectorAll('li').length, enable: on.disabled, focus: document.activeElement.textContent.trim() } })()`),
+  { title: PAYMENT_UNLOCK.title, points: PAYMENT_UNLOCK.points.length, enable: true, focus: '取消' }, 'the words agreed, 启用 waits for the box, focus on 取消')
+  await ui.button('.payment-unlock', '取消'); await ui.wait('!document.querySelector(".payment-unlock")')
+  assert.equal(paymentConsent.allowed(123), false, 'cancelling switches nothing on')
+  assert.equal(await ui.evaluate('!!document.querySelector(".revenue-modal") || !document.querySelector(".action-sc[data-locked]")'), false)
+  await ui.click('.action-sc'); await ui.wait('document.querySelector("dialog[open] .payment-unlock")')
+  await ui.click('.payment-unlock-agree input'); await ui.button('.payment-unlock', PAYMENT_UNLOCK.confirm)
+  // Confirmed: the SC panel that was asked for opens by itself, and both buttons are ordinary again.
+  await ui.wait('!document.querySelector(".payment-unlock") && document.querySelector(".revenue-modal") && !document.querySelector("[data-locked]")')
+  assert.equal(paymentConsent.allowed(123), true)
+  await ui.evaluate("document.querySelector('.action-gift').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); void 0")
+  await until(() => data.catalogReads.some(read => read.id === room.roomId && read.source === 'gold'), 'once unlocked, hover warms the gift catalog')
+  await ui.wait('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]")')
   assert.equal(await ui.evaluate('document.querySelector(".sc-tier[data-tier-id=\\"2\\"]").disabled'), true)
   await ui.click('.sc-tier[data-tier-id="30"]'); await ui.fill('.revenue-modal textarea', '本地测试', 'HTMLTextAreaElement')
   await ui.click('.sc-submit'); await ui.wait('document.querySelector("[data-payment=true]")')
@@ -100,4 +122,20 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, send }) => {
   assert.equal(await ui.evaluate('!!document.querySelector(".gift-card[aria-pressed=true]")'), false)
   data.openPageFails = true; await ui.click('.gift-card.gift-guard')
   await ui.wait('document.querySelector(".revenue-content .error")?.textContent.includes("无法打开浏览器") && !document.querySelector(".guard-notice")')
+
+  // Settings → 弹幕与礼物: switching off first asks when it would cancel a reserved SC, then locks at once; the open
+  // gift panel goes with it.
+  const reserved = await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '定时预约', amountText: '30',
+    trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
+  await ui.wait('document.querySelector(".settings-payments input")?.checked && document.querySelector(".settings-payments small").textContent.startsWith("已于")')
+  await ui.click('.settings-payments input')
+  await ui.wait('document.querySelector(".payment-lock-confirm")?.textContent.includes("1 个预约 SC")')
+  assert.equal(paymentConsent.allowed(123), true, 'asking switches nothing off yet')
+  await ui.button('.payment-lock-confirm', '关闭并取消预约')
+  await until(() => !paymentConsent.allowed(123), 'switched off')
+  assert.equal(reservations.list().find(item => item.id === reserved.id).phase, 'cancelled')
+  await ui.wait('!document.querySelector(".settings-payments input").checked && document.querySelector(".action-gift[data-locked]") && !document.querySelector(".revenue-modal")')
+  await ui.button('.settings-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
+  assert.equal(data.postCount, 1, 'switching payments on and off never pays')
 }

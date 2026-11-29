@@ -206,7 +206,7 @@ describe('RevenueService records payments', () => {
         return response
       },
     }
-    const revenue = new RevenueService(api, async () => ({ uid: 1, csrf: 'c' }), () => NOW, ledger)
+    const revenue = new RevenueService(api, async () => ({ uid: 1, csrf: 'c' }), () => NOW, ledger, () => true)
     return { revenue, db, ledger, seenAtSend, failPost: () => { postError = true }, respond: (r: typeof response) => { response = r } }
   }
 

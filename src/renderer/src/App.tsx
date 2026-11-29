@@ -20,6 +20,7 @@ import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
 import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
+import { PaymentLockProvider } from './paymentLock'
 import { ImageViewer } from './ImageViewer'
 import { recordsRoom } from '@shared/settings'
 import { useLiveMonitor } from './useLiveMonitor'
@@ -453,6 +454,7 @@ export default function App() {
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
+      <PaymentLockProvider uid={auth?.loggedIn ? auth.user.uid : 0}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
         // The picture's frame for the focus transition is asked for as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
@@ -592,6 +594,7 @@ export default function App() {
         <ImageViewer />
         <TitleTooltip />
       </div>
+      </PaymentLockProvider>
     </AssetsProvider>
   )
 }

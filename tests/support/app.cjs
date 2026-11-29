@@ -4,7 +4,9 @@ const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, trapErrors } = require('./ui.cjs')
 
-module.exports = async ({ dir, built, url }, { guide = false, shell = false } = {}) => {
+// `payments`: whether the fixture account starts with payments switched on. A real install starts locked; most
+// scenarios are about something else and begin unlocked, the payment scenario walks through the lock itself.
+module.exports = async ({ dir, built, url }, { guide = false, shell = false, payments = true } = {}) => {
   const load = name => require(join(built, `main/${name}.js`))
   const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
   const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
@@ -41,10 +43,13 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
       { id: 30, price: 30, limit: 40, second: 60 } ] }),
     post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; assert.equal(form.pay_gold, 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
-  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger)
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid))
+  const paymentConsent = new (load('payment-consent').PaymentConsentStore)(join(dir, 'payment-consent.json'))
+  if (payments) await paymentConsent.set(123, true)
   const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),
     roomInfo: async () => room, watch: (_room, status) => { data.watchStatus = status; return () => {} },
-    pay: () => assert.fail('cancelled reservation must not pay'), publish: value => send('sc-reservation:changed', value) })
+    pay: () => assert.fail('cancelled reservation must not pay'), paymentsAllowed: uid => paymentConsent.allowed(uid),
+    publish: value => send('sc-reservation:changed', value) })
   const overlay = new (load('overlay').OverlayService)({ file: join(dir, 'overlay.json'),
     displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
     shortcuts: { register: () => true, unregister: () => {} },
@@ -100,6 +105,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
     'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
+    'payments:get': uid => paymentConsent.enabledAt(uid),
+    'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) reservations.cancelPayments(uid); return saved },
     'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
     'overlay:close': () => overlay.close(), 'overlay:lock': locked => overlay.setLocked(locked), 'overlay:update': value => overlay.update(value),
     'overlay:resize': (width, height) => overlay.resize(width, height),
@@ -145,7 +152,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
       })
     }
     await win.loadURL(url)
-    const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, settingsStore, dispose,
+    const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, settingsStore, paymentConsent, dispose,
       preferenceExportPath, preferenceBackupPath, picture: () => picture, reveals: () => reveals, mountRequested: () => mountRequested,
       releaseMount: () => { releaseMount(); win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, localOnly) },
       entryFailure: value => {

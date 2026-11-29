@@ -5,6 +5,7 @@ import { RevenueService } from '../src/main/bili/revenue'
 import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
 import { amountMatches, yuan } from '../src/shared/money'
 import { superChatBlockedReason } from '../src/shared/superChatEligibility'
+import { PAYMENTS_LOCKED } from '../src/shared/payments'
 
 function fixture() {
   let now = 1_000_000
@@ -14,6 +15,8 @@ function fixture() {
   let postError = false
   let authChecks = 0
   let hold: Promise<void> | undefined
+  // Accounts that switched payments on (payment-consent.ts); the fixture's account has.
+  const unlocked = new Set([123])
   const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '测试直播', liveStatus: 0 }
   let gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
   const bags: GiftOption[] = [{ id: 20, name: '背包礼物', unitGold: 0, maxQuantity: 3, bagId: 30, coinType: 'silver' }]
@@ -35,7 +38,7 @@ function fixture() {
     authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
-  }, () => now)
+  }, () => now, undefined, id => unlocked.has(id))
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
   return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
@@ -44,8 +47,54 @@ function fixture() {
     tiers: (value: SuperChatTier[]) => { tiers = value },
     response: (value: typeof response) => { response = value }, failPost: () => { postError = true },
     hold: (value: Promise<void>) => { hold = value },
+    payments: (id: number, on: boolean) => { if (on) unlocked.add(id); else unlocked.delete(id) },
   }
 }
+
+describe('the payment lock', () => {
+  test('an account that has not switched payments on can read the panel but never prepare or pay', async () => {
+    const f = fixture()
+    f.payments(123, false)
+    expect((await f.service.catalog(456, 'superchat')).tiers).toHaveLength(1)
+    await expect(f.service.prepare(f.sc)).rejects.toThrow(PAYMENTS_LOCKED)
+    await expect(f.service.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('it is per account: another account signed in later is locked until it switches payments on itself', async () => {
+    const f = fixture()
+    f.account(999)
+    await expect(f.service.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+    f.payments(999, true)
+    expect((await f.service.confirm((await f.service.prepare(f.gift)).id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('switching off after the review, or while the order is being checked, still stops it before the POST', async () => {
+    const f = fixture()
+    const reviewed = await f.service.prepare(f.gift)
+    f.payments(123, false)
+    await expect(f.service.confirm(reviewed.id)).rejects.toThrow(PAYMENTS_LOCKED)
+    // The confirmation was used up: switching on again does not revive it.
+    f.payments(123, true)
+    await expect(f.service.confirm(reviewed.id)).rejects.toThrow('已失效')
+
+    let release!: () => void
+    f.hold(new Promise(resolve => { release = resolve }))
+    const checking = f.service.confirm((await f.service.prepare(f.sc)).id)
+    await Promise.resolve()
+    f.payments(123, false)
+    release()
+    await expect(checking).rejects.toThrow(PAYMENTS_LOCKED)
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('without a lock wired in, nothing is ever paid', async () => {
+    const f = fixture()
+    const bare = new RevenueService(f.api, async () => ({ uid: 123, csrf: 'c' }))
+    await expect(bare.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+  })
+})
 
 describe('manual gift and SC payments', () => {
   test('loading and preparing never place an order; price/recipient come from the main process', async () => {

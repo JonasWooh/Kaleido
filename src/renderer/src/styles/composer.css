@@ -151,6 +151,10 @@
 
 .revenue-actions { display: flex; gap: 8px; margin-top: 8px; }
 .revenue-actions button { flex: 1; min-height: 30px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
-.revenue-actions .action-gift:hover:not(:disabled) { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 50%, transparent); background: color-mix(in srgb, var(--gold) 10%, var(--surface-2)); }
-.revenue-actions .action-sc:hover:not(:disabled) { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 50%, transparent); background: color-mix(in srgb, var(--blue) 10%, var(--surface-2)); }
+.revenue-actions .action-gift:hover:not(:disabled, [data-locked]) { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 50%, transparent); background: color-mix(in srgb, var(--gold) 10%, var(--surface-2)); }
+.revenue-actions .action-sc:hover:not(:disabled, [data-locked]) { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 50%, transparent); background: color-mix(in srgb, var(--blue) 10%, var(--surface-2)); }
+/* Payments not switched on for this account (paymentLock.tsx): grey with a lock, never the gold or blue of a button
+   that pays, yet still readable and clickable, since the click is how they are switched on. */
+.revenue-actions button[data-locked], .focus-actions > button[data-locked] { border-style: dashed; color: var(--text-3); background: transparent; }
+.revenue-actions button[data-locked]:hover, .focus-actions > button[data-locked]:hover { border-color: var(--border-strong); color: var(--text-2); background: var(--surface-2); }
 

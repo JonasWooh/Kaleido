@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
 import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
 import type { RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
+import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../src/shared/payments'
 
 const HOUR = 3600_000
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
@@ -11,11 +12,13 @@ const liveRequest = (patch: Partial<ScReservationRequest> = {}): ScReservationRe
 function fixture() {
   let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0, title = '日常杂谈', available = 0
   let canSend = true
+  let paymentsOn = true
   let sending: (text: string, beforePost: () => void) => Promise<{ warning?: string }> = async (_text, beforePost) => { beforePost(); return {} }
   const danmaku: string[] = []
   let roomError: Error | undefined
   let roomHold: Promise<void> | undefined
   let preparing: Promise<void> | undefined
+  let catalogHold: Promise<void> | undefined
   let paying: (payment: ScReservationPayment) => Promise<RevenueReceipt> = async () => ({ state: 'accepted', message: '已派发', orderId: 'o-1' })
   const timers = new Map<number, { at: number; run: () => void }>()
   const payments: ScReservationPayment[] = [], published: ScReservation[][] = [], roomReads: number[] = []
@@ -23,7 +26,7 @@ function fixture() {
   const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '', liveStatus: 0 } as unknown as RoomInfo
   const service = new ScReservationService({
     uid: () => uid,
-    catalog: async () => ({ room: { ...room, liveStatus, title } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
+    catalog: async () => (await catalogHold, { room: { ...room, liveStatus, title } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
       tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable', reason: '今日已用' } }] }),
     roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0, title, anchorName: '测试主播' } },
     danmakuConfig: async () => canSend ? { canSend: true, maxLength: 20 } : { canSend: false, maxLength: 20, reason: '你已被禁言' },
@@ -31,6 +34,7 @@ function fixture() {
     availableIn: () => available,
     watch: (_room, status) => { const watcher = { status, stopped: false }; watchers.push(watcher); return () => { watcher.stopped = true } },
     pay: async (payment, beforeSubmit) => { await preparing; beforeSubmit(); payments.push(payment); return paying(payment) },
+    paymentsAllowed: (id) => paymentsOn && id === uid,
     publish: (list) => published.push(list),
     now: () => now,
     setTimer: (run, ms) => { const id = ++seq; timers.set(id, { at: now + ms, run }); return id as unknown as ReturnType<typeof setTimeout> },
@@ -39,7 +43,8 @@ function fixture() {
   return {
     service, payments, published, roomReads, watchers, timers, danmaku, now: () => now,
     sending: (fn: typeof sending) => { sending = fn },
-    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number }) => {
+    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number; payments?: boolean }) => {
+      if (patch.payments !== undefined) paymentsOn = patch.payments
       if (patch.title !== undefined) title = patch.title
       if (patch.canSend !== undefined) canSend = patch.canSend
       if (patch.available !== undefined) available = patch.available
@@ -51,6 +56,7 @@ function fixture() {
     paying: (fn: typeof paying) => { paying = fn },
     holdRoom: (value?: Promise<void>) => { roomHold = value },
     preparing: (value?: Promise<void>) => { preparing = value },
+    holdCatalog: (value?: Promise<void>) => { catalogHold = value },
     latest: () => published.at(-1) ?? [],
     advance: async (ms: number) => {
       const target = now + ms
@@ -495,4 +501,36 @@ test('reservations in one room share one fallback polling clock', async () => {
   expect(f.roomReads.length-initial).toBe(1)
   expect(f.watchers).toHaveLength(1)
   f.service.dispose()
+})
+
+test('the payment lock: no SC is reserved while it is on, and switching off ends reserved SCs but not danmaku', async () => {
+  const f = fixture()
+  f.set({ payments: false })
+  await expect(f.service.create(liveRequest())).rejects.toThrow(PAYMENTS_LOCKED)
+  // Reserved danmaku cost nothing and are not behind the lock.
+  const danmaku = await f.service.create(danmakuRequest())
+  f.set({ payments: true })
+  const sc = await f.service.create(liveRequest())
+  f.service.cancelPayments(999) // another account's switch touches nothing here
+  expect(f.service.list().map(item => item.phase)).toEqual(['waiting', 'waiting'])
+  f.set({ payments: false })
+  f.service.cancelPayments(123)
+  expect(f.service.list().find(item => item.id === sc.id)).toMatchObject({ phase: 'cancelled', message: PAYMENTS_LOCKED_RESERVATION })
+  expect(f.service.list().find(item => item.id === danmaku.id)?.phase).toBe('waiting')
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(HOUR)
+  expect(f.payments).toHaveLength(0)
+  expect(f.danmaku).toEqual(['来了来了'])
+  f.service.dispose()
+})
+
+test('switching payments off while an SC reservation is being made refuses it', async () => {
+  const f = fixture()
+  let release!: () => void
+  f.holdCatalog(new Promise(resolve => { release = resolve }))
+  const making = f.service.create(liveRequest())
+  await Promise.resolve()
+  f.set({ payments: false })
+  release()
+  await expect(making).rejects.toThrow(PAYMENTS_LOCKED)
+  expect(f.service.list()).toHaveLength(0)
 })

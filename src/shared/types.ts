@@ -519,6 +519,12 @@ export interface BiliApi {
     confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
   }
+  /** The payment lock, per account: when payments were switched on, or null while they are locked. */
+  payments: {
+    get(uid: number): Promise<number | null>
+    /** Only for the account signed in now. Switching off also cancels that account's reserved SCs. */
+    set(uid: number, on: boolean): Promise<number | null>
+  }
   scReservations: {
     list(): Promise<ScReservation[]>
     create(request: ScReservationRequest): Promise<ScReservation>

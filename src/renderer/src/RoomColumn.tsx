@@ -5,7 +5,7 @@ import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X, Zap } from '@icons'
+import { ArrowDown, ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
@@ -29,6 +29,8 @@ import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
 import { ThumbnailImage } from './ThumbnailImage'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
+import { RevenueButtons } from './RevenueButtons'
+import { paymentsLocked as isPaymentsLocked, paymentsOpen, usePaymentLock } from './paymentLock'
 import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
@@ -134,12 +136,17 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [revenueSource, setRevenueSource] = useState<RevenueSource>('gold')
   const activeRevenue = revenue?.uid === selfUid ? revenueSource : undefined
   const revenueCache = useMemo(() => new RevenueCatalogCache((source, fresh) => window.api.revenue.catalog(info.roomId, source, fresh)), [info.roomId, selfUid])
+  const payments = usePaymentLock()
+  // Signed in, and this account has not switched payments on: the buttons are drawn locked and ask first.
+  const paymentsLocked = isPaymentsLocked(payments, selfUid)
+  const canPay = paymentsOpen(payments, selfUid)
   const warmRevenue = useCallback((source: RevenueSource): void => {
-    if (!selfUid || leaving) return
+    // Nothing reads the wallet or the gift list before the account has switched payments on.
+    if (!selfUid || leaving || !canPay) return
     preloadRevenuePanel()
     if (!revenueCache.fresh(source)) void revenueCache.read(source).catch(() => {})
-  }, [selfUid, leaving, revenueCache])
-  const openRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
+  }, [selfUid, leaving, canPay, revenueCache])
+  const showRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
     if (!selfUid || leaving) return
     if (revenue?.uid === selfUid) {
       if (!revenuePanel.current?.canClose()) return
@@ -149,8 +156,23 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     const read = revenueCache.read(source)
     void read.catch(() => {}) // The content reports errors, including if its code chunk has not arrived yet.
     setRevenueSource(source)
-    setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read, anchor: trigger?.getBoundingClientRect() })
+    setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read, anchor: trigger?.isConnected ? trigger.getBoundingClientRect() : undefined })
   }, [selfUid, leaving, revenue, revenueSource, revenueCache])
+  const latestShowRevenue = useRef(showRevenue), latestUid = useRef(selfUid)
+  latestShowRevenue.current = showRevenue
+  latestUid.current = selfUid
+  const openRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
+    if (!selfUid || leaving) return
+    if (canPay) { showRevenue(source, trigger); return }
+    // Once switched on, the panel the user asked for opens; the account must still be the one that was asked.
+    const uid = selfUid
+    void payments.requestUnlock().then(on => { if (on && uid === latestUid.current) latestShowRevenue.current(source, trigger) })
+  }, [selfUid, leaving, canPay, payments, showRevenue])
+  // Switched off (here or in the settings): an open panel goes, unless it is in the middle of a payment, whose result
+  // stays; the main process refuses anything that was not yet sent.
+  useEffect(() => {
+    if (paymentsLocked && revenuePanel.current?.canClose()) revenuePanel.current.close()
+  }, [paymentsLocked])
   const [faceFailed, setFaceFailed] = useState(false)
   // Opening the picture is what starts pulling a stream; see playerOpen.ts for what is remembered.
   const showPlayer = usePlayerOpen(info.roomId)
@@ -221,14 +243,9 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       extra={<DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/>} />
     <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
     <div className="revenue-actions">
-      <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
-        <Gift size={14} aria-hidden />赠送礼物
-      </button>
-      <button type="button" className="action-sc" aria-expanded={activeRevenue === 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onPointerEnter={() => warmRevenue('superchat')} onFocus={() => warmRevenue('superchat')} onClick={event => openRevenue('superchat', event.currentTarget)}>
-        <Zap size={14} aria-hidden />发送 SC
-      </button>
+      <RevenueButtons uid={selfUid} locked={paymentsLocked} active={activeRevenue} onIntent={warmRevenue} onOpen={openRevenue}/>
     </div>
-  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, warmRevenue, openRevenue])
+  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, paymentsLocked, warmRevenue, openRevenue])
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
