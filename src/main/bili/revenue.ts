@@ -23,6 +23,7 @@ export class RevenueService {
   isAnyPaying(): boolean { return this.busy }
   isPaying(roomId: number): boolean { return this.busyRoom === roomId }
   private generation = 0
+  private confirmationGeneration = 0
   private spentGold = 0
   private unsettledGold = 0
 
@@ -38,7 +39,10 @@ export class RevenueService {
 
   private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
 
-  reset(): void { this.generation++; this.quotes.clear(); this.reads.clear() }
+  /** Discard the old page's quotes and any payment that has yet to leave the app. */
+  invalidateConfirmations(): void { this.confirmationGeneration++; this.quotes.clear() }
+
+  reset(): void { this.generation++; this.invalidateConfirmations(); this.reads.clear() }
 
   leave(roomId: number): void {
     for (const [id, value] of this.quotes) if (value.quote.room.roomId === roomId) this.quotes.delete(id)
@@ -75,12 +79,14 @@ export class RevenueService {
   async prepare(input: RevenueRequest): Promise<RevenueQuote> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
     const generation = this.generation
+    const confirmationGeneration = this.confirmationGeneration
     const session = await this.session()
     this.unlocked(session.uid)
     // Copy only the supported request fields; never accept a price or recipient UID from the renderer.
     const request = this.validate(input)
     const prepared = await this.build(request, session)
     const current = await this.session()
+    if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
     if (generation !== this.generation || current.uid !== session.uid) throw new Error('账号或房间状态已变化，请重新确认')
     for (const [id, value] of this.quotes) {
       if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
@@ -106,6 +112,7 @@ export class RevenueService {
     this.busyRoom = prepared.quote.room.roomId
     this.reads.clear()
     const generation = this.generation
+    const confirmationGeneration = this.confirmationGeneration
     try {
       const session = await this.session()
       if (session.uid !== prepared.quote.uid) throw new Error('登录账号已变化，请重新确认')
@@ -118,6 +125,7 @@ export class RevenueService {
       if (generation !== this.generation || current.uid !== session.uid || current.csrf !== session.csrf) {
         throw new Error('登录或房间状态已变化，请重新确认')
       }
+      if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
       if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
       let submitted = false
       let entry: string | undefined
@@ -125,7 +133,8 @@ export class RevenueService {
       try {
         // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
         receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
-          if (generation !== this.generation || prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          if (generation !== this.generation || confirmationGeneration !== this.confirmationGeneration ||
+            prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
           // Switched off while this order was being checked: the last moment it can still be stopped.
           this.unlocked(session.uid)
           beforeSubmit?.(fresh.quote)

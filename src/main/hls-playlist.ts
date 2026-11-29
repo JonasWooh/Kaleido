@@ -5,6 +5,24 @@ export const PLAYLIST_LIMIT = 1 << 20
 const SEGMENT_TAG = /^#(?:EXTINF|EXT-X-BYTERANGE|EXT-X-DISCONTINUITY|EXT-X-PROGRAM-DATE-TIME|EXT-X-DATERANGE|EXT-X-GAP|EXT-X-BITRATE|EXT-X-PART|EXT-BILI-AUX)\b/
 /** Bilibili marks a segment that starts on a keyframe `K` in its aux tag (the others `N`). */
 const KEYFRAME = /^#EXT-BILI-AUX:[^|]*\|K\|/
+const BYTE_RANGE = /^#EXT-X-BYTERANGE:(\d+)(?:@(\d+))?$/
+
+interface Segment { tags: string[]; uri: string }
+
+/** Resolve the first retained segment's implicit offset before removing its predecessors (RFC 8216 §4.3.2.2). */
+function retainedRange(segments: Segment[], first: number, length: string): string | undefined {
+  const uri = segments[first].uri
+  let offset = 0
+  for (let index = first - 1; index >= 0 && segments[index].uri === uri; index--) {
+    const range = segments[index].tags.map(tag => BYTE_RANGE.exec(tag)).find(Boolean)
+    if (!range || Number(range[1]) <= 0) return
+    offset += Number(range[1])
+    if (range[2] === undefined) continue
+    offset += Number(range[2])
+    if (Number.isSafeInteger(offset + Number(length))) return `#EXT-X-BYTERANGE:${length}@${offset}`
+    return
+  }
+}
 
 export interface RewriteOptions {
   /**
@@ -29,7 +47,7 @@ export function rewritePlaylist(text: string, proxy: (uri: string) => string, op
   const sequence = Number(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(text)?.[1] ?? 0)
   const multivariant = lines.some(line => /^#EXT-X-(?:STREAM-INF|MEDIA):/.test(line))
   // Each segment with the tag lines before it.
-  const segments: { tags: string[]; uri: string }[] = []
+  const segments: Segment[] = []
   let pending: string[] = []
   for (const line of lines) {
     if (!line || line.startsWith('#')) { pending.push(line); continue }
@@ -41,6 +59,16 @@ export function rewritePlaylist(text: string, proxy: (uri: string) => string, op
     else if (options.start) {
       const keyframe = segments.findLastIndex(segment => segment.tags.some(tag => KEYFRAME.test(tag)))
       if (keyframe >= 0) { drop = keyframe; start = true }
+    }
+  }
+  if (drop) {
+    const segment = segments[drop]
+    const index = segment.tags.findIndex(tag => BYTE_RANGE.test(tag))
+    const range = index === -1 ? null : BYTE_RANGE.exec(segment.tags[index])
+    if (range && range[2] === undefined) {
+      const explicit = retainedRange(segments, drop, range[1])
+      if (explicit) segment.tags[index] = explicit
+      else { drop = 0; start = false } // Keep upstream context when an offset cannot be resolved.
     }
   }
   const out: string[] = []

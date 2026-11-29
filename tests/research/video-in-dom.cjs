@@ -7,6 +7,7 @@
 // A visible, GPU-enabled window in an isolated profile. Real rooms are only ever read (GET); nothing is sent.
 // Results: test-results/video-in-dom/<experiment>/. Thresholds fixed beforehand: tests/research/video-in-dom/thresholds.json.
 const { spawnSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const { join, resolve } = require('node:path')
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -45,13 +46,15 @@ if (!process.versions.electron) {
     : experiment === 'e3' && !option('mode') ? (option('streams') ? [Number(option('streams'))] : [4, 6]).flatMap((count, group) => ['a', 'b', 'b', 'a'].map((mode, index) => [`--mode=${mode}`, `--streams=${count}`, `--name=${prefix}run-${group * 4 + index + 1}-${mode}-${count}`]))
     : [[]]
   let status = 0
+  const comparisonId = randomUUID()
   for (const [index, variant] of variants.entries()) {
-    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit', env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index ? '1' : '' } })
+    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit',
+      env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index ? '1' : '', KALEIDO_VID_COMPARISON: comparisonId } })
     if (result.error) throw result.error
     status = Math.max(status, result.status ?? 1)
   }
   if (['e3', 'e4', 'e7'].includes(experiment) && variants.length > 1) {
-    const summary = require('./video-in-dom/summary.cjs')(experiment, join(root, 'test-results/video-in-dom', experiment), prefix)
+    const summary = require('./video-in-dom/summary.cjs')(experiment, join(root, 'test-results/video-in-dom', experiment), prefix, comparisonId, variants.length)
     console.log(`${experiment.toUpperCase()} ${prefix ? '（本地流演练，不计入验收）' : ''}${summary.verdict} → test-results/video-in-dom/${experiment}/${prefix}summary.json`)
   }
   process.exit(status)
@@ -107,7 +110,7 @@ if (!process.versions.electron) {
     // A locked or sleeping screen stops all drawing, and someone using the machine can disturb the windows; both are noted.
     const { powerMonitor } = require('electron')
     const system = () => ({ at: new Date().toISOString(), idle: powerMonitor.getSystemIdleState(60), idleSeconds: powerMonitor.getSystemIdleTime() })
-    const report = { experiment, startedAt: new Date().toISOString(), args, electron: process.versions.electron, chrome: process.versions.chrome,
+    const report = { experiment, comparisonId: process.env.KALEIDO_VID_COMPARISON, startedAt: new Date().toISOString(), args, electron: process.versions.electron, chrome: process.versions.chrome,
       loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `behind, drawn when covered${qos ? ', full-speed QoS' : ''}` : 'on top',
       thresholds: require('./video-in-dom/thresholds.json'), system: { start: system() } }
     const save = () => writeFileSync(join(output, option('name', flag('file') ? 'result-file' : 'result') + '.json'), JSON.stringify(report, null, 2))

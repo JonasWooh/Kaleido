@@ -6,7 +6,8 @@ import type Hls from 'hls.js'
 import type { HlsConfig } from 'hls.js'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import {
-  createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, recordStall, segmentedTargets, START_BUFFER,
+  bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
+  recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
 import { errorMessage } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -115,11 +116,6 @@ function workerEnabled(): boolean {
   try { return localStorage.getItem(WORKER_KEY) !== 'off' } catch { return true }
 }function readLatency(): LatencyMode {
   try { const v = localStorage.getItem(LATENCY_KEY); return v === 'low' || v === 'normal' || v === 'stable' ? v : 'normal' } catch { return 'normal' }
-}
-
-/** Seconds of picture buffered ahead of what is shown: the part of the delay this app controls. */
-function bufferAhead(el: HTMLMediaElement): number | undefined {
-  return el.buffered.length ? Math.max(0, el.buffered.end(el.buffered.length - 1) - el.currentTime) : undefined
 }
 
 /**
@@ -373,8 +369,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (!el?.buffered.length) return
     const targets = targetsFor(latency)
     const keep = jumpLead(targets, controller.current ? effectiveTarget(controller.current, targets, Date.now()) : targets.target)
-    jumpedAt.current = Date.now()
-    el.currentTime = Math.max(el.currentTime, el.buffered.end(el.buffered.length - 1) - keep)
+    const seek = bufferedSeekTime(el.buffered, el.currentTime, keep, true)
+    if (seek !== undefined) {
+      jumpedAt.current = Date.now()
+      el.currentTime = seek
+    }
   }
   const catchUpRef = useRef(catchUp)
   catchUpRef.current = catchUp
@@ -396,23 +395,29 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     })
     const timer = setInterval(() => {
       probeTick(roomId)
-      const ahead = bufferAhead(el) ?? 0
+      const ranges = el.buffered
+      const { continuous, lead } = playbackBuffer(ranges, el.currentTime)
       const now = Date.now()
       // Start-up hold (see latencyController.ts): pause until a small cushion exists, then play.
-      if (holdAtStart(state, ahead, now)) {
+      if (holdAtStart(state, continuous, now)) {
         if (!el.paused) { holding.current = true; setStarting(true); el.pause() }
-        if (++ticks % 2 === 0) report(ahead, START_BUFFER)
+        if (++ticks % 2 === 0) report(lead, START_BUFFER)
         return
       }
       if (holding.current) { holding.current = false; setStarting(false); void el.play().catch(() => {}) }
-      if (el.paused || !el.buffered.length) return
-      const decision = decide(state, targetsRef.current(latencyRef.current), ahead, now)
+      if (el.paused || !ranges.length) return
+      const targets = targetsRef.current(latencyRef.current)
+      let decision = decide(state, targets, continuous, now, lead)
       if (decision.jumpTo !== undefined) {
-        jumpedAt.current = now
-        el.currentTime = el.buffered.end(el.buffered.length - 1) - decision.jumpTo
+        const seek = bufferedSeekTime(ranges, el.currentTime, decision.jumpTo)
+        if (seek === undefined) decision = decide(state, targets, continuous, now, 0)
+        else {
+          jumpedAt.current = now
+          el.currentTime = seek
+        }
       }
       if (el.playbackRate !== decision.rate) el.playbackRate = decision.rate
-      if (++ticks % 2 === 0) report(ahead, decision.target)
+      if (++ticks % 2 === 0) report(lead, decision.target)
     }, 250)
     return () => {
       clearInterval(timer)

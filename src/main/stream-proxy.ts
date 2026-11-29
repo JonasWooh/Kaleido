@@ -21,6 +21,7 @@ const MEDIA_IDS = 256
  */
 const HLS_STAGGER_MS = 1000
 const PLAYLIST_HEADERS = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
+const SINGLE_RANGE = /^bytes=(?:\d+-\d*|-\d+)$/
 
 interface Deps {
   playInfo: (roomId: number, qn: number, decoders: VideoDecoders) => Promise<StreamSource>
@@ -153,7 +154,7 @@ export class StreamProxy {
     request.signal.addEventListener('abort', onRequestAbort, { once: true })
 
     const range = source.format === 'mp4' ? request.headers.get('range') : null
-    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) { release(); return failure(416, '无效的视频范围') }
+    if (range && !SINGLE_RANGE.test(range)) { release(); return failure(416, '无效的视频范围') }
     const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal)
     const res = (await this.race(source.urls, entry.abort.signal, ready, range))?.response
     if (res?.body) {
@@ -203,10 +204,12 @@ export class StreamProxy {
     const session = this.hls.get(owner)
     const item = session && session.entry.roomId === roomId && !session.entry.abort.signal.aborted ? session.media.get(id) : undefined
     if (!session || !item) return failure(409, '直播流已刷新或停止')
+    const range = request.headers.get('range')
+    if (range && !SINGLE_RANGE.test(range)) return failure(416, '无效的视频范围')
     const { abort, release } = linked(session.entry.abort.signal, request.signal)
     // Bilibili's segment names are relative and every host serves them, so another host can stand in for a failing one.
     const urls = [...new Set([item.base, ...session.bases].flatMap(base => resolveMedia(item.uri, base)))]
-    const won = await this.race(urls, abort.signal, mediaReady, null, this.hlsStaggerMs)
+    const won = await this.race(urls, abort.signal, mediaReady(range), range, this.hlsStaggerMs)
     if (!won?.response.body) {
       release()
       return failure(502, abort.signal.aborted ? '直播流已停止' : '直播分段读取失败')
@@ -216,8 +219,18 @@ export class StreamProxy {
       release()
       return new Response(rewritePlaylist(text, uri => this.mediaUrl(session, uri, won.final)).text, { status: 200, headers: PLAYLIST_HEADERS })
     }
-    return new Response(passThrough(won.response.body, abort, release), { status: 200, headers: {
-      'Content-Type': won.response.headers.get('content-type') || 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
+    const headers = new Headers({
+      'Content-Type': won.response.headers.get('content-type') || 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*',
+    })
+    if (range) {
+      for (const name of ['content-range', 'content-length']) {
+        const value = won.response.headers.get(name)
+        if (value) headers.set(name, value)
+      }
+      headers.set('Accept-Ranges', 'bytes')
+      headers.set('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges')
+    }
+    return new Response(passThrough(won.response.body, abort, release), { status: won.response.status, headers })
   }
 
   private mediaUrl(session: HlsSession, uri: string, base: string): string {
@@ -365,8 +378,12 @@ const mp4Ready = (range: string | null): Ready => async (res) => {
 }
 /** A playlist wins only once it has arrived whole and is one. */
 const playlistReady: Ready = async (res, signal) => new Response(await readPlaylist(res, signal), { headers: { 'Content-Type': PLAYLIST_HEADERS['Content-Type'] } })
-const mediaReady: Ready = async (res, signal) => {
+const mediaReady = (range: string | null): Ready => async (res, signal) => {
   const type = res.headers.get('content-type')
+  if (range && (isPlaylistType(type) || !validRangeResponse(range, res, true))) {
+    void res.body?.cancel().catch(() => {})
+    throw new Error('Not the requested segment range')
+  }
   if (isPlaylistType(type)) return playlistReady(res, signal)
   if (/(?:text\/html|application\/json)/i.test(type ?? '')) { void res.body?.cancel().catch(() => {}); throw new Error('Not media') }
   return res
@@ -393,11 +410,16 @@ function linked(...parents: AbortSignal[]): { abort: AbortController; release: (
   return { abort, release: () => { for (const parent of parents) parent.removeEventListener('abort', onAbort) } }
 }
 
-function validRangeResponse(range: string, response: Response): boolean {
+function validRangeResponse(range: string, response: Response, exact = false): boolean {
   const request = /^bytes=(\d*)-(\d*)$/.exec(range), content = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
   if (response.status !== 206 || !request || !content) return false
   const [start, end, size] = content.slice(1).map(Number)
   if (![start, end, size].every(Number.isSafeInteger) || start < 0 || end < start || end >= size) return false
+  if (exact) {
+    const last = request[1] && request[2] ? Math.min(Number(request[2]), size - 1) : size - 1
+    const length = response.headers.get('content-length')
+    if (end !== last || (length !== null && Number(length) !== end - start + 1)) return false
+  }
   return request[1] ? start === Number(request[1]) && (!request[2] || end <= Number(request[2])) : start === Math.max(0, size - Number(request[2]))
 }
 

@@ -59,7 +59,18 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
       buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
     return asking
   }
-  setReloadGuard(mainWindow, () => confirmLeaving('刷新窗口', '仍然刷新'))
+  const suspendPageSends = (reason: string): void => {
+    revenue.invalidateConfirmations()
+    manualSendRooms.clear()
+    autoSend.reset()
+    reservations.reset(reason)
+  }
+  const reloadReason = '界面已刷新，预约已取消'
+  setReloadGuard(mainWindow, async () => {
+    const leave = await confirmLeaving('刷新窗口', '仍然刷新')
+    if (leave) suspendPageSends(reloadReason)
+    return leave
+  })
   mainWindow.on('close', (event) => {
     if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) return
     event.preventDefault()
@@ -71,10 +82,13 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
   })
   // Reloads/crashes never leave a sender running without its visible controls.
   // Reservations too: their countdown (the last chance to cancel) must always be on screen.
-  mainWindow.webContents.on('did-navigate', () => { manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面已刷新，预约已取消'); streams.dispose() })
+  mainWindow.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) suspendPageSends(reloadReason)
+  })
+  mainWindow.webContents.on('did-navigate', () => { streams.dispose() })
   let recovering = false
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    manualSendRooms.clear(); autoSend.reset(); reservations.reset('界面异常退出，预约已取消')
+    suspendPageSends('界面异常退出，预约已取消')
     // A crashed page takes no keys, so Ctrl+R cannot bring it back; the way back is offered from here. With pictures
     // in the page (option B) they stopped with it, and its picture window and leases are already taken back.
     if (details.reason === 'clean-exit' || recovering || closing || mainWindow.isDestroyed()) return

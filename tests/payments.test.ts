@@ -74,6 +74,29 @@ describe('payment consent store', () => {
     expect(JSON.parse(writes.at(-1)!).accounts).toEqual({})
   })
 
+  test('switching off cancels a queued unlock and allows a later, fresh unlock', async () => {
+    let release!: () => void
+    const writes: string[] = []
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const store = new PaymentConsentStore('x', () => 10, async (_file, text) => {
+      writes.push(text)
+      if (writes.length === 1) await gate
+    })
+    const first = store.set(1, true)
+    await until(() => writes.length === 1)
+    const queued = store.set(2, true)
+    const off = store.set(2, false)
+    expect(store.allowed(2)).toBe(false)
+    release()
+    expect(await queued).toBeNull()
+    expect(await off).toBeNull()
+    expect(await first).toBe(10)
+    expect(store.allowed(2)).toBe(false)
+    expect(parsePaymentAccounts(JSON.parse(writes.at(-1)!))).toEqual(new Map([[1, 10]]))
+    expect(await store.set(2, true)).toBe(10)
+    expect(parsePaymentAccounts(JSON.parse(writes.at(-1)!))).toEqual(new Map([[1, 10], [2, 10]]))
+  })
+
   test('a failed save leaves "on" locked, and "off" locked for this run with a warning', async () => {
     let fail = true
     const store = new PaymentConsentStore('x', () => 1, async () => { if (fail) throw new Error('磁盘已满') })

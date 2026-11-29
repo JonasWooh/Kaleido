@@ -97,6 +97,39 @@ describe('the payment lock', () => {
 })
 
 describe('manual gift and SC payments', () => {
+  test('page invalidation stops a payment waiting to submit and permits a fresh confirmation', async () => {
+    const f = fixture()
+    let release!: () => void, reached!: () => void
+    const signing = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { reached = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { reached(); await signing; return post(...args) }
+    const quote = await f.service.prepare(f.gift)
+    const confirm = f.service.confirm(quote.id)
+    await started
+    f.service.invalidateConfirmations()
+    release()
+    await expect(confirm).rejects.toThrow('确认已失效')
+    expect(f.posts).toHaveLength(0)
+    expect((await f.service.confirm((await f.service.prepare(f.gift)).id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('page invalidation leaves an already submitted order and wallet readback intact', async () => {
+    const f = fixture()
+    let release!: () => void, reached!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const submitted = new Promise<void>(resolve => { reached = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { const result = await post(...args); reached(); await pending; return result }
+    const confirm = f.service.confirm((await f.service.prepare(f.gift)).id)
+    await submitted
+    f.service.invalidateConfirmations()
+    release()
+    expect(await confirm).toMatchObject({ state: 'accepted', wallet: { gold: 100_000 } })
+    expect(f.posts).toHaveLength(1)
+  })
+
   test('loading and preparing never place an order; price/recipient come from the main process', async () => {
     const f = fixture()
     await f.service.catalog(456, 'gold')

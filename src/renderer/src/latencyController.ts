@@ -90,11 +90,29 @@ export function effectiveTarget(state: LatencyState, targets: LatencyTargets, no
  */
 export const jumpLead = (targets: LatencyTargets, target: number): number => target + (targets.swing ?? 0) / 2
 
-export function decide(state: LatencyState, targets: LatencyTargets, buffer: number, now: number): LatencyDecision {
+/** The lead can cross gaps. Only the range containing the playhead counts as playable buffer. */
+export function playbackBuffer(ranges: TimeRanges, time: number): { continuous: number; lead: number } {
+  const lead = ranges.length ? Math.max(0, ranges.end(ranges.length - 1) - time) : 0
+  for (let index = ranges.length - 1; index >= 0; index--) {
+    if (ranges.start(index) <= time) return { continuous: Math.max(0, ranges.end(index) - time), lead }
+  }
+  return { continuous: 0, lead }
+}
+
+export function bufferedSeekTime(ranges: TimeRanges, time: number, keep: number, useShortRange = false): number | undefined {
+  if (!ranges.length) return
+  const start = ranges.start(ranges.length - 1), end = ranges.end(ranges.length - 1)
+  const target = end - keep
+  if (target < start && !useShortRange) return
+  const seek = Math.max(start, target)
+  if (seek > time && seek < end) return seek
+}
+
+export function decide(state: LatencyState, targets: LatencyTargets, buffer: number, now: number, lead = buffer): LatencyDecision {
   const target = effectiveTarget(state, targets, now)
   // Never jump closer than twice the target: right after a jump the buffer must still cover a little jitter.
   const chase = Math.max(targets.chase, target * 2)
-  if (buffer > chase) return { rate: 1, jumpTo: jumpLead(targets, target), target }
+  if (lead > chase) return { rate: 1, jumpTo: jumpLead(targets, target), target }
   if (buffer > target + Math.max(0.2, targets.sync - targets.target)) return { rate: FAST, target }
   if (buffer < Math.max(target * 0.4, targets.swing ? target - targets.swing / 2 : 0)) return { rate: SLOW, target }
   return { rate: 1, target }

@@ -435,6 +435,30 @@ describe('StreamProxy HLS', () => {
     p.service.dispose()
   })
 
+  test('keyframe and floor trimming resolve byte ranges; a ranged request rejects a CDN that returns the wrong bytes', async () => {
+    const shared = ['#EXTM3U', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:100',
+      '#EXTINF:1,', '#EXT-X-BYTERANGE:2@0', 'blob.mp4',
+      '#EXTINF:1,', '#EXT-X-BYTERANGE:2', 'blob.mp4',
+      '#EXT-BILI-AUX:a|K|b', '#EXTINF:1,', '#EXT-X-BYTERANGE:2', 'blob.mp4',
+      '#EXTINF:1,', '#EXT-X-BYTERANGE:2', 'blob.mp4'].join('\n')
+    const p = hlsProxy({ [A]: m3u8(shared), 'https://a.test/live/x/blob.mp4': () => new Response('e', {
+      status: 206, headers: { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 4-4/8' },
+    }), 'https://b.test/live/x/blob.mp4': () => new Response('ef', {
+      status: 206, headers: { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 4-5/8', 'Content-Length': '2' },
+    }) })
+    const get = async () => (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+    for (const text of [await get(), await get()]) {
+      expect(text).toContain('#EXT-X-MEDIA-SEQUENCE:102')
+      expect(text.split('\n').filter(line => line.startsWith('#EXT-X-BYTERANGE:'))).toEqual(['#EXT-X-BYTERANGE:2@4', '#EXT-X-BYTERANGE:2'])
+    }
+    const res = await p.service.handle(new Request(media(0), { headers: { Range: 'bytes=4-5' } }))
+    expect(p.calls.slice(-2).map(call => new Headers(call.init.headers).get('range'))).toEqual(['bytes=4-5', 'bytes=4-5'])
+    expect(res.status).toBe(206)
+    expect(res.headers.get('content-range')).toBe('bytes 4-5/8')
+    expect(await res.text()).toBe('ef')
+    p.service.dispose()
+  })
+
   test('a reload served by the other host keeps every segment id (regression: hls.js stopped with "media sequence mismatch")', async () => {
     let calls = 0
     const p = hlsProxy({ [A]: () => ++calls === 1 ? m3u8(playlist(100))() : new Response('busy', { status: 503 }), [B]: m3u8(playlist(100)),

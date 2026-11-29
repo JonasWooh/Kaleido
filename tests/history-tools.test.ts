@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
+import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, MAX_SESSION_POINTS, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
 import type { ChatEvent } from '../src/shared/types'
 
 const danmaku = (ts: number, text = '你好', uid = 1): ChatEvent => ({ kind: 'danmaku', id: `d${ts}`, roomId: 1, ts, uid, uname: `u${uid}`, text, guardLevel: 0, isAdmin: false })
@@ -77,7 +77,26 @@ test('sessions stay bounded and a very long one keeps a short curve', () => {
   const long = new SessionBuilder()
   for (let minute = 0; minute < 1000; minute += 10) long.add(danmaku(minute * 60_000))
   const [session] = long.finish()
-  expect(session.curve.length).toBeLessThanOrEqual(121)
+  expect(session.curve.length).toBeLessThanOrEqual(MAX_SESSION_POINTS)
   expect(session.curve.reduce((sum, value) => sum + value, 0)).toBe(100)
   expect(new SessionBuilder().finish()).toEqual([])
+})
+
+test('a late message with an earlier timestamp stays in the curve and moves the start time', () => {
+  const builder = new SessionBuilder()
+  builder.add(danmaku(120_000))
+  builder.add(danmaku(60_000))
+  expect(builder.finish()).toMatchObject([{ startedAt: 60_000, endedAt: 120_000, danmaku: 2, curve: [1, 1] }])
+})
+
+test('the highest payer and distinct senders are accurate past 20,000 identities', () => {
+  const builder = new SessionBuilder()
+  for (let uid = 1; uid <= 20_001; uid++) {
+    builder.add({ kind: 'superchat', id: String(uid), roomId: 1, ts: 1000, uid, uname: String(uid), text: 'x', price: uid === 20_001 ? 50 : 1 })
+  }
+  const [session] = builder.finish()
+  expect(session.senders).toBe(20_001)
+  expect(session.superChatGold).toBe(20_050_000)
+  expect(session.payers).toHaveLength(10)
+  expect(session.payers.map(payer => payer.uid)).toEqual([20_001, 1, 2, 3, 4, 5, 6, 7, 8, 9])
 })

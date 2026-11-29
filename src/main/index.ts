@@ -102,8 +102,6 @@ app.whenReady().then(() => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message)
   }
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
-  /** While a pause request is being applied, new batches are no longer queued for saving. */
-  let pausing = 0
   sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     liveMonitor.configure(settings.get().liveReminders)
@@ -186,11 +184,9 @@ app.whenReady().then(() => {
     auth,
     jar,
     (batches) => {
-      if (!pausing) {
-        // Each room's own record choice, otherwise the all-rooms switch.
-        const current = settings.get(), saved = batches.filter(batch => archivesRoom(current, batch.roomId, wallOnlyRooms))
-        if (saved.length) archive.enqueue(saved)
-      }
+      // Each room's own record choice, otherwise the all-rooms switch.
+      const current = settings.get(), saved = batches.filter(batch => archivesRoom(current, batch.roomId, wallOnlyRooms))
+      if (saved.length) archive.enqueue(saved)
       send(IPC.roomEvents, batches)
       overlay.forward(batches)
     },
@@ -401,29 +397,20 @@ app.whenReady().then(() => {
   handle(IPC.settingsGet, () => settings.get())
   registerPreferencesIpc(handle, () => mainWindow)
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
-    // Messages received before the request are still saved; nothing after it is queued.
     rooms.flushPending()
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
-    if (pause) pausing++
-    try {
-      if (pause) await archive.sync()
-      const next = await settings.update(patch)
-      archive.configure(next.saveIntervalSeconds)
-      liveMonitor.configure(next.liveReminders)
-      dynamics.configure(next.dynamicReminders)
-      if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
-      if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
-      return next
-    } finally { if (pause) pausing-- }
+    const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
+    archive.configure(next.saveIntervalSeconds)
+    liveMonitor.configure(next.liveReminders)
+    dynamics.configure(next.dynamicReminders)
+    if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
+    if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
+    return next
   })
-  // One room's record choice. As with the switch above: what arrived before is saved, nothing after is queued meanwhile.
   handle(IPC.settingsRecordRoom, async (roomId: unknown, on: unknown) => {
+    if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
     rooms.flushPending()
-    pausing++
-    try {
-      await archive.sync()
-      return await settings.recordRoom(roomId, on)
-    } finally { pausing-- }
+    return archive.withRecordingPaused(roomId, () => settings.recordRoom(roomId, on))
   })
   registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient, flushRooms: () => rooms.flushPending() })
   handle(IPC.clipboardCopy, (text: string) => {

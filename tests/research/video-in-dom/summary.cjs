@@ -1,19 +1,53 @@
 // Compares the A and B runs of E3 and E4 by section 7.2 of docs/plan-video-in-dom-2026-11-26.md and writes summary.json.
 const { readdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
+const { isDeepStrictEqual } = require('node:util')
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
-const read = (dir, prefix) => readdirSync(dir).filter(name => name.startsWith(prefix + 'run-') && /^run-\d+-[ab].*\.json$/.test(name.slice(prefix.length)) && !name.endsWith('-frames.json')).sort().map(name => ({ name, ...JSON.parse(readFileSync(join(dir, name), 'utf8')) }))
+const nonnegative = value => Number.isFinite(value) && value >= 0
+const positive = value => nonnegative(value) && value > 0
+const read = (dir, prefix) => readdirSync(dir).filter(name => name.startsWith(prefix + 'run-') && /^run-\d+-[ab].*\.json$/.test(name.slice(prefix.length)) && !name.endsWith('-frames.json'))
+  .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map(name => ({ ...JSON.parse(readFileSync(join(dir, name), 'utf8')), name }))
+const same = values => values.every(value => isDeepStrictEqual(value, values[0]))
+const abba = runs => runs.map(run => run.setup.mode).join('') === 'abba'
+const verdict = values => ['invalid', 'fail', 'incomplete'].find(status => values.includes(status)) ?? (values.length ? 'pass' : 'incomplete')
+const roomSetup = run => {
+  const { rooms, window, real, quality } = run.setup
+  return { rooms, window, real, quality: rooms.map(id => {
+    const { qn, width, height, latency } = quality?.[id] ?? {}
+    return { qn, width, height, latency }
+  }), loading: run.loading, placement: run.placement, electron: run.electron, chrome: run.chrome, gpu: run.gpu }
+}
+const hasQuality = run => roomSetup(run).quality.every(quality => [quality.qn, quality.width, quality.height].every(positive))
+const stages = ['sustained', 'burst']
+
+function hasWindow(window, rooms) {
+  return window && Number.isSafeInteger(window.samples) && window.samples >= 2 &&
+    [window.ui?.frameP95Median, window.seconds].every(positive) &&
+    [window.ui?.longTaskMax, window.ui?.answerMsMax, window.cpuMean, window.workingSetMeanMB].every(nonnegative) &&
+    window.byType && rooms.every(id => {
+      const room = window.perRoom?.[id]
+      return room && Number.isSafeInteger(room.frames) && room.frames > 0 &&
+        [room.dropRate, room.waiting, room.minBuffer].every(nonnegative) && room.dropRate <= 1
+    })
+}
 
 function e3(runs) {
   const groups = {}
   for (const count of [...new Set(runs.map(run => run.setup.streams))]) {
-    const of = mode => runs.filter(run => run.setup.streams === count && run.setup.mode === mode && run.windows && !run.error)
+    const groupRuns = runs.filter(run => run.setup.streams === count)
+    const of = mode => groupRuns.filter(run => run.setup.mode === mode)
     const a = of('a'), b = of('b'), group = groups[count] = { runs: { a: a.map(run => run.name), b: b.map(run => run.name) }, windows: {} }
-    if (!a.length || !b.length) { group.verdict = 'incomplete'; continue }
-    for (const name of ['sustained', 'burst']) {
-      const pick = (list, read) => mean(list.map(run => read(run.windows[name])).filter(value => value !== null && value !== undefined))
+    if (groupRuns.length < 4 || groupRuns.some(run => run.error || !hasQuality(run) ||
+      stages.some(name => !hasWindow(run.windows?.[name], run.setup.rooms)))) { group.verdict = 'incomplete'; continue }
+    if (!abba(groupRuns) || groupRuns.some(run => run.setup.rooms.length !== count) || !same(groupRuns.map(run => {
+      const { seed, layout, hardwareAcceleration, sampleSeconds, settleSeconds, burstSeconds, sustainedRate, burstRate, sampleEveryMs, variants, throttle } = run.setup
+      return { ...roomSetup(run), seed, layout, hardwareAcceleration, sampleSeconds, settleSeconds, burstSeconds, sustainedRate,
+        burstRate, sampleEveryMs, variants, throttle: throttle?.rate }
+    }))) { group.verdict = 'invalid'; continue }
+    for (const name of stages) {
+      const pick = (list, read) => mean(list.map(run => read(run.windows[name])))
       const rooms = a[0].setup.rooms
-      const drop = Object.fromEntries(rooms.map(roomId => [roomId, { a: pick(a, w => w.perRoom[roomId]?.dropRate), b: pick(b, w => w.perRoom[roomId]?.dropRate), bWorst: Math.max(...b.map(run => run.windows[name].perRoom[roomId]?.dropRate ?? 0)) }]))
+      const drop = Object.fromEntries(rooms.map(roomId => [roomId, { a: pick(a, w => w.perRoom[roomId].dropRate), b: pick(b, w => w.perRoom[roomId].dropRate), bWorst: Math.max(...b.map(run => run.windows[name].perRoom[roomId].dropRate)) }]))
       const figures = {
         dropRate: drop,
         waiting: { a: pick(a, w => Object.values(w.perRoom).reduce((sum, room) => sum + room.waiting, 0)), b: pick(b, w => Object.values(w.perRoom).reduce((sum, room) => sum + room.waiting, 0)) },
@@ -37,13 +71,31 @@ function e3(runs) {
     }
     group.verdict = Object.values(group.windows).every(window => window.pass) ? 'pass' : 'fail'
   }
-  return { groups, verdict: Object.values(groups).every(group => group.verdict === 'pass') ? 'pass' : Object.values(groups).some(group => group.verdict === 'fail') ? 'fail' : 'incomplete' }
+  return { groups, verdict: verdict(Object.values(groups).map(group => group.verdict)) }
 }
+
+const phaseChecks = ['keepsShowingFrames', 'bufferWithinTargetPlusOne', 'latencyControlKeepsRunning', 'returnsToNormal']
+const hasPhase = phase => phase && [phase.frames, phase.fps, phase.seconds].every(positive) &&
+  [phase.maxNoNewFrameMs, phase.buffer?.maxAhead, phase.buffer?.maxTarget, phase.cpuMean, phase.workingSetMeanMB].every(nonnegative) &&
+  Array.isArray(phase.sourceStalledAt) && phaseChecks.every(key => typeof phase.checks?.[key] === 'boolean')
+const phasePlan = phase => ({ hearing: phase.hearing, state: phase.state, seconds: phase.seconds })
 
 function e4(runs) {
   const a = runs.filter(run => run.setup.mode === 'a' && run.phases?.length === 4), b = runs.filter(run => run.setup.mode === 'b' && run.phases?.length === 4)
   const result = { runs: { a: a.map(run => run.name), b: b.map(run => run.name) }, phases: [] }
-  if (!a.length || !b.length) return { ...result, verdict: 'incomplete' }
+  const short = runs[0]?.setup.schedule === 'short'
+  const long = runs.filter(run => !a.includes(run) && !b.includes(run))
+  if (runs.length < (short ? 3 : 4) || runs.some(run => run.error || !hasQuality(run) || !run.phases?.every(hasPhase))) {
+    return { ...result, verdict: 'incomplete' }
+  }
+  const phaseStates = run => run.phases.map(phase => phase.state).join(',')
+  if (!same(runs.map(run => ({ ...roomSetup(run), schedule: run.setup.schedule, warmup: run.setup.warmupSeconds, sampleEveryMs: run.setup.sampleEveryMs }))) ||
+    [...a, ...b].some(run => phaseStates(run) !== 'minimized,hidden,minimized,hidden') ||
+    !same([...a, ...b].map(run => run.phases.map(phasePlan))) ||
+    (short ? runs.map(run => run.setup.mode).join('') !== 'abb' || a.length !== 1 || b.length !== 1 || long.length !== 1 ||
+      long[0].setup.hearing !== 'muted' || phaseStates(long[0]) !== 'minimized,hidden' ||
+      long[0].phases.some((phase, index) => phase.seconds !== [900, 300][index] || phase.hearing !== b[0].phases[index + 2].hearing)
+      : !abba(runs) || a.length !== 2 || b.length !== 2)) return { ...result, verdict: 'invalid' }
   for (let index = 0; index < 4; index++) {
     const of = list => list.map(run => run.phases[index]), pa = of(a), pb = of(b)
     const figures = { hearing: pb[0].hearing, state: pb[0].state, seconds: pb[0].seconds,
@@ -62,7 +114,6 @@ function e4(runs) {
   }
   // The short schedule's long B run (`--hearing=muted`, the planned 15 + 5 minutes): the same checks, and its minimized
   // CPU against A's minimized stretch with a muted source.
-  const long = runs.filter(run => run.setup.mode === 'b' && run.phases?.length && run.phases.length !== 4)
   const aMutedMinimized = mean(a.map(run => run.phases[2].cpuMean))
   result.long = long.map(run => ({ name: run.name, phases: run.phases.map(p => {
     const checks = {
@@ -83,7 +134,11 @@ function e4(runs) {
 function e7(runs) {
   const a = runs.filter(run => run.setup.mode === 'a' && run.movements), b = runs.filter(run => run.setup.mode === 'b' && run.movements)
   const result = { runs: { a: a.map(run => run.name), b: b.map(run => run.name) }, tolerance: 'B 的 p95 ≤ A 的 p95 × 1.05（5% 测量噪声容差，写在脚本里，早于首次运行）', movements: {} }
-  if (!a.length || !b.length) return { ...result, verdict: 'incomplete' }
+  if (runs.length < 4 || runs.some(run => run.error || !run.movements || !Object.keys(run.movements).length ||
+    Object.values(run.movements).some(move => ![move.frames, move.p95, move.p50, move.max].every(positive)))) return { ...result, verdict: 'incomplete' }
+  if (!abba(runs) || !same(runs.map(run => ({ ...roomSetup(run), repeats: run.setup.repeats, movements: Object.keys(run.movements).sort() })))) {
+    return { ...result, verdict: 'invalid' }
+  }
   for (const name of Object.keys(b[0].movements)) {
     const figures = { p95: { a: mean(a.map(run => run.movements[name].p95)), b: mean(b.map(run => run.movements[name].p95)) }, p50: { a: mean(a.map(run => run.movements[name].p50)), b: mean(b.map(run => run.movements[name].p50)) },
       max: { a: Math.max(...a.map(run => run.movements[name].max)), b: Math.max(...b.map(run => run.movements[name].max)) },
@@ -96,10 +151,23 @@ function e7(runs) {
   return { ...result, verdict: Object.values(result.movements).every(item => item.pass) ? 'automatic part passed; judgement by eye pending' : 'fail' }
 }
 
-module.exports = (experiment, dir, prefix = '') => {
-  const runs = read(dir, prefix)
-  const summary = { experiment, at: new Date().toISOString(), rehearsal: runs.some(run => run.setup?.real === false), order: runs.map(run => run.name), ...(experiment === 'e3' ? e3(runs) : experiment === 'e7' ? e7(runs) : e4(runs)) }
+function summarize(experiment, runs, prefix = '') {
+  const header = { experiment, at: new Date().toISOString(), rehearsal: runs.some(run => run.setup?.real === false), order: runs.map(run => run.name) }
+  if (!runs.length || runs.some(run => !run.setup)) return { ...header, verdict: 'incomplete' }
+  if (runs.some(run => run.setup.mode !== /^run-\d+-([ab])/.exec(run.name.slice(prefix.length))?.[1] ||
+    run.setup.declaredMode !== run.setup.mode || !Array.isArray(run.setup.rooms) || !run.setup.rooms.length ||
+    new Set(run.setup.rooms).size !== run.setup.rooms.length || !run.setup.window || typeof run.setup.real !== 'boolean')) {
+    return { ...header, verdict: 'invalid' }
+  }
+  return { ...header, ...(experiment === 'e3' ? e3(runs) : experiment === 'e7' ? e7(runs) : e4(runs)) }
+}
+
+module.exports = (experiment, dir, prefix = '', comparisonId, expectedRuns) => {
+  const runs = read(dir, prefix).filter(run => comparisonId === undefined || run.comparisonId === comparisonId)
+  const summary = summarize(experiment, runs, prefix)
+  if (expectedRuns !== undefined && runs.length !== expectedRuns) summary.verdict = 'incomplete'
   if (summary.rehearsal) summary.note = '含本地流演练的运行：只说明流程可执行，不计入验收；验收需要 KALEIDO_PROBE_ROOMS 下的真实直播运行。'
   writeFileSync(join(dir, prefix + 'summary.json'), JSON.stringify(summary, null, 2))
   return summary
 }
+module.exports.summarize = summarize

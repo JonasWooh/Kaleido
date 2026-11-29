@@ -9,7 +9,7 @@ import { MAX_PAYMENT_ACCOUNTS, parsePaymentAccounts, serializePaymentAccounts, v
  */
 export class PaymentConsentStore {
   private accounts = new Map<number, number>()
-  /** Bumped by every "off", so an "on" still being written for that account does not land afterwards. */
+  /** Bumped by every "off", so an earlier "on" is invalidated whether queued or already writing. */
   private revisions = new Map<number, number>()
   private enabling = new Set<number>()
   private writeQueue: Promise<unknown> = Promise.resolve()
@@ -38,10 +38,12 @@ export class PaymentConsentStore {
       catch (error) { throw new Error(`付款功能已在本次运行中关闭，但保存失败，下次启动可能恢复为启用：${error instanceof Error ? error.message : String(error)}`) }
       return null
     }
+    const revision = this.revisions.get(uid) ?? 0
+    const current = () => (this.revisions.get(uid) ?? 0) === revision
     return this.queue(async () => {
+      if (!current()) return null
       const existing = this.accounts.get(uid)
       if (existing) return existing
-      const revision = this.revisions.get(uid) ?? 0
       const at = Math.max(1, Math.floor(this.now()))
       const next = new Map(this.accounts).set(uid, at)
       while (next.size > MAX_PAYMENT_ACCOUNTS) next.delete(next.keys().next().value!)
@@ -49,7 +51,7 @@ export class PaymentConsentStore {
       try { await this.write(this.file, serializePaymentAccounts(next)) }
       finally { this.enabling.delete(uid) }
       // Switched off while this was being written: the "off" is queued after this write and saves the map without it.
-      if ((this.revisions.get(uid) ?? 0) !== revision) return null
+      if (!current()) return null
       this.accounts.set(uid, at)
       while (this.accounts.size > MAX_PAYMENT_ACCOUNTS) this.accounts.delete(this.accounts.keys().next().value!)
       return at

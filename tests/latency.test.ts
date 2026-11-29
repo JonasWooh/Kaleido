@@ -1,9 +1,27 @@
 import { expect, test } from 'bun:test'
 import {
-  createLatencyState, decide, effectiveTarget, holdAtStart, MAX_BOOST, MAX_START_HOLD_MS, recordStall, segmentedTargets, START_BUFFER, STALL_WINDOW_MS, WARMUP_MS, WARMUP_TARGET,
+  bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, MAX_BOOST, MAX_START_HOLD_MS, playbackBuffer, recordStall,
+  segmentedTargets, START_BUFFER, STALL_WINDOW_MS, WARMUP_MS, WARMUP_TARGET,
 } from '../src/renderer/src/latencyController'
 
 const low = { target: 0.4, sync: 0.8, chase: 2 }
+const timeRanges = (ranges: [number, number][]) => ({
+  length: ranges.length, start: (i: number) => ranges[i][0], end: (i: number) => ranges[i][1],
+})
+
+test('buffer gaps cannot satisfy the start-up hold or become an automatic seek destination', () => {
+  const ranges = timeRanges([[0, 3], [62.9, 63]])
+  const { continuous, lead } = playbackBuffer(ranges, 2.9)
+  expect(continuous).toBeCloseTo(0.1)
+  expect(lead).toBeCloseTo(60.1)
+  expect(playbackBuffer(ranges, 62).continuous).toBe(0)
+  expect(holdAtStart(createLatencyState(0), continuous, 100)).toBe(true)
+  expect(bufferedSeekTime(ranges, 2.9, 1)).toBeUndefined()
+  expect(bufferedSeekTime(ranges, 2.9, 1, true)).toBe(62.9)
+  expect(bufferedSeekTime(timeRanges([[0, 3], [60, 63]]), 2.9, 1)).toBe(62)
+  expect(bufferedSeekTime(timeRanges([[0, 3]]), 2.9, 1)).toBeUndefined()
+  expect(playbackBuffer(timeRanges([]), 0)).toEqual({ continuous: 0, lead: 0 })
+})
 
 test('warm-up keeps a cushion, then the target drops to the mode', () => {
   const state = createLatencyState(0)
