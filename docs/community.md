@@ -188,7 +188,6 @@
 上面的历史压力测量使用当时的隔离构建，不能当作当前每次修改的验收结果。当前常规测试只生成 `test-results/integration/` 测试构建，不自动生产编译或打包。手动体验：
 
 ```powershell
-Set-Location 'G:\Code_Repo\LaplaceChat'
 bun run dev
 ```
 

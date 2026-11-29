@@ -50,19 +50,21 @@ import { STREAM_SCHEME } from '../shared/player'
 import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
+import { chooseUserData } from './user-data'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
 
-// Rebranding keeps existing local data and browser storage. Respect explicit test / user-data-dir overrides.
+// Data lives in %APPDATA%\Kaleido; the first start after the rename moves the old folder there (see user-data.ts).
+// Explicit test / --user-data-dir overrides are left alone.
 const originalUserData = app.getPath('userData')
 const originalSessionData = app.getPath('sessionData')
 if (originalUserData === join(app.getPath('appData'), app.getName()) && !app.commandLine.hasSwitch('user-data-dir')) {
-  const legacyUserData = join(app.getPath('appData'), 'laplace-chat-local')
-  mkdirSync(legacyUserData, { recursive: true })
-  app.setPath('userData', legacyUserData)
-  if (originalSessionData === originalUserData) app.setPath('sessionData', legacyUserData)
+  const { path: userData } = chooseUserData(app.getPath('appData'))
+  mkdirSync(userData, { recursive: true })
+  app.setPath('userData', userData)
+  if (originalSessionData === originalUserData) app.setPath('sessionData', userData)
 }
-app.setName('LapChat Nexus')
+app.setName('Kaleido')
 
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -86,7 +88,7 @@ app.whenReady().then(() => {
   // Electron's default English menu would appear on Alt, and its Ctrl+W would close the window without any question.
   Menu.setApplicationMenu(null)
   // Match the installer shortcut's AUMID; development uses Electron's executable identity.
-  if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.laplace-chat.desktop' : process.execPath)
+  if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.kaleido.desktop' : process.execPath)
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
   const dictionary = new RiskDictionaryStore(join(app.getPath('userData'), 'risk-dictionary.json'))
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))

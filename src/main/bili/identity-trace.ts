@@ -1,7 +1,7 @@
 import type { ChatEvent } from '@shared/types'
 
 // Opt-in, bounded diagnostics for our own incoming echoes. Never log whole packets or authentication data.
-export function createIdentityTrace(enabled = process.env.LAPLACE_TRACE_SELF_DANMAKU === '1',
+export function createIdentityTrace(enabled = process.env.KALEIDO_TRACE_SELF_DANMAKU === '1',
   write: (record: unknown) => void = record => console.info('[danmaku-identity]', JSON.stringify(record))) {
   let remaining = 40
   const scalar = (value: unknown) => typeof value === 'string' ? value.slice(0, 200)

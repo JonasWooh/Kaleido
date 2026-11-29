@@ -123,7 +123,7 @@ function bufferAhead(el: HTMLMediaElement): number | undefined {
 }
 
 /**
- * The room's live picture, fetched through the main process (`laplace-stream://`). Nothing is fetched until the user
+ * The room's live picture, fetched through the main process (`kaleido-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open.
  */
 export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible, embedded = false }: {

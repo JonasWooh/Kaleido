@@ -96,7 +96,7 @@
 .about-head { display: flex; align-items: center; gap: 14px; }
 .about-head h3 { margin: 0; font-size: 17px; }
 .about-head p { margin: 2px 0 0; color: var(--text-2); font-size: 13px; }
-.about-mark { flex: none; width: 56px; height: 56px; filter: drop-shadow(0 5px 10px rgb(70 120 30 / 26%)); animation: about-mark-in 420ms var(--ease-spring); }
+.about-mark { flex: none; width: 56px; height: 56px; filter: drop-shadow(0 5px 10px rgb(40 30 80 / 26%)); animation: about-mark-in 420ms var(--ease-spring); }
 @keyframes about-mark-in { from { opacity: 0; transform: scale(0.8) rotate(-6deg); } }
 .about-facts > div, .about-notes li, .about-licenses li { animation: fade-up 220ms var(--ease-out) backwards; }
 .about-facts > div:nth-child(2), .about-notes li:nth-child(2) { animation-delay: 30ms; }

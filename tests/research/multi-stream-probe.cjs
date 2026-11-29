@@ -5,9 +5,9 @@ const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const root = resolve(__dirname, '../..')
 const reportPath = join(root, 'test-results/multi-stream/report.json')
-const roomIds = (process.env.LAPLACE_PROBE_ROOMS ?? '').split(',').map(value => Number(value.trim())).filter(Number.isSafeInteger)
+const roomIds = (process.env.KALEIDO_PROBE_ROOMS ?? '').split(',').map(value => Number(value.trim())).filter(Number.isSafeInteger)
 if (roomIds.length !== 9 || new Set(roomIds).size !== 9 || roomIds.some(roomId => roomId <= 0)) {
-  throw new Error('Set LAPLACE_PROBE_ROOMS to nine distinct positive Bilibili room IDs, separated by commas.')
+  throw new Error('Set KALEIDO_PROBE_ROOMS to nine distinct positive Bilibili room IDs, separated by commas.')
 }
 
 if (!process.versions.electron) {
@@ -24,7 +24,7 @@ if (!process.versions.electron) {
   const { setTimeout: delay } = require('node:timers/promises')
   const { devServer } = require('../support/ui.cjs')
   const { until } = require('../support/ui.cjs')
-  const profile = mkdtempSync(join(tmpdir(), 'lapchat-multi-stream-'))
+  const profile = mkdtempSync(join(tmpdir(), 'kaleido-multi-stream-'))
   const output = { startedAt: new Date().toISOString(), roomIds, readOnly: true, trials: [] }
   const save = () => {
     mkdirSync(join(root, 'test-results/multi-stream'), { recursive: true })
@@ -34,11 +34,11 @@ if (!process.versions.electron) {
   app.setPath('userData', profile)
   app.setPath('sessionData', profile)
   app.on('window-all-closed', () => {})
-  protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+  protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   const timeout = setTimeout(() => { console.error('A0 multi-stream probe timed out'); app.exit(1) }, 18 * 60 * 1000)
 
   async function readStoredCookieHeader() {
-    const file = join(app.getPath('appData'), 'laplace-chat-local', 'session.bin')
+    const file = join(app.getPath('appData'), 'Kaleido', 'session.bin')
     try {
       const raw = await readFile(file)
       let serialized

@@ -7,9 +7,9 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.hdslb.com; connect-src 'self' laplace-stream:; media-src 'self' blob: laplace-stream:; worker-src 'self' blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.hdslb.com; connect-src 'self' kaleido-stream:; media-src 'self' blob: kaleido-stream:; worker-src 'self' blob:"
     />
-    <title>LapChat Nexus</title>
+    <title>Kaleido</title>
     <style>
       body { margin: 0; }
       .startup-shell { --shell-bg: #0d0f14; --shell-surface: #151821; --shell-line: #232834; --shell-text: #a7adbb; --shell-brand: #ff6699;
@@ -20,7 +20,10 @@
       .startup-bar { height: 68px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 20px;
         border-bottom: 1px solid var(--shell-line); background: var(--shell-surface); }
       .startup-brand { font-size: 15px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
-      .startup-brand i { display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: var(--shell-brand); }
+      /* The logo in miniature: one large pink pane, lilac and green panes stacked on the right. */
+      .startup-brand i { display: inline-block; width: 11px; height: 11px; margin-right: 9px; vertical-align: -1px; border-radius: 2px;
+        background: linear-gradient(#ff4f8e, #f1b6ff) left / 50% 100% no-repeat, linear-gradient(#b29bff, #b29bff) right top / 38% 44% no-repeat,
+          linear-gradient(#7fcc55, #7fcc55) right bottom / 38% 44% no-repeat; }
       .startup-input { width: min(28vw, 320px); height: 32px; border-radius: 9px; background: var(--shell-line); opacity: .55; }
       .startup-tools { margin-left: auto; display: flex; gap: 12px; }
       .startup-tools i { width: 26px; height: 26px; border-radius: 8px; background: var(--shell-line); }
@@ -36,7 +39,7 @@
   </head>
   <body>
     <div id="root"><div class="startup-shell" hidden>
-      <div class="startup-bar" aria-hidden="true"><span class="startup-brand"><i></i>LapChat Nexus</span><span class="startup-input"></span><span class="startup-tools"><i></i><i></i><i></i></span></div>
+      <div class="startup-bar" aria-hidden="true"><span class="startup-brand"><i></i>Kaleido</span><span class="startup-input"></span><span class="startup-tools"><i></i><i></i><i></i></span></div>
       <div class="startup-status" role="status">正在启动…</div>
     </div></div>
     <script type="module" src="./src/main.tsx"></script>

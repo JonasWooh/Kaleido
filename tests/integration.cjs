@@ -3,13 +3,13 @@ const { join } = require('node:path')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { spawn } = require('node:child_process')
 const { devServer } = require('./support/ui.cjs')
-const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.LAPLACE_TEST_DIR
-const { suites, repeat } = JSON.parse(process.env.LAPLACE_TEST_OPTIONS)
-const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.LAPLACE_TEST_REPORT, JSON.stringify(report, null, 2))
+const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.KALEIDO_TEST_DIR
+const { suites, repeat } = JSON.parse(process.env.KALEIDO_TEST_OPTIONS)
+const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.KALEIDO_TEST_REPORT, JSON.stringify(report, null, 2))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
-protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 if (!suites.includes('desktop')) for (const Window of [BaseWindow, BrowserWindow]) {
   for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => { throw Error(`Desktop operation ${name} belongs in test:desktop`) }
 }
@@ -23,7 +23,7 @@ process.on('uncaughtException', fail); process.on('unhandledRejection', fail)
 async function startup(context) {
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
-      env: { ...process.env, LAPLACE_TEST_DIR: context.dir, LAPLACE_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, KALEIDO_TEST_DIR: context.dir, KALEIDO_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = '', done = false
     const timer = setTimeout(() => { child.kill(); reject(Error('Main entry timed out\n' + output)) }, 35000)

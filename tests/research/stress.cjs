@@ -40,7 +40,7 @@ if (!process.versions.electron) {
   const modules = ['archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies', 'ledger', 'ledger-db', 'risk-planner', 'risk-worker',
     'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue', 'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'session-rank']
   for (const [command, list] of [['bun', ['tests/build-integration.ts', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)]],
-    [process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename, ...process.argv.slice(2)]]]) {
+    [process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename, ...process.argv.slice(2)]]]) {
     const result = spawnSync(command, list, { cwd: root, stdio: 'inherit' })
     if (result.error) throw result.error
     if (result.status !== 0) process.exit(result.status ?? 1)
@@ -55,12 +55,12 @@ const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const built = join(root, 'test-results/integration'), load = name => require(join(built, `main/${name}.js`))
 const { devServer, until } = require(join(root, 'tests/support/ui.cjs'))
-const dir = mkdtempSync(join(tmpdir(), 'lapchat-stress-'))
+const dir = mkdtempSync(join(tmpdir(), 'kaleido-stress-'))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
 if (!options.gpu) app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
-protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 for (const Window of [BaseWindow, BrowserWindow]) for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => {}
 
 // ---- Deterministic mixed traffic -------------------------------------------------------------------------------

@@ -32,7 +32,6 @@
 快速逻辑检查覆盖解析、取消、账号隔离、发送／付款只提交一次、分段和词典；SQLite 用 `test:integration` 的同一个 Electron 实际运行时检查历史和账本。原性能文档保留历史测量，旧探针名称不再是当前命令。
 
 ```powershell
-Set-Location 'G:\Code_Repo\LaplaceChat'
 bun run dev
 ```
 

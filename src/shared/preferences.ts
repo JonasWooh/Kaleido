@@ -45,7 +45,11 @@ export interface PreferenceData {
   layouts?: SavedLayout[]
   player?: PlayerPreferences
 }
-export interface PreferenceFile { format: 'lapchat-nexus-preferences'; version: 1; exportedAt: string; appVersion: string; groups: PreferenceData }
+/** The tag this version writes. */
+export const PREFERENCE_FORMAT = 'kaleido-preferences'
+/** Tags written before the app was renamed Kaleido (2026-11-29); such files still import and are re-tagged. */
+const LEGACY_PREFERENCE_FORMATS: readonly unknown[] = ['lapchat-nexus-preferences']
+export interface PreferenceFile { format: typeof PREFERENCE_FORMAT; version: 1; exportedAt: string; appVersion: string; groups: PreferenceData }
 export const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('设置文件中的对象格式不正确')
   return value as Record<string, unknown>
@@ -106,7 +110,7 @@ function layouts(value: unknown): SavedLayout[] {
 }
 export function sanitizePreferences(value: unknown): PreferenceFile {
   const file = record(value)
-  check(file.format === 'lapchat-nexus-preferences', '文件标识')
+  check(file.format === PREFERENCE_FORMAT || LEGACY_PREFERENCE_FORMATS.includes(file.format), '文件标识')
   if (file.version !== 1) throw new Error('不支持这个设置文件版本，请使用兼容版本的客户端')
   check(text(file.exportedAt, 40) && Number.isFinite(Date.parse(file.exportedAt)), '导出时间')
   check(text(file.appVersion, 80), '应用版本')
@@ -149,10 +153,10 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
     groups.player = { ...pick(v, ['playbackMode', 'playbackLimit', 'restorePlayers', 'latency', 'volume', 'quality', 'height']), rooms } as PlayerPreferences
   }
   check(Object.keys(groups).length > 0, '可搬运的分组')
-  return { format: 'lapchat-nexus-preferences', version: 1, exportedAt: file.exportedAt as string, appVersion: file.appVersion as string, groups }
+  return { format: PREFERENCE_FORMAT, version: 1, exportedAt: file.exportedAt as string, appVersion: file.appVersion as string, groups }
 }
 export function preferenceFile(groups: PreferenceData, appVersion = ''): PreferenceFile {
-  return sanitizePreferences({ format: 'lapchat-nexus-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion, groups })
+  return sanitizePreferences({ format: PREFERENCE_FORMAT, version: 1, exportedAt: new Date().toISOString(), appVersion, groups })
 }
 export function selectGroups(file: PreferenceFile, selected: readonly PreferenceGroup[]): PreferenceFile {
   return sanitizePreferences({ ...file, groups: pick(file.groups, selected) })

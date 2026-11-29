@@ -37,7 +37,7 @@ test('the window returns to where it was, unless that place no longer exists', (
   expect(restoredBounds({ bounds: { x: 4000, y: 50, width: 1000, height: 700 } }, [area], area, min)).toBeUndefined()
   expect(restoredBounds({}, [area], area, min)).toBeUndefined()
   expect(restoredBounds({ bounds: { x: 1.5, y: 50, width: 1000, height: 700 } }, [area], area, min)).toBeUndefined()
-  const dir = mkdtempSync(join(tmpdir(), 'laplace-window-'))
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-window-'))
   try {
     expect(readWindowState(join(dir, 'missing.json'))).toEqual({})
     writeFileSync(join(dir, 'bad.json'), 'not json')

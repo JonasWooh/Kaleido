@@ -32,7 +32,7 @@
 | 启动与窗口 | [startup.ts](../src/main/startup.ts)、[app-window.ts](../src/main/app-window.ts)、[layered-window.ts](../src/main/layered-window.ts)、[window-state.ts](../src/main/window-state.ts) | 创建“分层窗口”：一个原生窗口里放界面视图，视频视图插在它下面。记住窗口位置和最大化状态；`Ctrl+R` 刷新和 `F12` 也在这里拦截。 |
 | 退出与刷新 | [app-lifecycle.ts](../src/main/app-lifecycle.ts)、[exit-guard.ts](../src/main/exit-guard.ts) | 有预约或付款在进行时用系统对话框确认；关闭、刷新、崩溃和退出按固定顺序停止任务，最后等本地记录落盘（最多 15 秒）。 |
 | 账号 | [bili/auth.ts](../src/main/bili/auth.ts)、[bili/cookies.ts](../src/main/bili/cookies.ts)、[bili/http.ts](../src/main/bili/http.ts)、[bili/wbi.ts](../src/main/bili/wbi.ts) | 扫码登录、登录状态、Cookie 加密落盘、统一请求头和 wbi 签名。登录或退出后，`index.ts` 重置播放器、独轮车、预约、付款缓存并重连所有房间。 |
-| 房间连接 | [rooms.ts](../src/main/rooms.ts)、[bili/room.ts](../src/main/bili/room.ts)、[bili/parse.ts](../src/main/bili/parse.ts)、[bili/gifts.ts](../src/main/bili/gifts.ts)、[bili/interactions.ts](../src/main/bili/interactions.ts) | 每个房间一条 WebSocket（`RoomConnection`），带看门狗和退避重连。原始命令经 `parseCommand` 变成统一事件。`RoomManager` 每 100ms 把所有房间的事件合成一批推给界面；自己账号的弹幕回显不等这 100ms，立即合批发出。排查昵称缺失时，设环境变量 `LAPLACE_TRACE_SELF_DANMAKU=1`，[bili/identity-trace.ts](../src/main/bili/identity-trace.ts) 会记下自己弹幕回显的身份字段（最多 40 条，不记整包和登录数据），见 [按需诊断开关](identity-diagnostics.md)。 |
+| 房间连接 | [rooms.ts](../src/main/rooms.ts)、[bili/room.ts](../src/main/bili/room.ts)、[bili/parse.ts](../src/main/bili/parse.ts)、[bili/gifts.ts](../src/main/bili/gifts.ts)、[bili/interactions.ts](../src/main/bili/interactions.ts) | 每个房间一条 WebSocket（`RoomConnection`），带看门狗和退避重连。原始命令经 `parseCommand` 变成统一事件。`RoomManager` 每 100ms 把所有房间的事件合成一批推给界面；自己账号的弹幕回显不等这 100ms，立即合批发出。排查昵称缺失时，设环境变量 `KALEIDO_TRACE_SELF_DANMAKU=1`，[bili/identity-trace.ts](../src/main/bili/identity-trace.ts) 会记下自己弹幕回显的身份字段（最多 40 条，不记整包和登录数据），见 [按需诊断开关](identity-diagnostics.md)。 |
 | 发送 | [bili/danmaku.ts](../src/main/bili/danmaku.ts)、[bili/emoticons.ts](../src/main/bili/emoticons.ts) | 手动弹幕、+1、表情共用一个发送器和每房间 1.5 秒间隔。发送前复核房间仍然打开。间隔和自定义字数上限在 [shared/danmaku.ts](../src/shared/danmaku.ts)，界面的发送冷却用同一个常量。 |
 | 独轮车 | [auto-send.ts](../src/main/auto-send.ts)、[risk-planner.ts](../src/main/risk-planner.ts)、[risk-worker.ts](../src/main/risk-worker.ts)、[risk-dictionary.ts](../src/main/risk-dictionary.ts)，规则在 [shared/autoSend.ts](../src/shared/autoSend.ts)、[shared/textPlan.ts](../src/shared/textPlan.ts)、[shared/riskMatcher.ts](../src/shared/riskMatcher.ts) | 定时重复文字、表情或拆分长文。风险词过滤和分段在 Worker 线程规划；发送走上面的同一个发送器。条件动作（主播发言、改标题、开播）由 `index.ts` 把房间事件转给它。内置风险词库 [shared/risk-data/lexicons.ts](../src/shared/risk-data/lexicons.ts) 由 [scripts/update-risk-lexicons.mjs](../scripts/update-risk-lexicons.mjs) 生成，只在 Worker 里按需加载；来源和条数在 [risk-data/metadata.ts](../src/shared/risk-data/metadata.ts)，词典编辑器显示它们；出处和许可证在 `third-party/risk-lexicons/`。 |
 | 付款 | [bili/revenue.ts](../src/main/bili/revenue.ts)、[bili/revenue-api.ts](../src/main/bili/revenue-api.ts)、[ledger.ts](../src/main/ledger.ts)、[ledger-db.ts](../src/main/ledger-db.ts)，金额换算在 [shared/money.ts](../src/shared/money.ts)、[shared/ledger.ts](../src/shared/ledger.ts) | 先报价（`prepare`）再确认（`confirm`），订单只提交一次，付款前同步写入账本。账本是独立的 SQLite 文件。 |
@@ -179,7 +179,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 ## 四、播放：一个画面涉及的全部代码
 
-`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。主进程和界面共用的协议名（`laplace-stream`）、画面位置的种类、播放模式和上限、命令与状态类型都在 [shared/player.ts](../src/shared/player.ts)。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
+`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。主进程和界面共用的协议名（`kaleido-stream`）、画面位置的种类、播放模式和上限、命令与状态类型都在 [shared/player.ts](../src/shared/player.ts)。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
 
 ### 新版画面（方案 B，默认）
 
@@ -191,7 +191,7 @@ PlayerSurface ─登记─▶ playerRegistry ─player:attach（每房间一个�
                        ├─ 小窗：主界面打开的 about:blank 子窗口，里面是镜像
                        └─ 置顶窗：主界面打开的页面，主进程包成视图垫在弹幕页下面，里面是镜像
 PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 LivePlayer ─player:ui-report─▶ 主进程 ─▶ 各窗口
-                                                          StreamProxy ◀── laplace-stream:// ── mpegts.js
+                                                          StreamProxy ◀── kaleido-stream:// ── mpegts.js
 ```
 
 | 环节 | 文件 | 工作方式 |
@@ -213,7 +213,7 @@ PlayerSurface ──量位置──▶ playerLayout ──player:attach──▶
 PlayerChrome  ──命令────────────────player:command──────▶        │                         PlayerHostApp
      ▲                                                           │                         LivePlayer
      └────────────player:ui-changed◀──────player:ui-report───────┴────────────────────────────┘
-                                                      StreamProxy ◀── laplace-stream:// ── mpegts.js
+                                                      StreamProxy ◀── kaleido-stream:// ── mpegts.js
 ```
 
 | 环节 | 文件 | 工作方式 |
@@ -227,7 +227,7 @@ PlayerChrome  ──命令────────────────player
 | 播放和收听策略 | [playback.ts](../src/main/playback.ts)、[PlaybackMenu.tsx](../src/renderer/src/PlaybackMenu.tsx)、[usePlayback.ts](../src/renderer/src/usePlayback.ts) | 单路、多路单声、多路混音三种模式，以及同时播放上限。切换声音时主进程先静音旧的再放开新的。 |
 | 解码 | [PlayerHostApp.tsx](../src/renderer/src/PlayerHostApp.tsx)、[LivePlayer.tsx](../src/renderer/src/LivePlayer.tsx)、[latencyController.ts](../src/renderer/src/latencyController.ts)、[playbackStart.ts](../src/renderer/src/playbackStart.ts)、[roundPlayback.ts](../src/renderer/src/roundPlayback.ts)、[hls-light.d.ts](../src/renderer/src/hls-light.d.ts) | FLV 直播用 mpegts.js，只有 HLS 的直播间用 hls.js（轻量 UMD 版，首次播放 HLS 时才加载），轮播用原生 MP4。H.265、AV1 只在这台电脑能解码时才选。延迟控制每 250ms 调整播放速度或跳到最新，HLS 的目标按分段长度放宽。断流后按 1、3、10 秒自动重连三次。 |
 | 画面增强 | [videoEnhancement.ts](../src/renderer/src/videoEnhancement.ts)、[enhancementPolicy.ts](../src/renderer/src/enhancementPolicy.ts) | 只在聚焦或全屏时可用，WebGPU 处理后画到 canvas 上。 |
-| 流代理 | [stream-proxy.ts](../src/main/stream-proxy.ts)、[stream-readiness.ts](../src/main/stream-readiness.ts)、[hls-playlist.ts](../src/main/hls-playlist.ts)、[bili/stream.ts](../src/main/bili/stream.ts) | 播放器请求 `laplace-stream://`，主进程带着正确的请求头去取 CDN 并原样转发，页面不接触签名地址。HLS 的播放列表被改写成只含 `laplace-stream://…/m/<编号>` 的地址，一个播放器的全部请求共用一个会话和一个播放名额。 |
+| 流代理 | [stream-proxy.ts](../src/main/stream-proxy.ts)、[stream-readiness.ts](../src/main/stream-readiness.ts)、[hls-playlist.ts](../src/main/hls-playlist.ts)、[bili/stream.ts](../src/main/bili/stream.ts) | 播放器请求 `kaleido-stream://`，主进程带着正确的请求头去取 CDN 并原样转发，页面不接触签名地址。HLS 的播放列表被改写成只含 `kaleido-stream://…/m/<编号>` 的地址，一个播放器的全部请求共用一个会话和一个播放名额。 |
 | 小窗和置顶窗里的画面 | [PopoutApp.tsx](../src/renderer/src/PopoutApp.tsx)、[OverlayApp.tsx](../src/renderer/src/OverlayApp.tsx)、[OverlayVideoEditor.tsx](../src/renderer/src/OverlayVideoEditor.tsx)、[usePopoutState.ts](../src/renderer/src/usePopoutState.ts)、[useOverlayState.ts](../src/renderer/src/useOverlayState.ts) | 这两个窗口里也放一个 `PlayerSurface`，主进程把同一个解码视图移过去。 |
 
 ## 五、样式与动效

@@ -141,7 +141,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
     } catch (err) { toast(`导出失败：${errorMessage(err)}`); return false }
   })
 
-  return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="laplace.ledgerPanel.position" title="消费账本"
+  return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="kaleido.ledgerPanel.position" title="消费账本"
     subtitle="在本应用里的赠送和 SC，只保存在本机" onClose={onClose}>
     {readError && <div className="revenue-warning"><p role="alert">读取账本失败：{readError}</p><button type="button" onClick={readLedger}>重新读取</button></div>}
     {!ledger ? !readError && <p className="hint" role="status">正在读取…</p> : <>

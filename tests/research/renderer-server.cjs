@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process')
 module.exports = async (root, { liveWindowAb = false, outputDir, sources = [] } = {}) => {
   const { build } = await import('vite'), { default: react } = await import('@vitejs/plugin-react')
   const { rendererIcons } = await import('../../scripts/renderer-icons.mts')
-  const baseline = !liveWindowAb && !outputDir && process.env.LAPCHAT_RESEARCH_BASELINE === '1'
+  const baseline = !liveWindowAb && !outputDir && process.env.KALEIDO_RESEARCH_BASELINE === '1'
   const output = outputDir ?? (liveWindowAb ? join(root, 'test-results/live-window/renderer')
     : join(root,'test-results/player-research',baseline?'renderer-before':'renderer-after'))
   const overrides = new Map(sources.map(([file, source]) => [join(root, file).replaceAll('\\', '/'), source]))

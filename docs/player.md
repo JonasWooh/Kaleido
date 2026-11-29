@@ -120,7 +120,7 @@
 ## 工作方式
 
 ```
-界面 <video> ← mpegts.js（FLV）或 hls.js（HLS）← 'laplace-stream://live/<房间号>?qn=<清晰度>'
+界面 <video> ← mpegts.js（FLV）或 hls.js（HLS）← 'kaleido-stream://live/<房间号>?qn=<清晰度>'
                                    │（自定义协议，主进程处理）
 主进程 StreamProxy → getRoomPlayInfo 取签名地址 → 线路竞速 fetch B 站视频服务器（带 Referer/UA）→ 原样转发字节
 ```
@@ -128,12 +128,12 @@
 - **取流**：`GET /xlive/web-room/v2/index/getRoomPlayInfo`（`protocol=0,1`、`format=0,1,2`、`codec=0,1`、`platform=web`）。先按要的清晰度挑（正好那一档；没有就取低于它的最好一档；再没有才取高于它的最低一档），同档时按 FLV·H.264 → FLV·H.265 → HLS fMP4·H.264 → HLS fMP4·H.265 → HLS TS·H.264 → HLS fMP4·AV1 的顺序。H.265、AV1 只在这台电脑能解码时才选（界面每次取流时报 `MediaSource.isTypeSupported` 的结果）；只剩解不了的格式时说明原因（例如「只提供 H.265 画面，这台电脑不支持解码」），不去猜。清晰度菜单列出所有能播的流提供的档位。每个 `url_info` 主机都是一条线路，只接受 https 地址。见下方「只提供 HLS 或 H.265 的直播间」。
 - **线路竞速**：先连第一条线路。250 毫秒内还没就绪（或者它直接失败了），就同时开始下一条；谁先发来有效的 FLV 开头就用谁，其余的立即取消。第一条线路很慢时，起播只多等约 250 毫秒，而不是等满超时。慢线路不会被单独放弃，但整个请求最多等 30 秒：30 秒内没有任何线路就绪就按失败处理，走下面的重连。
 - **连接超时**：每条线路最多等 10 秒拿到响应头，计时在响应头到达后立即清除。不能直接把 `AbortSignal.timeout()` 传给 `fetch`：`fetch` 的 signal 同样控制响应体，正在播放的直播流会在 10 秒时被切断。早期版本就有这个问题，表现为每隔约 10 秒提示「直播流中断」。快速测试中的 `stream.test.ts` 保留此回归检查。
-- **为什么用自定义协议**：页面的 CSP 只需要多放行 `connect-src laplace-stream:` 和 `media-src blob:`，不用放开 B 站视频服务器；没有跨域和 Referer 问题；带签名的真实地址只在主进程。页面本身仍然连不上视频服务器（测试会检查）。
+- **为什么用自定义协议**：页面的 CSP 只需要多放行 `connect-src kaleido-stream:` 和 `media-src blob:`，不用放开 B 站视频服务器；没有跨域和 Referer 问题；带签名的真实地址只在主进程。页面本身仍然连不上视频服务器（测试会检查）。
 - **缓存与重连**：取到的地址缓存 60 秒，只为了避免查询清晰度后马上再查一次。所有线路都失败时清掉缓存，下次重连重新向 B 站要地址（处理签名过期）。
 - **资源上限**：界面策略与流代理共用用户设置的上限，默认 3 路；不限时两层都不限制数量。每个房间有独立播放归属，重连只替换自己的旧流。关闭直播间、刷新界面、退出应用都会断开该房间或全部的流；登录状态变化会释放播放会话并清空地址缓存（可选清晰度随账号变化）。
 - mpegts.js 在用户第一次打开画面时才动态加载，不影响启动速度。
 - **Worker**：默认保留 `enableWorker`，解析和重新封装在后台线程；`enableWorkerForMSE` 关闭，让 MSE 附加和销毁与视频元素按顺序处理。销毁只执行一次，交接先通知旧播放器清理，主进程在 100ms 后兜底切断未释放的旧流，避免主动停止被错误当成网络中断。
-  - mpegts.js 用 `blob:` 地址创建 Worker，所以 CSP 加了 `worker-src 'self' blob:`；Worker 里的请求同样只能连 `laplace-stream:`。
+  - mpegts.js 用 `blob:` 地址创建 Worker，所以 CSP 加了 `worker-src 'self' blob:`；Worker 里的请求同样只能连 `kaleido-stream:`。
   - 排查问题时可以在开发者工具里执行 `localStorage.setItem('player.worker.v1', 'off')` 改回主线程播放，下次连接生效，删掉这一项即恢复。
   - **实测收益很小**：用 1280×720、4 Mbps 的真实测试流，两种模式对比：
     - 主线程 90% 时间被占满时，两种模式都是 0 丢帧、0 卡顿，浏览器自己的视频缓冲足够顶住。
@@ -146,7 +146,7 @@
 
 - **H.265**：mpegts.js 1.8.0 本来就能解 FLV 里的 H.265（国内 CDN 的 codec id 12 和 Enhanced FLV 的 `hvc1`），hls.js 能解 fMP4 里的 H.265。能不能播取决于 Chromium：它没有 H.265 的软件解码，只用显卡硬件解码。这台电脑（RTX 5080、Electron 45 / Chromium 156）`MediaSource.isTypeSupported` 对 H.265 Main / Main10 和 AV1 都返回支持，1080p60 的 `mediaCapabilities` 也是流畅、省电。没有硬件解码的电脑上不会选 H.265，只剩 H.265 的直播间会说明原因。H.264 和 H.265 同时可选时仍用 H.264（到处都能解，也是验证最多的路径）；「显卡支持时优先 H.265」见「还能继续压的地方」。
 - **HLS 播放**：hls.js 1.7 的轻量版（不含字幕、多音轨和 DRM），用它的 UMD 文件：只有这个文件自带 Worker（和 mpegts.js 一样从 blob 建立），ES 模块版会在页面线程里解析。第一次播放 HLS 直播间时才加载，不影响启动。轻量版读不了 MPEG-TS 里的 H.265，所以选流时不选这一种（实测只有 HLS 的直播间都提供 fMP4）。开发服务器的 `optimizeDeps.include` 必须列出这个文件，否则 `noDiscovery` 下 UMD 被原样交给浏览器，没有默认导出。2026-11-28 用生产构建（压缩后从 file:// 加载，和安装包一样）和开发服务器各跑了一遍离线 HLS 场景：hls.js 单独成一个 372 KB 的懒加载块，两种方式下 Worker 都从 blob 正常建立。
-- **代理**：同一个 `laplace-stream://live/<房间号>?qn=…` 地址对 HLS 返回改写后的播放列表：每个分段、`#EXT-X-MAP` 初始化段等地址都换成 `laplace-stream://live/<房间号>/m/<编号>?owner=…`，编号只有主进程能换回 CDN 地址，页面看不到签名地址。一个播放器的所有请求（每秒刷新一次的播放列表、每个分段）共用一个「HLS 会话」：会话占一个播放名额，直到另一个播放器接管这个房间、房间停止或播放归属被释放（和 FLV 断流一样）。会话内刷新播放列表不再查地址；所有线路都失败时返回 502，并清掉地址缓存，hls.js 自己重试，放弃后由播放器的 1、3、10 秒重连重新取地址。
+- **代理**：同一个 `kaleido-stream://live/<房间号>?qn=…` 地址对 HLS 返回改写后的播放列表：每个分段、`#EXT-X-MAP` 初始化段等地址都换成 `kaleido-stream://live/<房间号>/m/<编号>?owner=…`，编号只有主进程能换回 CDN 地址，页面看不到签名地址。一个播放器的所有请求（每秒刷新一次的播放列表、每个分段）共用一个「HLS 会话」：会话占一个播放名额，直到另一个播放器接管这个房间、房间停止或播放归属被释放（和 FLV 断流一样）。会话内刷新播放列表不再查地址；所有线路都失败时返回 502，并清掉地址缓存，hls.js 自己重试，放弃后由播放器的 1、3、10 秒重连重新取地址。
 - **线路**：第一次取播放列表照常 250 毫秒错峰竞速。之后的请求先问上次应答的线路，1 秒内没应答才同时问另一条：B 站线路应答播放列表要 250–350 毫秒，按 250 毫秒错峰会让几乎每次刷新都问两条线路。分段地址是相对路径，两条线路都有同一个分段，所以一条线路失败时另一条能顶上。
 - **分段编号按路径，不按主机**：两条线路列出的分段名相同。早期按完整地址编号时，某次刷新换成另一条线路应答，同一序号的分段就换了编号，hls.js 判定「media sequence mismatch」直接停播（实测第 33 秒停播重连一次）。
 - **从关键帧分段起播**：B 站 HLS 的分段不全以关键帧开头：1 秒一段，关键帧约 4.2 秒一个（中间会夹一个约 0.17 秒的短段），播放列表用 `#EXT-BILI-AUX:…|K|…` 标出以关键帧开头的分段（其余是 `N`）。从 `N` 分段起播什么也解不出来，hls.js 反复重新加载同几个分段（「append did not increase buffered coverage」），实测起播多卡约 3 秒。现在播放器拿到的第一个播放列表从最新的 `K` 分段开始，并写上 `#EXT-X-START:TIME-OFFSET=0` 让 hls.js 从那里起播；之后的播放列表不会再列出更早的分段（序号和不连续计数随之调整）。没有这种标记的播放列表保持完整，hls.js 从离最新两个分段处起播。B 站播放列表自带的 `#EXT-X-START:TIME-OFFSET=0`（从最老的分段、约 7 秒前起播）总是去掉。
@@ -210,11 +210,11 @@
 ## 代码位置
 
 - `src/main/bili/stream.ts`：调用取流接口并解析、按清晰度和解码能力选流（`parsePlayInfo`）。
-- `src/main/stream-proxy.ts`：`laplace-stream://` 的处理、线路竞速（`race`）、HLS 会话、上限和停止。
+- `src/main/stream-proxy.ts`：`kaleido-stream://` 的处理、线路竞速（`race`）、HLS 会话、上限和停止。
 - `src/main/hls-playlist.ts`：改写 HLS 播放列表（地址换成代理编号、从关键帧分段起播）、有上限地读取播放列表。
 - `src/main/popout.ts`、`overlay-window.ts` 里的 `createPopoutWindow`：小窗播放窗口。
 - `src/main/index.ts`：注册协议权限（必须在 `app.ready` 之前调用 `registerSchemesAsPrivileged`）、`player:info` 与 `popout:*` IPC。
-- `src/main/player-runtime.ts`：装配原生播放视图、播放归属和流代理，处理 `laplace-stream://` 请求，注册其余播放器 IPC。
+- `src/main/player-runtime.ts`：装配原生播放视图、播放归属和流代理，处理 `kaleido-stream://` 请求，注册其余播放器 IPC。
 - `src/renderer/src/roundPlayback.ts`、`playbackStart.ts`：轮播起播与进度校正、起播超时。
 - `src/renderer/src/videoEnhancement.ts`、`enhancementPolicy.ts`：WebGPU 画面增强与输出尺寸限制；着色器和模型的许可证在 `third-party/video-enhancement/`。
 - `src/shared/player.ts`：协议名、地址格式、默认清晰度、小窗状态。

@@ -121,14 +121,14 @@ if (!process.versions.electron) {
     const runtimePath = build.outputs[0]?.path
     if (!runtimePath) throw new Error('Bun did not report the B0 runtime bundle path.')
 
-    const electronPath = process.env.LAPCHAT_RESEARCH_ELECTRON
+    const electronPath = process.env.KALEIDO_RESEARCH_ELECTRON
     const fallbackElectron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
     const executable = electronPath && existsSync(electronPath) ? electronPath : fallbackElectron
     const { spawnSync } = require('node:child_process')
     const result = spawnSync(executable, ['--disable-gpu', __filename], {
       cwd: root,
       stdio: 'inherit',
-      env: { ...process.env, LAPLACE_TEST_DIR: profile, LAPLACE_DYNAMICS_PROBE_RUNTIME: runtimePath },
+      env: { ...process.env, KALEIDO_TEST_DIR: profile, KALEIDO_DYNAMICS_PROBE_RUNTIME: runtimePath },
     })
     rmSync(profile, { recursive: true, force: true })
     if (result.error) throw result.error
@@ -144,10 +144,10 @@ if (!process.versions.electron) {
   process.on('unhandledRejection', error => { console.error('[dynamics-probe] unhandled rejection', error); app.exit(1) })
   const { readFile } = require('node:fs/promises')
   const { setTimeout: delay } = require('node:timers/promises')
-  const runtimePath = resolve(process.env.LAPLACE_DYNAMICS_PROBE_RUNTIME || join(outputDir, 'build/tests/research/dynamics-probe-runtime.js'))
+  const runtimePath = resolve(process.env.KALEIDO_DYNAMICS_PROBE_RUNTIME || join(outputDir, 'build/tests/research/dynamics-probe-runtime.js'))
   ensureInside(outputDir, runtimePath)
   const { AuthService, CookieJar, initHttp, biliRequest } = require(runtimePath)
-  const loginProfile = resolve(process.env.LAPLACE_TEST_DIR || profile)
+  const loginProfile = resolve(process.env.KALEIDO_TEST_DIR || profile)
   ensureInside(outputDir, loginProfile)
   app.setPath('userData', loginProfile)
   app.setPath('sessionData', loginProfile)

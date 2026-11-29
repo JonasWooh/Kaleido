@@ -20,7 +20,7 @@ export interface RewriteOptions {
 
 /**
  * Rewrites every address in an HLS playlist (segment lines and `URI="…"` attributes such as `#EXT-X-MAP`) through
- * `proxy`, so the page only ever sees `laplace-stream:` addresses. `#EXT-X-START` is dropped (Bilibili asks to start at
+ * `proxy`, so the page only ever sees `kaleido-stream:` addresses. `#EXT-X-START` is dropped (Bilibili asks to start at
  * the oldest segment, ~7 s behind the live edge; the player keeps its own delay target, see `latencyController.ts`)
  * unless `options.start` moves the start to a keyframe segment. Returns the media sequence of the first segment kept.
  */

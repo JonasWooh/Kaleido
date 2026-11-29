@@ -4,12 +4,12 @@ const { mkdirSync, writeFileSync, readFileSync, existsSync } = require('node:fs'
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until } = require('./support/ui.cjs')
-const dir = join(process.env.LAPLACE_TEST_DIR, 'main-entry')
+const dir = join(process.env.KALEIDO_TEST_DIR, 'main-entry')
 mkdirSync(dir)
 app.setPath('userData', dir)
 app.setPath('sessionData', dir)
 app.disableHardwareAcceleration()
-process.env.ELECTRON_RENDERER_URL = process.env.LAPLACE_SMOKE_URL
+process.env.ELECTRON_RENDERER_URL = process.env.KALEIDO_SMOKE_URL
 process.env.NODE_ENV = 'development'
 writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
 // Reveal intent is allowed; no native window may appear or take focus.
@@ -58,7 +58,7 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, false)
   assert.deepEqual(await ui.evaluate('window.api.history.rooms()'), [])
   await ui.evaluate('window.api.history.clear(456)')
-  const backup = { format: 'lapchat-nexus-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
+  const backup = { format: 'kaleido-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
   await ui.evaluate(`window.api.preferences.backup(${JSON.stringify(backup)})`)
   assert.deepEqual((await ui.evaluate('window.api.preferences.readBackup()')).groups.favorites, [])
   assert.equal(await ui.evaluate(`window.api.preferences.exportFile(${JSON.stringify(backup)})`), null)

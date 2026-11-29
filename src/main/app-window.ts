@@ -18,10 +18,11 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
     ...bounds,
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
-    title: 'LapChat Nexus',
+    title: 'Kaleido',
     backgroundColor: '#14151a',
     // The packaged exe carries its own icon; while developing, the window would show Electron's.
-    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
+    // On Windows the .ico has hand-rendered small sizes for the title bar and taskbar.
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build', process.platform === 'win32' ? 'icon.ico' : 'icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

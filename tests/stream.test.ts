@@ -231,7 +231,7 @@ describe('StreamProxy', () => {
 
   test('rejects malformed addresses', async () => {
     const p = proxy({})
-    for (const url of ['laplace-stream://live/abc?qn=1', 'laplace-stream://other/5?qn=1', 'laplace-stream://live/5?qn=0']) {
+    for (const url of ['kaleido-stream://live/abc?qn=1', 'kaleido-stream://other/5?qn=1', 'kaleido-stream://live/5?qn=0']) {
       expect((await p.service.handle(new Request(url))).status).toBe(400)
     }
     await expect(p.service.info(-1, 1)).rejects.toThrow('无效的房间号')
@@ -385,7 +385,7 @@ describe('StreamProxy HLS', () => {
   const m3u8 = (text: string) => () => new Response(text, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
   const segment = new Uint8Array([0, 0, 0, 8, 109, 111, 111, 102])
   const m4s = () => new Response(segment, { headers: { 'Content-Type': 'video/iso.segment' } })
-  const media = (id: number, owner = 'o1', room = 5) => new Request(`laplace-stream://live/${room}/m/${id}?owner=${owner}`)
+  const media = (id: number, owner = 'o1', room = 5) => new Request(`kaleido-stream://live/${room}/m/${id}?owner=${owner}`)
   function hlsProxy(routes: Record<string, () => Response | Promise<Response>>) {
     const calls: { url: string; init: RequestInit }[] = []
     let lookups = 0
@@ -403,8 +403,8 @@ describe('StreamProxy HLS', () => {
     const text = await res.text()
     expect(text).not.toContain('a.test')
     expect(text).not.toContain('EXT-X-START')
-    expect(text.split('\n').filter(line => line.includes('laplace-stream'))).toEqual(
-      ['#EXT-X-MAP:URI="laplace-stream://live/5/m/0?owner=o1"', 'laplace-stream://live/5/m/1?owner=o1', 'laplace-stream://live/5/m/2?owner=o1'])
+    expect(text.split('\n').filter(line => line.includes('kaleido-stream'))).toEqual(
+      ['#EXT-X-MAP:URI="kaleido-stream://live/5/m/0?owner=o1"', 'kaleido-stream://live/5/m/1?owner=o1', 'kaleido-stream://live/5/m/2?owner=o1'])
     expect(p.calls[0].init.headers).toMatchObject({ Referer: 'https://live.bilibili.com/', 'User-Agent': 'UA' })
     // Between hls.js's requests the session still holds the room's playback slot.
     expect(p.service.streams).toBe(1)
@@ -469,7 +469,7 @@ describe('StreamProxy HLS', () => {
     const p = hlsProxy({ [A]: () => m3u8(marked(sequence))() })
     const first = await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
     expect(first.split('\n').slice(0, 3)).toEqual(['#EXTM3U', '#EXT-X-START:TIME-OFFSET=0', '#EXT-X-MEDIA-SEQUENCE:102'])
-    expect(first.split('\n').filter(line => line.startsWith('laplace-stream:'))).toHaveLength(2)
+    expect(first.split('\n').filter(line => line.startsWith('kaleido-stream:'))).toHaveLength(2)
     sequence = 101
     const reload = await (await p.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))).text()
     expect(reload).toContain('#EXT-X-MEDIA-SEQUENCE:102')
@@ -480,10 +480,10 @@ describe('StreamProxy HLS', () => {
   test('a media playlist behind a multivariant playlist is rewritten the same way', async () => {
     const p = hlsProxy({ [A]: m3u8('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nlow/index.m3u8'),
       'https://a.test/live/x/low/index.m3u8': m3u8(playlist(7)), 'https://a.test/live/x/low/7.m4s': m4s })
-    expect(await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()).toContain('laplace-stream://live/5/m/0?owner=o1')
+    expect(await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()).toContain('kaleido-stream://live/5/m/0?owner=o1')
     const variant = await p.service.handle(media(0))
     expect(variant.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
-    expect(await variant.text()).toContain('laplace-stream://live/5/m/2?owner=o1')
+    expect(await variant.text()).toContain('kaleido-stream://live/5/m/2?owner=o1')
     expect(new Uint8Array(await (await p.service.handle(media(2))).arrayBuffer())).toEqual(segment)
     p.service.dispose()
   })
@@ -525,7 +525,7 @@ describe('StreamProxy HLS', () => {
   test('malformed media addresses and ids of another room, owner or none at all are refused', async () => {
     const p = hlsProxy({ [A]: m3u8(playlist(100)) })
     await (await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
-    for (const url of ['laplace-stream://live/5/m/abc?owner=o1', 'laplace-stream://live/5/x/1?owner=o1', 'laplace-stream://live/5/m/1/2?owner=o1']) {
+    for (const url of ['kaleido-stream://live/5/m/abc?owner=o1', 'kaleido-stream://live/5/x/1?owner=o1', 'kaleido-stream://live/5/m/1/2?owner=o1']) {
       expect((await p.service.handle(new Request(url))).status).toBe(400)
     }
     expect((await p.service.handle(media(99))).status).toBe(409)

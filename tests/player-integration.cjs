@@ -122,7 +122,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const watch = contents => { checks.push(trapErrors(contents)) }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
-    protocol.handle('laplace-stream', request => {
+    protocol.handle('kaleido-stream', request => {
       const id = Number(new URL(request.url).pathname.split('/')[1])
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
@@ -713,7 +713,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   finally {
     views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
-    protocol.unhandle('laplace-stream')
+    protocol.unhandle('kaleido-stream')
     upstream.closeAllConnections()
     await new Promise(resolve => upstream.close(resolve))
     for (const channel of channels) ipcMain.removeHandler(channel)

@@ -99,7 +99,7 @@ function e7(runs) {
 module.exports = (experiment, dir, prefix = '') => {
   const runs = read(dir, prefix)
   const summary = { experiment, at: new Date().toISOString(), rehearsal: runs.some(run => run.setup?.real === false), order: runs.map(run => run.name), ...(experiment === 'e3' ? e3(runs) : experiment === 'e7' ? e7(runs) : e4(runs)) }
-  if (summary.rehearsal) summary.note = '含本地流演练的运行：只说明流程可执行，不计入验收；验收需要 LAPLACE_PROBE_ROOMS 下的真实直播运行。'
+  if (summary.rehearsal) summary.note = '含本地流演练的运行：只说明流程可执行，不计入验收；验收需要 KALEIDO_PROBE_ROOMS 下的真实直播运行。'
   writeFileSync(join(dir, prefix + 'summary.json'), JSON.stringify(summary, null, 2))
   return summary
 }

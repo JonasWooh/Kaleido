@@ -17,7 +17,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.button('.settings-transfer', '导出到文件…')
   await ui.wait('!document.querySelector("[data-settings-tab=transfer]").disabled')
   const exported = JSON.parse(await readFile(preferenceExportPath, 'utf8'))
-  assert.equal(exported.format, 'lapchat-nexus-preferences')
+  assert.equal(exported.format, 'kaleido-preferences')
   assert.equal(exported.version, 1)
   assert.equal(Object.keys(exported.groups).length, 6)
   assert.ok(!JSON.stringify(exported).includes('private-ui-'))

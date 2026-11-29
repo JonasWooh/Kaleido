@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="build/icon.png" width="112" alt="LapChat Nexus 图标">
+<img src="build/icon.png" width="112" alt="Kaleido 图标：圆角方框里一大两小三块窗格，一道棱镜光斜穿过去，光里的窗格错开">
 
-<h1>LapChat Nexus</h1>
+<h1>Kaleido</h1>
 
 <p><strong>把多个哔哩哔哩直播间放进一个窗口：并排看弹幕、看画面、发弹幕，数据只留在本机。</strong></p>
 
@@ -29,7 +29,7 @@
 
 ---
 
-LapChat Nexus 是一个给**观众**用的本地直播工具（Electron + Vite + React + TypeScript）。它同时连接多个直播间，把弹幕、礼物、醒目留言（SC）和直播画面排在一个窗口里，并提供发送、预约、记录和搜索。
+Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React + TypeScript）。它同时连接多个直播间，把弹幕、礼物、醒目留言（SC）和直播画面排在一个窗口里，并提供发送、预约、记录和搜索。
 
 - **多房间是核心场景**：每个直播间一栏，屏幕外的房间继续接收消息和播放。
 - **付费动作永远要你确认**：赠送和 SC 都先核对金额，再由你点下确认。
@@ -127,9 +127,10 @@ LapChat Nexus 是一个给**观众**用的本地直播工具（Electron + Vite +
 
 ### 下载使用
 
-1. 在 [Releases](https://github.com/JonasWooh/LaplaceChatNexus/releases) 下载对应版本：
-   - **免安装版** `LapChatNexus-<版本>-win-x64.zip`：完整解压一次，之后直接运行其中的 `LapChat Nexus.exe`。
-   - **安装版** `LapChatNexus-<版本>-win-x64-Setup.exe`：安装到当前用户，从快捷方式启动。
+1. 在 [Releases](https://github.com/JonasWooh/Kaleido/releases) 下载对应版本：
+   - **免安装版** `Kaleido-<版本>-win-x64.zip`：完整解压一次，之后直接运行其中的 `Kaleido.exe`。
+   - **安装版** `Kaleido-<版本>-win-x64-Setup.exe`：安装到当前用户，从快捷方式启动。
+   - 0.2.6 及更早的版本叫 LapChat Nexus（文件名 `LapChatNexus-…`）。升级后第一次启动会把旧数据自动搬到新目录；安装版会和旧版各占一个安装项，旧版需要手动卸载一次，卸载不删数据。
 2. 在顶栏输入直播间号或链接，添加直播间。
 3. 需要发弹幕、送礼物或看关注列表时，再用哔哩哔哩 App 扫码登录。
 
@@ -166,9 +167,9 @@ bun run dev
 - 登录 Cookie 用 Electron `safeStorage` 加密后保存在本机，不会上传给开发者或第三方。
 - 应用没有遥测；主进程和界面都不向 B 站以外的业务地址发送数据。
 - 本地历史记录默认关闭，由你决定是否保存，可按房间清空。
-- 直播画面由主进程通过自定义协议 `laplace-stream://` 转发，画面增强在本机完成，不上传画面。
+- 直播画面由主进程通过自定义协议 `kaleido-stream://` 转发，画面增强在本机完成，不上传画面。
 
-所有数据都在 `%APPDATA%\laplace-chat-local\`，不会打进应用包：
+所有数据都在 `%APPDATA%\Kaleido\`（旧版的 `laplace-chat-local` 会在升级后第一次启动时整体搬过来），不会打进应用包：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -192,6 +193,7 @@ bun run dev
 | `bun run typecheck` | 只做类型检查 |
 | `bun run build` | 编译到 `out/`，不生成应用包 |
 | `bun run package` | 编译并生成 Windows x64 的 ZIP 和 Setup，输出到 `dist/` |
+| `bun run icons` | 按 `build/logo/logo.cjs` 重新生成图标（`build/icon.svg/png/ico` 与界面里的 `assets/logo.svg`） |
 
 日常修改后用 `bun run dev` 体验、`bun run test` 检查，不需要编译生产版本。场景范围、报告位置和专项测试见 [本地测试](docs/testing.md)。
 
@@ -212,7 +214,7 @@ flowchart TB
     N["B 站接口<br/>登录 · 房间连接"]
     Y["发送 · 付款<br/>预约 · 独轮车"]
     S["SQLite<br/>历史 · 账本"]
-    V["流代理<br/>laplace-stream://"]
+    V["流代理<br/>kaleido-stream://"]
   end
   R <--> B <--> M
 ```
@@ -239,8 +241,8 @@ third-party/       随包分发的第三方资源及其许可
 
 | 产物 | 用法 |
 | --- | --- |
-| `LapChatNexus-<版本>-win-x64.zip` | 免安装版，完整解压一次后运行 `LapChat Nexus.exe` |
-| `LapChatNexus-<版本>-win-x64-Setup.exe` | 安装版，安装到当前用户 |
+| `Kaleido-<版本>-win-x64.zip` | 免安装版，完整解压一次后运行 `Kaleido.exe` |
+| `Kaleido-<版本>-win-x64-Setup.exe` | 安装版，安装到当前用户 |
 | `win-unpacked/` | 解包目录，可直接运行，需保留同目录的其他文件 |
 
 包内只有编译输出和运行依赖，不包含源码、测试结果或本机登录信息。单文件自解压版启动较慢，默认不生成；需要时执行 `bun run package:portable`。
@@ -250,7 +252,7 @@ third-party/       随包分发的第三方资源及其许可
 - 当前版本 `0.2.6`，已在本机生成 Windows x64 的 ZIP 和 Setup，见 [0.2.6 发行记录](docs/release-0.2.6.md)。GitHub Releases 上最新的是 `v0.2.5`。
 - 只配置并验收了 Windows x64。macOS 可以从 `main` 继续开发，但透明分层窗口、全屏、快捷键、登录数据加密和签名公证都还没有在 Mac 上验证。
 - 未配置代码签名和自动更新。
-- 应用名称为 LapChat Nexus（2026-11-05 由 Laplace Chat Nexus 更名）。为兼容旧版本，安装标识和数据目录 `laplace-chat-local` 保持不变。
+- 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 
 ## 文档
 

@@ -154,7 +154,7 @@ test('notification settings migrate safely, persist the chosen corner and reject
     expect(normalizeLiveReminders({ position }).position).toBe('top-left')
     expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, position })).toBe(false)
   }
-  const dir = await mkdtemp(join(tmpdir(), 'laplace-reminder-position-')), file = join(dir, 'settings.json')
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-reminder-position-')), file = join(dir, 'settings.json')
   try {
     // Existing installations have no position field. Keep their reminder preferences while adding the default.
     await writeFile(file, JSON.stringify({ liveReminders: { enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120 } }))

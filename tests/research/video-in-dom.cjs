@@ -2,7 +2,7 @@
 //
 //   bun tests/research/video-in-dom.cjs <experiment> [--file] [--mode=a|b] [--rounds=N] [--seconds=N] [--streams=N]
 //
-// Experiments: e1 e2 e5 (local stream, automatic) · e3 e4 (real streams, need LAPLACE_PROBE_ROOMS; `--local` runs the
+// Experiments: e1 e2 e5 (local stream, automatic) · e3 e4 (real streams, need KALEIDO_PROBE_ROOMS; `--local` runs the
 // same procedure on the local stream as a rehearsal, which does not count) · e6 e7 e8 e9 (the automatic part of each).
 // A visible, GPU-enabled window in an isolated profile. Real rooms are only ever read (GET); nothing is sent.
 // Results: test-results/video-in-dom/<experiment>/. Thresholds fixed beforehand: tests/research/video-in-dom/thresholds.json.
@@ -16,11 +16,11 @@ const args = process.argv.slice(2), experiment = args.find(arg => /^e[1-9]$/.tes
 const flag = name => args.includes(`--${name}`), option = (name, fallback) => args.find(arg => arg.startsWith(`--${name}=`))?.split('=')[1] ?? fallback
 if (!experiment) throw new Error('Usage: bun tests/research/video-in-dom.cjs <e1…e9> [--file] [--mode=a|b] [--local]')
 const REAL = ['e3', 'e4'].includes(experiment) && !flag('local')
-const roomIds = (process.env.LAPLACE_PROBE_ROOMS ?? '').split(',').map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0)
+const roomIds = (process.env.KALEIDO_PROBE_ROOMS ?? '').split(',').map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0)
 // E3 plays up to 6 rooms, E4 4. Every listed room is checked to be live before each run, so list no more than are used.
 const NEEDED = experiment === 'e3' ? 6 : 4
 if (REAL && new Set(roomIds).size < NEEDED) {
-  console.error(`${experiment.toUpperCase()} 待验证：需要环境变量 LAPLACE_PROBE_ROOMS 提供至少 ${NEEDED} 个正在直播的房间号（只做 GET 只读拉流）。加 --local 可用本地流演练流程，演练结果不计入验收。`)
+  console.error(`${experiment.toUpperCase()} 待验证：需要环境变量 KALEIDO_PROBE_ROOMS 提供至少 ${NEEDED} 个正在直播的房间号（只做 GET 只读拉流）。加 --local 可用本地流演练流程，演练结果不计入验收。`)
   process.exit(2)
 }
 
@@ -46,7 +46,7 @@ if (!process.versions.electron) {
     : [[]]
   let status = 0
   for (const [index, variant] of variants.entries()) {
-    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit', env: { ...process.env, LAPCHAT_VID_REUSE_BUILD: index ? '1' : '' } })
+    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit', env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index ? '1' : '' } })
     if (result.error) throw result.error
     status = Math.max(status, result.status ?? 1)
   }
@@ -57,7 +57,7 @@ if (!process.versions.electron) {
   process.exit(status)
 } else {
   const { app, protocol, session, BaseWindow } = require('electron')
-  const profile = mkdtempSync(join(tmpdir(), 'lapchat-video-in-dom-'))
+  const profile = mkdtempSync(join(tmpdir(), 'kaleido-video-in-dom-'))
   const output = join(root, 'test-results/video-in-dom', experiment)
   mkdirSync(output, { recursive: true })
   app.setPath('userData', profile); app.setPath('sessionData', profile)
@@ -67,7 +67,7 @@ if (!process.versions.electron) {
   // behind others. `--on-top` keeps it above ordinary windows instead, as runs did before.
   const behind = !flag('on-top')
   if (behind) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
-  protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+  protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   // The load comparisons (E3, E4) run the optimized build from file://, as the packaged app does; development React is
   // several times slower under chat traffic and would measure itself. `--dev` uses the dev server for them, `--file` the build for any experiment.
   const production = flag('file') || (['e3', 'e4'].includes(experiment) && !flag('dev'))
@@ -83,7 +83,7 @@ if (!process.versions.electron) {
     const { rendererIcons } = await import('../../scripts/renderer-icons.mts')
     const outDir = join(root, 'test-results/video-in-dom/renderer')
     // The runner's later runs of one comparison use the build its first run made.
-    if (process.env.LAPCHAT_VID_REUSE_BUILD === '1' && require('node:fs').existsSync(join(outDir, 'index.html'))) return { url: pathToFileURL(join(outDir, 'index.html')).href, close: async () => {} }
+    if (process.env.KALEIDO_VID_REUSE_BUILD === '1' && require('node:fs').existsSync(join(outDir, 'index.html'))) return { url: pathToFileURL(join(outDir, 'index.html')).href, close: async () => {} }
     await build({ configFile: false, root: join(root, 'src/renderer'), base: './', logLevel: 'warn', define: { __PLAYER_PROBE__: 'true' },
       resolve: { alias: { '@shared': join(root, 'src/shared'), '@icons': join(root, 'src/renderer/src/icons.ts') } },
       plugins: [react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/video-in-dom/icon-cache'))],
@@ -133,7 +133,7 @@ if (!process.versions.electron) {
         for (const roomId of roomIds) {
           const info = await stream.getPlayInfo(roomId, 10000, request)
           report.preflight.push({ roomId, liveStatus: info.liveStatus, selectedQn: info.qn, qualities: info.qualities.map(quality => quality.qn) })
-          if (info.liveStatus !== 1) throw new Error(`房间 ${roomId} 当前未在直播，请更换 LAPLACE_PROBE_ROOMS 后重跑`)
+          if (info.liveStatus !== 1) throw new Error(`房间 ${roomId} 当前未在直播，请更换 KALEIDO_PROBE_ROOMS 后重跑`)
         }
         realSource = (roomId, qn) => stream.getPlayInfo(roomId, qn, request)
       }

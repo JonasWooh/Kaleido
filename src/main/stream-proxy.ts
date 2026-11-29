@@ -70,12 +70,12 @@ type Ready = (response: Response, signal: AbortSignal) => Promise<Response>
 interface Won { response: Response; url: string; final: string }
 
 /**
- * Serves `laplace-stream://live/<roomId>?qn=<qn>` by fetching the room's stream with the headers the CDN expects and
+ * Serves `kaleido-stream://live/<roomId>?qn=<qn>` by fetching the room's stream with the headers the CDN expects and
  * passing the bytes through. The renderer needs no CDN access in its CSP, has no CORS/Referer issues and never sees a
  * signed URL. Each request races the CDN hosts once (see `race`); the player decides whether to reconnect.
  *
  * HTTP-FLV comes back as one endless response. For HLS the same address returns the playlist, rewritten so that each
- * segment is `laplace-stream://live/<roomId>/m/<id>?owner=…`, an id only this proxy can map back to a CDN address.
+ * segment is `kaleido-stream://live/<roomId>/m/<id>?owner=…`, an id only this proxy can map back to a CDN address.
  */
 export class StreamProxy {
   private readonly cache = new Map<string, { at: number; source: StreamSource }>()

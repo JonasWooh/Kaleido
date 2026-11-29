@@ -60,6 +60,13 @@ test('unknown fields are stripped at all portable nesting levels', () => {
   expect(JSON.stringify(sanitizePreferences(injected))).not.toContain('secret')
 })
 
+test('files exported before the Kaleido rename still import and are re-tagged', () => {
+  const file = preferenceFile({ player: DEFAULT_PLAYER_PREFERENCES })
+  expect(file.format).toBe('kaleido-preferences')
+  const old = sanitizePreferences({ ...JSON.parse(JSON.stringify(file)), format: 'lapchat-nexus-preferences' })
+  expect(old).toEqual(file)
+})
+
 test('unsupported versions, malformed data and known out-of-range fields fail before mutation', () => {
   const file = preferenceFile({ player: DEFAULT_PLAYER_PREFERENCES })
   for (const bad of [null, [], {}, { ...file, version: 2 }, { ...file, format: 'other' }, { ...file, groups: { player: { ...DEFAULT_PLAYER_PREFERENCES, volume: 2 } } },
@@ -271,7 +278,7 @@ test('a local group that cannot be repaired only costs that group, and cannot be
 })
 
 test('a brief file lock is retried; anything else fails at once and leaves no temporary file', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'lapchat-atomic-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-atomic-')); dirs.push(dir)
   const path = join(dir, 'settings.json'), locked = (code: string) => Object.assign(new Error(code), { code })
   await writeFile(path, 'old')
   const waits: number[] = []
@@ -297,7 +304,7 @@ test('player replacement removes old per-room overrides while retaining runtime 
 })
 
 test('native file IO round trips UTF-8/BOM, rejects oversize and leaves no temporary files', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'lapchat-preferences-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-preferences-')); dirs.push(dir)
   const path = join(dir, 'settings.json'), file = preferenceFile({ favorites: [{ roomId: 123, name: '中文收藏' }] })
   await writePreferences(path, file, '0.2.5')
   expect((await readPreferences(path)).groups).toEqual(file.groups)
@@ -323,7 +330,7 @@ test('duplicate import requests cannot overwrite the same transaction snapshot',
 })
 
 test('atomic settings persistence preserves concurrent updates and reloads the complete configuration', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'lapchat-settings-')); dirs.push(dir)
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-settings-')); dirs.push(dir)
   const path = join(dir, 'settings.json'), store = new SettingsStore(path)
   await Promise.all([store.update({ saveDanmaku: false }), store.update({ saveIntervalSeconds: 90 }), store.update({ playbackLimit: null })])
   const reloaded = new SettingsStore(path); await reloaded.load()

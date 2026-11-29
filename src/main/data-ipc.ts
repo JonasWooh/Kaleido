@@ -19,7 +19,7 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
   const preferenceBackup = join(app.getPath('userData'), 'preferences-before-import.json')
   handle(IPC.preferencesExport, async (value: unknown) => {
     const file = sanitizePreferences(value)
-    const options = { title: '导出设置', filters: [{ name: 'LapChat Nexus 设置', extensions: ['json'] }], defaultPath: `LapChatNexus-settings-${dayKey(Date.now())}.json` }
+    const options = { title: '导出设置', filters: [{ name: 'Kaleido 设置', extensions: ['json'] }], defaultPath: `Kaleido-settings-${dayKey(Date.now())}.json` }
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return null
@@ -27,7 +27,7 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
     return picked.filePath
   })
   handle(IPC.preferencesImport, async () => {
-    const options = { title: '导入设置', filters: [{ name: 'LapChat Nexus 设置', extensions: ['json'] }], properties: ['openFile'] as ['openFile'] }
+    const options = { title: '导入设置', filters: [{ name: 'Kaleido 设置', extensions: ['json'] }], properties: ['openFile'] as ['openFile'] }
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
     if (picked.canceled || !picked.filePaths[0]) return null
@@ -65,7 +65,7 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {
     if (!validExportOptions(options)) throw new Error('无效的导出设置')
     const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
-      defaultPath: join(app.getPath('documents'), `LapChatNexus-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
+      defaultPath: join(app.getPath('documents'), `Kaleido-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, dialogOptions) : await dialog.showSaveDialog(dialogOptions)
     if (picked.canceled || !picked.filePath) return null
@@ -84,7 +84,7 @@ export function registerLedgerIpc(handle: IpcHandler, getMainWindow: MainWindow,
     const entries = filterLedger(ledger.snapshot().entries, normalizeLedgerFilter(filter))
     if (!entries.length) throw new Error('没有可导出的记录')
     const options = { title: '导出消费账本', filters: [{ name: 'CSV', extensions: ['csv'] }],
-      defaultPath: join(app.getPath('documents'), `LapChatNexus-消费账本-${dayKey(Date.now())}.csv`) }
+      defaultPath: join(app.getPath('documents'), `Kaleido-消费账本-${dayKey(Date.now())}.csv`) }
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return null

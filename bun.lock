@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "lapchat-nexus",
+      "name": "kaleido",
       "devDependencies": {
         "@laplace.live/ws": "^8.1.1",
         "@types/node": "^26.6.5",

@@ -11,7 +11,7 @@ if (!process.versions.electron) {
     'bili/revenue', 'bili/revenue-api', 'sc-reservations', 'overlay', 'overlay-window', 'layered-window', 'startup']
   for (const [command, args] of [
     ['bun', ['tests/build-integration.ts', 'src/preload/index.ts', ...services.map(name => `src/main/${name}.ts`)]],
-    [process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename]],
+    [process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename]],
   ]) {
     const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' })
     if (result.error) throw result.error
@@ -26,7 +26,7 @@ const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require(
 const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const tempRoot = resolve(tmpdir())
-const profile = mkdtempSync(join(tempRoot, 'lapchat-render-cost-'))
+const profile = mkdtempSync(join(tempRoot, 'kaleido-render-cost-'))
 assert.equal(dirname(profile), tempRoot)
 app.setPath('userData', profile); app.setPath('sessionData', profile)
 app.disableHardwareAcceleration()

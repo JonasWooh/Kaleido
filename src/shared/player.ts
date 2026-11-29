@@ -1,7 +1,7 @@
 import type { LiveStatus } from './types'
 
 /** Custom scheme served by the main process; the renderer never sees the signed CDN address. */
-export const STREAM_SCHEME = 'laplace-stream'
+export const STREAM_SCHEME = 'kaleido-stream'
 export const streamUrl = (roomId: number, qn: number, nonce: number | string, owner = ''): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}&owner=${encodeURIComponent(owner)}`
 
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
@@ -104,7 +104,7 @@ export const IN_DOM_KEY = 'player.inDom.v1'
  */
 export interface PlayerHostState { inDom: boolean; hidden: boolean; popout?: number }
 /** `window.open` target of the picture window the main page opens for itself in option B. */
-export const POPOUT_WINDOW_NAME = 'lapchat-popout'
+export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
 

@@ -5,7 +5,7 @@ import logo from './assets/logo.svg'
 import { errorMessage, toast } from './toasts'
 import { useTransient } from './useTransient'
 
-const REPOSITORY = 'https://github.com/JonasWooh/LaplaceChatNexus'
+const REPOSITORY = 'https://github.com/JonasWooh/Kaleido'
 /** Name, license and project page of what the app ships with. */
 const THIRD_PARTY: [string, string, string][] = [
   ['Electron', 'MIT', 'https://www.electronjs.org/'],
@@ -26,12 +26,12 @@ export function SettingsAbout() {
   const [error, setError] = useState<string>()
   const [copied, setCopied] = useTransient<'已复制' | '复制失败'>(1500)
   useEffect(() => { window.api.appWindow.info().then(setInfo).catch(err => setError(errorMessage(err))) }, [])
-  const details = info ? [`LapChat Nexus ${info.version}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `系统 ${info.system}`].join('\n') : ''
+  const details = info ? [`Kaleido ${info.version}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `系统 ${info.system}`].join('\n') : ''
   return <div className="settings-about">
     <header className="about-head">
       <img className="about-mark" src={logo} alt="" draggable={false}/>
       <div>
-        <h3>LapChat Nexus</h3>
+        <h3>Kaleido</h3>
         <p>本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}</p>
       </div>
     </header>

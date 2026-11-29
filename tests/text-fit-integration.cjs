@@ -7,9 +7,9 @@ const { problems } = require('./support/fit.cjs')
 // payment buttons and their risk confirmation, gift and SC panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
 // window runs at a device pixel ratio of 1) in the default window, the narrowest the app allows (720) and narrower
 // still. Names and numbers are the ones from the user's screenshots, plus long names, a long hot word and a large sum.
-// LAPLACE_FIT_SHOTS=<folder> also saves each state as a PNG of this window, to look at the real pixels.
+// KALEIDO_FIT_SHOTS=<folder> also saves each state as a PNG of this window, to look at the real pixels.
 module.exports = async ({ ui, win, data, join, send }) => {
-  const zoom = 1.25, shots = process.env.LAPLACE_FIT_SHOTS
+  const zoom = 1.25, shots = process.env.KALEIDO_FIT_SHOTS
   const found = []
   const check = async (selector, label) => {
     // Measured at rest: entrance animations jump to their end (the same layout, sooner) instead of being waited out.
@@ -33,8 +33,8 @@ module.exports = async ({ ui, win, data, join, send }) => {
     words: words.map((word, i) => ({ word, count: 123 - i * 4 })) }]
 
   const view = win.contentView.children.find(child => child.webContents === win.webContents)
-  // LAPLACE_FIT_THEME=dark (or light) checks and pictures it in that theme instead of the system's.
-  if (process.env.LAPLACE_FIT_THEME) await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(process.env.LAPLACE_FIT_THEME)};void 0`)
+  // KALEIDO_FIT_THEME=dark (or light) checks and pictures it in that theme instead of the system's.
+  if (process.env.KALEIDO_FIT_THEME) await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(process.env.KALEIDO_FIT_THEME)};void 0`)
   const bounds = win.getBounds(), viewBounds = view.getBounds()
   try {
     for (const width of [1050, 720, 480]) {

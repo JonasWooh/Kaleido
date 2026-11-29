@@ -70,7 +70,6 @@
 ## 本地验证
 
 ```powershell
-Set-Location 'G:\Code_Repo\LaplaceChat'
 bun run dev
 ```
 

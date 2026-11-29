@@ -33,7 +33,7 @@ test('dictionary masks original spans after Unicode folding, merges overlaps, ho
 })
 
 test('saved dictionary survives reopening; rejected edits and editing a returned copy cannot overwrite it', async () => {
-  const file = join(await mkdtemp(join(tmpdir(), 'laplace-dictionary-')), 'dictionary.json')
+  const file = join(await mkdtemp(join(tmpdir(), 'kaleido-dictionary-')), 'dictionary.json')
   const first = new RiskDictionaryStore(file)
   await first.load()
   const value = { ...defaults, words: ['测试词'], allow: ['允许词'], disabled: ['傻逼'] }
@@ -121,7 +121,7 @@ test('default word boundaries cover Unicode, identifiers and compounds; explicit
 })
 
 test('old missing options adopt narrow defaults; explicit choices and custom rules survive reopening', async () => {
-  const file = join(await mkdtemp(join(tmpdir(), 'laplace-dictionary-')), 'dictionary.json')
+  const file = join(await mkdtemp(join(tmpdir(), 'kaleido-dictionary-')), 'dictionary.json')
   const legacy = { enabled: true, words: ['自定义'], disabled: ['傻逼'], allow: ['允许词'], protected: ['小说专名'] }
   const raw = JSON.stringify(legacy)
   await writeFile(file, raw)

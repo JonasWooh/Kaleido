@@ -10,7 +10,7 @@ if (!process.versions.electron) {
     'bili/revenue', 'bili/revenue-api', 'sc-reservations', 'overlay', 'overlay-window', 'layered-window', 'startup']
   const commands = [
     ['bun', ['tests/build-integration.ts', 'src/preload/index.ts', ...services.map(name => `src/main/${name}.ts`)]],
-    [process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename]],
+    [process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename]],
   ]
   for (const [command, args] of commands) {
     const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' })
@@ -26,7 +26,7 @@ const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const tempRoot = resolve(tmpdir())
-const profile = mkdtempSync(join(tempRoot, 'lapchat-live-window-'))
+const profile = mkdtempSync(join(tempRoot, 'kaleido-live-window-'))
 assert.equal(dirname(profile), tempRoot)
 const rooms = [456, 457, 458]
 const trials = [1000, 500, 300, 300, 500, 1000]

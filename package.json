@@ -1,8 +1,8 @@
 {
-  "name": "lapchat-nexus",
+  "name": "kaleido",
   "version": "0.2.6",
   "private": true,
-  "description": "LapChat Nexus — Bilibili live chat, playback and interaction desktop app",
+  "description": "Kaleido — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -16,11 +16,12 @@
     "test:all": "node tests/run-tests.cjs all",
     "test:integration": "node tests/run-tests.cjs integration",
     "test:desktop": "node tests/run-tests.cjs desktop",
-    "test:text": "bun tests/text-corpus.ts"
+    "test:text": "bun tests/text-corpus.ts",
+    "icons": "electron build/logo/render.cjs"
   },
   "build": {
-    "appId": "local.laplace-chat.desktop",
-    "productName": "LapChat Nexus",
+    "appId": "local.kaleido.desktop",
+    "productName": "Kaleido",
     "directories": {
       "output": "dist"
     },
@@ -33,7 +34,8 @@
     "electronDist": "node_modules/electron/dist",
     "npmRebuild": false,
     "win": {
-      "executableName": "LapChat Nexus",
+      "executableName": "Kaleido",
+      "icon": "build/icon.ico",
       "target": [{
         "target": "zip",
         "arch": ["x64"]
@@ -41,17 +43,17 @@
         "target": "nsis",
         "arch": ["x64"]
       }],
-      "artifactName": "LapChatNexus-${version}-win-${arch}.${ext}",
+      "artifactName": "Kaleido-${version}-win-${arch}.${ext}",
       "signAndEditExecutable": true
     },
     "portable": {
-      "artifactName": "LapChatNexus-${version}-win-${arch}-Portable.exe",
+      "artifactName": "Kaleido-${version}-win-${arch}-Portable.exe",
       "requestExecutionLevel": "user"
     },
     "nsis": {
-      "artifactName": "LapChatNexus-${version}-win-${arch}-Setup.exe",
-      "shortcutName": "LapChat Nexus",
-      "uninstallDisplayName": "LapChat Nexus",
+      "artifactName": "Kaleido-${version}-win-${arch}-Setup.exe",
+      "shortcutName": "Kaleido",
+      "uninstallDisplayName": "Kaleido",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
