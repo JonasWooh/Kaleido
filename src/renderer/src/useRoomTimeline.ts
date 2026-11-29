@@ -6,6 +6,7 @@ import { displayFilter } from './displayPreferences'
 import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
+import { isThemeTransitionActive } from './theme'
 import { useStagedRows } from './useStagedRows'
 import { AT_END_PX, boxOf, fromEnd, GLIDE_MS, glideStep, scrollChange, type ListBox } from './followScroll'
 
@@ -131,15 +132,15 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const readingFrom = useRef(received)
   const stuckRef = useRef(true)
   // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
-  // changes and large bursts do not. Recomputed only when lines arrive, so other renders never cut an animation short.
+  // changes, large bursts and theme reveals show them at once. Other renders never cut an animation short.
   const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received, ids: EMPTY_ARRIVALS })
   const visibleArrivals = (since: number, source = events) => {
     const added = received - since
     return added > 0 ? source.slice(-added).filter(e => filter.event(e) && isListedEvent(e, selfUid)) : []
   }
   if (fresh.current.received !== received) {
-    const following = stuckRef.current && !reading
-    const added = following ? visibleArrivals(fresh.current.received, latestWindow) : []
+    const canAnimate = stuckRef.current && !reading && !isThemeTransitionActive()
+    const added = canAnimate ? visibleArrivals(fresh.current.received, latestWindow) : []
     fresh.current = { received, ids: added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
   }
   /**

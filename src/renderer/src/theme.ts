@@ -10,6 +10,10 @@ const STORAGE_KEY = STORAGE_KEYS.theme
 const THEME_REVEAL_MS = 480
 const ORDER: ThemePreference[] = ['system', 'dark', 'light']
 
+// Read by the timeline on message arrival, without asking every column to render when the reveal starts or ends.
+let activeThemeTransition: ViewTransition | undefined
+export const isThemeTransitionActive = (): boolean => activeThemeTransition !== undefined
+
 function readPreference(): ThemePreference {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
@@ -61,7 +65,11 @@ export function useTheme() {
       root.dataset.palette = palette
       void getComputedStyle(document.body).color
     }
+    const releaseArrivals = (): void => {
+      if (activeThemeTransition === transition) activeThemeTransition = undefined
+    }
     const restore = (): void => {
+      releaseArrivals()
       if (active) release = requestAnimationFrame(() => root.classList.remove('theme-changing'))
     }
     if (previous && changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
@@ -76,10 +84,12 @@ export function useTheme() {
         // The centre and radius go straight into the animation. As custom properties on the root they would be two
         // more restyles of the whole document, on top of the one the new theme needs anyway.
         const reveal = (): void => {
+          if (!active) return
           root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
             { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.45, 0, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
         }
         transition = document.startViewTransition(commit)
+        activeThemeTransition = transition
         // Chromium may skip a capture (for example while hidden). The DOM update still runs.
         void transition.ready.then(reveal, () => {})
         void transition.finished.then(restore, restore)
@@ -93,6 +103,7 @@ export function useTheme() {
     }
     return () => {
       active = false
+      releaseArrivals()
       transition?.skipTransition()
       cancelAnimationFrame(release)
       root.classList.remove('theme-changing')

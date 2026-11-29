@@ -196,5 +196,59 @@ module.exports = async ({ ui, data, send, win }) => {
     assert.equal(await ui.evaluate('window.rowAnimations.nextBump !== window.rowAnimations.bump'), true, 'the next combo count starts its own animation')
     assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(count)}).textContent`), '×3')
     assert.equal(await finish('nextBump'), 'finished')
+
+    // Keep the real circular reveal open so that message delivery can be checked before it finishes.
+    await ui.evaluate(`(() => {
+      const root = document.documentElement, animate = root.animate
+      window.themeTest = {}
+      document.startViewTransition = update => {
+        window.themeTest.animation = undefined
+        return window.themeTest.transition = Document.prototype.startViewTransition.call(document, update)
+      }
+      root.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options)
+        if (options?.pseudoElement === '::view-transition-new(root)' && frames.clipPath) {
+          animation.pause()
+          animation.currentTime = 40
+          window.themeTest.animation = animation
+        }
+        return animation
+      }
+      window.themeTest.click = () => {
+        const previous = root.dataset.theme
+        localStorage.setItem('themePreference', previous === 'dark' ? 'dark' : 'system')
+        document.querySelector('.theme-toggle').click()
+        return previous
+      }
+    })()`)
+    const switchTheme = async () => {
+      const previous = await ui.evaluate('window.themeTest.click()')
+      await ui.wait(`document.documentElement.dataset.theme !== ${JSON.stringify(previous)}`)
+    }
+    try {
+      for (const id of ['during-theme', 'during-replacement-theme']) {
+        await switchTheme()
+        await ui.wait('window.themeTest.animation?.playState === "paused"')
+        assert.equal(await ui.evaluate('window.themeTest.animation.effect.getTiming().duration'), 480)
+        forward([say(id, '切换期间仍立即显示')])
+        await ui.wait(`document.querySelector('${row(id)}') && ${bottom}`)
+        assert.equal(await ui.evaluate(`document.querySelector('${row(id)}').classList.contains('ev-new')`), false)
+      }
+      // The paused animation made the assertions deterministic; skip that reveal to exercise browser cleanup.
+      await ui.evaluate('window.themeTest.transition.skipTransition(); void 0')
+      await ui.wait('!document.documentElement.classList.contains("theme-changing")')
+      forward([say('after-theme', '切换结束后正常入场')])
+      await ui.wait(`document.querySelector('${row('after-theme')}.ev-new')`)
+      assert.equal(await ui.evaluate('document.querySelectorAll("[data-event-id^=during-theme].ev-new, [data-event-id=during-replacement-theme].ev-new").length'), 0)
+
+      await reduced('reduce')
+      await ui.evaluate('window.themeTest.transition = undefined; void 0')
+      await switchTheme()
+      forward([say('after-instant-theme', '直接换色后正常标记到达')])
+      await ui.wait(`document.querySelector('${row('after-instant-theme')}.ev-new')`)
+      assert.equal(await ui.evaluate('window.themeTest.transition === undefined'), true)
+    } finally {
+      await ui.evaluate('window.themeTest.transition?.skipTransition(); delete document.documentElement.animate; document.startViewTransition = undefined; delete window.themeTest')
+    }
   } finally { emulation.detach() }
 }
