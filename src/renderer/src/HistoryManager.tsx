@@ -34,7 +34,7 @@ export function HistoryManager() {
     {!rooms && loading && <p className="archive-empty"><LoaderCircle size={15} className="spin"/>加载中…</p>}
     {rooms && !visible.length && <p className="archive-empty">{query?'没有匹配的直播间':'暂无已保存的记录'}</p>}
     <div className="archive-room-list">{visible.slice(0,limit).map(room=><article className="archive-room" key={room.roomId} data-archive-room={room.roomId}>
-      <div><strong>{room.name||`直播间 ${room.roomId}`}</strong><small>房间 {room.roomId} · {room.count.toLocaleString()} 条 · {bytes(room.contentBytes)}</small><small>最后一条 {room.lastTs?new Date(room.lastTs).toLocaleString('zh-CN'):'未知'}</small></div>
+      <div><strong title={room.name||`直播间 ${room.roomId}`}>{room.name||`直播间 ${room.roomId}`}</strong><small>房间 {room.roomId} · {room.count.toLocaleString()} 条 · {bytes(room.contentBytes)}</small><small>最后一条 {room.lastTs?new Date(room.lastTs).toLocaleString('zh-CN'):'未知'}</small></div>
       <button type="button" className={confirm===room.roomId?'danger':''} disabled={Boolean(deleting)||loading} aria-label={`清理房间 ${room.roomId} 的历史`} onClick={()=>void clear(room.roomId)}><Trash2 size={13}/>{deleting===room.roomId?'删除中…':confirm===room.roomId?'确认删除':'删除'}</button>
     </article>)}</div>
     {visible.length>limit && <button type="button" className="community-more" onClick={()=>setLimit(n=>n+50)}>显示更多</button>}

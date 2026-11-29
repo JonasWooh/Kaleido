@@ -78,6 +78,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false } = 
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
+    'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
     // These suites stub the players; the page runs the native mode they were written for (player-dom.ts is not here).

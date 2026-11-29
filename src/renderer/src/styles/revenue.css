@@ -21,6 +21,8 @@
   border-radius: var(--radius-sm);
   background: var(--surface-1);
   color: var(--text);
+  /* A long room name in a narrow select ends in … (its title has the whole name) instead of being cut mid-character. */
+  text-overflow: ellipsis;
   transition: border-color var(--dur), box-shadow var(--dur);
 }
 .revenue-field textarea { resize: vertical; }

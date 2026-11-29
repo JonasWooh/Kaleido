@@ -194,12 +194,16 @@ button.rank-name:hover { color: var(--accent); }
 /* Highlight rules. */
 .ev-highlight { box-shadow: inset 2px 0 0 var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
 .text-mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--gold) 34%, transparent); color: inherit; }
-/* Local history tools. */
-.history-tools { width: min(560px, calc(100vw - 32px)); }
+/* Local history tools. The width is the panel's: set on the scrolling body (.history-tools) it made the body 560 px wide
+   inside a 460 px panel that hides overflow, and every tab was cut off on the right. */
+.floating-panel:has(> .history-tools) { width: min(560px, calc(100vw - 16px)); }
 .history-search { display: flex; gap: 6px; margin-top: 10px; }
-.history-search input { flex: 1; min-width: 0; }
-.history-search button, .history-tools .modal-actions button { display: inline-flex; align-items: center; gap: 4px; }
-.history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+/* The same field as the selects under it (it used to be the browser's bare input). */
+.history-search input { flex: 1; min-width: 0; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); text-overflow: ellipsis; transition: border-color var(--dur), box-shadow var(--dur); }
+.history-search input::placeholder { color: var(--text-3); }
+.history-search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.history-search button, .history-tools .modal-actions button { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; }
 .history-hits { margin: 10px 0 0; padding: 0; list-style: none; }
 .history-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
 .history-hit:hover { background: var(--surface-hover); }
@@ -210,17 +214,18 @@ button.rank-name:hover { color: var(--accent); }
 .history-kinds { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 12px 0 0; padding: 0; border: 0; }
 .history-kinds legend { padding: 0; color: var(--text-2); font-size: 13px; }
 .history-kinds .settings-toggle { margin: 6px 0; }
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin: 12px 0 0; }
-.stats-grid div { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr)); gap: 6px; margin: 12px 0 0; }
+.stats-grid div { min-width: 0; padding: 8px 9px; border-radius: 8px; background: var(--surface-2); }
 .stats-grid dt { color: var(--text-3); font-size: 11px; }
-.stats-grid dd { margin: 2px 0 0; font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }
+/* A six-figure sum breaks before it would leave its card. */
+.stats-grid dd { margin: 2px 0 0; font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stats-grid small { display: block; color: var(--text-3); font-size: 10.5px; font-weight: 400; }
 .stats-curve { margin: 12px 0 0; color: var(--accent); }
 .stats-curve svg { display: block; width: 100%; height: 72px; }
 .stats-curve figcaption { color: var(--text-3); font-size: 11px; }
 .stats-section h3 { margin: 12px 0 4px; font-size: 12.5px; }
 .stats-words { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
-.stats-words span { padding: 1px 7px; border-radius: 999px; background: var(--surface-2); font-size: 12px; }
+.stats-words span { max-width: 100%; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); font-size: 12px; overflow-wrap: anywhere; }
 .stats-words small { margin-left: 4px; color: var(--text-3); font-size: 10.5px; }
 /* The picture inside the always-on-top window: under the messages, which stay readable through their own shadow. */
 .overlay.has-video { background: transparent; }
@@ -260,6 +265,20 @@ button.rank-name:hover { color: var(--accent); }
   .history-setting-label { display: none; }
   .layout-chip { max-width: 96px; }
   .history-setting { width: 30px; padding: 0; justify-content: center; }
+}
+/* The narrowest windows (the app allows 720 px): the words next to icons that say the same (监控室, the layout's name,
+   the account name, which is the chip's title) give way, so the top bar never runs past the window and the menus opened
+   from it stay inside. Before, it needed about 710 px and pushed the account and the 布局 menu off the right edge.
+   After the 1000 px and 980 px steps (messages.css), which it narrows further. */
+@media (max-width: 760px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .account { gap: 4px; }
+  .wall-trigger > span, .layout-chip-label, .account-name { display: none; }
+  .join-form { min-width: 132px; }
+  /* Their popovers hang from the bar's right edge rather than from their chip: the 400 px 布局 menu under a chip about
+     400 px from the left ran out of the window on the left. */
+  .topbar .layout-center, .topbar .reserve-center { position: static; }
+  .topbar .layout-popover, .topbar .reserve-popover { right: 8px; }
 }
 @media (max-height: 600px) {
   .community-heading { padding-top: 16px; padding-bottom: 12px; }

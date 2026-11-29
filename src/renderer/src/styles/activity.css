@@ -77,8 +77,10 @@
 .stats-grid div:nth-child(3) { animation-delay: 80ms; }
 .stats-grid div:nth-child(4) { animation-delay: 120ms; }
 .stats-grid div:nth-child(5) { animation-delay: 160ms; }
-.stats-curve polyline { stroke-dasharray: 1; stroke-dashoffset: 1; animation: stats-draw 700ms var(--ease-out) forwards; }
-@keyframes stats-draw { to { stroke-dashoffset: 0; } }
+/* Drawn from left to right by uncovering it. A dash the length of the path did the same until the curve was stretched:
+   with its non-scaling stroke the dash was measured in the stretched line, so it stopped about 60 % of the way across. */
+.stats-curve svg { animation: stats-draw 700ms var(--ease-out) backwards; }
+@keyframes stats-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* First run. */
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; animation: fade-up 320ms var(--ease-out) 90ms backwards; }
 .empty-tips { display: grid; gap: 6px; margin: 20px 0 0; padding: 0; color: var(--text-3); font-size: 12.5px; list-style: none; }
@@ -87,8 +89,7 @@
 .empty-tips li:nth-child(2) { animation-delay: 230ms; }
 .empty-tips li:nth-child(3) { animation-delay: 290ms; }
 @media (prefers-reduced-motion: reduce) {
-  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve polyline, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
-  .stats-curve polyline { stroke-dasharray: none; stroke-dashoffset: 0; }
+  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve svg, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
 }
 .settings-about section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .settings-about h3 { margin: 0 0 8px; font-size: 14px; }
@@ -117,12 +118,16 @@
 .about-licenses a { color: var(--accent); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .about-licenses a:hover { text-decoration: underline; }
 .about-licenses span { flex: none; color: var(--text-3); }
+/* Narrow: the categories go above the content and wrap onto more rows, so every one stays in sight. (A row that scrolled
+   sideways cut the later ones off at the edge, and the sliding marker, made for the column, landed under the row.) */
 @media (max-width: 640px) {
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-nav { padding: 10px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .settings-nav { padding: 8px 10px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--border); }
   .settings-nav h2 { display: none; }
-  .settings-nav [role='tablist'] { flex-direction: row; overflow-x: auto; }
-  .settings-nav [role='tab'] { flex: none; width: auto; }
+  .settings-nav [role='tablist'] { flex-direction: row; flex-wrap: wrap; gap: 2px 4px; }
+  .settings-nav-marker { display: none; }
+  .settings-nav [role='tab'] { flex: none; width: auto; min-height: 30px; padding: 4px 9px; }
+  .settings-nav [role='tab'][aria-selected='true'], .settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled) { background: var(--accent-soft); }
 }
 .reminder-options { min-width: 0; margin: 12px 0; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .reminder-options legend { padding: 0 5px; color: var(--text-3); font-size: 11px; }

@@ -495,7 +495,7 @@ export default function App() {
               <ThemeIcon size={17} />
             </button>
             {auth === undefined ? null : auth.loggedIn ? (
-              <div className="account-chip">
+              <div className="account-chip" title={auth.user.uname}>
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
                   : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}

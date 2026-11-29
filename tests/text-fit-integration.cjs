@@ -1,0 +1,128 @@
+const { writeFileSync, mkdirSync } = require('node:fs')
+const path = require('node:path')
+const { problems } = require('./support/fit.cjs')
+
+// The tools menu and every tab of the records tool (the user's screenshots), then the other menus, popovers and panels:
+// the top bar and its menus, the ledger, every settings category, and a room's message menu, sticker picker, gift and SC
+// panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
+// window runs at a device pixel ratio of 1) in the default window, the narrowest the app allows (720) and narrower
+// still. Names and numbers are the ones from the user's screenshots, plus long names, a long hot word and a large sum.
+// LAPLACE_FIT_SHOTS=<folder> also saves each state as a PNG of this window, to look at the real pixels.
+module.exports = async ({ ui, win, data, join, send }) => {
+  const zoom = 1.25, shots = process.env.LAPLACE_FIT_SHOTS
+  const found = []
+  const check = async (selector, label) => {
+    // Measured at rest: entrance animations jump to their end (the same layout, sooner) instead of being waited out.
+    await ui.evaluate(`document.getAnimations().forEach(a=>{if(a.playState==='running'&&a.effect?.getTiming().iterations!==Infinity)a.finish()});void 0`)
+    await ui.settled(selector)
+    for (const problem of await problems(ui, selector)) found.push(`${label}: ${problem}`)
+    if (shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, `${label.replace(/[^\w-]+/g, '_')}.png`), (await ui.capture()).toPNG()) }
+  }
+  data.archivedRooms = [
+    { roomId: 21452505, name: '十六萤Izayoi', count: 3, contentBytes: 100, lastTs: new Date('2026-11-20T13:20:35').getTime() },
+    { roomId: 22603245, name: '枝堇Sumire', count: 105932, contentBytes: 100, lastTs: new Date('2026-11-20T13:20:19').getTime() },
+    { roomId: 1, name: '一个名字特别特别特别长的直播间用来检查会不会被截断AVeryLongRoomNameWithoutSpaces', count: 1234567, contentBytes: 100, lastTs: Date.now() },
+  ]
+  const words = ['哈哈', '宝宝', '妈妈', '拜拜', '晚安', '游戏', 'mua', '问号', '不怕', '感觉', '有点', '有人', '恐怖', '确实', '千万', '说话', '一下', '发抖', 'xxbl',
+    '这是一个很长很长的热词没有空格可以断开']
+  data.historySessions = () => [{ startedAt: new Date('2026-11-20T07:59').getTime(), endedAt: new Date('2026-11-20T13:20').getTime(),
+    danmaku: 10307, senders: 674, gifts: 274, giftGold: 423100, superChats: 74, superChatGold: 512000, guards: 12, guardGold: 123456700,
+    curve: Array.from({ length: 107 }, (_, i) => 200 + Math.round(120 * Math.sin(i / 5)) + (i === 50 ? 230 : 0)), bucketMinutes: 3,
+    payers: ['落影繁华', '丸子大白熊', '桜陆', '捏孖孖的', '猪颈肉寿司船', '_Fumi_', '久奈滨的鸢泽美咲本人', '丫丫别路边了', '星霭流川', '当泪水凝成诗行',
+      '一个付费用户的名字特别长特别长特别长特别长'].map((name, i) => ({ name, uid: i + 1, gold: (12 - i) * 100000 })),
+    words: words.map((word, i) => ({ word, count: 123 - i * 4 })) }]
+
+  const view = win.contentView.children.find(child => child.webContents === win.webContents)
+  // LAPLACE_FIT_THEME=dark (or light) checks and pictures it in that theme instead of the system's.
+  if (process.env.LAPLACE_FIT_THEME) await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(process.env.LAPLACE_FIT_THEME)};void 0`)
+  const bounds = win.getBounds(), viewBounds = view.getBounds()
+  try {
+    for (const width of [1050, 720, 480]) {
+      // This hidden window's frame and the display's own scaling move its page a few pixels off the size asked for.
+      win.setContentSize(width, 820); view.setBounds({ x: 0, y: 0, width, height: 820 }); win.webContents.setZoomFactor(zoom)
+      await ui.wait(`Math.abs(innerWidth-${width / zoom})<16`).catch(async error => { throw Error(`${error.message}: ${await ui.evaluate('innerWidth')}`) })
+      await ui.frames()
+      const at = `${width}px window (${await ui.evaluate('innerWidth')} css px) @125%`
+
+      await ui.click('.tools-trigger')
+      await ui.wait('document.querySelector(".anchored-pop-menu[data-positioned]:popover-open")')
+      await check('.anchored-pop-menu:popover-open', `${at} tools menu`)
+      await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
+      await ui.wait('document.querySelector(".floating-panel .history-search")')
+
+      await check('.floating-panel', `${at} records search (empty)`)
+      await ui.fill('[aria-label=搜索内容]', '搜索内容'); await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
+      await ui.wait('document.querySelector(".history-hit")')
+      await check('.floating-panel', `${at} records search (results)`)
+
+      await ui.button('.history-tools [role=tablist]', '单场统计'); await ui.wait('document.querySelector(".stats-words")')
+      await check('.floating-panel', `${at} records stats`)
+      await ui.fill('[aria-label=选择直播间]', '1', 'HTMLSelectElement'); await ui.wait('document.querySelector(".stats-words")')
+      await check('.floating-panel', `${at} records stats (long name)`)
+
+      await ui.button('.history-tools [role=tablist]', '导出'); await ui.wait('document.querySelector("[aria-label=导出格式]")')
+      await check('.floating-panel', `${at} records export (empty times)`)
+      await ui.fill('[aria-label=开始时间]', '2026-11-20T07:59'); await ui.fill('[aria-label=结束时间]', '2026-11-20T13:20')
+      await ui.fill('[aria-label=导出格式]', 'jsonl', 'HTMLSelectElement')
+      await check('.floating-panel', `${at} records export (times)`)
+
+      await ui.button('.history-tools [role=tablist]', '管理'); await ui.wait('document.querySelector(".history-manage")')
+      await check('.floating-panel', `${at} records manage`)
+      await ui.click('.history-manage li:last-child .history-clear'); await ui.wait('document.querySelector(".history-manage li:last-child button:not(.history-clear)")')
+      await check('.floating-panel', `${at} records manage (confirming)`)
+
+      await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+
+      // The top bar, and the 布局 menu that hangs from it, down to the narrowest window the app allows (720) at this zoom.
+      // Narrower than that the bar itself has more buttons than room; menus that place themselves are still checked.
+      const barFits = width >= 720
+      if (barFits) await check('.topbar', `${at} top bar`)
+      await ui.click('.account .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")')
+      await check('.playback-panel:popover-open', `${at} playback menu`)
+      await ui.evaluate('document.querySelector(".playback-panel:popover-open").hidePopover();void 0')
+      if (barFits) {
+        await ui.click('.layout-chip'); await ui.wait('document.querySelector(".layout-popover")')
+        await check('.layout-popover', `${at} layout menu`)
+        await ui.click('.layout-chip'); await ui.wait('!document.querySelector(".layout-popover")')
+      }
+      await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开消费账本]')
+      await ui.wait('document.querySelector(".floating-panel .ledger-panel")')
+      await check('.floating-panel', `${at} ledger`)
+      await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+      // Settings: wide (categories in a column) and narrow (categories in rows above, under 640 px); 720 is narrow too.
+      if (width !== 720) {
+        await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector("dialog[open] .settings-modal")')
+        for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
+          await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
+          await check('dialog[open] .settings-modal', `${at} settings ${tab}`)
+        }
+        await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>["取消","关闭"].includes(b.textContent.trim())).click()')
+        await ui.wait('!document.querySelector(".settings-modal")')
+      }
+
+      if (!(await ui.evaluate('!!document.querySelector(".room-slot")'))) {
+        await join()
+        send('room:events', [{ roomId: 456, events: Array.from({ length: 6 }, (_, i) => ({ kind: 'danmaku', id: `fit-${i}`, roomId: 456, ts: Date.now(), uid: 12 + i,
+          uname: i ? `观众${i}` : '一个名字很长很长很长很长的观众', text: i ? `第 ${i} 条弹幕` : '一条很长很长的弹幕，用来看右键菜单和消息有没有被截断', guardLevel: 0, isAdmin: false })) }])
+        await ui.wait('document.querySelector("[data-event-id=fit-5]")')
+      }
+      await ui.evaluate(`(()=>{const row=document.querySelector('[data-event-id="fit-0"]'),r=row.getBoundingClientRect();row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+8}))})()`)
+      await ui.wait('document.querySelector(".message-menu:popover-open")')
+      await check('.message-menu:popover-open', `${at} message menu`)
+      await ui.evaluate('document.querySelector(".message-menu:popover-open").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
+      await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-picker:not([hidden])")')
+      await check('.room-slot .emoticon-picker:not([hidden])', `${at} emoticon picker`)
+      await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-toggle").getAttribute("aria-expanded")==="false"')
+      for (const [trigger, ready, name] of [['.action-gift', '.gift-card', 'gift panel'], ['.action-sc', '.revenue-modal textarea', 'SC panel']]) {
+        await ui.click(`.room-slot ${trigger}`); await ui.wait(`document.querySelector(".floating-panel ${ready}")`)
+        await check('.floating-panel', `${at} ${name}`)
+        await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+      }
+      await ui.click('.follow-trigger'); await ui.wait('document.querySelector(".community-backdrop:not([hidden]) .community-panel")')
+      await check('.community-backdrop:not([hidden]) .community-panel', `${at} following list`)
+      await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
+    }
+  } finally { win.webContents.setZoomFactor(1); win.setBounds(bounds); view.setBounds(viewBounds) }
+  if (found.length) throw Error(`Menus and panels do not fit (${found.length}):\n  ${found.join('\n  ')}`)
+  console.log('PASS: the tools menu, every records tab, the top bar and its menus, the ledger, settings and a room\'s menus and panels fit at 125 % in 1050, 720 and 480 px windows; no switch covers its label.')
+}

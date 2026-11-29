@@ -40,11 +40,15 @@ const SearchHitPreview = memo(function SearchHitPreview({ hit, words }: { hit: H
   </>
 })
 
+const roomLabel = (room: ArchivedRoom): string => `${room.name || `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条`
+
 function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
+  const selected = rooms.find(room => room.roomId === value)
+  // A long name ends in … in a narrow panel; the title has all of it.
   return <label className="revenue-field">直播间
-    <select aria-label="选择直播间" value={value} onChange={event => onChange(Number(event.target.value))}>
+    <select aria-label="选择直播间" title={selected ? roomLabel(selected) : undefined} value={value} onChange={event => onChange(Number(event.target.value))}>
       {allowAll && <option value={0}>全部直播间</option>}
-      {rooms.map(room => <option key={room.roomId} value={room.roomId}>{room.name || `直播间 ${room.roomId}`} · {room.count.toLocaleString('zh-CN')} 条</option>)}
+      {rooms.map(room => <option key={room.roomId} value={room.roomId}>{roomLabel(room)}</option>)}
     </select>
   </label>
 }
@@ -89,7 +93,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
   const words = useMemo(() => result?.query.text.split(/\s+/).filter(Boolean) ?? [], [result?.query.text])
   return <>
     <form className="history-search" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}>
-      <input aria-label="搜索内容" value={text} maxLength={200} placeholder="搜索弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
+      <input aria-label="搜索内容" value={text} maxLength={200} placeholder="弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
       <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索</button>
     </form>
     <div className="history-filters">
@@ -122,7 +126,7 @@ function Curve({ session }: { session: HistorySession }) {
   const peak = Math.max(1, ...session.curve), last = Math.max(1, session.curve.length - 1)
   const points = session.curve.map((value, index) => `${(index / last) * 300},${60 - (value / peak) * 56}`).join(' ')
   return <figure className="stats-curve">
-    <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}><polyline key={session.startedAt} points={points} pathLength={1} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
+    <svg key={session.startedAt} viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
     <figcaption>弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条</figcaption>
   </figure>
 }
@@ -157,7 +161,7 @@ function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
       </dl>
       {session.curve.length > 1 && <Curve session={session}/>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
-        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name">{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
+        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
       </li>)}</ol></section>}
       {session.words.length > 0 && <section className="stats-section"><h3>热词</h3><p className="stats-words">{session.words.map(item => <span key={item.word}>{item.word}<small>{item.count}</small></span>)}</p></section>}
       <p className="hint">只统计本应用连接期间收到并保存的消息，断线或暂停保存的时段不在内。旧版本保存的记录没有新格式的礼物，礼物金额会偏低。</p>
@@ -210,7 +214,7 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
   return <>
     <p className="hint">只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。</p>
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
-      <span><strong>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
+      <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
       {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}
       <button type="button" className="history-clear" aria-label={`清空 ${room.name || room.roomId} 的本地记录`} disabled={busy !== undefined} onClick={() => void clear(room.roomId)}>
         <Trash2 size={12} aria-hidden/>{busy === room.roomId ? '清空中…' : asking === room.roomId ? '确认清空' : '清空'}</button>

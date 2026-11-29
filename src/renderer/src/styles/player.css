@@ -238,7 +238,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .sound-bars i:nth-child(2) { animation-delay: -0.4s; }
 .sound-bars i:nth-child(3) { animation-delay: -0.8s; }
 @keyframes sound-bar { from { transform: scaleY(0.25); } to { transform: scaleY(0.9); } }
-.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
+.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); white-space: normal; opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
 .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { display: flex; opacity: 1; transform: translateY(0) scale(1); }
 @starting-style {
   .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { opacity: 0; transform: translateY(6px) scale(0.97); }
