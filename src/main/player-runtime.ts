@@ -128,8 +128,8 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: await streams.info(roomId, qn, decoders, options) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.playerDiagnostics, (event, roomId: number) => ({
-    ok: true, data: uiWindow(event.sender) ? streams.diagnostics(roomId) : undefined,
+  ipcMain.handle(IPC.playerDiagnostics, (event, roomId: number, knownRevision?: number) => ({
+    ok: true, data: uiWindow(event.sender) ? streams.diagnostics(roomId, knownRevision) : undefined,
   }))
   ipcMain.handle(IPC.playerSignal, (event, roomId: number, owner: string, kind: 'first-frame' | 'media-error') => {
     if (playerView.hosts(event.sender, roomId) && playback.canPlay(roomId, owner) && (kind === 'first-frame' || kind === 'media-error'))

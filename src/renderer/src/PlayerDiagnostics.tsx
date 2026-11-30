@@ -29,24 +29,29 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
     let previousVideo: HTMLVideoElement | null | undefined
     let previous: Counts | undefined
     let previousSource: string | undefined
+    let previousDiagnostic: StreamDiagnostics | undefined
     let generation = 0
     const sample = async (): Promise<void> => {
       if (sampling || pageHidden()) return
       sampling = true
       const current = generation
       try {
-        const next = await window.api.player.diagnostics(roomId)
+        const next = await window.api.player.diagnostics(roomId, previousDiagnostic?.revision)
         if (!alive || current !== generation) return
-        setDiagnostic(next)
+        if (next !== null) { previousDiagnostic = next; setDiagnostic(next) }
         const video = playerRoom(roomId)?.container.querySelector('video')
         const quality = video?.getVideoPlaybackQuality()
         const counts = quality && { total: quality.totalVideoFrames, dropped: quality.droppedVideoFrames }
-        setFrames(counts && previous && previousVideo === video && previousSource === next?.source && counts.total >= previous.total && counts.dropped >= previous.dropped
-          ? { total: counts.total - previous.total, dropped: counts.dropped - previous.dropped } : undefined)
+        const source = previousDiagnostic?.source
+        const delta = counts && previous && previousVideo === video && previousSource === source && counts.total >= previous.total && counts.dropped >= previous.dropped
+          ? { total: counts.total - previous.total, dropped: counts.dropped - previous.dropped } : undefined
+        setFrames(old => old?.total === delta?.total && old?.dropped === delta?.dropped ? old : delta)
         previousVideo = video
         previous = counts
-        previousSource = next?.source
-      } catch { if (alive && current === generation) setDiagnostic(undefined) }
+        previousSource = source
+      } catch {
+        if (alive && current === generation) { previousDiagnostic = undefined; setDiagnostic(undefined) }
+      }
       finally { sampling = false }
     }
     const visibility = (): void => {

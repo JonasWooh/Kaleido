@@ -2,7 +2,7 @@ import type { FavoriteRoom } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { LIVE_SEARCH_LIMIT, validLiveSearch, type LiveDiscoveryArea, type LiveDiscoveryCard, type LiveDiscoveryQuery, type LiveDiscoveryResult, type LiveSearchMode } from '@shared/liveDiscovery'
 import { ArrowUpRight, ExternalLink, LoaderCircle, Search, Star } from '@icons'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
 import { ThumbnailImage } from './ThumbnailImage'
@@ -10,6 +10,31 @@ import { errorMessage } from './toasts'
 
 const statusNames = { 0: '未开播', 1: '直播中', 2: '轮播中' }
 const searchModes = [{ value: 'all', name: '全部' }, { value: 'anchor', name: '主播' }, { value: 'room', name: '直播间' }] as const
+
+interface DiscoveryRowProps {
+  card: LiveDiscoveryCard
+  id: number
+  title: string
+  status: LiveDiscoveryCard['liveStatus']
+  entry: '预览' | '定位' | '打开'
+  saved: boolean
+  acting: boolean
+  openRoom: (id: number) => void
+  addFavorite: (card: LiveDiscoveryCard) => void
+}
+
+const DiscoveryRow = memo(function DiscoveryRow({ card, id, title, status, entry, saved, acting, openRoom, addFavorite }: DiscoveryRowProps) {
+  return <article className="directory-row">
+    <button type="button" className="following-card" data-live-status={status} disabled={acting} onClick={() => openRoom(id)}>
+      <span className="following-avatar">{card.picture ? <ThumbnailImage src={card.picture} pixels={96} alt="" loading="lazy"/> : card.name.slice(0, 1)}<i aria-hidden/></span>
+      <span className="following-copy"><strong><span className="following-name">{card.name}</span><small>{status === undefined ? '状态未知' : statusNames[status]}</small></strong>
+        <span>{title}</span><small>{card.area || '房间 ' + card.roomId}</small></span>
+      <span className="following-enter"><ArrowUpRight size={15}/><small>{entry}</small></span>
+    </button>
+    <div className="favorite-tools"><button type="button" className="icon-btn favorite-star" aria-label={(saved ? '已收藏 ' : '收藏 ') + card.name}
+      aria-pressed={saved} disabled={acting || saved} onClick={() => addFavorite(card)}><Star size={15}/></button></div>
+  </article>
+})
 
 export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: {
   rooms: RoomContext[]
@@ -23,6 +48,8 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
   const alive = useRef(true)
   const composing = useRef(false)
   const actionLock = useRef(false)
+  const onOpenRef = useRef(onOpen)
+  useLayoutEffect(() => { onOpenRef.current = onOpen }, [onOpen])
   const [input, setInput] = useState('')
   const [tab, setTab] = useState<'search' | 'area'>('search')
   const [query, setQuery] = useState<LiveDiscoveryQuery>()
@@ -100,7 +127,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     void fetchPage({ kind: 'area', parentId, areaId, page: 1 }, true)
   }
 
-  const act = async (work: () => Promise<void>): Promise<void> => {
+  const act = useCallback(async (work: () => Promise<void>): Promise<void> => {
     if (actionLock.current) return
     actionLock.current = true
     setActing(true)
@@ -109,8 +136,9 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     try { await work() }
     catch (err) { if (alive.current) setError(errorMessage(err)) }
     finally { actionLock.current = false; if (alive.current) setActing(false) }
-  }
-  const addFavorite = (card: LiveDiscoveryCard): Promise<void> => act(async () => {
+  }, [])
+  const openRoom = useCallback((id: number) => void act(() => onOpenRef.current(id)), [act])
+  const addFavorite = useCallback((card: LiveDiscoveryCard) => act(async () => {
     const info = await window.api.community.room(String(card.roomId))
     if (!alive.current) return
     if (info.roomId !== card.roomId) setAliases(previous => ({ ...previous, [card.roomId]: info.roomId }))
@@ -120,9 +148,9 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       saveFavorites([...current, { roomId: info.roomId, name: info.anchorName || card.name }])
     }
     setNotice(`已收藏 ${info.anchorName || card.name}`)
-  })
-  const opens = new Map(rooms.map(room => [room.roomId, room]))
-  const saved = new Set(favorites.map(favorite => favorite.roomId))
+  }), [act])
+  const opens = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
+  const saved = useMemo(() => new Set(favorites.map(favorite => favorite.roomId)), [favorites])
   const renderCards = (cards: LiveDiscoveryCard[]) => <div className="following-list" aria-busy={loading}>
     {cards.map(card => {
       const id = aliases[card.roomId] ?? card.roomId
@@ -130,17 +158,8 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       const live = liveRooms[id]
       const status = opened?.liveStatus ?? live?.liveStatus ?? card.liveStatus
       const isSaved = saved.has(id) || !!(card.shortId && saved.has(card.shortId))
-      return <article key={card.roomId} className="directory-row">
-        <button type="button" className="following-card" data-live-status={status} disabled={acting}
-          onClick={() => void act(() => onOpen(id))}>
-          <span className="following-avatar">{card.picture ? <ThumbnailImage src={card.picture} pixels={96} alt="" loading="lazy"/> : card.name.slice(0, 1)}<i aria-hidden/></span>
-          <span className="following-copy"><strong><span className="following-name">{card.name}</span><small>{status === undefined ? '状态未知' : statusNames[status]}</small></strong>
-            <span>{opened?.title || live?.title || card.title}</span><small>{card.area || `房间 ${card.roomId}`}</small></span>
-          <span className="following-enter"><ArrowUpRight size={15}/><small>{opened ? preview ? '预览' : '定位' : '打开'}</small></span>
-        </button>
-        <div className="favorite-tools"><button type="button" className="icon-btn favorite-star" aria-label={`${isSaved ? '已收藏' : '收藏'} ${card.name}`}
-          aria-pressed={isSaved} disabled={acting || isSaved} onClick={() => void addFavorite(card)}><Star size={15}/></button></div>
-      </article>
+      return <DiscoveryRow key={card.roomId} card={card} id={id} title={opened?.title || live?.title || card.title} status={status}
+        entry={opened ? preview ? '预览' : '定位' : '打开'} saved={isSaved} acting={acting} openRoom={openRoom} addFavorite={addFavorite}/>
     })}
   </div>
   const page = result?.kind === 'page' ? result.page : undefined

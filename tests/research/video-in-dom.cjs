@@ -100,12 +100,16 @@ if (!process.versions.electron) {
     // Without the foreground window (and muted) the app counts as background work to Windows, which may then run it on
     // efficiency cores at lower clocks: a run behind other windows got about 30 % fewer frames (2026-11-27). Every
     // process of the app opts out of that through a Bun helper (Node has no FFI); only these processes, while they live.
-    let qos
+    let qos, qosTick
     if (behind && process.platform === 'win32') {
       qos = require('node:child_process').spawn('bun', [join(__dirname, 'video-in-dom/high-qos.ts')], { stdio: ['pipe', 'ignore', 'inherit'] })
       qos.on('error', error => console.error('[high-qos] not available:', error.message))
-      const send = () => { try { qos.stdin.write(app.getAppMetrics().map(metric => metric.pid).join(',') + '\n') } catch { /* the helper ended */ } }
-      send(); setInterval(send, 1000).unref()
+      qos.stdin.on('error', () => { clearInterval(qosTick) })
+      const send = () => {
+        if (!qos.stdin.writable || qos.stdin.writableEnded) return
+        qos.stdin.write(app.getAppMetrics().map(metric => metric.pid).join(',') + '\n')
+      }
+      send(); qosTick = setInterval(send, 1000).unref()
     }
     // A locked or sleeping screen stops all drawing, and someone using the machine can disturb the windows; both are noted.
     const { powerMonitor } = require('electron')
@@ -153,6 +157,7 @@ if (!process.versions.electron) {
       for (const win of BaseWindow.getAllWindows()) win.destroy()
       await server?.close()
       try { rmSync(profile, { recursive: true, force: true }) } catch { /* Electron may still hold its profile files. */ }
+      clearInterval(qosTick)
       qos?.stdin.end(); qos?.kill()
       app.exit(code)
     }

@@ -574,7 +574,8 @@ export interface BiliApi {
      * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
      */
     info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfo>
-    diagnostics(roomId: number): Promise<import('./player').StreamDiagnostics | undefined>
+    /** null means the last received revision is still current. */
+    diagnostics(roomId: number, knownRevision?: number): Promise<import('./player').StreamDiagnostics | null | undefined>
     signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): Promise<void>
     /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
     declareHost(inDom: boolean): Promise<PlayerHostState>

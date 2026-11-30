@@ -45,25 +45,27 @@ const update = (patch: Partial<Preferences>): void => {
 
 const usePicturePreferences = (): Preferences => useSyncExternalStore(subscribe, readPreferences)
 
-function writeLine(line: HTMLSpanElement, event: DanmakuEvent): void {
+function writeLine(line: HTMLSpanElement, event: DanmakuEvent): (() => void)[] {
   const doc = line.ownerDocument
+  const loadImages: (() => void)[] = []
   const insertImage = (url: string, label: string, width: number): void => {
     if (!/^https:\/\//i.test(url)) { line.append(label); return }
     const image = doc.createElement('img')
     image.alt = label
     image.style.width = `${width}em`
-    image.src = url
+    loadImages.push(() => { image.src = url })
     image.draggable = false
     image.decoding = 'async'
     line.append(image)
   }
-  if (event.emoteUrl) { insertImage(event.emoteUrl, event.text || '表情', 2); return }
-  if (!event.emots) { line.textContent = event.text; return }
+  if (event.emoteUrl) { insertImage(event.emoteUrl, event.text || '表情', 2); return loadImages }
+  if (!event.emots) { line.textContent = event.text; return loadImages }
   for (const part of event.text.split(/(\[[^\]\r\n]{1,40}\])/g)) {
     const emote = event.emots[part]
     if (emote) insertImage(emote.url, part, Math.max(1, Math.min(3, 1.15 * emote.width / Math.max(1, emote.height))))
     else line.append(part)
   }
+  return loadImages
 }
 
 export function PictureDanmakuControls() {
@@ -132,32 +134,46 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
       const count = Math.min(Math.floor(dimensions.height * p.coverage / 100 / rowHeight), [0, 3, 7, 12][p.density])
       const batch = pending
       pending = []
-      if (!count || !start || active.size >= MAX_LINES || nextScrollingLane(lanes, count, start, now, 24) < 0) return
-      const fragment = doc.createDocumentFragment()
-      const fresh = batch.filter(item => now - item.received <= MAX_DELAY_MS)
-      const candidates = fresh.slice(0, Math.min(count, MAX_LINES - active.size)).map(({ event }) => {
-        const node = doc.createElement('span')
-        node.className = 'picture-danmaku-line'
-        node.dataset.measuring = ''
-        writeLine(node, event)
-        fragment.append(node)
-        return node
-      })
-      viewport.append(fragment)
-      const lengths = candidates.map(node => node.offsetWidth)
+      if (!count || !start || active.size >= MAX_LINES) return
+      const openLanes: number[] = []
+      const gap = 24
+      for (let lane = nextScrollingLane(lanes, count, start, now, gap); lane >= 0;
+        lane = nextScrollingLane(lanes, count, start, now, gap, lane + 1)) openLanes.push(lane)
+      if (!openLanes.length) return
+      const budget = Math.min(count, MAX_LINES - active.size)
+      const fresh = batch.filter(item => now - item.received <= MAX_DELAY_MS).slice(0, budget)
+      const capacity = Math.min(openLanes.length, budget)
       const speed = Math.max(90, start / 7)
-      for (const [i, node] of candidates.entries()) {
-        const lane = nextScrollingLane(lanes, count, start, now, 24)
-        const size = lengths[i]
-        if (lane < 0 || !size || size > start * 1.5) { node.remove(); continue }
-        const flight = scrollingFlight(lane, start, size, now, speed)
-        lanes[lane] = flight
-        node.style.top = `${lane * rowHeight}px`
-        node.style.setProperty('--picture-danmaku-start', `${flight.start}px`)
-        node.style.animationDuration = `${flight.duration}s`
-        delete node.dataset.measuring
-        active.set(node, now + flight.duration * 1000 + 500)
-        node.addEventListener('animationend', () => { active.delete(node); node.remove(); if (!active.size) sweep() }, { once: true })
+      let admitted = 0
+      // Measure enough to fill the open lanes, then measure the remaining batch together if a width was rejected.
+      for (let offset = 0; offset < fresh.length && admitted < capacity;) {
+        const fragment = doc.createDocumentFragment()
+        const end = offset === 0 ? capacity : fresh.length
+        const candidates = fresh.slice(offset, end).map(({ event }) => {
+          const node = doc.createElement('span')
+          node.className = 'picture-danmaku-line'
+          node.dataset.measuring = ''
+          const loadImages = writeLine(node, event)
+          fragment.append(node)
+          return { node, loadImages }
+        })
+        offset = end
+        viewport.append(fragment)
+        const lengths = candidates.map(({ node }) => node.offsetWidth)
+        for (const [i, { node, loadImages }] of candidates.entries()) {
+          const size = lengths[i]
+          if (admitted === capacity || !size || size > start * 1.5) { node.remove(); continue }
+          const lane = openLanes[admitted++]
+          const flight = scrollingFlight(lane, start, size, now, speed)
+          lanes[lane] = flight
+          node.style.top = lane * rowHeight + 'px'
+          node.style.setProperty('--picture-danmaku-start', flight.start + 'px')
+          node.style.animationDuration = flight.duration + 's'
+          for (const load of loadImages) load()
+          delete node.dataset.measuring
+          active.set(node, now + flight.duration * 1000 + 500)
+          node.addEventListener('animationend', () => { active.delete(node); node.remove(); if (!active.size) sweep() }, { once: true })
+        }
       }
       if (active.size && cleanup === undefined) cleanup = setInterval(sweep, 1000)
     }

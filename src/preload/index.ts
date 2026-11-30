@@ -167,7 +167,7 @@ const api: BiliApi = {
     setLimit: limit => invoke(IPC.playbackLimit, limit),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn, decoders, options) => invoke(IPC.playerInfo, roomId, qn, decoders, options),
-    diagnostics: roomId => invoke(IPC.playerDiagnostics, roomId),
+    diagnostics: (roomId, knownRevision) => invoke(IPC.playerDiagnostics, roomId, knownRevision),
     signal: (roomId, owner, kind) => invoke(IPC.playerSignal, roomId, owner, kind),
     declareHost: inDom => invoke(IPC.playerHost, inDom),
   },

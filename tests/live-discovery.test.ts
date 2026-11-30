@@ -77,6 +77,8 @@ test('changing accounts aborts old discovery and prevents old results from being
 test('a scrolling track opens only after its previous line plus its gap enters the viewport', () => {
   const first = scrollingFlight(0, 600, 76, 50, 100)
   expect(nextScrollingLane([first], 2, 600, 900, 24)).toBe(1)
+  expect(nextScrollingLane([first], 3, 600, 900, 24, 2)).toBe(2)
+  expect(nextScrollingLane([first], 2, 600, 900, 24, 2)).toBe(-1)
   expect(nextScrollingLane([first], 1, 600, 1000, 24)).toBe(-1)
   expect(nextScrollingLane([first], 1, 600, 1050, 24)).toBe(0)
 })

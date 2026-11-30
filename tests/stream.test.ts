@@ -95,8 +95,13 @@ test('production-style leases keep the chosen codec and stream reference when an
     await media.arrayBuffer()
     expect(cdns).toEqual(['https://cn-a.bilivideo.com/hevc.flv?sig=1'])
     expect(lookups).toEqual([5, 6])
-    expect(proxy.diagnostics(5)).toMatchObject({ host: 'cn-a.bilivideo.com', canSwitchLine: true, firstFrame: false })
+    const ready = proxy.diagnostics(5)!
+    expect(ready).toMatchObject({ host: 'cn-a.bilivideo.com', canSwitchLine: true, firstFrame: false })
+    expect(proxy.diagnostics(5, ready.revision)).toBeNull()
     proxy.signal(5, 'first', 'first-frame')
+    const framed = proxy.diagnostics(5, ready.revision)!
+    expect(framed).toMatchObject({ firstFrame: true })
+    expect(proxy.diagnostics(5, framed.revision)).toBeNull()
     expect(proxy.switchHost(5, 'first')).toBe('cn-a.bilivideo.com')
     owners.set(5, 'second')
     proxy.retainOwners(['second', 'other'])
@@ -105,7 +110,7 @@ test('production-style leases keep the chosen codec and stream reference when an
     const newMedia = await proxy.handle(new Request(streamUrl(5, 10000, 3, 'second')))
     await newMedia.arrayBuffer()
     expect(cdns.at(-1)).toBe('https://cn-b.bilivideo.com/hevc.flv?sig=2')
-    expect(proxy.diagnostics(5)).toMatchObject({ host: 'cn-b.bilivideo.com', lineChanged: true })
+    expect(proxy.diagnostics(5, framed.revision)).toMatchObject({ host: 'cn-b.bilivideo.com', lineChanged: true })
     expect(lookups).toEqual([5, 6])
   } finally { proxy.dispose() }
 })

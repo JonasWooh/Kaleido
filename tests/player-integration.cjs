@@ -90,7 +90,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn, decoders, options) => proxy.info(id, qn, decoders, options),
-    'player:diagnostics': (_event, id) => proxy.diagnostics(id),
+    'player:diagnostics': (_event, id, revision) => proxy.diagnostics(id, revision),
     'player:signal': (_event, id, owner, kind) => proxy.signal(id, owner, kind),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
     'player:host': (event, wanted) => domHost.declare(event.sender, inDom ? wanted : false),

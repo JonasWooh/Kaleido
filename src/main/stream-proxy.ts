@@ -105,6 +105,7 @@ export class StreamProxy {
   private readonly readyTimeoutMs: number
   private readonly prepared = new Map<string, Prepared>()
   private readonly diagnosticsByRoom = new Map<number, Diagnostic>()
+  private diagnosticRevision = 0
   private readonly unboundDecoders = new Map<number, VideoDecoders>()
   private readonly lookups = new Map<string, { epoch: object; promise: Promise<StreamSource> }>()
 
@@ -125,7 +126,7 @@ export class StreamProxy {
     if (owner) {
       const previous = this.diagnosticsByRoom.get(room)
       if (this.deps.canPlay && !this.deps.canPlay(room, owner)) throw new Error('播放已停止')
-      this.diagnosticsByRoom.set(room, { source: owner, codec, codecs: [], canSwitchLine: false, firstFrame: false,
+      this.diagnosticsByRoom.set(room, { revision: this.diagnosticRevision, source: owner, codec, codecs: [], canSwitchLine: false, firstFrame: false,
         events: previous?.events ?? [], previousHost: options?.avoidHost ? previous?.host : undefined })
       this.record(room, owner, 'selecting')
     }
@@ -150,6 +151,7 @@ export class StreamProxy {
         const state = this.diagnosticsByRoom.get(room)!
         state.codecs = base.alternatives?.map(item => item.codec) ?? (base.codec ? [base.codec] : [])
         state.canSwitchLine = base.liveStatus === 1 && hosts.size > 1
+        state.revision = ++this.diagnosticRevision
         if (deferLast) state.avoidHost = avoid
       }
       const { urls: _urls, alternatives: _alternatives, ...info } = source
@@ -160,9 +162,12 @@ export class StreamProxy {
     }
   }
 
-  diagnostics(roomId: number): StreamDiagnostics | undefined {
+  diagnostics(roomId: number): StreamDiagnostics | undefined
+  diagnostics(roomId: number, knownRevision: number | undefined): StreamDiagnostics | null | undefined
+  diagnostics(roomId: number, knownRevision?: number): StreamDiagnostics | null | undefined {
     const state = this.diagnosticsByRoom.get(roomId)
     if (!state) return undefined
+    if (state.revision === knownRevision) return null
     const { requestedHost: _requested, avoidHost: _avoid, previousHost: _previous, ...data } = state
     return data
   }
@@ -186,18 +191,24 @@ export class StreamProxy {
     const state = this.diagnosticsByRoom.get(roomId)
     if (!state || state.source !== owner || this.deps.canPlay && !this.deps.canPlay(roomId, owner)) return
     state.events = [...state.events.slice(-(EVENT_LIMIT - 1)), { at: this.now(), kind }]
+    state.revision = ++this.diagnosticRevision
   }
 
   private noteRoute(entry: Active, won: Won, segment = false): void {
     const state = this.diagnosticsByRoom.get(entry.roomId)
     if (entry.abort.signal.aborted || !state || state.source !== entry.owner) return
     const host = hostname(won.final)
-    if (segment) { if (state.segmentHost !== host) state.segmentHost = host; return }
+    if (segment) {
+      if (state.segmentHost !== host) { state.segmentHost = host; state.revision = ++this.diagnosticRevision }
+      return
+    }
     const previous = state.host
     state.requestedHost = hostname(won.url)
     state.host = host
-    if (state.lineChanged === undefined && state.avoidHost)
+    if (state.lineChanged === undefined && state.avoidHost) {
       state.lineChanged = state.requestedHost !== state.avoidHost && (state.previousHost === undefined || state.previousHost !== host)
+      if (previous === host) state.revision = ++this.diagnosticRevision
+    }
     if (previous !== host) this.record(entry.roomId, entry.owner, 'connected')
   }
 

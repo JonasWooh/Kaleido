@@ -141,6 +141,7 @@ export interface StreamDiagnosticEvent {
   kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error'
 }
 export interface StreamDiagnostics {
+  revision: number
   source: string
   host?: string
   segmentHost?: string
