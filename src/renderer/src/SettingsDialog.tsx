@@ -2,6 +2,7 @@ import type { AppSettings } from '@shared/types'
 import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
+import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
@@ -78,6 +79,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
   const [mergeSeconds,setMergeSeconds]=useState(String(preferences.mergeWindowSeconds)),[minCount,setMinCount]=useState(String(preferences.mergeMinCount))
   const [maxGap,setMaxGap]=useState(String(preferences.mergeMaxGap))
+  const [giftMode, setGiftMode] = useState(preferences.giftDisplayMode)
+  const [giftThreshold, setGiftThreshold] = useState(() => giftThresholdYuan(preferences.giftInlineMinGold))
   const [ticker,setTicker]=useState(preferences.giftTicker),[tickerFree,setTickerFree]=useState(preferences.giftTickerFree),[tickerSeconds,setTickerSeconds]=useState(String(preferences.giftTickerSeconds))
   const [lotteryIcon,setLotteryIcon]=useState(preferences.lotteryIcon),[lotteryPopup,setLotteryPopup]=useState(preferences.lotteryPopup)
   const [customBubble, setCustomBubble] = useState(Boolean(preferences.selfBubbleColor))
@@ -100,6 +103,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20 && Number.isInteger(Number(maxGap)) && Number(maxGap)>=0 && Number(maxGap)<=20
+  const inlineMinGold = parseGiftThresholdYuan(giftThreshold)
   const validTicker=Number.isInteger(Number(tickerSeconds)) && Number(tickerSeconds)>=GIFT_TICKER_SECONDS.min && Number(tickerSeconds)<=GIFT_TICKER_SECONDS.max
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
   const validDynamicPoll=dynamicPoll.trim()!=='' && Number.isInteger(Number(dynamicPoll)) && Number(dynamicPoll)>=MIN_DYNAMIC_POLL_SECONDS && Number(dynamicPoll)<=MAX_DYNAMIC_POLL_SECONDS
@@ -111,7 +115,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   // A problem may sit in a section that is not on screen, so the sidebar marks where it is.
   const problems: Partial<Record<SectionId, boolean>> = {
     appearance: customBubble && !validBubbleColor(bubbleColor),
-    chat: (merge && !validMerge) || (ticker && !validTicker) || !validSentLimit,
+    chat: (merge && !validMerge) || (ticker && !validTicker) || (giftMode === 'threshold' && inlineMinGold === undefined) || !validSentLimit,
     filters: !validRules,
     reminders: !validPoll || !validDynamicPoll,
     storage: !validInterval || !validMessageLimit,
@@ -130,7 +134,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
       const dynamic = { ...dynamicReminders, pollSeconds: Number(dynamicPoll) }
       if (JSON.stringify(live) !== JSON.stringify(normalizeLiveReminders(settings.liveReminders))) patch.liveReminders = live
       if (JSON.stringify(dynamic) !== JSON.stringify(normalizeDynamicReminders(settings.dynamicReminders))) patch.dynamicReminders = dynamic
-      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
+      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
         sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       const pictureMode = nativePictures ? 'native' : 'page'
       if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效`, 'info') }
@@ -227,7 +231,22 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group">
               <h4>礼物</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>别人送礼时在弹幕上方短暂显示，不占用弹幕列表</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
+              <div className="merge-options gift-display-options">
+                <label>礼物显示方式
+                  <select aria-label="礼物显示方式" value={giftMode} disabled={busy} onChange={e=>setGiftMode(e.target.value === 'compact' ? 'compact' : 'threshold')}>
+                    <option value="threshold">按金额分流</option><option value="compact">左上角简洁提示</option>
+                  </select>
+                </label>
+                {giftMode === 'threshold' && <>
+                  <label>他人礼物进入弹幕区的最低金额（元）
+                    <input type="number" aria-label="他人礼物进入弹幕区的最低金额（元）" min={0} step={0.001} value={giftThreshold}
+                      aria-invalid={inlineMinGold === undefined || undefined} disabled={busy} onChange={e=>setGiftThreshold(e.target.value)}/>
+                  </label>
+                  <p className="hint">低于此金额的他人礼物在左上角简洁显示，填 0 则全部进入弹幕区。</p>
+                  {inlineMinGold === undefined && <p className="error">请输入非负金额，最多三位小数。</p>}
+                </>}
+              </div>
+              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>在弹幕区左上角短暂显示简洁提示</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
             <PaymentSetting disabled={busy}/>

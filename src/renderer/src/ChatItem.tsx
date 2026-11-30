@@ -1,5 +1,6 @@
 import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
 import { Check, Copy, Gift, Info, Timer } from '@icons'
+import { isOwnGift } from '@shared/giftDisplay'
 import { type CSSProperties, memo, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
 import { useTransient } from './useTransient'
@@ -9,6 +10,7 @@ import { highlightParts } from './displayPreferences'
 import { ThumbnailImage } from './ThumbnailImage'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const giftAmount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
 const fullTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const formatTime = (ts: number): string => timeFormat.format(ts)
 
@@ -164,15 +166,15 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, mergedCount=1, mergedEnd
 type GiftTotals = { num: number; totalCoin: number; sends: number }
 
 /** A combo row shows the running totals; its count bumps when a new send joins it. */
-function GiftItem({ event, fresh, bump, totals, endTs }: {
-  event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number
+function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
+  event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number; selfUid: number
 }) {
   const paid = event.coinType === 'gold'
   const num = totals?.num ?? event.num
   const cny = (totals?.totalCoin ?? event.totalCoin) / 1000
   const combo = (totals?.sends ?? 1) > 1
   return (
-    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
+    <li data-event-id={event.id} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
@@ -185,7 +187,7 @@ function GiftItem({ event, fresh, bump, totals, endTs }: {
       {event.giftImage
         ? <img className="gift-thumb" src={event.giftImage} alt="" loading="lazy" draggable={false} />
         : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
-      {paid && <span className="price-pill">{formatCny(cny)}</span>}
+      {paid && <span className="price-pill">¥{giftAmount.format(cny)}</span>}
       <Time ts={endTs ?? event.ts} />
     </li>
   )
@@ -274,7 +276,7 @@ export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = fa
 }) {
   switch (event.kind) {
     case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
-    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} />
+    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} selfUid={selfUid} />
     case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />

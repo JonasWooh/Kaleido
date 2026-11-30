@@ -14,6 +14,8 @@ export interface CommunityUser {
   uid: number; name: string; face?: string; description: string; mystery: boolean
   followers?: number; following?: number; wealthLevel?: number; guardLevel?: number; medal?: Medal
 }
+export type GiftDisplayMode = 'threshold' | 'compact'
+
 export interface DisplayPreferences {
   /** Local background of the current account's messages; null keeps the theme default. */
   selfBubbleColor: string | null
@@ -26,6 +28,9 @@ export interface DisplayPreferences {
   /** Maximum intervening visible messages between identical occurrences; zero requires adjacency. */
   mergeMaxGap: number
   /** Other viewers' gifts float briefly above the chat instead of becoming rows. */
+  giftDisplayMode: GiftDisplayMode
+  /** A gift from another viewer enters the timeline at or above this value in 金瓜子. */
+  giftInlineMinGold: number
   giftTicker: boolean
   giftTickerFree: boolean
   /** Seconds a gift line stays before fading. */

@@ -103,12 +103,52 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal((await memory()).currentMessages, 1)
   send('room:events', [{ roomId: 456, events: [gift('combo', { comboId: 'g1', num: 2 })] }]); await ui.wait(`${lines}[0].textContent.endsWith("×5")`)
   send('room:events', [{ roomId: 456, events: [gift('g2'), gift('g3'), gift('g4')] }]); await ui.wait(`${lines}.length===3`)
-  send('room:events', [{ roomId: 456, events: [gift('free', { coinType: 'silver', paidGold: 0, giftName: '辣条' }), gift('mine', { uid: 123 })] }])
+  send('room:events', [{ roomId: 456, events: [gift('free', { coinType: 'silver', paidGold: 0, giftName: '辣条' }), gift('mine', { uid: 123, uname: '测试账号', coinType: 'silver', totalCoin: 0, paidGold: 0 })] }])
   await ui.wait(`document.querySelector('${column} [data-event-id=mine]')`)
   assert.equal(await ui.evaluate(`[...${lines}].some(el=>el.textContent.includes('辣条'))`), false)
   await ui.click(`${column} .gift-ticker-toggle`); await ui.wait(`!document.querySelector('${column} .gift-ticker')`)
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), false)
   await ui.click(`${column} .gift-ticker-toggle`)
+
+  const giftRow = id => "document.querySelector('" + column + " [data-event-id=" + id + "]')"
+  const tickerHas = name => "[..." + lines + "].some(line=>line.textContent.includes(" + JSON.stringify(name) + "))"
+  const searchMode = '[aria-label=礼物显示方式]'
+  const amount = '[aria-label="他人礼物进入弹幕区的最低金额（元）"]'
+  const giftSettings = async () => { await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]') }
+  const saveGiftSettings = async () => { await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")') }
+
+  send('room:events', [{ roomId: 456, events: [
+    gift('under', { totalCoin: 999, giftName: '低于阈值' }),
+    gift('exact', { totalCoin: 1000, giftName: '刚好一元' }),
+    gift('bundle', { num: 3, totalCoin: 1200, giftName: '同次多件' }),
+  ] }])
+  await ui.wait(giftRow('exact') + '?.querySelector(".price-pill")?.textContent === "¥1"')
+  await ui.wait(giftRow('bundle') + '?.querySelector(".gift-count")?.textContent === "×3"')
+  await ui.wait(tickerHas('低于阈值'))
+  assert.equal(await ui.evaluate('Boolean(' + giftRow('under') + ') || ' + tickerHas('刚好一元')), false)
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.dataset.giftSender'), 'self')
+  assert.equal(await ui.evaluate(giftRow('exact') + '?.dataset.giftSender'), 'other')
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.querySelector("[data-user-uid]")?.dataset.userUid'), '123')
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.textContent.includes("我送的")'), false)
+  for (const theme of ['light', 'dark']) {
+    await ui.evaluate('document.documentElement.dataset.theme=' + JSON.stringify(theme))
+    const lookup = id => 'getComputedStyle(' + giftRow(id) + '.querySelector(".gift-name")).color'
+    assert.notEqual(await ui.evaluate(lookup('mine')), await ui.evaluate(lookup('exact')))
+  }
+
+  await giftSettings()
+  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(searchMode) + ').value'), 'threshold')
+  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '1')
+  await ui.fill(amount, '0.50')
+  await saveGiftSettings()
+  send('room:events', [{ roomId: 456, events: [gift('custom', { totalCoin: 500, giftName: '自定阈值' })] }])
+  await ui.wait(giftRow('custom') + '?.querySelector(".price-pill")?.textContent === "¥0.5"')
+  assert.equal(await ui.evaluate(tickerHas('自定阈值')), false)
+  await giftSettings()
+  await ui.fill(searchMode, 'compact', 'HTMLSelectElement')
+  await ui.wait('!document.querySelector(' + JSON.stringify(amount) + ')')
+  await saveGiftSettings()
+  await ui.wait('!document.querySelector("[data-event-id=exact]")')
 
   send('room:events', [{ roomId: 456, events: [gift('rose', { totalCoin: 1_000_000 }), gift('gold', { totalCoin: 100_000 }), gift('purple', { totalCoin: 10_000 })] }])
   await ui.wait(`${lines}.length===3 && [...${lines}].every(el=>el.dataset.priceTier!=='cyan')`)
@@ -135,6 +175,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
   await ui.fill('[aria-label="礼物提示消隐时间（秒）"]', '2')
+  await ui.fill(searchMode, 'threshold', 'HTMLSelectElement')
+  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '0.5')
+  await ui.fill(amount, '1')
   await ui.click('[aria-label=合并重复弹幕与表情]'); await ui.fill('[aria-label=重复弹幕合并门槛]', '2'); await ui.fill('[aria-label=重复弹幕允许间隔条数]', '1')
   await ui.click('[aria-label=紧凑模式]')
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')

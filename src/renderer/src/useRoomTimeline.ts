@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DisplayPreferences } from '@shared/community'
 import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
-import { isListedEvent, type RoomView } from './useRooms'
+import { isGiftTimelineEvent } from '@shared/giftDisplay'
+import type { RoomView } from './useRooms'
 import { displayFilter } from './displayPreferences'
 import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
@@ -103,7 +104,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const anchor = useRef<Anchor>(undefined)
   const latestWindow = useMemo(() => liveWindow(events), [events])
   const displayed = reading?.events ?? latestWindow
-  const visibilityRules = useMemo(() => JSON.stringify([selfUid, preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)]), [selfUid, preferences])
+  const { giftDisplayMode, giftInlineMinGold } = preferences
+  const giftRules = useMemo(() => ({ giftDisplayMode, giftInlineMinGold }), [giftDisplayMode, giftInlineMinGold])
+  const visibilityRules = useMemo(() => JSON.stringify([selfUid, giftRules, preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)]), [selfUid, giftRules, preferences])
   // Keyed by the rules themselves: other preference changes must not re-filter (and so re-render) every row.
   const filter = useMemo(() => displayFilter(preferences), [visibilityRules])
   const lastVisibilityRules = useRef(visibilityRules)
@@ -121,10 +124,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     return places
   }, [displayed, lastOrdinal])
   const { visible, visibleHistory } = useMemo(() => {
-    // Saved history also holds other viewers' gifts; they stay out of the list there too.
-    const allowed = (e: typeof events[number]) => filter.event(e) && isListedEvent(e, selfUid)
+    const allowed = (e: typeof events[number]) => filter.event(e) && isGiftTimelineEvent(e, selfUid, giftRules)
     return { visibleHistory: displayed.slice(0, historicalCount).filter(allowed), visible: displayed.slice(historicalCount).filter(allowed) }
-  }, [displayed, historicalCount, selfUid, filter])
+  }, [displayed, historicalCount, selfUid, filter, giftRules])
   const received = room.received
   // A column waking with a large backlog mounts its newest rows first and the rest over the following frames.
   const shownVisible = useStagedRows(visible, received, stuck && !reading)
@@ -136,7 +138,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received, ids: EMPTY_ARRIVALS })
   const visibleArrivals = (since: number, source = events) => {
     const added = received - since
-    return added > 0 ? source.slice(-added).filter(e => filter.event(e) && isListedEvent(e, selfUid)) : []
+    return added > 0 ? source.slice(-added).filter(e => filter.event(e) && isGiftTimelineEvent(e, selfUid, giftRules)) : []
   }
   if (fresh.current.received !== received) {
     const canAnimate = stuckRef.current && !reading && !isThemeTransitionActive()

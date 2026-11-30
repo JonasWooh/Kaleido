@@ -1,5 +1,6 @@
 import type { DisplayPreferences } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
+import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import { parseRoomInput } from '@shared/roomInput'
 import type { RoomInfo } from '@shared/types'
 import { ArrowDown, ArrowUpRight, Search, Star, X } from '@icons'
@@ -26,7 +27,9 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
 }) {
   const snapshot = useRoomSnapshot(room.info.roomId, room)
   const filter = useMemo(() => displayFilter(preferences), [preferences.blockedKeywords, preferences.blockedUsers])
-  const events = useMemo(() => snapshot.events.slice(-100).filter(filter.event), [snapshot.events, filter])
+  const { giftDisplayMode, giftInlineMinGold } = preferences
+  const events = useMemo(() => snapshot.events.slice(-100).filter(event => filter.event(event) &&
+    isGiftTimelineEvent(event, selfUid, { giftDisplayMode, giftInlineMinGold })), [snapshot.events, filter, selfUid, giftDisplayMode, giftInlineMinGold])
   const list = useRef<HTMLUListElement>(null)
   const follow = useRef(true)
   const [reading, setReading] = useState(false)

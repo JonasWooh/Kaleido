@@ -157,7 +157,7 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   /** A wall-only room that gets a column may first have to connect again. */
   const keepWallRoom = useCallback((roomId: number) => keepAsColumn(roomId).catch(err => { toast(`加入房间栏失败：${errorMessage(err)}`); throw err }), [keepAsColumn])
   const keepFromWall = useCallback((roomId: number) => { void keepWallRoom(roomId).catch(() => {}) }, [keepWallRoom])

@@ -142,7 +142,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .merge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
 .merge-options label { display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--text-2); }
 .merge-options label.settings-toggle { flex-direction: row; align-self: end; margin: 0 0 9px; font-size: 12px; }
-.merge-options input:not([type='checkbox']), .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
+.gift-display-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.merge-options input:not([type='checkbox']), .gift-display-options select, .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
 .merge-options p { grid-column: 1 / -1; margin: 0; }
 .settings-section-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .settings-section-heading > div { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }

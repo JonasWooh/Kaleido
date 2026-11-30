@@ -3,6 +3,8 @@
 .ev-gift .uname { margin-right: 4px; }
 .gift-action { color: var(--text-3); margin-right: 4px; }
 .gift-name { color: var(--text); font-weight: 600; }
+.ev-gift[data-gift-sender='self'] .gift-name { color: var(--accent); }
+.ev-gift[data-gift-sender='other'] .gift-name { color: color-mix(in srgb, var(--gold) 45%, var(--text)); }
 .gift-count { display: inline-block; margin-left: 3px; color: var(--text-2); font: 700 12px var(--font-num); }
 .ev-gift.is-combo .gift-count { color: var(--gold); }
 .gift-count.bump:where(:not([data-entered])) { animation: count-bump 280ms var(--ease-spring); }

@@ -1,8 +1,9 @@
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences, type InteractionNotice } from './community'
 import type { ChatEvent } from '@shared/types'
+import { DEFAULT_GIFT_INLINE_GOLD } from './giftDisplay'
 
 export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
-  giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
+  giftDisplayMode: 'threshold', giftInlineMinGold: DEFAULT_GIFT_INLINE_GOLD, giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
   chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false }
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
@@ -19,6 +20,8 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     blockedUsers: normalizedUsers(value.blockedUsers),
     highlightKeywords: normalizedKeywords(value.highlightKeywords),
     highlightUsers: normalizedUsers(value.highlightUsers),
+    giftDisplayMode: value.giftDisplayMode === 'compact' ? 'compact' : 'threshold',
+    giftInlineMinGold: integer(value.giftInlineMinGold, 0, Number.MAX_SAFE_INTEGER, DEFAULT_GIFT_INLINE_GOLD),
     giftTicker: value.giftTicker !== false,
     giftTickerFree: value.giftTickerFree === true,
     giftTickerSeconds: integer(value.giftTickerSeconds, GIFT_TICKER_SECONDS.min, GIFT_TICKER_SECONDS.max, GIFT_TICKER_SECONDS.fallback),

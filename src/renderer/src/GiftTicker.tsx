@@ -1,12 +1,13 @@
 import type { DisplayPreferences } from '@shared/community'
+import { giftPlacement } from '@shared/giftDisplay'
 import type { GiftEvent } from '@shared/types'
-import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { displayFilter } from './displayPreferences'
 import { onRoomEvents } from './roomEvents'
 import { ageLines, enqueue, mergeIntoLines, nextAgeAt, pushLine, TICKER_PUSH_MS, tickerLine, type TickerLine } from './giftTickerLines'
 
 /**
- * Other viewers' gifts, floating over the top of the chat. It never takes clicks or layout space, is capped at about
+ * Brief gift hints, floating over the top of the chat. It never takes clicks or layout space, is capped at about
  * 1.3 danmaku rows however small the window is, and every line fades on its own timer.
  */
 export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preferences, inactive }: {
@@ -19,11 +20,13 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
     if (next !== current.current) { current.current = next; setLines(next) }
   }, [])
   const enabled = preferences.giftTicker && !inactive
-  const { giftTickerFree: includeFree, giftTickerSeconds: seconds, blockedKeywords, blockedUsers } = preferences
+  const { giftTickerFree, giftTickerSeconds: seconds, giftDisplayMode, giftInlineMinGold, blockedKeywords, blockedUsers } = preferences
 
-  useEffect(() => {
-    if (!enabled) { commit([]); return }
+  useLayoutEffect(() => {
+    if (current.current.length) commit([])
+    if (!enabled) return
     const filter = displayFilter(preferences)
+    const routing = { giftDisplayMode, giftInlineMinGold, giftTicker: enabled, giftTickerFree }
     let waiting: TickerLine[] = [], lastPush = 0, turn: ReturnType<typeof setTimeout> | undefined
     const pump = (): void => {
       clearTimeout(turn); turn = undefined
@@ -42,7 +45,7 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
       const now = Date.now()
       let next = current.current
       for (const gift of gifts) {
-        if ((!includeFree && gift.coinType !== 'gold') || (selfUid && gift.uid === selfUid) || !filter.event(gift)) continue
+        if (giftPlacement(gift, selfUid, routing) !== 'ticker' || !filter.event(gift)) continue
         const merged = mergeIntoLines(next, gift, now, seconds)
         if (merged === next) waiting = enqueue(waiting, tickerLine(gift, now, seconds))
         next = merged
@@ -51,7 +54,7 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
       pump()
     }, roomId)
     return () => { off(); clearTimeout(turn) }
-  }, [roomId, selfUid, enabled, includeFree, seconds, blockedKeywords, blockedUsers, commit])
+  }, [roomId, selfUid, enabled, giftTickerFree, giftDisplayMode, giftInlineMinGold, seconds, blockedKeywords, blockedUsers, commit])
 
   useEffect(() => {
     const at = nextAgeAt(lines)

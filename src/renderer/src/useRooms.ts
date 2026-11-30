@@ -1,6 +1,7 @@
 import { onPageVisibility, pageHidden } from './playerMode'
 import { layoutPlan, type LayoutRoom } from '@shared/layouts'
 import { parseRoomInput } from '@shared/roomInput'
+import { isGiftTimelineEvent, type GiftInlineRules } from '@shared/giftDisplay'
 import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
@@ -29,18 +30,10 @@ export interface RoomView {
   limit: number
 }
 
-/**
- * Other viewers' gifts only pass through the floating hint: in a busy room they would otherwise push danmaku out of the
- * buffer. They are still saved to history. The account's own gifts stay as rows, confirming that they went out.
- */
-let selfUid = 0
-export const isListedEvent = (event: ChatEvent, uid = selfUid): boolean =>
-  event.kind !== 'superchat-delete' && (event.kind !== 'gift' || (uid !== 0 && event.uid === uid))
-
 type Action =
   | { type: 'add'; info: RoomInfo; limit?: number }
   | { type: 'remove'; roomId: number }
-  | { type: 'events'; batches: RoomEventBatch[] }
+  | { type: 'events'; batches: RoomEventBatch[]; accountUid: number; gifts: GiftInlineRules }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
   | { type: 'limit'; limit: number }
@@ -73,8 +66,8 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         const incoming = byRoom.get(r.info.roomId)
         if (!incoming?.length) return r
         const superChats = mergeSuperChats(r.superChats, incoming)
-        // Deletions only update the SC board; they are not chat lines.
-        const lines = incoming.filter((e) => isListedEvent(e))
+        // Keep brief gift hints out of the bounded chat buffer. Deletions only update the SC board.
+        const lines = incoming.filter(event => isGiftTimelineEvent(event, action.accountUid, action.gifts))
         if (!lines.length && superChats === r.superChats) return r
         const events = lines.length ? r.events.concat(lines) : r.events
         return { ...r, superChats, events: events.length > r.limit ? events.slice(-r.limit) : events,
@@ -255,8 +248,9 @@ export function openRoom(rooms: readonly RoomView[], input: string): RoomView | 
 export interface PendingRoom { error?: string; key: string; roomId?: number; label: string }
 export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
 
-export function useRooms(messageLimit?: number, accountUid = 0) {
-  selfUid = accountUid
+export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountUid = 0) {
+  const routing = useRef({ accountUid, gifts })
+  useLayoutEffect(() => { routing.current = { accountUid, gifts } }, [accountUid, gifts])
   const limit = liveMessageLimit(messageLimit)
   useLayoutEffect(() => {
     retentionLimit = limit
@@ -305,7 +299,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   }, [])
 
   useEffect(() => {
-    const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch] }, batch.roomId))
+    const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch], ...routing.current }, batch.roomId))
     const offStatus = window.api.rooms.onStatus(status => {
       const { roomId, state, title, liveStatus, message } = status
       const previous = liveRooms.get(roomId)

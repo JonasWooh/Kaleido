@@ -26,8 +26,8 @@ function single(event: ChatEvent): MessageRow {
 }
 
 /**
- * Only the account's own gifts reach the list. They become one row that moves to the latest send, like the web's combo
- * counter: same gift, and either the same `batch_combo_id` or (without one) at most GIFT_COMBO_GAP_MS since the previous
+ * Gifts in the list become one row that moves to the latest send: same gift, and either the same `batch_combo_id` or
+ * (without one) at most GIFT_COMBO_GAP_MS since the previous
  * send. Messages in between do not break a combo. Hidden senders (uid 0) are never merged.
  */
 function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
