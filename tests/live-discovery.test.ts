@@ -19,7 +19,7 @@ test('the combined result is a preview and the anchor endpoint uses its own page
 
 test('only typed room IDs, official pictures and known sorts reach discovery cards', () => {
   const parsed = parseLiveDiscovery({ kind: 'area', parentId: 9, areaId: 744, page: 1 }, {
-    list: [{ ...row, live_status: undefined, face: 'https://lookalike.hdslb.com.invalid/a' }, row, { ...row, roomid: '1e7' }], has_more: 1,
+    list: [{ ...row, live_status: undefined, face: 'https://lookalike.hdslb.com.invalid/a' }, row, { ...row, roomid: '1e7' }], count: 31,
   })
   expect(parsed).toMatchObject({ kind: 'page', page: { hasMore: true, cards: [{ roomId: 123, liveStatus: 1, picture: undefined }] } })
   expect(parseLiveDiscovery({ kind: 'areas' }, { data: [{ id: 9, name: '虚拟主播', list: [{ id: '744', name: '虚拟Singer' }] }] }))
@@ -27,6 +27,14 @@ test('only typed room IDs, official pictures and known sorts reach discovery car
   const url = new URL(liveSearchUrl(' live&site=external '))
   expect(url.hostname).toBe('search.bilibili.com')
   expect([...url.searchParams.entries()]).toEqual([['keyword', 'live&site=external']])
+})
+
+test('the area endpoint uses the total room count and stops after the last page', () => {
+  const query = { kind: 'area' as const, parentId: 9, areaId: 744, page: 1 }
+  const first = { count: 31, list: Array.from({ length: 30 }, (_, i) => ({ ...row, roomid: i + 1 })) }
+  expect(parseLiveDiscovery(query, first)).toMatchObject({ kind: 'page', page: { page: 1, hasMore: true } })
+  expect(parseLiveDiscovery({ ...query, page: 2 }, { count: '31', list: [row] })).toMatchObject({ kind: 'page', page: { page: 2, hasMore: false } })
+  expect(parseLiveDiscovery({ ...query, page: 3 }, { count: 31, list: [] })).toEqual({ kind: 'page', page: { page: 3, cards: [], hasMore: false } })
 })
 
 test('cancelled views keep shared work alive; abandoned queries do not consume a slot or refill the cache', async () => {

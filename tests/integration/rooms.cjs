@@ -10,13 +10,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await join()
   assert.equal(await ui.evaluate(columnWidth(456)), 500, 'a single room starts at the default column width')
   const queries = []
+  const areaRooms = [456, 457].map((roomId, index) => ({ roomId, name: `分区房间 ${index + 1}`, title: '测试直播', area: '测试分区' }))
   ipcMain.handle('community:discover', (_event, _scope, _intent, query) => {
     queries.push(query)
-    return query.kind === 'search'
-      ? { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ roomId: 456, name: '搜索结果主播', title: '测试直播', area: '分区' }] } }
-      : query.kind === 'areas'
-        ? { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [] }] } }
-        : { ok: false, error: '请稍后重试或先登录' }
+    if (query.kind === 'search') return { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ ...areaRooms[0], name: '搜索结果主播' }] } }
+    if (query.kind === 'areas') return { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [{ id: 744, name: '子分区' }] }] } }
+    if (query.areaId === 744) return { ok: false, error: '请稍后重试或先登录' }
+    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[query.page - 1]], hasMore: query.page === 1 } } }
   })
   ipcMain.handle('community:cancel-discovery', () => ({ ok: true }))
   try {
@@ -28,9 +28,19 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.button('.live-discovery .discovery-options', '分区')
     await ui.wait('document.querySelector("[aria-label=一级直播分区]")?.options.length === 2')
     await ui.fill('[aria-label=一级直播分区]', '9', 'HTMLSelectElement')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
+    await ui.button('.discovery-pagination', '下一页')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 2")')
+    assert.equal(await ui.evaluate('document.querySelector(".discovery-pagination button:last-child").disabled'), true)
+    await ui.fill('[aria-label=二级直播分区]', '744', 'HTMLSelectElement')
     await ui.wait('document.querySelector(".live-discovery [role=alert]")?.textContent.includes("请稍后重试或先登录")')
     assert.equal(await ui.evaluate('new URL(document.querySelector(".live-discovery a").href).searchParams.get("parentAreaId")'), '9')
-    assert.deepEqual(queries, [{ kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' }, { kind: 'area', parentId: 9, areaId: 0, page: 1 }])
+    assert.equal(await ui.evaluate('new URL(document.querySelector(".live-discovery a").href).searchParams.get("areaId")'), '744')
+    assert.deepEqual(queries, [
+      { kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' },
+      { kind: 'area', parentId: 9, areaId: 0, page: 1 }, { kind: 'area', parentId: 9, areaId: 0, page: 2 },
+      { kind: 'area', parentId: 9, areaId: 744, page: 1 },
+    ])
     await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));void 0')
     await ui.wait('!document.querySelector(".live-discovery")')
   } finally {

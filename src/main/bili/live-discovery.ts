@@ -6,7 +6,9 @@ import { signWbi } from './wbi'
 const SEARCH_PAGE = 'https://search.bilibili.com/zh-Hans/live'
 const LIVE_PAGE = 'https://live.bilibili.com/'
 const SEARCH_API = 'https://api.bilibili.com/x/web-interface/wbi/search/type'
-const LIVE_API = 'https://api.live.bilibili.com/xlive/web-interface/v1'
+const LIVE_API_ORIGIN = 'https://api.live.bilibili.com'
+const LIVE_API = LIVE_API_ORIGIN + '/xlive/web-interface/v1'
+const AREA_PAGE_SIZE = 30
 const MAX_PENDING = 2
 const MAX_CACHE = 64
 const TTL = { search: 60_000, areas: 3_600_000, area: 30_000 }
@@ -67,9 +69,11 @@ function areaList(data: unknown): LiveDiscoveryArea[] {
 export function parseLiveDiscovery(query: LiveDiscoveryQuery, raw: unknown): LiveDiscoveryResult {
   const data = record(raw)
   if (query.kind === 'areas') return { kind: 'areas', areas: areaList(raw) }
-  if (query.kind === 'area') return { kind: 'page', page: {
-    cards: cards(data.list, true), page: query.page, hasMore: query.page < MAX_PAGE && (data.has_more === 1 || data.has_more === '1' || data.has_more === true),
-  } }
+  if (query.kind === 'area') {
+    const current = cards(data.list, true)
+    const hasMore = current.length > 0 && query.page < MAX_PAGE && query.page * AREA_PAGE_SIZE < positive(data.count)
+    return { kind: 'page', page: { cards: current, page: query.page, hasMore } }
+  }
   if (query.mode === 'all') {
     const grouped = record(data.result)
     if (data.result == null && Number(data.numResults) === 0) return { kind: 'preview', anchors: [], rooms: [] }
@@ -119,9 +123,9 @@ async function request(query: LiveDiscoveryQuery, signal: AbortSignal): Promise<
     const referer = new URL('/p/eden/area-tags', LIVE_PAGE)
     referer.searchParams.set('parentAreaId', String(query.parentId))
     referer.searchParams.set('areaId', String(query.areaId))
-    const params = await signWbi({ platform: 'web', parent_area_id: query.parentId, area_id: query.areaId, sort_type: 'online', page: query.page, web_location: '444.253' })
-    signal.throwIfAborted()
-    return biliData(LIVE_API + '/second/getList?' + params, { referer: referer.href, signal, timeoutMs: 8000 })
+    const params = new URLSearchParams({ platform: 'web', parent_area_id: String(query.parentId), area_id: String(query.areaId),
+      sort_type: 'online', page: String(query.page), page_size: String(AREA_PAGE_SIZE) })
+    return biliData(LIVE_API_ORIGIN + '/room/v3/area/getRoomList?' + params, { referer: referer.href, signal, timeoutMs: 8000 })
   }
   const params = await signWbi({ search_type: query.mode === 'anchor' ? 'live_user' : 'live',
     keyword: query.keyword, page: query.page, page_size: 42, platform: 'pc', highlight: 0, order: '',
