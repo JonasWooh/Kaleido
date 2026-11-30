@@ -11,12 +11,17 @@ const SEARCH_PAGE = 50
 /** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
 const SEARCH_SCAN_LIMIT = 20_000
 const EXPORT_CHUNK = 2000
+const SESSION_CACHE_ROOMS = 8
+const LATEST_ROOM_SEQUENCE = 'SELECT MAX(seq) AS seq FROM events WHERE room = ?'
 
 /** Lazy, indexed local storage. Arrival sequence (not remote timestamps) defines paging. */
 export class ArchiveStore {
   private db?: DatabaseSync
   private appendStatements?: { insert: StatementSync; index: StatementSync }
   private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync }
+  private latestRoomSequence?: StatementSync
+  /** Least recently used room first. Only the finished summaries are kept. */
+  private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[] }>()
   constructor(private readonly file: string) {}
 
   private database(): DatabaseSync {
@@ -94,14 +99,25 @@ export class ArchiveStore {
     return { events: [...older, ...newer], hitId: older.at(-1)?.id ?? '' }
   }
 
-  /** Use one WAL snapshot and yield between chunks so paging and recording can continue. */
+  /** Reuse unchanged summaries, or scan one WAL snapshot and yield so paging and recording can continue. */
   async sessions(roomId: number): Promise<HistorySession[]> {
     this.checkRoom(roomId)
-    this.database()
+    const db = this.database()
+    const cached = this.sessionCache.get(roomId)
+    if (cached && cached.seq === this.lastSequence(roomId)) {
+      this.sessionCache.delete(roomId)
+      this.sessionCache.set(roomId, cached)
+      return structuredClone(cached.sessions)
+    }
     const reader = new DatabaseSync(this.file, { readOnly: true })
-    const builder = new SessionBuilder()
-    let scanned = 0
+    let seq: number, sessions: HistorySession[]
     try {
+      // The version and the rows must describe the same snapshot, including when an append or clear
+      // runs while the scan is yielding. Closing the read connection ends the transaction.
+      reader.exec('BEGIN')
+      seq = Number(reader.prepare(LATEST_ROOM_SEQUENCE).get(roomId)?.seq ?? 0)
+      const builder = new SessionBuilder()
+      let scanned = 0
       for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
         try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
         if (++scanned === 1024) {
@@ -109,10 +125,16 @@ export class ArchiveStore {
           await yieldToWorker()
         }
       }
-      return builder.finish()
+      sessions = builder.finish()
     } finally {
       reader.close()
     }
+    if (this.db === db && seq === this.lastSequence(roomId)) {
+      this.sessionCache.delete(roomId)
+      this.sessionCache.set(roomId, { seq, sessions: structuredClone(sessions) })
+      if (this.sessionCache.size > SESSION_CACHE_ROOMS) this.sessionCache.delete(this.sessionCache.keys().next().value!)
+    }
+    return sessions
   }
 
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
@@ -156,8 +178,12 @@ export class ArchiveStore {
 
   boundary(roomId: number): number {
     this.checkRoom(roomId)
-    const row = this.database().prepare('SELECT MAX(seq) AS seq FROM events WHERE room = ?').get(roomId)
-    return Number(row?.seq ?? 0) + 1
+    return this.lastSequence(roomId) + 1
+  }
+
+  private lastSequence(roomId: number): number {
+    const query = this.latestRoomSequence ??= this.database().prepare(LATEST_ROOM_SEQUENCE)
+    return Number(query.get(roomId)?.seq ?? 0)
   }
 
   remember(roomId: number, name: string): void {
@@ -232,6 +258,7 @@ export class ArchiveStore {
       db.prepare('DELETE FROM events WHERE room = ?').run(roomId)
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
+    this.sessionCache.delete(roomId)
   }
 
   close(): void {
@@ -239,6 +266,8 @@ export class ArchiveStore {
     this.db = undefined
     this.appendStatements = undefined
     this.pageStatements = undefined
+    this.latestRoomSequence = undefined
+    this.sessionCache.clear()
   }
   private checkRoom(id: number): void {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('无效的房间号')

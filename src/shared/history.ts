@@ -117,10 +117,14 @@ export function validExportOptions(value: unknown): value is HistoryExportOption
     (v.from === undefined || Number.isFinite(v.from)) && (v.to === undefined || Number.isFinite(v.to))
 }
 
+// Numeric UIDs and anonymous names occupy separate key spaces.
+type SenderKey = number | string
+const senderKey = (uid: number, name: string): SenderKey => uid > 0 ? uid : String(name)
+
 interface Building {
   startedAt: number; endedAt: number; danmaku: number; superChats: number; gifts: number; guards: number
   giftGold: number; superChatGold: number; guardGold: number
-  senders: Set<string>; minutes: Map<number, number>; payers: Map<string, HistoryStatsPayer>; words: Map<string, number>
+  senders: Set<SenderKey>; minutes: Map<number, number>; payers: Map<SenderKey, HistoryStatsPayer>; words: Map<string, number>
 }
 const STOP_WORDS = new Set(['这个', '那个', '什么', '就是', '不是', '可以', '一个', '我们', '你们', '他们', '没有', '还是', '真的', '怎么', '这么', '那么', '但是', '因为', '所以', '如果'])
 
@@ -139,7 +143,7 @@ export class SessionBuilder {
     s.startedAt = Math.min(s.startedAt, event.ts)
     s.endedAt = Math.max(s.endedAt, event.ts)
     const minute = Math.floor(event.ts / 60_000)
-    s.senders.add(event.uid > 0 ? `u${event.uid}` : `n${event.uname}`)
+    s.senders.add(senderKey(event.uid, event.uname))
     if (event.kind === 'danmaku') {
       s.danmaku++
       s.minutes.set(minute, (s.minutes.get(minute) ?? 0) + 1)
@@ -161,7 +165,7 @@ export class SessionBuilder {
 
   private pay(s: Building, uid: number, name: string, gold: number): void {
     if (!(gold > 0)) return
-    const key = uid > 0 ? `u${uid}` : `n${name}`
+    const key = senderKey(uid, name)
     const payer = s.payers.get(key)
     if (payer) { payer.gold += gold; return }
     s.payers.set(key, { name: name || '匿名观众', uid: Math.max(0, uid), gold })

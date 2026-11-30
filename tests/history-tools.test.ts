@@ -100,3 +100,18 @@ test('the highest payer and distinct senders are accurate past 20,000 identities
   expect(session.payers).toHaveLength(10)
   expect(session.payers.map(payer => payer.uid)).toEqual([20_001, 1, 2, 3, 4, 5, 6, 7, 8, 9])
 })
+
+test('account UIDs stay separate from identical anonymous names; renamed accounts still count once', () => {
+  const builder = new SessionBuilder()
+  const events = [
+    { uid: 7, uname: '旧昵称', price: 10 },
+    { uid: 0, uname: '7', price: 12 },
+    { uid: 7, uname: '新昵称', price: 5 },
+    { uid: 0, uname: '7', price: 3 },
+  ]
+  events.forEach((identity, i) => builder.add({ kind: 'superchat', id: String(i), roomId: 1, ts: i, text: 'x', ...identity }))
+  expect(builder.finish()).toMatchObject([{
+    senders: 2, superChats: 4, superChatGold: 30_000,
+    payers: [{ uid: 7, name: '旧昵称', gold: 15_000 }, { uid: 0, name: '7', gold: 15_000 }],
+  }])
+})

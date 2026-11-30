@@ -106,10 +106,45 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
       assert.equal(lines.length, original.length)
       assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')
     } finally { await client.close() }
-    const sessions = await tools.sessions(10)
-    assert.equal(sessions.length, 1); assert.equal(sessions[0].danmaku, 3); assert.equal(sessions[0].senders, 2)
+    const prepare = DatabaseSync.prototype.prepare
+    let scans = 0
+    DatabaseSync.prototype.prepare = function (sql) {
+      if (sql === 'SELECT payload FROM events WHERE room = ? ORDER BY seq') scans++
+      return prepare.call(this, sql)
+    }
+    try {
+      const [first, repeat] = await Promise.all([tools.sessions(10), tools.sessions(10)])
+      assert.equal(first.length, 1); assert.equal(first[0].danmaku, 3); assert.equal(first[0].senders, 2)
+      assert.deepEqual(repeat, first)
+      assert.equal(scans, 1, 'the second request reuses the same snapshot')
+      // A returned object belongs to the caller. Other rooms and duplicate messages do not change this room's snapshot.
+      first[0].curve[0] = -1
+      tools.append([{ roomId: 11, events: [said('h5', 11, '新消息')] }, { roomId: 10, events: [said('h1', 10, '同一条')] }])
+      assert.deepEqual(await tools.sessions(10), repeat)
+      assert.equal(scans, 1)
+
+      tools.append([{ roomId: 10, events: [said('h6', 10, '另一条', '7', 0)] }])
+      const refreshed = await tools.sessions(10)
+      assert.equal(refreshed[0].danmaku, 4)
+      assert.equal(refreshed[0].senders, 3)
+      assert.equal(scans, 2, 'a new row forces a fresh scan')
+      tools.clear(10)
+      assert.deepEqual(await tools.sessions(10), [])
+
+      const roomId = 14
+      const messages = Array.from({ length: 1100 }, (_, i) => said(`s${i}`, roomId, '测试'))
+      tools.append([{ roomId, events: messages }])
+      const old = tools.sessions(roomId)
+      tools.clear(roomId)
+      tools.append([{ roomId, events: [said('s1100', roomId, '清空后到达')] }])
+      const recent = await tools.sessions(roomId)
+      assert.equal(recent[0].danmaku, 1)
+      assert.equal((await old)[0].danmaku, messages.length, 'a scan already started finishes on its original WAL snapshot')
+      const afterClear = scans
+      assert.deepEqual(await tools.sessions(roomId), recent)
+      assert.equal(scans, afterClear, 'an older scan must not replace the newer cached result')
+    } finally { DatabaseSync.prototype.prepare = prepare }
     // Clearing a room also clears what can be found.
-    tools.clear(10)
     assert.deepEqual(texts(tools.search({ text: '厉害' })), [])
     assert.deepEqual(texts(tools.search({ text: '草' })), ['另一个房间也说草'])
     tools.close()
