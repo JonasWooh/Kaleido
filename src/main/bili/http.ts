@@ -27,6 +27,7 @@ export interface RequestOptions {
   json?: Record<string, unknown>
   referer?: string
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 let jar: CookieJar | undefined
@@ -57,10 +58,12 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
     body = JSON.stringify(options.json)
   }
 
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000)
   const res = await fetch(url, {
     method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
-    signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
+  options.signal?.throwIfAborted()
   if (requestJar.loginRevision === loginRevision && requestJar.get('SESSDATA') === sessionCookie && requestJar.applySetCookie(res.headers.getSetCookie())) void requestJar.save()
   if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
   return (await res.json()) as BiliResponse<T>

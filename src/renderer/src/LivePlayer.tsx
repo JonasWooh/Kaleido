@@ -1,4 +1,4 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl, type VideoDecoders } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
@@ -190,6 +190,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   /** The main-process policy also applies before this renderer has registered command listeners. */
   const [wanted, setWanted] = useState(requested)
   const [attempt, setAttempt] = useState(0)
+  const [codec, setCodec] = useState<StreamCodecPreference>('auto')
+  const nextAlternate = useRef<string>(undefined)
   const retries = useRef(0)
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
@@ -229,7 +231,21 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     let nativeCleanup: (() => void) | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const owner = crypto.randomUUID()
+    const avoidHost = nextAlternate.current
+    nextAlternate.current = undefined
     let ownsLease = false
+    let cancelFirstFrame: (() => void) | undefined
+    const playing = (media: HTMLMediaElement): void => {
+      if (disposed || failed) return
+      retries.current = 0
+      setPhase('playing')
+      const picture = video.current
+      if (audioOnly || media !== picture || !picture?.requestVideoFrameCallback) return
+      const frame = picture.requestVideoFrameCallback(() => {
+        if (!disposed && !failed) void window.api.player.signal(roomId, owner, 'first-frame').catch(() => {})
+      })
+      cancelFirstFrame = () => picture.cancelVideoFrameCallback(frame)
+    }
     const stopPlayers = (): void => {
       if (player) teardown(player)
       if (hlsPlayer) teardownHls(hlsPlayer)
@@ -238,12 +254,21 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     const offLease = window.api.player.onChanged(next => {
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
-      if (ownsLease && !disposed) { disposed = true; startup.abort(); clearTimeout(retryTimer); stopPlayers(); nativeCleanup?.(); setWanted(false); setPhase('yielded') }
+      if (ownsLease && !disposed) {
+        disposed = true; startup.abort(); clearTimeout(retryTimer); cancelFirstFrame?.(); stopPlayers(); nativeCleanup?.()
+        setWanted(false); setPhase('yielded')
+      }
     })
     setPhase('loading'); setMessage(undefined)
     const fail = (text: string): void => {
       if (disposed || failed) return
       failed = true
+      void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
+      if (codec !== 'auto') {
+        setMessage('所选编码起播失败，正在恢复自动选择')
+        setCodec('auto')
+        return
+      }
       const wait = RETRY_DELAYS[retries.current]
       setMessage(text)
       if (wait === undefined) { setPhase('error'); return }
@@ -256,7 +281,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       try {
         await window.api.player.claim(owner, roomId)
         if (disposed) { await window.api.player.release(owner); return }
-        const info = await window.api.player.info(roomId, qn, videoDecoders())
+        const info = await window.api.player.info(roomId, qn, videoDecoders(), { owner, codec, avoidHost })
         if (disposed) return
         setQualities(info.qualities)
         setCurrent(info.qn)
@@ -285,7 +310,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           media.addEventListener('ended', ended); media.addEventListener('error', error)
           nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.removeAttribute('crossorigin'); media.load() }
           await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal, embedded && media === el), startup.signal, ROUND_START_TIMEOUT_MS)
-          if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+          playing(media)
           return
         }
         endedRound.current = undefined
@@ -311,7 +336,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           instance.loadSource(streamUrl(roomId, qn, `${Date.now()}`, owner))
           instance.attachMedia(media)
           await awaitPlaybackStart(() => attached.then(() => media.play()), startup.signal)
-          if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+          playing(media)
           return
         }
         const mpegts = await loadLibrary()
@@ -334,14 +359,14 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         attachLive(player, el)
         player.load()
         await awaitPlaybackStart(() => player!.play(), startup.signal)
-        if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+        playing(el)
       } catch (err) {
         startup.abort()
         nativeCleanup?.(); nativeCleanup = undefined
         stopPlayers()
         // The main process explains offline rooms and unsupported streams; those are not retried.
         const text = errorMessage(err)
-        if (/未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
+        if (codec === 'auto' && /未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
         else fail(text)
       }
     })()
@@ -349,12 +374,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       disposed = true
       startup.abort()
       clearTimeout(retryTimer)
+      cancelFirstFrame?.()
       stopPlayers()
       nativeCleanup?.()
       offLease()
       void window.api.player.release(owner).catch(() => {})
     }
-  }, [roomId, wanted, live, liveStatus, qn, audioOnly, attempt])
+  }, [roomId, wanted, live, liveStatus, qn, audioOnly, attempt, codec])
 
   const start = (): void => { retries.current = 0; setWanted(true); setAttempt((n) => n + 1) }
   const controller = useRef<LatencyState>(undefined)
@@ -455,7 +481,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (command.roomId !== roomId) return
     switch (command.action) {
       case 'play': start(); break
-      case 'pause': setWanted(false); setPhase('paused'); break
+      case 'pause': nextAlternate.current = undefined; setWanted(false); setPhase('paused'); break
       // Saved only when the user changes it: a player left open must not write its old level over an imported one.
       case 'volume':
         setLevel(command.value)
@@ -465,14 +491,29 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'catchup': catchUp(); break
       case 'refresh': if (wanted) { retries.current = 0; setAttempt(n => n + 1) }; break
       case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break
-      case 'quality': setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
+      case 'quality':
+        if (command.value !== qn) setCodec('auto')
+        setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
+      case 'switch-line':
+        if (command.host && wanted && !audioOnly && !round) {
+          nextAlternate.current = command.host
+          retries.current = 0
+          setAttempt(n => n + 1)
+        }
+        break
+      case 'codec':
+        if (wanted && !audioOnly && !round) {
+          retries.current = 0
+          setCodec(command.value)
+        }
+        break
       case 'enhancement': if (command.value === 'off' || (enhancementAllowed && visible)) setEnhancementMode(command.value); break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, videoSize])
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, videoSize])
   const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
   // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
   return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>

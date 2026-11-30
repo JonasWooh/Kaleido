@@ -14,6 +14,7 @@ import { FADE_EXIT_MS, usePresence } from './usePresence'
 /** Matches the `.overlay[data-leaving]` fade in styles/overlay.css. */
 const OVERLAY_EXIT_MS = 140
 import { useDraftValue } from './useDraftValue'
+import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
 
 interface Line {
   event: ChatEvent
@@ -25,7 +26,7 @@ interface Line {
   emote?: string
   at: number
   /** Scroll mode only. */
-  flight?: { lane: number; start: number; width: number; at: number; duration: number }
+  flight?: ScrollingFlight
 }
 
 const MAX_LIST = 50
@@ -132,15 +133,10 @@ export function OverlayApp() {
     const placed: Line[] = []
     for (const line of lines) {
       if (line.flight) { placed.push(line); continue }
-      let lane = 0
-      for (; lane < count; lane++) {
-        const tail = lanes.current[lane]
-        if (!tail || tail.start + tail.width - FLY_SPEED * (now - tail.at) / 1000 + FLY_GAP <= start) break
-      }
+      const lane = nextScrollingLane(lanes.current, count, start, now, FLY_GAP)
       const node = measuring.get(line.key)
-      if (lane === count || !node) continue
-      const width = node.getBoundingClientRect().width
-      const flight = { lane, start, width, at: now, duration: (start + width) / FLY_SPEED }
+      if (lane < 0 || !node) continue
+      const flight = scrollingFlight(lane, start, node.getBoundingClientRect().width, now, FLY_SPEED)
       lanes.current[lane] = flight
       placed.push({ ...line, flight })
     }

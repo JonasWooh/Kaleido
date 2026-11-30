@@ -20,9 +20,10 @@ describe('parsePlayInfo', () => {
       hlsStream(codec('avc', { base_url: '/hls.m3u8' })),
       flvStream(codec('hevc', { base_url: '/hevc.flv' }), codec('avc')),
     ]), allDecoders)
-    expect(source).toEqual({ roomId: 5, liveStatus: 1, qn: 10000, codec: 'avc',
+    expect(source).toMatchObject({ roomId: 5, liveStatus: 1, qn: 10000, codec: 'avc',
       qualities: [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }, { qn: 150, name: '高清' }],
       urls: ['https://cn-a.bilivideo.com/live/abc.flv?sig=1', 'https://cn-b.bilivideo.com/live/abc.flv?sig=2'] })
+    expect(source.alternatives?.map(item => item.codec)).toEqual(['avc', 'hevc'])
   })
 
   test('a room that only offers HLS plays it (room 1907445415, 2026-11-28: fMP4 H.264 and H.265, no FLV)', () => {
@@ -71,6 +72,63 @@ describe('parsePlayInfo', () => {
     expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))
       .toThrow('没有可用的直播流地址')
   })
+})
+
+test('production-style leases keep the chosen codec and stream reference when another room starts', async () => {
+  const lookups: number[] = [], cdns: string[] = []
+  const owners = new Map([[5, 'first'], [6, 'other']])
+  const proxy = new StreamProxy({
+    userAgent: 'test', requirePrepared: true, canPlay: (id, owner) => owners.get(id) === owner,
+    playInfo: async (id, qn, decoders) => {
+      lookups.push(id)
+      return parsePlayInfo(id, data([flvStream(codec('avc'), codec('hevc', { base_url: '/hevc.flv' }))]), decoders, qn)
+    },
+    fetch: async url => { cdns.push(url); return new Response(flv) },
+  })
+  try {
+    const info = await proxy.info(5, 10000, allDecoders, { owner: 'first', codec: 'hevc' })
+    expect(info).toMatchObject({ codec: 'hevc' })
+    expect(info).not.toHaveProperty('alternatives')
+    await proxy.info(6, 10000, { hevc: false, av1: false }, { owner: 'other' })
+    const media = await proxy.handle(new Request(streamUrl(5, 10000, 1, 'first')))
+    expect(media.status).toBe(200)
+    await media.arrayBuffer()
+    expect(cdns).toEqual(['https://cn-a.bilivideo.com/hevc.flv?sig=1'])
+    expect(lookups).toEqual([5, 6])
+    expect(proxy.diagnostics(5)).toMatchObject({ host: 'cn-a.bilivideo.com', canSwitchLine: true, firstFrame: false })
+    proxy.signal(5, 'first', 'first-frame')
+    expect(proxy.switchHost(5, 'first')).toBe('cn-a.bilivideo.com')
+    owners.set(5, 'second')
+    proxy.retainOwners(['second', 'other'])
+    expect((await proxy.handle(new Request(streamUrl(5, 10000, 2, 'first')))).status).toBe(409)
+    await proxy.info(5, 10000, allDecoders, { owner: 'second', codec: 'hevc', avoidHost: 'cn-a.bilivideo.com' })
+    const newMedia = await proxy.handle(new Request(streamUrl(5, 10000, 3, 'second')))
+    await newMedia.arrayBuffer()
+    expect(cdns.at(-1)).toBe('https://cn-b.bilivideo.com/hevc.flv?sig=2')
+    expect(proxy.diagnostics(5)).toMatchObject({ host: 'cn-b.bilivideo.com', lineChanged: true })
+    expect(lookups).toEqual([5, 6])
+  } finally { proxy.dispose() }
+})
+
+test('handing off to an unavailable alternate keeps the original CDN available once', async () => {
+  const cdns: string[] = []
+  const proxy = new StreamProxy({
+    userAgent: 'test', requirePrepared: true,
+    playInfo: async (id, qn, profile) => parsePlayInfo(id, data([flvStream(codec('avc'))]), profile, qn),
+    fetch: async url => {
+      cdns.push(new URL(url).hostname)
+      return url.includes('cn-b') ? new Response(null, { status: 503 }) : new Response(flv)
+    },
+  })
+  try {
+    await proxy.info(5, 10000, allDecoders, { owner: 'old' })
+    await (await proxy.handle(new Request(streamUrl(5, 10000, 1, 'old')))).arrayBuffer()
+    proxy.retainOwners(['new'])
+    await proxy.info(5, 10000, allDecoders, { owner: 'new', avoidHost: 'cn-a.bilivideo.com' })
+    await (await proxy.handle(new Request(streamUrl(5, 10000, 2, 'new')))).arrayBuffer()
+    expect(cdns).toEqual(['cn-a.bilivideo.com', 'cn-b.bilivideo.com', 'cn-a.bilivideo.com'])
+    expect(proxy.diagnostics(5)).toMatchObject({ host: 'cn-a.bilivideo.com', lineChanged: false })
+  } finally { proxy.dispose() }
 })
 
 describe('rewritePlaylist', () => {

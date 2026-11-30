@@ -161,7 +161,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
       <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={17}/></button>
     </header>
     {error && <p className="community-error" role="alert">{error}</p>}
-    <div className="focus-navigation-tabs"><button type="button" aria-pressed={tab === 'opened'} onClick={() => setTab('opened')}>已打开 <small>{rooms.length}</small></button><button type="button" aria-pressed={tab === 'directory'} onClick={() => setTab('directory')}>收藏与关注</button></div>
+    <div className="focus-navigation-tabs"><button type="button" aria-pressed={tab === 'opened'} onClick={() => setTab('opened')}>已打开 <small>{rooms.length}</small></button><button type="button" aria-pressed={tab === 'directory'} onClick={() => setTab('directory')}>直播列表</button></div>
     {tab === 'directory'
       // Opening a room from here stays here, so several can be opened in a row; a room already open goes to its preview.
       ? <div className="focus-navigation-directory"><LiveDirectory uid={uid} rooms={contexts} liveRooms={liveRooms} preview onAddRoom={id => visit(String(id), !rooms.some(r => r.info.roomId === id))} onLogin={onLogin}/></div>
@@ -174,7 +174,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
         {preview
           ? <RoomPreview key={preview.info.roomId} room={preview} selfUid={uid} preferences={preferences} onUserCard={onUserCard}/>
           : <div className="focus-preview-empty"><Star size={24} aria-hidden/><h3>再打开一个直播间</h3><p>打开后可以在这里看它的弹幕，主画面不会切换。</p>
-            <button type="button" onClick={() => setTab('directory')}>收藏与关注</button></div>}
+            <button type="button" onClick={() => setTab('directory')}>直播列表</button></div>}
         {preview && <footer className="focus-navigation-action">
           <button type="button" className="primary" onClick={() => onFocus(preview.info.roomId)}><ArrowUpRight size={15} aria-hidden/><span>切换聚焦到 {roomName(preview)}</span></button>
           {!query && <kbd title="输入框为空时按 Enter 切换">Enter</kbd>}

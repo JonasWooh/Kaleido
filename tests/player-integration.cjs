@@ -45,7 +45,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   let domHost, popoutChild
   const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
   const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
-  const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
+  const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
     playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : hlsFixture
@@ -89,7 +89,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
-    'player:info': (_event, id, qn, decoders) => proxy.info(id, qn, decoders),
+    'player:info': (_event, id, qn, decoders, options) => proxy.info(id, qn, decoders, options),
+    'player:diagnostics': (_event, id) => proxy.diagnostics(id),
+    'player:signal': (_event, id, owner, kind) => proxy.signal(id, owner, kind),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
     'player:host': (event, wanted) => domHost.declare(event.sender, inDom ? wanted : false),
     'player:claim': (event, owner, id) => {
@@ -316,12 +318,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.click('.focus-preview-latest')
     await ui.fill('.focus-navigation-join input', 'bad-address'); await ui.evaluate('document.querySelector(".focus-navigation-join").requestSubmit()')
     await ui.wait('document.querySelector(".focus-navigation [role=alert]")')
-    await ui.button('.focus-navigation-tabs', '收藏与关注'); await ui.button('.directory-modes', 'B 站关注')
+    await ui.button('.focus-navigation-tabs', '直播列表'); await ui.button('.directory-modes', 'B 站关注')
     await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
     const joined = joins
     await ui.click('.focus-navigation .following-card'); await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-120]")')
     assert.equal(joins, joined, 'already opened preview reuses connection')
-    await ui.button('.focus-navigation-tabs', '收藏与关注'); await ui.button('.directory-modes', 'B 站关注')
+    await ui.button('.focus-navigation-tabs', '直播列表'); await ui.button('.directory-modes', 'B 站关注')
     await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
     await ui.evaluate('document.querySelectorAll(".focus-navigation .following-card")[1].click()')
     // A room opened from the directory leaves the directory showing, so several can be opened in a row.

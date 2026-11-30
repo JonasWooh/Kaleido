@@ -67,6 +67,7 @@ export interface PlayerUiState {
   message?: string
   qualities: StreamQuality[]
   current?: number
+  requestedQuality?: number
   audioOnly: boolean
   volume: { volume: number; muted: boolean }
   latency: 'low' | 'normal' | 'stable'
@@ -82,6 +83,8 @@ export type PlayerCommand = { roomId: number } & (
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode }
+  | { action: 'switch-line'; source: string; host?: string }
+  | { action: 'codec'; source: string; value: StreamCodecPreference }
 )
 
 /** The always-on-top picture window (our own, replacing Chromium's picture-in-picture). One at a time. */
@@ -127,6 +130,29 @@ export interface StreamInfo {
   round?: { id?: number; position: number; syncedAt: number; duration: number }
 }
 export type StreamCodec = 'avc' | 'hevc' | 'av1'
+export type StreamCodecPreference = 'auto' | StreamCodec
+export interface StreamAttemptOptions {
+  owner: string
+  codec?: StreamCodecPreference
+  avoidHost?: string
+}
+export interface StreamDiagnosticEvent {
+  at: number
+  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error'
+}
+export interface StreamDiagnostics {
+  source: string
+  host?: string
+  segmentHost?: string
+  lineChanged?: boolean
+  canSwitchLine: boolean
+  codec: StreamCodecPreference
+  codecs: StreamCodec[]
+  firstFrame: boolean
+  events: StreamDiagnosticEvent[]
+}
+export const streamCodecName = (codec: StreamCodecPreference): string =>
+  ({ auto: '自动', avc: 'H.264', hevc: 'H.265', av1: 'AV1' })[codec]
 /**
  * Codecs beyond H.264 this computer decodes through MediaSource, as the page reports them with each `info` call. H.265
  * needs a hardware decoder (Chromium has no software one), so it differs between computers.

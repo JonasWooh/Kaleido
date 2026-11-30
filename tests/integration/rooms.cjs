@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { ipcMain } = require('electron')
 const { page, until } = require('../support/ui.cjs')
 exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join, settingsStore }) => {
   const column = '.room-slot[data-room-id="456"]'
@@ -8,6 +9,34 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const gift = (id, extra = {}) => ({ roomId: 456, id, ts: Date.now(), kind: 'gift', uid: 5, uname: '送礼的观众', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100, paidGold: 100, comboId: id, ...extra })
   await join()
   assert.equal(await ui.evaluate(columnWidth(456)), 500, 'a single room starts at the default column width')
+  const queries = []
+  ipcMain.handle('community:discover', (_event, _scope, _intent, query) => {
+    queries.push(query)
+    return query.kind === 'search'
+      ? { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ roomId: 456, name: '搜索结果主播', title: '测试直播', area: '分区' }] } }
+      : query.kind === 'areas'
+        ? { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [] }] } }
+        : { ok: false, error: '请稍后重试或先登录' }
+  })
+  ipcMain.handle('community:cancel-discovery', () => ({ ok: true }))
+  try {
+    await ui.click('[aria-label=打开关注直播]'); await ui.button('.directory-modes', '发现')
+    await ui.fill('[aria-label=搜索全站直播]', '测试直播'); await ui.button('.discovery-form', '搜索')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("定位")')
+    await ui.click('.live-discovery .following-card'); await ui.wait('!document.querySelector(".live-discovery .following-card").disabled')
+    assert.deepEqual(data.joins, [456], 'locating a discovered room keeps its existing connection')
+    await ui.button('.live-discovery .discovery-options', '分区')
+    await ui.wait('document.querySelector("[aria-label=一级直播分区]")?.options.length === 2')
+    await ui.fill('[aria-label=一级直播分区]', '9', 'HTMLSelectElement')
+    await ui.wait('document.querySelector(".live-discovery [role=alert]")?.textContent.includes("请稍后重试或先登录")')
+    assert.equal(await ui.evaluate('new URL(document.querySelector(".live-discovery a").href).searchParams.get("parentAreaId")'), '9')
+    assert.deepEqual(queries, [{ kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' }, { kind: 'area', parentId: 9, areaId: 0, page: 1 }])
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));void 0')
+    await ui.wait('!document.querySelector(".live-discovery")')
+  } finally {
+    ipcMain.removeHandler('community:discover')
+    ipcMain.removeHandler('community:cancel-discovery')
+  }
   send('room:events', [{ roomId: 456, events: [said('keep-layout')] }]); await ui.wait('document.querySelector("[data-event-id=keep-layout]")')
   await ui.click('[aria-label=布局方案]'); await ui.fill('[aria-label=新方案名称]', '只保留原房间')
   await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.click('[aria-label=布局方案]')
@@ -154,7 +183,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   send('lottery:changed', { roomId: 456, lotteries: [lottery], icon: true, popup: false })
   await ui.wait(`document.querySelector('${column} .lottery-badge')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} .lottery-popup')`), false)
-  await ui.click(`${column} .lottery-badge`); await until(() => data.openedPages.includes(456), 'lottery opens the official page')
+  await ui.click(`${column} .lottery-details-button`)
+  await ui.wait(`document.querySelector('${column} .lottery-details:popover-open')?.textContent.includes('关注主播')`)
+  await ui.button('.lottery-details:popover-open', '去 B 站参与')
+  await until(() => data.openedPages.includes(456), 'lottery details open the official page')
+  await ui.evaluate('document.querySelector(".lottery-details:popover-open").hidePopover()')
   send('lottery:changed', { roomId: 456, lotteries: [{ ...lottery, id: 78 }], icon: true, popup: true })
   await ui.wait(`document.querySelector('${column} .lottery-popup')`)
   send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false })
@@ -353,7 +386,6 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.directory-modes [aria-pressed=true]'); await ui.wait(`${drawer}.scrollTop===0`)
   assert.equal(await ui.evaluate('document.querySelector(".directory-modes [aria-pressed=true]").textContent.includes("我的收藏")'), true, 'pressing the current page does not leave it')
   // Switching pages while pinned keeps the row pinned and starts the other list from its first card.
-  const { ipcMain } = require('electron')
   ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 0,
     rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: 1, area: '分区' })) } }))
   try {

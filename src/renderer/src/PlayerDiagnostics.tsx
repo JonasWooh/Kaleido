@@ -1,0 +1,129 @@
+import { streamCodecName, streamLabel, type PlayerUiState, type StreamCodecPreference, type StreamDiagnosticEvent, type StreamDiagnostics } from '@shared/player'
+import { Copy, RotateCw } from '@icons'
+import { useEffect, useState } from 'react'
+import { onPageVisibility, pageHidden } from './playerMode'
+import { playerRoom } from './playerRegistry'
+import { errorMessage, toast } from './toasts'
+
+const phaseNames: Record<PlayerUiState['phase'], string> = {
+  loading: '连接中', playing: '播放中', paused: '已暂停', offline: '未开播', error: '播放错误', yielded: '已让出画面', popped: '小窗播放',
+}
+const eventNames: Record<StreamDiagnosticEvent['kind'], string> = {
+  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败',
+}
+interface Counts { total: number; dropped: number }
+
+export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number; state?: PlayerUiState; menuOpen: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const [diagnostic, setDiagnostic] = useState<StreamDiagnostics>()
+  const [frames, setFrames] = useState<Counts>()
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [pending, setPending] = useState<{ source: string; type: 'line' | 'codec'; codec?: StreamCodecPreference }>()
+
+  useEffect(() => {
+    if (!expanded || !menuOpen) return
+    let alive = true
+    let sampling = false
+    let timer: ReturnType<typeof setInterval> | undefined
+    let previousVideo: HTMLVideoElement | null | undefined
+    let previous: Counts | undefined
+    let previousSource: string | undefined
+    let generation = 0
+    const sample = async (): Promise<void> => {
+      if (sampling || pageHidden()) return
+      sampling = true
+      const current = generation
+      try {
+        const next = await window.api.player.diagnostics(roomId)
+        if (!alive || current !== generation) return
+        setDiagnostic(next)
+        const video = playerRoom(roomId)?.container.querySelector('video')
+        const quality = video?.getVideoPlaybackQuality()
+        const counts = quality && { total: quality.totalVideoFrames, dropped: quality.droppedVideoFrames }
+        setFrames(counts && previous && previousVideo === video && previousSource === next?.source && counts.total >= previous.total && counts.dropped >= previous.dropped
+          ? { total: counts.total - previous.total, dropped: counts.dropped - previous.dropped } : undefined)
+        previousVideo = video
+        previous = counts
+        previousSource = next?.source
+      } catch { if (alive && current === generation) setDiagnostic(undefined) }
+      finally { sampling = false }
+    }
+    const visibility = (): void => {
+      if (pageHidden()) {
+        clearInterval(timer)
+        timer = undefined
+        generation++
+        previous = undefined
+      } else if (timer === undefined) {
+        void sample()
+        timer = setInterval(() => void sample(), 1000)
+      }
+    }
+    const off = onPageVisibility(visibility)
+    visibility()
+    return () => { alive = false; clearInterval(timer); off() }
+  }, [expanded, menuOpen, roomId])
+
+  useEffect(() => {
+    if (!pending || !menuOpen) return
+    if (state?.phase === 'error' || state?.phase === 'paused' || state?.phase === 'offline') {
+      setNotice('切换未完成')
+      setPending(undefined)
+      return
+    }
+    if (!diagnostic?.firstFrame || diagnostic.source === pending.source) return
+    if (pending.type === 'line') {
+      setNotice(diagnostic.lineChanged === true ? '已切换线路' : diagnostic.lineChanged === false ? '已重新连接，仍使用原线路' : '已重新连接')
+    } else setNotice(diagnostic.codec === pending.codec ? '已切换编码策略' : '已回退到自动选择')
+    setPending(undefined)
+  }, [pending, diagnostic, state?.phase, menuOpen])
+
+  const isAvailable = state?.phase === 'playing' && !state.audioOnly && !state.round && !!diagnostic?.firstFrame && !pending
+  const change = async (type: 'line' | 'codec', codec?: StreamCodecPreference): Promise<void> => {
+    if (!diagnostic || !isAvailable) return
+    setError('')
+    setNotice('')
+    setPending({ source: diagnostic.source, type, codec })
+    try {
+      if (type === 'line') await window.api.player.command({ action: 'switch-line', roomId, source: diagnostic.source })
+      else if (codec) await window.api.player.command({ action: 'codec', roomId, source: diagnostic.source, value: codec })
+    } catch (reason) { setPending(undefined); setError(errorMessage(reason)) }
+  }
+  const quality = (qn?: number): string => qn === undefined ? '—' : state?.qualities.find(item => item.qn === qn)?.name ?? String(qn)
+  const values: [string, string][] = [
+    ['状态', state ? phaseNames[state.phase] : '—'],
+    ['清晰度（请求／实际）', `${quality(state?.requestedQuality)}／${quality(state?.current)}`],
+    ['格式', state?.stream ? streamLabel(state.stream) : '—'],
+    ['分辨率', state?.videoSize ? `${state.videoSize.width} × ${state.videoSize.height}` : '—'],
+    ['缓冲领先', state?.buffer ? `${state.buffer.ahead.toFixed(2)} 秒` : '—'],
+    ['最近一次采样（丢帧／总帧）', frames ? `${frames.dropped}／${frames.total}` : '—'],
+    [state?.stream?.format === 'hls' ? '播放列表线路' : '线路', diagnostic?.host ?? '—'],
+  ]
+  if (state?.stream?.format === 'hls' && diagnostic?.segmentHost) values.push(['最近分段线路', diagnostic.segmentHost])
+  const history = diagnostic?.events.slice(-6).reverse().map(event =>
+    `${new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false })} ${eventNames[event.kind]}`) ?? []
+  const copy = async (): Promise<void> => {
+    try {
+      const info = await window.api.appWindow.info()
+      await window.api.clipboard.copy([`Kaleido ${info.version} · 房间 ${roomId}`, ...values.map(([k, v]) => `${k}  ${v}`), ...history].join('\n'))
+      toast('已复制播放诊断')
+    } catch (reason) { toast(errorMessage(reason)) }
+  }
+
+  return <details className="player-diagnostics" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>播放诊断</summary>
+    {expanded && menuOpen && <div className="player-diagnostics-content">
+      <dl>{values.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {!!history.length && <ul>{history.map((event, index) => <li key={index}>{event}</li>)}</ul>}
+      {diagnostic?.canSwitchLine && <button type="button" disabled={!isAvailable} onClick={() => void change('line')}><RotateCw size={14}/>换一条线路</button>}
+      {!!diagnostic && (diagnostic.codecs.length > 1 || diagnostic.codec !== 'auto') &&
+        <label>编码 <select aria-label="播放编码" disabled={!isAvailable} value={diagnostic.codec}
+          onChange={event => void change('codec', event.target.value as StreamCodecPreference)}>
+          {(['auto', ...diagnostic.codecs] as const).map(codec => <option key={codec} value={codec}>{streamCodecName(codec)}</option>)}
+        </select></label>}
+      {(pending || error || notice) && <p role={error ? 'alert' : 'status'}>{error || (pending ? '正在切换…' : notice)}</p>}
+      <button type="button" onClick={() => void copy()}><Copy size={14}/>复制播放诊断</button>
+    </div>}
+  </details>
+}

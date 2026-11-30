@@ -87,14 +87,16 @@ function panelGift(entry: ObjectData, gift: ObjectData): GiftOption {
   const tips = special && typeof special.tips === 'string' && special.tips.trim() ? special.tips.trim() : undefined
   const specialType = special ? Number(special.special_type) : 0
 
-  if (scene?.scene === 'guard_gift' || [5, 6, 7].includes(Number(gift.goods_id))) {
-    return { ...locked('大航海需要独立购买流程，请在 B 站操作'), guardDescription: String(gift.desc || '此礼物会开通大航海') }
-  }
-  // interactive_pay goes through /xlive/revenue/v2/interactive_pay/send, which is not implemented.
-  if (scene && scene.pay_type !== 'send_gift') return locked(showsLock && tips ? `${tips}（需在 B 站购买）` : '此礼物需要独立购买流程，请在 B 站操作')
   if (showsLock && tagList(entry.gift_tag).includes(GIFT_TAG_INTIMACY_JOURNEY)) return locked(tips ?? '收集亲密度后才能赠送')
-  if (specialType === 4) return locked('红包请在 B 站直播间发送')
-  if (specialType === 10) return locked('此礼物需在 B 站的专属页面操作')
+  if (scene?.scene === 'guard_gift' || [5, 6, 7].includes(Number(gift.goods_id))) {
+    return { ...locked('大航海需要独立购买流程，请在 B 站操作'), officialAction: 'guard', guardDescription: String(gift.desc || '此礼物会开通大航海') }
+  }
+  if (specialType === 4) return { ...locked('红包请在 B 站直播间发送'), officialAction: 'special' }
+  if (specialType === 10) return { ...locked('此礼物需在 B 站的专属页面操作'), officialAction: 'special' }
+  if (scene?.pay_type === 'interactive_pay') return {
+    ...locked(showsLock && tips ? `${tips}（需在 B 站购买）` : '此礼物需要独立购买流程，请在 B 站操作'), officialAction: 'special',
+  }
+  if (scene && scene.pay_type !== 'send_gift') return locked('此礼物的赠送方式暂不支持')
   if (gift.coin_type !== 'gold') return locked('暂不支持此类礼物')
   if (Number(gift.draw) !== 0) return locked('抽奖类礼物暂不支持')
   if (unitGold <= 0) return locked('此礼物无法直接赠送')
@@ -111,6 +113,11 @@ function tagList(value: unknown): number[] {
 }
 
 function stricter(a: GiftOption, b: GiftOption): GiftOption {
+  if (a.disabledReason && b.disabledReason) {
+    const rank = (gift: GiftOption): number => gift.officialAction === 'guard' ? 1 : gift.officialAction === 'special' ? 0 : 2
+    const priority = rank(a) - rank(b)
+    return priority ? (priority > 0 ? a : b) : a.disabledReason <= b.disabledReason ? a : b
+  }
   if (a.disabledReason) return a
   if (b.disabledReason) return b
   return { ...a, warning: a.warning ?? b.warning, notice: a.notice ?? b.notice }

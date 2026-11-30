@@ -306,3 +306,29 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
   padding: 4px 8px; border-radius: 6px; background: #682535; color: #fff; font-size: 12px; }
 .player-placeholder { flex-wrap: wrap; }
 .player-placeholder .error { flex-basis: 100%; text-align: center; }
+
+/* Real-time picture danmaku stays beneath controls and occupies only the fitted video. */
+.picture-danmaku { position: absolute; overflow: hidden; pointer-events: none; color: #fff; contain: layout paint; }
+.picture-danmaku-line { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 0.1em; width: max-content; min-height: 1.5em;
+  white-space: pre; font-weight: 650; text-shadow: 0 1px 2px #000, 1px 0 2px #000; opacity: var(--picture-danmaku-opacity);
+  animation: picture-danmaku-fly linear both; }
+.picture-danmaku-line[data-measuring] { visibility: hidden; animation: none; }
+.picture-danmaku-line img { display: inline-block; height: 1.25em; object-fit: contain; }
+@keyframes picture-danmaku-fly { from { transform: translateX(var(--picture-danmaku-start)); } to { transform: translateX(-100%); } }
+.player-more-panel:has(.picture-danmaku-settings) { flex-direction: column; max-height: min(320px, calc(100vh - 20px)); overflow: auto; }
+.picture-danmaku-settings { min-width: 0; display: grid; gap: 6px; padding: 7px; margin: 0; border: 1px solid var(--border); border-radius: 9px; font-size: 12px; }
+.picture-danmaku-settings label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px; }
+.picture-danmaku-settings input[type="range"] { width: 100%; min-width: 0; }
+
+.wall-tile .live-player-stage:fullscreen .player-more-trigger { display: inline-flex; }
+.player-more-panel:popover-open { flex-direction: column; overflow: auto; box-sizing: border-box; }
+.player-diagnostics { width: 100%; min-width: 0; font-size: 12px; }
+.player-diagnostics > summary { cursor: pointer; padding: 8px 10px; border-radius: 8px; }
+.player-diagnostics > summary:hover { background: var(--accent-soft); }
+.player-diagnostics-content { display: grid; gap: 6px; padding: 2px 5px 5px; min-width: 0; }
+.player-diagnostics-content dl, .player-diagnostics-content p, .player-diagnostics-content ul { padding: 0; margin: 0; }
+.player-diagnostics-content dl > div { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 5px; padding: 2px 0; }
+.player-diagnostics-content dt, .player-diagnostics-content ul { color: var(--text-2); }
+.player-diagnostics-content dd { margin: 0; overflow-wrap: anywhere; }
+.player-diagnostics-content ul { list-style: none; }
+.player-diagnostics-content > label { display: flex; justify-content: space-between; align-items: center; }

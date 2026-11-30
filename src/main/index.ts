@@ -28,6 +28,7 @@ import { CommunityService, communityGateway } from './bili/community'
 import { initHttp } from './bili/http'
 import { getRoomLotteries } from './bili/lottery'
 import { parseRoomInput, resolveRoom } from './bili/room'
+import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
 import { LotteryService } from './lottery'
 import { SessionRankService } from './session-rank'
 import type { RankKind } from '@shared/community'
@@ -214,6 +215,7 @@ app.whenReady().then(() => {
 
   const community = new CommunityService({ uid: () => auth.uid, csrf: () => jar.get('bili_jct'),
     ensureChecked: () => auth.ensureChecked(), room: (roomId) => rooms.info(roomId), gateway: communityGateway })
+  const discovery = new LiveDiscoveryService()
   const riskPlanner = new RiskPlannerService()
   const autoSend = new AutoSendService({
     planner: riskPlanner,
@@ -375,6 +377,20 @@ app.whenReady().then(() => {
   handle(IPC.repliesLike, (target: unknown, rpid: unknown, liked: unknown) => interactions.likeReply(target, rpid, liked))
   handle(IPC.repliesPost, (target: unknown, message: unknown, reply?: unknown) => interactions.post(target, message, reply))
   handle(IPC.repliesEmotes, () => interactions.emotes())
+  const discoveryScope = (scope: unknown, intent: unknown): scope is string =>
+    typeof scope === 'string' && /^[\da-f-]{36}$/i.test(scope) && typeof intent === 'number' && Number.isSafeInteger(intent) && intent > 0
+  ipcMain.handle(IPC.communityDiscover, async (event, scope: unknown, intent: number, input: unknown) => {
+    try {
+      if (event.sender !== mainWindow?.webContents || !discoveryScope(scope, intent)) throw new Error('无效的直播查询')
+      await sessionReady
+      return { ok: true, data: await discovery.read(scope, intent, input) }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
+  ipcMain.handle(IPC.communityCancelDiscovery, (event, scope: unknown, intent: number) => {
+    if (event.sender === mainWindow?.webContents && discoveryScope(scope, intent)) discovery.cancel(scope, intent)
+    return { ok: true, data: undefined }
+  })
+  handle(IPC.openLiveSearch, (keyword: unknown) => shell.openExternal(liveSearchUrl(keyword)))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
@@ -431,6 +447,7 @@ app.whenReady().then(() => {
       reservations.reset()
       revenue.reset()
       community.reset()
+      discovery.reset()
       dynamics.accountChanged()
       interactions.accountChanged()
       sender.reset()
@@ -443,8 +460,10 @@ app.whenReady().then(() => {
     autoSend.reset()
     reservations.reset()
     community.reset()
+    discovery.reset()
     revenue.reset()
     await auth.logout()
+    discovery.reset()
     dynamics.accountChanged()
     interactions.accountChanged()
     lottery.sessionChanged()
@@ -527,7 +546,6 @@ app.whenReady().then(() => {
     }
   })
   handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
-  handle(IPC.playerInfo, (roomId: unknown, qn: unknown, decoders: unknown) => streams.info(roomId, qn, decoders))
   handle(IPC.windowFullscreen, (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
     if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)

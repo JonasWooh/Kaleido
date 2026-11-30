@@ -96,7 +96,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
       })}
     </nav>}>
     <div className="community-body" ref={body}>
-      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
+      {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onDiscoverOpen={onOpenRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
       {tab === 'dynamics' && <Suspense fallback={<div className="community-loading" role="status"><LoaderCircle className="spin" size={20} />加载中…</div>}>
         <DynamicsFeed uid={uid} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
       </Suspense>}

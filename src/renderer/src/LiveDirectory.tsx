@@ -9,6 +9,7 @@ import { ThumbnailImage } from './ThumbnailImage'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { flyToNewColumn } from './flyToNewColumn'
+import { LiveDiscovery } from './LiveDiscovery'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -48,10 +49,10 @@ function DirectoryFooter({shown,live}:{shown:number;live:number}) {
   </div>
 }
 
-export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin,onClose,preview=false}:{uid:number;rooms:RoomContext[];liveRooms:Record<number,LiveRoomSnapshot>;onAddRoom:(roomId:number)=>Promise<void>;onCloseRoom?:(roomId:number)=>void;onLogin:()=>void
+export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCloseRoom,onLogin,onClose,preview=false}:{uid:number;rooms:RoomContext[];liveRooms:Record<number,LiveRoomSnapshot>;onAddRoom:(roomId:number)=>Promise<void>;onDiscoverOpen?:(roomId:number)=>Promise<void>;onCloseRoom?:(roomId:number)=>void;onLogin:()=>void
   /** Closes the surrounding drawer. Its own close button scrolls away with the heading, so the pinned row offers one. */
   onClose?:()=>void;preview?:boolean}) {
-  const [mode,setMode]=useState<'favorites'|'following'>('favorites')
+  const [mode,setMode]=useState<'favorites'|'following'|'discover'>('favorites')
   const modes=useRef<HTMLDivElement>(null),{scrolled,pinned}=useDirectoryScroll(modes,modes)
   // The other list fades in. Nothing moves: the pinned row and the scroll position are worked out from its layout.
   const cards=useRef<HTMLDivElement>(null)
@@ -60,7 +61,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   const keepPinned=useRef(false)
   /** Blank height kept under a list that is still loading, so there is enough to scroll for the row to stay pinned. */
   const [hold,setHold]=useState<number>()
-  const choose=(next:'favorites'|'following'):void=>{
+  const choose=(next:'favorites'|'following'|'discover'):void=>{
     // The page you are already on: the button takes you back to its top.
     if(next===mode){toTop(modes.current);return}
     keepPinned.current=pinned
@@ -86,18 +87,19 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
   const generation=useRef(0),alive=useRef(true),lock=useRef(false),force=useRef(false)
   const fetchedAt=useRef<Record<number,number>>({}),loadingRef=useRef(false)
   useEffect(()=>{
+    if (mode === 'discover') return
     // Only mounted while the directory is visible. Hidden windows wait until the user returns.
     const refresh=()=>{if(!loadingRef.current && !lock.current && !pageHidden())setRevision(n=>n+1)}
     const timer=setInterval(refresh,60_000)
     const offVisibility=onPageVisibility(refresh)
     return()=>{clearInterval(timer);offVisibility()}
-  },[])
+  },[mode])
   const favoriteContext=mode==='favorites'?favorites:undefined
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
   useEffect(()=>{
     const current=++generation.current,forced=force.current;force.current=false
     setError('');setFailures([])
-    if(mode==='following' && !uid){setLoading(false);setHold(undefined);return}
+    if(mode==='discover' || mode==='following' && !uid){setLoading(false);setHold(undefined);return}
     setLoading(true);loadingRef.current=true
     let frame: number | undefined
     const pending = new Map<number, { info?: RoomInfo; at: number }>()
@@ -201,8 +203,10 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     <div ref={modes} className={`directory-modes${pinned?' is-pinned':''}`}>
       <button type="button" aria-pressed={mode==='favorites'} disabled={busy} title={mode==='favorites'&&scrolled?'回到顶部':undefined} onClick={()=>choose('favorites')}><Star size={14}/>我的收藏 <small>{favorites.length}</small></button>
       <button type="button" aria-pressed={mode==='following'} disabled={busy} title={mode==='following'&&scrolled?'回到顶部':undefined} onClick={()=>choose('following')}><Heart size={14}/>B 站关注</button>
-      <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={15} className={loading?'spin':undefined}/></button>
+      <button type="button" aria-pressed={mode==='discover'} disabled={busy} onClick={()=>choose('discover')}><Search size={14}/>发现</button>
+      {mode!=='discover' && <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={15} className={loading?'spin':undefined}/></button>}
       {pinned&&onClose&&<button type="button" className="icon-btn directory-close" aria-label="关闭" title="关闭（Esc）" onClick={onClose}><X size={16}/></button>}</div>
+    {mode === 'discover' ? <LiveDiscovery key={uid} rooms={rooms} liveRooms={liveRooms} favorites={favorites} onOpen={onDiscoverOpen ?? onAddRoom} preview={preview} /> : <>
     <label className="community-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
     {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={13}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
@@ -239,5 +243,6 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onCloseRoom,onLogin
     {error && <div className="community-error" role="alert">{error}</div>}
     {hold!==undefined && <div aria-hidden style={{height:hold}}/>}
     {visible.length>0 && <DirectoryFooter shown={visible.length} live={visible.filter(room=>room.liveStatus===1).length}/>}
+    </>}
   </>
 }

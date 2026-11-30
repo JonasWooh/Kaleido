@@ -9,6 +9,8 @@ import { openPopoutWindow } from './popoutWindow'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerVolume } from './PlayerVolume'
 import { ListenButton } from './ListenButton'
+import { PictureDanmaku, PictureDanmakuControls } from './PictureDanmaku'
+import { PlayerDiagnostics } from './PlayerDiagnostics'
 import { errorMessage, toast } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 const HEIGHT_KEY = STORAGE_KEYS.playerHeight, DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
@@ -23,16 +25,18 @@ function readHeight(): number {
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
-export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot }: {
+export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, showPictureDanmaku = false }: {
   state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void
   /** Option B: receives the element, under the controls and inside the stage, that the room's picture is moved into. */
   slot?: (element: HTMLDivElement | null) => void
+  showPictureDanmaku?: boolean
 }) {
   const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
   const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
   const [morePosition, setMorePosition] = useState<CSSProperties>()
+  const [moreOpen, setMoreOpen] = useState(false)
   const start = () => send({action:'play'})
   const catchUp = () => send({action:'catchup'})
   const transfer = usePlayerTransfer()
@@ -84,6 +88,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
     <div className="live-player-stage" ref={stage}>
       {slot && <div className="player-source-slot" ref={slot}/>}
+      {showPictureDanmaku && showVideo && liveStatus === 1 && !round && <PictureDanmaku key={roomId} roomId={roomId} stage={stage}
+        width={state?.videoSize?.width} height={state?.videoSize?.height}/>}
       <div className="player-hit-area" onDoubleClick={variant === 'overlay' || variant === 'wall' ? undefined : fullscreen}/>
       {overlay && <div className="live-player-overlay" role="status">
         <span>{overlay}</span>
@@ -130,10 +136,22 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（双击画面也可以）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}</button>}
       {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={15}/></button>}
-      <button type="button" ref={moreButton} className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
+      <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
-        if (e.newState === 'open' && moreButton.current) { const r = moreButton.current.getBoundingClientRect(), width = moreButton.current.ownerDocument.defaultView?.innerWidth ?? innerWidth; setMorePosition({ left: Math.max(8, Math.min(width - 176, r.right - 168)), top: Math.max(8, r.top - 58) }) }
-      }}><button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button></div>
+        setMoreOpen(e.newState === 'open')
+        const button = moreButton.current, display = button?.ownerDocument.defaultView
+        if (e.newState !== 'open' || !button || !display) return
+        const r = button.getBoundingClientRect(), width = Math.min(248, display.innerWidth - 16)
+        const above = r.top >= 115 || display.innerHeight - r.bottom < r.top
+        setMorePosition({ width, left: Math.max(8, Math.min(display.innerWidth - width - 8, r.right - width)),
+          bottom: above ? Math.max(8, display.innerHeight - r.top + 6) : undefined,
+          top: above ? undefined : Math.max(8, r.bottom + 6),
+          maxHeight: Math.max(58, (above ? r.top : display.innerHeight - r.bottom) - 14) })
+      }}>
+        <button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button>
+        {showPictureDanmaku && <PictureDanmakuControls/>}
+        <PlayerDiagnostics key={roomId} roomId={roomId} state={state} menuOpen={moreOpen}/>
+      </div>
     </div>
     </div>
     {variant === 'column' && <div className="live-player-resize" role="separator" aria-orientation="horizontal" aria-label="调整画面高度" tabIndex={0}

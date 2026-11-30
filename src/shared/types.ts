@@ -289,6 +289,7 @@ export interface GiftOption {
   availableQuantity?: number
   presets?: number[]
   disabledReason?: string
+  officialAction?: 'guard' | 'special'
   guardDescription?: string
   /** Corner badge from the web panel, e.g. 秋日 / 舰长 / Lv.10. */
   corner?: string
@@ -452,6 +453,8 @@ export interface BiliApi {
     emotes(): Promise<ReplyEmoteCatalog>
   }
   community: {
+    discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
+    cancelDiscovery(scope: string, intent: number): Promise<void>
     room(input: string, refresh?: boolean): Promise<RoomInfo>
     following(refresh?: boolean): Promise<FollowingList>
     user(roomId: number, uid: number): Promise<CommunityUser>
@@ -570,7 +573,9 @@ export interface BiliApi {
      * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
      * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
      */
-    info(roomId: number, qn: number, decoders?: VideoDecoders): Promise<StreamInfo>
+    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfo>
+    diagnostics(roomId: number): Promise<import('./player').StreamDiagnostics | undefined>
+    signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): Promise<void>
     /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
     declareHost(inDom: boolean): Promise<PlayerHostState>
   }
@@ -581,6 +586,7 @@ export interface BiliApi {
     fullscreen(on: boolean): Promise<boolean>
     /** Bilibili's own page for the room, in the system browser. */
     openRoomPage(roomId: number): Promise<void>
+    openLiveSearch(keyword: string): Promise<void>
     info(): Promise<AppInfo>
     openDataFolder(): Promise<void>
   }

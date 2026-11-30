@@ -131,11 +131,19 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     const byId = new Map(catalog.gifts.map((item) => [item.id, item]))
     return tab.giftIds.flatMap((id) => byId.get(id) ?? [])
   })()
-  const openGuardPage = (roomId: number) => {
+  const openingOfficial = useRef(false)
+  const openOfficialPage = async (roomId: number, guard: boolean): Promise<void> => {
+    if (openingOfficial.current) return
+    openingOfficial.current = true
     setError(undefined)
-    window.api.appWindow.openRoomPage(roomId)
-      .then(() => { if (alive.current) { setSelection(''); setGuardNotice('已在浏览器打开这个直播间，可在那里的礼物栏开通大航海。') } })
-      .catch((err) => { if (alive.current) { setGuardNotice(undefined); setError(`无法打开浏览器：${message(err)}`) } })
+    setSelection('')
+    setGuardNotice(undefined)
+    try {
+      await window.api.appWindow.openRoomPage(roomId)
+      if (alive.current) setGuardNotice(guard ? '已在浏览器打开这个直播间，可在那里的礼物栏开通大航海。' : '已在浏览器打开这个直播间，可在 B 站查看并操作该礼物。')
+    } catch (error) {
+      if (alive.current) setError(`无法打开浏览器：${message(error)}`)
+    } finally { openingOfficial.current = false }
   }
   const selectPage = (nextSource: RevenueSource, nextPage = page) => {
     if (busy) return
@@ -338,21 +346,22 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     </div>
                     <div className="gift-grid" ref={giftGrid} role="group" aria-label={source === 'bag' ? '包裹' : goldTabs.find((tab) => tab.id === page)?.name ?? '礼物'}>
                       {visibleGifts.map((item) => {
-                        // 大航海 is never paid here: the card stays grey and clicking it hands over to the official page.
-                        const guard = !!item.guardDescription
+                        const guard = item.officialAction === 'guard' || !!item.guardDescription
+                        const official = guard || item.officialAction === 'special'
+                        const officialLabel = guard ? '去 B 站开通' : '去 B 站操作'
                         return <button type="button"
                           className={`gift-card ${guard ? 'gift-guard' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
-                          key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={guard ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
-                          disabled={busy || (!guard && !!item.disabledReason)} title={guard ? `${item.guardDescription}。点击到 B 站开通` : item.disabledReason ?? item.warning ?? item.name}
-                          onClick={() => {
-                            if (guard) { openGuardPage(catalog.room.roomId); return }
+                          key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={official ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
+                          disabled={busy || (!official && !!item.disabledReason)} title={official ? [item.guardDescription ?? item.disabledReason, officialLabel].filter(Boolean).join('。') : item.disabledReason ?? item.warning ?? item.name}
+                          onClick={event => {
+                            if (official) { if (event.detail < 2) void openOfficialPage(catalog.room.roomId, guard); return }
                             setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1')
                           }}>
                           {item.corner && <span className="gift-corner">{item.corner}</span>}
                           {item.image ? <img src={item.image} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
                           <span className="gift-name">{item.name}</span>
                           <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
-                          {guard ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>去 B 站开通</small>
+                          {official ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>{officialLabel}</small>
                             : (item.disabledReason ?? item.warning) && <small className="gift-reason">{item.disabledReason ?? item.warning}</small>}
                         </button>
                       })}

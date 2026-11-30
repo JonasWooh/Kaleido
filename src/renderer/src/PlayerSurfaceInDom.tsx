@@ -63,6 +63,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
         () => shownBy === 'overlay' ? window.api.overlay.update({ showVideo: false }) : window.api.popout.close())}>收回到这里</button>
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
     </div> : !view?.surfaceId ? <div className="player-placeholder" role="status">{room?.error || '画面未播放'} <button onClick={() => handle.current?.activate()}>播放</button></div>
-      : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot}/>}
+      : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} showPictureDanmaku={active &&
+        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot}/>}
   </div>
 }

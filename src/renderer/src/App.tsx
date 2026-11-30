@@ -204,11 +204,13 @@ export default function App() {
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   /** From the wall: a column taken off the wall comes back; any other room opens in the wall only. */
   const addToWall = useCallback(async (roomId: number) => {
-    if (wallLists.current.columns.includes(roomId)) {
-      setWallHidden(current => { if (!current.has(roomId)) return current; const next = new Set(current); next.delete(roomId); return next })
-      return
-    }
-    await joinWall(String(roomId))
+    const canonical = wallLists.current.columns.includes(roomId) ? roomId : (await joinWall(String(roomId))).roomId
+    setWallHidden(current => {
+      if (!current.has(canonical)) return current
+      const next = new Set(current)
+      next.delete(canonical)
+      return next
+    })
   }, [joinWall])
   /** Off the wall: a column stays as it is (its picture there stops); a room open in the wall only is closed. */
   const removeFromWall = useCallback((roomId: number) => {
@@ -224,10 +226,10 @@ export default function App() {
     // Over the wall, a room asked for from the dynamics or a reminder goes on the wall, not into a column behind it.
     if (viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
     const selector = `.room-slot[data-room-id="${roomId}"]`
-    if (!document.querySelector(selector)) await join(String(roomId))
-    setFocusRoom(current => current === undefined ? undefined : roomId)
+    const canonical = document.querySelector(selector) ? roomId : (await join(String(roomId))).roomId
+    setFocusRoom(current => current === undefined ? undefined : canonical)
     // A newly joined column is committed by React before the next frame.
-    requestAnimationFrame(() => spotlightRoom(roomId))
+    requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])

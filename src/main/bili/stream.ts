@@ -23,7 +23,13 @@ interface PlayInfoData {
 }
 
 /** Stream info plus the CDN addresses to try in order. */
-export interface StreamSource extends StreamInfo { urls: string[] }
+interface StreamVariant {
+  codec: StreamCodec
+  urls: string[]
+  format?: 'hls'
+  container?: 'fmp4' | 'ts'
+}
+export interface StreamSource extends StreamInfo { urls: string[]; alternatives?: StreamVariant[] }
 
 export interface RoundVideo { cid?: number; aid?: number; play_time?: number }
 interface ArchivePlayInfo { quality?: number; format?: string; durl?: { url?: string; backup_url?: string[]; length?: number }[] }
@@ -84,17 +90,22 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   if (!reachable.length) throw new Error('没有可用的直播流地址')
   const qnOf = (o: { codec: PlayCodec }) => Number.isSafeInteger(o.codec.current_qn) ? o.codec.current_qn! : 0
   const band = (qn: number) => qn === wanted ? 0 : qn < wanted ? 1 : 2
-  const [best] = [...reachable].sort((a, b) => {
+  reachable.sort((a, b) => {
     const qa = qnOf(a), qb = qnOf(b)
     return band(qa) - band(qb) || (band(qa) === 1 ? qb - qa : qa - qb) || a.order - b.order
   })
+  const best = reachable[0]
   const names = new Map((playurl.g_qn_desc ?? []).filter((q) => Number.isSafeInteger(q.qn)).map((q) => [q.qn!, q.desc || `${q.qn}`]))
   const accepted = [...new Set(reachable.flatMap(o => (o.codec.accept_qn ?? []).filter((qn) => Number.isSafeInteger(qn))))].sort((a, b) => b - a)
   const qualities: StreamQuality[] = accepted.map((qn) => ({ qn, name: names.get(qn) ?? String(qn) }))
   const qn = qnOf(best) || (best.codec.accept_qn ?? []).find(n => Number.isSafeInteger(n)) || 0
-  const { kind } = best
-  return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, urls: best.urls, codec: kind.codec,
-    ...(kind.protocol === 'http_hls' ? { format: 'hls' as const, container: kind.container as 'fmp4' | 'ts' } : {}) }
+  const choices = new Map<StreamCodec, StreamVariant>()
+  for (const { kind, codec, urls } of reachable) {
+    if (qnOf({ codec }) !== qnOf(best) || choices.has(kind.codec)) continue
+    choices.set(kind.codec, { urls, codec: kind.codec,
+      ...(kind.protocol === 'http_hls' ? { format: 'hls' as const, container: kind.container as 'fmp4' | 'ts' } : {}) })
+  }
+  return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...choices.get(best.kind.codec)!, alternatives: [...choices.values()] }
 }
 
 function hostUrls(codec: PlayCodec): string[] {

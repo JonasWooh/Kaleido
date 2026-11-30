@@ -169,6 +169,13 @@
 .lottery-badge-row { display: flex; align-items: center; gap: 6px; }
 .lottery-badge { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px 2px 2px; border: 0; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: auto; cursor: pointer; }
 .lottery-badge:hover { background: rgb(0 0 0 / 72%); }
+.lottery-details-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / 58%); color: #fff; pointer-events: auto; }
+.lottery-details-button:hover { background: rgb(0 0 0 / 75%); }
+.lottery-details { position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(240px, calc(100vw - 16px)); max-height: min(230px, calc(100vh - 50px)); overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.lottery-details strong, .lottery-details small { display: block; overflow-wrap: anywhere; }
+.lottery-details small { margin-top: 4px; color: var(--text-3); }
+.lottery-details p { margin: 8px 0; overflow-wrap: anywhere; }
+.lottery-details > button { display: inline-flex; align-items: center; gap: 5px; }
 .lottery-icon { display: grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; }
 .lottery-icon img { width: 100%; height: 100%; object-fit: contain; }
 .lottery-badge.is-new::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
@@ -287,3 +294,12 @@ button.rank-name:hover { color: var(--accent); }
   .profile-hero { padding-bottom: 12px; }
 }
 
+
+.live-discovery { display: grid; gap: 7px; min-width: 0; padding-bottom: 10px; }
+.live-discovery h3 { margin: 4px 0 0; font-size: 13px; }
+.discovery-options, .discovery-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.discovery-form .community-search { flex: 1 1 135px; margin: 0; }
+.discovery-options > button, .discovery-form > button, .discovery-options > select { min-height: 28px; max-width: 100%; font-size: 12px; }
+.discovery-options > button[aria-pressed="true"] { color: var(--accent); }
+.discovery-external { display: inline-flex; align-items: center; justify-self: start; align-self: center; gap: 5px; font-size: 12px; }
+.discovery-pagination { justify-content: center; }

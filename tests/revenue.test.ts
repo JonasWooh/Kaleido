@@ -418,6 +418,19 @@ describe('Bilibili revenue response contracts', () => {
     expect(byId.get(8)!.disabledReason).toContain('红包')
   })
 
+  test('eligibility takes precedence over an official action in either tab order', () => {
+    const official = { gift_id: 13, gift_scene: { pay_type: 'interactive_pay' } }
+    const locked = { gift_id: 13, gift_tag: [2004], special: { is_use: 0, tips: '资格不足' } }
+    for (const [first, second] of [[official, locked], [locked, official]]) {
+      const { gifts } = parseGiftCatalog({
+        gift_config: { base_config: { list: [{ id: 13, name: '示例', price: 100, max_send_limit: 1, coin_type: 'gold', draw: 0 }] }, room_config: [] },
+        gift_data: { room_gift_list: { gold_list: [first] }, tab_list: [{ tab_id: 2, list: [second] }] },
+      })
+      expect(gifts[0].disabledReason).toBe('资格不足')
+      expect(gifts[0].officialAction).toBeUndefined()
+    }
+  })
+
   test('gift warnings and notices reach the confirmation quote', async () => {
     const f = fixture()
     f.gifts([{ id: 10, name: '九秋飞仙', unitGold: 100, maxQuantity: 99, coinType: 'gold', warning: '活动限定礼物', notice: '送出后会加入该主播的粉丝团' }])

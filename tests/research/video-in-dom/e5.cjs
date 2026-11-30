@@ -5,7 +5,39 @@ const assert = require('node:assert/strict')
 const { join } = require('node:path')
 const { generateMp4 } = require('../../flv-fixture.cjs')
 
-module.exports = async ({ harness, report, save, built }) => {
+async function compareDanmaku({ ui, broadcast, message }) {
+  const samples = []
+  let sequence = 0
+  for (const enabled of [false, true, true, false, false, true]) {
+    await ui.click('[aria-label="更多播放选项"]')
+    const toggle = '.picture-danmaku-settings input[type=checkbox]'
+    if (await ui.evaluate(`document.querySelector('${toggle}').checked`) !== enabled) await ui.click(toggle)
+    await ui.evaluate('document.querySelector(".player-more-panel").hidePopover()')
+    await ui.wait(`Boolean(document.querySelector('.picture-danmaku')) === ${enabled}`)
+    const send = () => broadcast('room:events', [{ roomId: 201, events: Array.from({ length: 6 }, () => {
+      const event = message(201), id = ++sequence
+      return { ...event, id: `bench-${id}`, text: `画面压力样本 ${id}` }
+    }) }])
+    const timer = setInterval(send, 200)
+    try {
+      const times = await ui.evaluate(`new Promise(resolve => requestAnimationFrame(start => {
+        const times = []; let last = start
+        const frame = now => {
+          if (last >= start + 1000) times.push(now - last)
+          last = now
+          if (now >= start + 5000) resolve(times); else requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      }))`)
+      assert.ok(times.length > 0, 'the benchmark measured rendered frames')
+      const sorted = times.sort((a, b) => a - b)
+      samples.push({ enabled, frames: times.length, p95Ms: sorted[Math.ceil(times.length * .95) - 1], slowFrames: times.filter(ms => ms > 33.4).length })
+    } finally { clearInterval(timer) }
+  }
+  return { offeredPerSecond: 30, secondsPerSample: 4, samples }
+}
+
+module.exports = async ({ harness, report, save, built, flag }) => {
   let port
   const items = new Map(), roundRequests = []
   const QUALITIES = [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }]
@@ -99,10 +131,25 @@ module.exports = async ({ harness, report, save, built }) => {
           await lib.until(() => views.state(201).fullscreen === true, 'the main process knows the column picture is full screen')
           const filled = await ui.evaluate('(()=>{const v=window.__playerProbe.room(201).video,r=v.getBoundingClientRect();return {video:[Math.round(r.width),Math.round(r.height)],window:[innerWidth,innerHeight],inStage:document.fullscreenElement.contains(v),shown:v.checkVisibility({visibilityProperty:true})}})()')
           assert.ok(filled.inStage && filled.shown && Math.abs(filled.video[0] - filled.window[0]) <= 1 && Math.abs(filled.video[1] - filled.window[1]) <= 1, `the picture fills the screen: ${JSON.stringify(filled)}`)
-          await ui.click('[aria-label="退出画面全屏"]'); await ui.wait('!document.fullscreenElement')
+          await ui.click('[aria-label="更多播放选项"]'); await ui.click('.player-diagnostics summary')
+          await ui.wait('document.querySelector(".player-diagnostics-content")?.textContent.includes("首帧到达")')
+          assert.equal(await ui.evaluate('document.querySelector(".picture-danmaku-settings input[type=checkbox]").checked'), false)
+          await ui.click('.picture-danmaku-settings input[type=checkbox]')
+          await ui.wait('document.querySelector(".picture-danmaku")')
+          const message = roomId => ({ id: `picture-${roomId}`, kind: 'danmaku', roomId, ts: Date.now(), uid: 99, uname: '测试观众', text: `画面弹幕 ${roomId}` })
+          broadcast('room:events', [202, 201].map(roomId => ({ roomId, events: [message(roomId)] })))
+          await ui.wait('document.querySelector(".picture-danmaku-line:not([data-measuring])")?.textContent === "画面弹幕 201"')
+          assert.equal(await ui.evaluate('document.querySelectorAll(".picture-danmaku-line").length'), 1)
+          await ui.evaluate('document.querySelector(".player-more-panel").hidePopover()')
+          if (flag('danmaku-benchmark')) {
+            report.danmakuBenchmark = await compareDanmaku({ ui, broadcast, message })
+            save()
+            console.log('画面弹幕帧间隔', JSON.stringify(report.danmakuBenchmark))
+          }
+          await ui.click('[aria-label="退出画面全屏"]'); await ui.wait('!document.fullscreenElement && !document.querySelector(".picture-danmaku")')
           await lib.until(() => views.state(201).fullscreen === false, 'full screen left')
           lib.continuous(calm, await lib.after(201, 'after full screen', calm))
-          pass('栏内画面全屏进出', filled)
+          pass('栏内全屏、诊断与实时画面弹幕', filled)
         }
         // Sound only: the picture leaves (no frozen frame under the notice), the sound plays on; then the picture returns.
         await sourceChange('进入仅听声音', 201, where, () => audioOnly(201, where), { picture: false })
