@@ -1,5 +1,7 @@
-import type { ChatEvent } from '@shared/types'
+import type { ChatEvent, GiftEvent } from '@shared/types'
 import type { DisplayPreferences } from '@shared/community'
+
+export interface GiftTotals { num: number; totalCoin: number; sends: number; image?: string; imageIsStill?: boolean }
 
 /** One displayed row. Merged rows keep their first event (for the key and sender) and the last arrival's id. */
 export interface MessageRow {
@@ -9,7 +11,7 @@ export interface MessageRow {
   endTs: number
   lastId: string
   /** Combo gifts: running totals over every send merged into this row. */
-  gift?: { num: number; totalCoin: number; sends: number }
+  gift?: GiftTotals
 }
 
 /** A later send of the same gift by the same sender within this gap continues the combo. */
@@ -47,12 +49,26 @@ function mergeGiftCombos(events: ChatEvent[]): MessageRow[] {
     if (continues && totals) {
       rows[at!] = null
       open.set(key, rows.push({ ...previous, endTs: event.ts, lastId: event.id,
-        gift: { num: totals.num + event.num, totalCoin: totals.totalCoin + event.totalCoin, sends: totals.sends + 1 } }) - 1)
+        gift: giftTotals(event, totals) }) - 1)
     } else {
-      open.set(key, rows.push({ ...single(event), gift: { num: event.num, totalCoin: event.totalCoin, sends: 1 } }) - 1)
+      open.set(key, rows.push({ ...single(event), gift: giftTotals(event) }) - 1)
     }
   }
   return open ? rows.filter((row): row is MessageRow => row !== null) : rows as MessageRow[]
+}
+
+/** New artwork travels with the latest send while the row key and sender stay with the first send. */
+function giftTotals(event: GiftEvent, previous?: GiftTotals): GiftTotals {
+  const totals: GiftTotals = {
+    num: (previous?.num ?? 0) + event.num,
+    totalCoin: (previous?.totalCoin ?? 0) + event.totalCoin,
+    sends: (previous?.sends ?? 0) + 1,
+  }
+  const image = event.giftImage ?? previous?.image
+  const still = event.giftImage ? event.giftImageStill : previous?.imageIsStill
+  if (image) totals.image = image
+  if (still) totals.imageIsStill = true
+  return totals
 }
 
 const repeatKeys = new WeakMap<ChatEvent, string>()

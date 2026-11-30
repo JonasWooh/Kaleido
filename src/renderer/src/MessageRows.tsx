@@ -69,7 +69,8 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     const bump = combo && (prior?.item.lastId === item.lastId ? prior.bump : arrived)
     if (prior?.appearance === appearance && prior.bump === bump && prior.item.count === item.count && prior.item.endTs === item.endTs &&
       prior.item.gift?.num === item.gift?.num && prior.item.gift?.totalCoin === item.gift?.totalCoin &&
-      prior.item.gift?.sends === item.gift?.sends) return prior.element
+      prior.item.gift?.sends === item.gift?.sends && prior.item.gift?.image === item.gift?.image &&
+      prior.item.gift?.imageIsStill === item.gift?.imageIsStill) return prior.element
     const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} bump={bump} gift={item.gift}
       selfUid={selfUid} onRepeat={repeat} mergedCount={item.count} mergedEndTs={item.endTs}
       highlighted={matcher.event(item.event)} highlightWords={matcher.words} />

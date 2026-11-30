@@ -166,6 +166,11 @@ describe('gift and SC styling fields', () => {
     expect(parseCommand(1, { cmd: 'SEND_GIFT', data }).event).toMatchObject({
       giftImage: 'https://i0.hdslb.com/bfs/live/g.webp', face: 'https://i0.hdslb.com/bfs/face/a.jpg', guardLevel: 3,
       medal: { name: '大母鹅', level: 21, lighted: true, guardLevel: 3 } })
+    expect(parseCommand(1, { cmd: 'SEND_GIFT', data }).event).not.toHaveProperty('giftImageStill')
+    for (const webp of [undefined, data.gift_info.img_basic]) {
+      expect(parseCommand(1, { cmd: 'SEND_GIFT', data: { ...data, gift_info: { ...data.gift_info, webp } } }).event)
+        .toMatchObject({ giftImage: data.gift_info.img_basic, giftImageStill: true })
+    }
     const zeroed = parseCommand(1, { cmd: 'SEND_GIFT', data: { ...data, medal_info: { medal_name: '', medal_level: 0 } } }).event
     expect(zeroed && zeroed.kind === 'gift' && zeroed.medal).toBeUndefined()
   })

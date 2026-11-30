@@ -7,7 +7,8 @@ import { useTransient } from './useTransient'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 import { highlightParts } from './displayPreferences'
-import { ThumbnailImage } from './ThumbnailImage'
+import { GiftImage, ThumbnailImage } from './ThumbnailImage'
+import type { GiftTotals } from './foldRepeated'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const giftAmount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
@@ -163,8 +164,6 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, mergedCount=1, mergedEnd
   )
 }
 
-type GiftTotals = { num: number; totalCoin: number; sends: number }
-
 /** A combo row shows the running totals; its count bumps when a new send joins it. */
 function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
   event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number; selfUid: number
@@ -173,6 +172,8 @@ function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
   const num = totals?.num ?? event.num
   const cny = (totals?.totalCoin ?? event.totalCoin) / 1000
   const combo = (totals?.sends ?? 1) > 1
+  const image = totals ? totals.image : event.giftImage
+  const still = totals ? totals.imageIsStill : event.giftImageStill
   return (
     <li data-event-id={event.id} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
@@ -184,8 +185,8 @@ function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
         {/* Keyed by the total, so a bump replays on every new send. */}
         <span key={num} className={`gift-count ${bump ? 'bump' : ''}`} title={combo ? `连击 ${totals!.sends} 次` : undefined}>×{num}</span>
       </span>
-      {event.giftImage
-        ? <img className="gift-thumb" src={event.giftImage} alt="" loading="lazy" draggable={false} />
+      {image
+        ? <GiftImage className="gift-thumb" src={image} still={still} pixels={cny >= 100 ? 80 : 60} alt="" loading="lazy" draggable={false} />
         : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
       {paid && <span className="price-pill">¥{giftAmount.format(cny)}</span>}
       <Time ts={endTs ?? event.ts} />

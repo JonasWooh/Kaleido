@@ -181,6 +181,8 @@ export interface GiftEvent extends EventBase {
   /** 金瓜子 actually paid for this send (0 for free and backpack gifts). Absent on records saved by older versions. */
   paidGold?: number
   giftImage?: string
+  /** The provider supplied this URL as the still artwork. */
+  giftImageStill?: boolean
   face?: string
   medal?: Medal
   guardLevel?: number

@@ -210,6 +210,8 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
       const tid = typeof data?.tid === 'string' && data.tid && data.tid.length <= 64 ? data.tid : undefined
       const coinType = data?.coin_type === 'gold' ? 'gold' as const : 'silver' as const
       const num = Number(data?.num) || 1, totalCoin = Number(data?.total_coin) || 0, bag = Boolean(data?.bag_gift)
+      const basicImage = https(data?.gift_info?.img_basic)
+      const giftImage = https(data?.gift_info?.webp) ?? basicImage
       return {
         event: {
           kind: 'gift',
@@ -229,7 +231,8 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
           num,
           coinType,
           totalCoin,
-          giftImage: https(data?.gift_info?.webp) ?? https(data?.gift_info?.img_basic),
+          giftImage,
+          ...(giftImage && giftImage === basicImage ? { giftImageStill: true } : {}),
           face: https(data?.face),
           medal: fansMedalItem(data?.medal_info),
           guardLevel: guardLevel(data?.guard_level),

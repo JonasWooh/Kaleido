@@ -160,7 +160,9 @@
 .gift-ticker-name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .gift-ticker-rest { flex: none; }
 .gift-ticker-rest b, .gift-ticker-count { color: var(--gift-color); font-weight: 700; }
-.gift-ticker-count { display: inline-block; font-family: var(--font-num); animation: count-bump 280ms var(--ease-spring); }
+.gift-ticker-count { display: inline-block; font-family: var(--font-num); }
+.gift-ticker-count:where(:not([data-static-count])) { animation: count-bump 280ms var(--ease-spring); }
+.gift-ticker[data-burst] .gift-ticker-line { transition-property: opacity; }
 .entry-hint-anchor:has(.gift-ticker) .entry-hint { top: 26px; }
 .entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 84px; }
 /* Lottery: a small official icon with a countdown at the corner of the picture. */

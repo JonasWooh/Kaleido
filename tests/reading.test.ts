@@ -75,6 +75,19 @@ test('combo gifts merge into one row at the latest send, even with chat in betwe
   expect(rows.map(r=>r.event.id)).toEqual(['d1','g0'])
   expect(rows[1]).toMatchObject({lastId:'g3',endTs:2000,gift:{num:4,totalCoin:400,sends:3}})
 })
+test('a combo keeps its row and latest known artwork when the same gift id changes image',()=>{
+  const original = 'https://s1.hdslb.com/bfs/live/old.png'
+  const updated = 'https://i0.hdslb.com/bfs/live/new.webp'
+  const first = gift(0, 0, { giftImage: original, giftImageStill: true })
+  const missing = gift(1, 500)
+  const changed = gift(2, 1000, { giftImage: updated })
+  expect(foldRepeated([first, missing], DEFAULT_DISPLAY)[0].gift)
+    .toMatchObject({ image: original, imageIsStill: true, num: 2 })
+  const rows = foldRepeated([first, missing, changed, gift(3, 2000)], DEFAULT_DISPLAY)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ event: { id: 'g0' }, lastId: 'g3', gift: { image: updated, num: 4, sends: 4 } })
+  expect(rows[0].gift?.imageIsStill).toBeUndefined()
+})
 test('combo merging stops at a gap, a different combo id, another sender, a hidden sender or when disabled',()=>{
   expect(foldRepeated([gift(0,0),gift(1,6000)],DEFAULT_DISPLAY)).toHaveLength(2)
   expect(foldRepeated([gift(0,0,{comboId:'a'}),gift(1,500,{comboId:'b'})],DEFAULT_DISPLAY)).toHaveLength(2)

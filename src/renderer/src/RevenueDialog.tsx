@@ -7,6 +7,7 @@ import type { RevenueFrame } from './RevenuePanel'
 import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
 import { beginPayment } from './paymentGuard'
 import { ScReservationSetup } from './ScReservationSetup'
+import { GiftImage } from './ThumbnailImage'
 import { useSwapIn } from './useSwapIn'
 import { superChatTierStyle as tierStyle } from './superChats'
 
@@ -358,7 +359,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                             setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1')
                           }}>
                           {item.corner && <span className="gift-corner">{item.corner}</span>}
-                          {item.image ? <img src={item.image} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
+                          {item.image ? <GiftImage src={item.image} still pixels={96} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
                           <span className="gift-name">{item.name}</span>
                           <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
                           {official ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>{officialLabel}</small>
@@ -369,7 +370,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     {!visibleGifts.length && <p className="hint">{source === 'bag' ? '包裹里暂无可赠送的礼物。' : '这一页暂无礼物。'}</p>}
                     {guardNotice && <p className="hint guard-notice" role="status">{guardNotice}</p>}
                     {gift && <div className="gift-detail">
-                      {gift.image && <img src={gift.image} alt="" />}
+                      {gift.image && <GiftImage src={gift.image} still pixels={96} alt="" />}
                       <span>{gift.name}{gift.expiresAt ? ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` : ''}</span>
                     </div>}
                     {gift?.warning && <p className="revenue-warning">B 站提示：{gift.warning}。可以尝试赠送，由服务器决定是否接受。</p>}

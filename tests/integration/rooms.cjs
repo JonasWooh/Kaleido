@@ -102,7 +102,15 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=g1]')`), false)
   assert.equal((await memory()).currentMessages, 1)
   send('room:events', [{ roomId: 456, events: [gift('combo', { comboId: 'g1', num: 2 })] }]); await ui.wait(`${lines}[0].textContent.endsWith("×5")`)
-  send('room:events', [{ roomId: 456, events: [gift('g2'), gift('g3'), gift('g4')] }]); await ui.wait(`${lines}.length===3`)
+  send('room:events', [{ roomId: 456, events: [gift('g2'), gift('g3'), gift('g4')] }])
+  const burst = "document.querySelector('" + column + " .gift-ticker[data-burst]')"
+  await ui.wait(burst)
+  await ui.wait(`${lines}.length===3`)
+  const staticCounts = "document.querySelectorAll('" + column + " .gift-ticker-count[data-static-count]')"
+  await ui.wait(staticCounts + '.length>0')
+  await ui.wait('!' + burst + ' && ' + lines + '.length===3')
+  const replayingCounts = "[..." + staticCounts + "].some(count=>count.getAnimations().some(a=>a.animationName==='count-bump'))"
+  assert.equal(await ui.evaluate(replayingCounts), false, 'ending a burst does not replay counts already on screen')
   send('room:events', [{ roomId: 456, events: [gift('free', { coinType: 'silver', paidGold: 0, giftName: '辣条' }), gift('mine', { uid: 123, uname: '测试账号', coinType: 'silver', totalCoin: 0, paidGold: 0 })] }])
   await ui.wait(`document.querySelector('${column} [data-event-id=mine]')`)
   assert.equal(await ui.evaluate(`[...${lines}].some(el=>el.textContent.includes('辣条'))`), false)
@@ -130,6 +138,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(giftRow('exact') + '?.dataset.giftSender'), 'other')
   assert.equal(await ui.evaluate(giftRow('mine') + '?.querySelector("[data-user-uid]")?.dataset.userUid'), '123')
   assert.equal(await ui.evaluate(giftRow('mine') + '?.textContent.includes("我送的")'), false)
+  const initialImage = 'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22/%3E'
+  const changedImage = initialImage.replace('height=%221', 'height=%222')
+  const combo = (id, extra) => gift(id, { uid: 701, giftId: 701, comboId: 'artwork-refresh', totalCoin: 1000, ...extra })
+  send('room:events', [{ roomId: 456, events: [combo('artwork-start', { giftImage: initialImage })] }])
+  const imageSource = giftRow('artwork-start') + '?.querySelector(".gift-thumb")?.getAttribute("src")'
+  await ui.wait(imageSource + '===' + JSON.stringify(initialImage))
+  send('room:events', [{ roomId: 456, events: [combo('artwork-changed', { giftImage: changedImage })] }])
+  send('room:events', [{ roomId: 456, events: [{ ...said('artwork-chat'), text: '连击期间的一条弹幕' }] }])
+  send('room:events', [{ roomId: 456, events: [combo('artwork-omitted')] }])
+  await ui.wait(giftRow('artwork-chat'))
+  await ui.wait(imageSource + '===' + JSON.stringify(changedImage) + ' && ' +
+    giftRow('artwork-start') + '?.querySelector(".gift-count")?.textContent==="×3"')
   for (const theme of ['light', 'dark']) {
     await ui.evaluate('document.documentElement.dataset.theme=' + JSON.stringify(theme))
     const lookup = id => 'getComputedStyle(' + giftRow(id) + '.querySelector(".gift-name")).color'
