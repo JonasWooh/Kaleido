@@ -15,18 +15,58 @@ writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 
 // Reveal intent is allowed; no native window may appear or take focus.
 for (const Window of [BaseWindow, BrowserWindow]) {
   Window.prototype.show = () => {}
-  for (const name of ['showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) {
+  Window.prototype.showInactive = function () { assert.equal(this.getTitle(), '置顶弹幕') }
+  for (const name of ['focus', 'minimize', 'restore', 'setFullScreen']) {
     Window.prototype[name] = () => { throw Error(`Unexpected desktop operation: ${name}`) }
   }
 }
 dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
-global.fetch = async () => { throw Error('Network disabled in main-entry smoke') }
-const channels = new Set(), register = ipcMain.handle.bind(ipcMain)
+const fixtureRoomId = 456, sockets = []
+global.fetch = async input => {
+  const path = new URL(input).pathname
+  const data = {
+    '/x/frontend/finger/spi': { b_3: 'fixture-buvid' },
+    '/x/web-interface/nav': { wbi_img: { img_url: 'https://fixture.invalid/' + 'a'.repeat(32), sub_url: 'https://fixture.invalid/' + 'b'.repeat(32) } },
+    '/xlive/web-room/v1/index/getInfoByRoom': {
+      room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: 0, title: '收包集成测试' },
+      anchor_info: { base_info: { uname: '测试主播' } },
+    },
+    '/xlive/web-room/v1/index/getDanmuInfo': { token: 'fixture-token', host_list: [{ host: 'fixture.invalid', wss_port: 443 }] },
+    '/xlive/lottery-interface/v1/lottery/getLotteryInfoWeb': {},
+  }
+  if (!Object.hasOwn(data, path)) throw Error('Network disabled in main-entry smoke')
+  return Response.json({ code: 0, data: data[path] })
+}
+global.WebSocket = class extends EventTarget {
+  readyState = 1
+  constructor(address) {
+    super()
+    assert.equal(address, 'wss://fixture.invalid:443/sub')
+    sockets.push(this)
+    queueMicrotask(() => this.dispatchEvent(new Event('open')))
+  }
+  send(packet) {
+    if (Buffer.from(packet).readUInt32BE(8) === 7) this.receive({ code: 0 }, 8)
+  }
+  close() { this.dispatchEvent(new Event('close')) }
+  receive(message, operation = 5) {
+    const body = Buffer.from(JSON.stringify(message)), header = Buffer.alloc(16)
+    header.writeUInt32BE(header.length + body.length)
+    header.writeUInt16BE(header.length, 4)
+    header.writeUInt32BE(operation, 8)
+    this.dispatchEvent(new MessageEvent('message', { data: Buffer.concat([header, body]) }))
+  }
+}
+const channels = new Set(), settingsUpdates = [], register = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, listener) => {
   assert(!channels.has(channel), `Duplicate handler: ${channel}`)
-  channels.add(channel); register(channel, listener)
+  channels.add(channel)
+  register(channel, (event, ...args) => {
+    if (channel === 'settings:update') settingsUpdates.push(args[0])
+    return listener(event, ...args)
+  })
 }
 let completed = false
 const fail = error => { console.error(error); app.exit(1) }
@@ -49,6 +89,14 @@ app.whenReady().then(async () => {
   assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方的扫码登录.*不会上传给开发者或其他第三方/)
   await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 17)
+  assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, true)
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
+  const lotteryToggle = 'document.querySelector("#lottery-filter-hint").previousElementSibling.querySelector("input")'
+  await ui.wait(lotteryToggle + '.checked')
+  await ui.evaluate(lotteryToggle + '.click()')
+  await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+  assert.deepEqual(settingsUpdates.at(-1), { blockLotteryDanmaku: false })
+  assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, false)
   const playback = await ui.evaluate('window.api.player.playbackState()')
   assert.equal(playback.mode, 'multi-mix'); assert.equal(playback.limit, 6)
   await ui.evaluate('window.api.player.setMode("single")')
@@ -58,6 +106,36 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, false)
   assert.deepEqual(await ui.evaluate('window.api.history.rooms()'), [])
   await ui.evaluate('window.api.history.clear(456)')
+  await ui.evaluate('window.api.settings.update({saveDanmaku:true,blockLotteryDanmaku:true})')
+  await ui.fill('.join-form input', String(fixtureRoomId))
+  await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
+  await ui.wait('document.querySelector(".room-column")')
+  await until(() => sockets.length === 1, 'the production room WebSocket was opened')
+  await ui.evaluate('window.api.overlay.open(456)')
+  const findOverlay = () => BaseWindow.getAllWindows().find(view => view !== win && view.getTitle() === '置顶弹幕')
+  await until(findOverlay, 'the overlay window opened')
+  const overlayUi = page(findOverlay().webContents)
+  await overlayUi.wait('document.querySelector(".overlay")')
+  const danmu = (text, dm_v2) => ({
+    cmd: 'DANMU_MSG', dm_v2, info: [[0, 1, 25, 16777215, Date.now(), 0, 0, 0, 0, 0], text, [1, '观众']],
+  })
+  const socket = sockets[0]
+  socket.receive(danmu('过滤用天选口令', 'WAE='))
+  socket.receive(danmu('仍应出现的普通弹幕'))
+  socket.receive({ cmd: 'ANCHOR_LOT_START', data: { id: 8, time: 60, award_name: '测试奖品' } })
+  await ui.wait('document.querySelector(".ev-danmaku")?.textContent.includes("仍应出现的普通弹幕") && document.querySelector(".lottery-badge.kind-anchor")')
+  await overlayUi.wait('document.querySelector(".kind-danmaku")?.textContent.includes("仍应出现的普通弹幕")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".ev-danmaku").length'), 1)
+  assert.equal(await overlayUi.evaluate('document.querySelectorAll(".kind-danmaku").length'), 1)
+  const history = () => ui.evaluate('window.api.history.page(456,{before:Number.MAX_SAFE_INTEGER}).then(page=>page.events.map(event=>event.text))')
+  assert.deepEqual(await history(), ['仍应出现的普通弹幕'])
+  await ui.evaluate('window.api.settings.update({blockLotteryDanmaku:false})')
+  socket.receive(danmu('关闭后收到的口令', 'WAE='))
+  await ui.wait('[...document.querySelectorAll(".ev-danmaku")].some(row=>row.textContent.includes("关闭后收到的口令"))')
+  await overlayUi.wait('[...document.querySelectorAll(".kind-danmaku")].some(row=>row.textContent.includes("关闭后收到的口令"))')
+  assert.deepEqual(await history(), ['仍应出现的普通弹幕', '关闭后收到的口令'])
+  assert.equal(sockets.length, 1)
+  await ui.evaluate('window.api.overlay.close()')
   const backup = { format: 'kaleido-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
   await ui.evaluate(`window.api.preferences.backup(${JSON.stringify(backup)})`)
   assert.deepEqual((await ui.evaluate('window.api.preferences.readBackup()')).groups.favorites, [])
@@ -84,7 +162,9 @@ app.whenReady().then(async () => {
 app.on('will-quit', () => {
   clearTimeout(timeout)
   assert(completed, 'the app must not quit before all checks finish')
-  assert.equal(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).saveIntervalSeconds, 19)
+  const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
+  assert.equal(settings.saveIntervalSeconds, 19)
+  assert.equal(settings.blockLotteryDanmaku, false)
   assert(existsSync(join(dir, 'history.sqlite')))
   assert(existsSync(join(dir, 'ledger.sqlite')))
   assert(existsSync(join(dir, 'window-state.json')))

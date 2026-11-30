@@ -1,4 +1,7 @@
 import { expect, mock, test } from 'bun:test'
+import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
+import type { LotteryUpdate } from '../src/shared/lottery'
+import { BufferedArchive, type AsyncArchive } from '../src/main/buffered-archive'
 const pending: { resolve: (conf: { address: string; key: string }) => void; reject: (err: Error) => void }[] = []
 const keys: string[] = []
 const sockets: FakeWS[] = []
@@ -109,4 +112,58 @@ test('real self echoes bypass the timer, coalesce in one socket turn and preserv
     manager.dispose();expect(batches).toHaveLength(2)
     await Promise.resolve();expect(batches).toHaveLength(2)
   }finally{manager.dispose()}
+})
+
+test('lottery bursts never reach room batches, watchers or the archive, and switching applies to both live sockets', async () => {
+  const batches: RoomEventBatch[] = [], archived: RoomEventBatch[] = []
+  const watched: ChatEvent[] = [], lotteries: LotteryUpdate[] = []
+  const archive = new BufferedArchive({ append: async value => { archived.push(...value) }, close: async () => {} } as AsyncArchive)
+  let blocked = true
+  const socketStart = sockets.length, confStart = pending.length
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any,
+    value => { batches.push(...value); archive.enqueue(value) }, () => {}, undefined,
+    (_roomId, update) => lotteries.push(update), () => blocked)
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '主播', title: '', liveStatus: 1 as const }
+  const danmu = (text: string, scene = 0, dm_v2?: string, uid = 9) => ({
+    cmd: 'DANMU_MSG', info: [[0, 1, 25, 16777215, Date.now(), 0, 0, 0, 0, scene], text, [uid, '观众']], dm_v2,
+  })
+  const texts = (value: RoomEventBatch[]) => value.flatMap(batch => batch.events.map(event => 'text' in event && event.text))
+  try {
+    manager.join(room)
+    manager.join({ ...room, roomId: 457 })
+    manager.watch(room, () => {}, event => watched.push(event))
+    await Bun.sleep(0)
+    for (const conf of pending.slice(confStart)) conf.resolve({ address: 'wss://example.invalid', key: 'lottery' })
+    await Bun.sleep(0)
+
+    const [first, second] = sockets.slice(socketStart)
+    for (let i = 0; i < 1000; i++) {
+      first.emit(danmu('隐藏口令', 1))
+      second.emit(danmu('另一房间口令', 0, 'WAI='))
+    }
+    manager.flushPending()
+    await archive.flush()
+    expect(batches).toEqual([])
+    expect(archived).toEqual([])
+    expect(watched).toEqual([])
+
+    first.emit(danmu('隐藏口令'))
+    first.emit(danmu('发送回显', 0, undefined, 123))
+    second.emit(danmu('普通聊天', 1, 'WAA='))
+    first.emit({ cmd: 'ANCHOR_LOT_AWARD', data: { id: 7 } })
+    second.emit({ cmd: 'POPULARITY_RED_POCKET_V2_WINNER_LIST', data: { lot_id: 8 } })
+    await Promise.resolve()
+    expect(batches.map(batch => batch.roomId)).toEqual([456, 457])
+    expect(texts(batches)).toEqual(['隐藏口令', '发送回显', '普通聊天'])
+    expect(lotteries).toEqual([{ op: 'end', kind: 'anchor', id: 7 }, { op: 'end', kind: 'red', id: 8 }])
+
+    blocked = false
+    first.emit(danmu('关闭之后的新口令', 1))
+    second.emit(danmu('第二个房间重新接收', 0, 'WAI='))
+    manager.flushPending()
+    await archive.flush()
+    expect(sockets.length).toBe(socketStart + 2)
+    expect(texts(archived)).toEqual(['隐藏口令', '发送回显', '普通聊天', '关闭之后的新口令', '第二个房间重新接收'])
+    expect(watched).toHaveLength(3)
+  } finally { manager.dispose(); await archive.close() }
 })

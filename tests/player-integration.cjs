@@ -59,9 +59,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   }
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
-    'settings:get': () => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
+    'settings:get': () => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
     // The settings dialog saves through here (E6 switches the picture mode the way a user does).
-    'settings:update': (_event, patch) => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
+    'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
     'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),

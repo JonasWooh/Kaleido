@@ -66,6 +66,7 @@ export interface RoomInfo {
 export interface AppSettings {
   /** Save every room's messages, unless `recordRooms` says otherwise for that room. */
   saveDanmaku: boolean
+  blockLotteryDanmaku: boolean
   /** Rooms that differ from `saveDanmaku` (room id → saved or not); changing `saveDanmaku` clears them. */
   recordRooms?: Record<string, boolean>
   saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null

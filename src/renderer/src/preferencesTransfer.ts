@@ -59,7 +59,8 @@ export function collectPreferenceReport(store: LocalStore, settings: AppSettings
     general: { saveDanmaku: settings.saveDanmaku, saveIntervalSeconds: settings.saveIntervalSeconds, liveMessageLimit: settings.liveMessageLimit ?? DEFAULT_SETTINGS.liveMessageLimit, liveReminders: normalizeLiveReminders(settings.liveReminders),
       dynamicReminders: normalizeDynamicReminders(settings.dynamicReminders) },
     display: { theme: theme === 'light' || theme === 'dark' ? theme : 'system', palette: validPalette(palette) ? palette : DEFAULT_PALETTE, preferences: Object.fromEntries(DISPLAY_KEYS.map(key => [key, display[key]])) },
-    filters: { blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers, highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers },
+    filters: { blockLotteryDanmaku: settings.blockLotteryDanmaku, blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers,
+      highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers },
     favorites: normalizeFavorites(json(store, STORAGE_KEYS.favorites, [])),
     layouts: normalizeLayouts(json(store, STORAGE_KEYS.layouts, []), width => width >= 340 && width <= 1400).map(wholeWidths),
     player: { ...DEFAULT_PLAYER_PREFERENCES, playbackMode: settings.playbackMode ?? DEFAULT_PLAYER_PREFERENCES.playbackMode,
@@ -131,7 +132,14 @@ async function performImport(store: LocalStore, api: SettingsApi, incoming: Pref
     writes[STORAGE_KEYS.theme] = file.groups.display.theme
     if (file.groups.display.palette) writes[STORAGE_KEYS.palette] = file.groups.display.palette
   }
-  if (selected.includes('filters') && file.groups.filters) for (const key of FILTER_KEYS) Object.assign(display, { [key]: file.groups.filters[key] })
+  const filters = selected.includes('filters') ? file.groups.filters : undefined
+  if (filters) {
+    for (const key of FILTER_KEYS) Object.assign(display, { [key]: filters[key] })
+    const { blockLotteryDanmaku } = filters
+    if (blockLotteryDanmaku !== undefined && blockLotteryDanmaku !== beforeSettings.blockLotteryDanmaku) {
+      patch.blockLotteryDanmaku = blockLotteryDanmaku
+    }
+  }
   if (selected.includes('favorites') && file.groups.favorites) writes[STORAGE_KEYS.favorites] = JSON.stringify(file.groups.favorites)
   if (selected.includes('layouts') && file.groups.layouts) writes[STORAGE_KEYS.layouts] = JSON.stringify(file.groups.layouts)
   if (selected.includes('player') && file.groups.player) {

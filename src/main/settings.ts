@@ -8,7 +8,7 @@ import { validLiveMessageLimit } from '../shared/messageMemory'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
-const KEYS = ['saveDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
+const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
 /** Nested objects are copied too: callers and IPC input must never share them with the stored state. */
 const copy = ({ recordRooms, ...settings }: AppSettings): AppSettings =>
   ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders),
@@ -25,6 +25,7 @@ export class SettingsStore {
     try {
       const stored = JSON.parse(await readFile(this.file, 'utf8')) as Partial<AppSettings>
       if (typeof stored.saveDanmaku === 'boolean') this.current.saveDanmaku = stored.saveDanmaku
+      if (typeof stored.blockLotteryDanmaku === 'boolean') this.current.blockLotteryDanmaku = stored.blockLotteryDanmaku
       if (validRecordRooms(stored.recordRooms)) this.current.recordRooms = { ...stored.recordRooms }
       if (this.validInterval(stored.saveIntervalSeconds)) this.current.saveIntervalSeconds = stored.saveIntervalSeconds!
       if (validLiveMessageLimit(stored.liveMessageLimit)) this.current.liveMessageLimit = stored.liveMessageLimit
@@ -37,6 +38,8 @@ export class SettingsStore {
     }
   }
 
+  get blockLotteryDanmaku(): boolean { return this.current.blockLotteryDanmaku }
+
   get(): AppSettings {
     return copy(this.current)
   }
@@ -44,6 +47,7 @@ export class SettingsStore {
   async update(patch: Partial<AppSettings>): Promise<AppSettings> {
     if (!patch || typeof patch !== 'object' ||
       (patch.saveDanmaku !== undefined && typeof patch.saveDanmaku !== 'boolean') ||
+      (Object.hasOwn(patch, 'blockLotteryDanmaku') && typeof patch.blockLotteryDanmaku !== 'boolean') ||
       (patch.recordRooms !== undefined && !validRecordRooms(patch.recordRooms)) ||
       (patch.saveIntervalSeconds !== undefined && !this.validInterval(patch.saveIntervalSeconds)) ||
       (patch.liveReminders !== undefined && !validLiveReminders(patch.liveReminders)) ||

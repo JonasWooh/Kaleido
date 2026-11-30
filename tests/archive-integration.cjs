@@ -183,13 +183,13 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(reopened.get().saveIntervalSeconds, 30)
     assert.equal(reopened.get().liveMessageLimit, 5000)
     await reopened.update({ saveIntervalSeconds: 45 })
-    assert.deepEqual(reopened.get(), { saveDanmaku: false, saveIntervalSeconds: 45, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 45, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     await Promise.all([reopened.update({ saveDanmaku: true }), reopened.update({ saveIntervalSeconds: 60 })])
-    assert.deepEqual(reopened.get(), { saveDanmaku: true, saveIntervalSeconds: 60, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: true, blockLotteryDanmaku: true, saveIntervalSeconds: 60, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     for (const saveIntervalSeconds of [0, 1.5, 301, '60']) await assert.rejects(reopened.update({ saveIntervalSeconds }))
     writeFileSync(file, JSON.stringify({ saveDanmaku: false }))
     const legacy = new SettingsStore(file); await legacy.load()
-    assert.deepEqual(legacy.get(), { saveDanmaku: false, saveIntervalSeconds: 30, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(legacy.get(), { saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     const customReminders = { ...liveReminders, system: true, pollSeconds: 120 }
     await legacy.update({ liveReminders: customReminders })
     customReminders.pollSeconds = 10

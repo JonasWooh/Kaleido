@@ -26,6 +26,31 @@ describe('cssColor', () => {
   })
 })
 
+test('live lottery filtering follows the legacy scene and gives dm_v2 precedence', () => {
+  const base64 = (...bytes: number[]) => Buffer.from(bytes).toString('base64')
+  const legacy = (scene: unknown) => danmaku({ meta: { 9: scene } })
+  const modern = (dm_v2: unknown, legacyScene: unknown) => ({ ...legacy(legacyScene), dm_v2 })
+
+  for (const scene of [1, 2]) {
+    expect(parseCommand(1, legacy(scene), true)).toEqual({})
+    expect(parseCommand(1, { ...modern(base64(88, scene), 0), cmd: 'DANMU_MSG:4:0:2:2:2:0' }, true)).toEqual({})
+    expect(parseCommand(1, legacy(scene), false).event).toMatchObject({ kind: 'danmaku', text: '你好' })
+  }
+
+  expect(parseCommand(1, modern('', 2), true)).toEqual({})
+  expect(parseCommand(1, modern(base64(88, 2).replace(/=+$/, ''), 0), true)).toEqual({})
+  for (const raw of [
+    legacy(0), legacy(5), legacy('1'),
+    modern(base64(88, 0), 1), modern(base64(88, 5), 2),
+    modern(base64(10, 2, 88, 1), 1), // The same bytes may appear inside an unrelated field.
+    modern(base64(90, 1, 2), 1), // Field 11 with the wrong wire type.
+    modern(base64(88), 1), modern(base64(88, 1, 10, 3, 9), 1),
+    modern('!WAE=', 1), modern('WAE==', 1), modern('A'.repeat(65_537), 1), modern({ biz_scene: 1 }, 1),
+  ]) {
+    expect(parseCommand(1, raw, true).event).toMatchObject({ kind: 'danmaku', text: '你好' })
+  }
+})
+
 describe('DANMU_MSG styling fields', () => {
   test('identity diagnostics are opt-in, self-only, bounded and omit unknown packet fields', () => {
     const records: any[] = []

@@ -14,7 +14,7 @@ export { normalizeFavorites } from './favorites'
 export const PREFERENCE_GROUPS = [
   { id: 'general', label: '常规设置', detail: '本地记录、缓存条数、开播与动态提醒' },
   { id: 'display', label: '外观与弹幕显示', detail: '主题、配色、字号、气泡、合并及礼物提示' },
-  { id: 'filters', label: '屏蔽与高亮', detail: '关键词与用户规则' },
+  { id: 'filters', label: '屏蔽与高亮', detail: '抽奖弹幕、关键词与用户规则' },
   { id: 'favorites', label: '收藏', detail: '收藏的直播间' },
   { id: 'layouts', label: '布局', detail: '已保存的布局方案，不切换当前房间' },
   { id: 'player', label: '播放偏好', detail: '播放模式、上限、延迟、音量与清晰度' },
@@ -40,7 +40,7 @@ export interface PreferenceData {
   general?: Pick<AppSettings, 'saveDanmaku' | 'saveIntervalSeconds' | 'liveMessageLimit' | 'liveReminders' | 'dynamicReminders'>
   /** `palette` is absent in files from before palettes existed; importing those keeps the current one. */
   display?: { theme: 'system' | 'light' | 'dark'; palette?: Palette; preferences: Partial<DisplayPreferences> }
-  filters?: Pick<DisplayPreferences, typeof FILTER_KEYS[number]>
+  filters?: Pick<DisplayPreferences, typeof FILTER_KEYS[number]> & Pick<Partial<AppSettings>, 'blockLotteryDanmaku'>
   favorites?: FavoriteRoom[]
   layouts?: SavedLayout[]
   player?: PlayerPreferences
@@ -61,8 +61,9 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 const own = (value: object, key: string): boolean => Object.hasOwn(value, key)
 const pick = <T extends object>(value: T, keys: readonly string[]): Partial<T> => Object.fromEntries(keys.filter(key => own(value, key)).map(key => [key, value[key as keyof T]])) as Partial<T>
 export function settingsPatch(value: unknown): Partial<AppSettings> {
-  const v = record(value), out = pick(v, ['saveDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders', 'dynamicReminders', 'playbackMode', 'playbackLimit'])
+  const v = record(value), out = pick(v, ['saveDanmaku', 'blockLotteryDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders', 'dynamicReminders', 'playbackMode', 'playbackLimit'])
   if (own(out, 'saveDanmaku')) check(typeof out.saveDanmaku === 'boolean', '本地记录')
+  if (own(out, 'blockLotteryDanmaku')) check(typeof out.blockLotteryDanmaku === 'boolean', '屏蔽抽奖弹幕')
   if (own(out, 'saveIntervalSeconds')) check(integer(out.saveIntervalSeconds, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS), '保存间隔')
   if (own(out, 'liveMessageLimit')) check(validLiveMessageLimit(out.liveMessageLimit), '缓存条数')
   if (own(out, 'liveReminders')) {
@@ -128,9 +129,10 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
     groups.display = { theme: v.theme as 'system' | 'light' | 'dark', ...(v.palette === undefined ? {} : { palette: v.palette as Palette }), preferences: displayFields(v.preferences, DISPLAY_KEYS) }
   }
   if (own(input, 'filters')) {
-    const v = displayFields(input.filters, FILTER_KEYS)
+    const filters = record(input.filters), v = displayFields(filters, FILTER_KEYS)
     check(FILTER_KEYS.every(key => own(v, key)), '屏蔽与高亮')
-    groups.filters = v as PreferenceData['filters']
+    const { blockLotteryDanmaku } = settingsPatch(pick(filters, ['blockLotteryDanmaku']))
+    groups.filters = { ...v, ...(blockLotteryDanmaku === undefined ? {} : { blockLotteryDanmaku }) } as PreferenceData['filters']
   }
   if (own(input, 'favorites')) {
     const v = input.favorites
@@ -164,8 +166,13 @@ export function selectGroups(file: PreferenceFile, selected: readonly Preference
 export function mergePreferences(current: PreferenceFile, incoming: PreferenceFile, selected: readonly PreferenceGroup[], mode: ImportMode): PreferenceFile {
   const next = { ...current.groups }, source = selectGroups(sanitizePreferences(incoming), selected).groups
   Object.assign(next, source)
+  const currentLotteryBlock = current.groups.filters?.blockLotteryDanmaku
+  if (source.filters && source.filters.blockLotteryDanmaku === undefined && currentLotteryBlock !== undefined) {
+    next.filters = { ...source.filters, blockLotteryDanmaku: currentLotteryBlock }
+  }
   if (mode === 'merge') {
     if (source.filters) next.filters = {
+      ...next.filters,
       blockedKeywords: [...new Set([...(current.groups.filters?.blockedKeywords ?? []), ...source.filters.blockedKeywords])],
       highlightKeywords: [...new Set([...(current.groups.filters?.highlightKeywords ?? []), ...source.filters.highlightKeywords])],
       blockedUsers: [...new Map([...(current.groups.filters?.blockedUsers ?? []), ...source.filters.blockedUsers].map(v => [v.uid, v])).values()],

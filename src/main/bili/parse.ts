@@ -1,7 +1,7 @@
 import type { ChatEvent, DanmakuBubble, InlineEmot, LiveStatus, Medal, MedalColors, RoomStatus, SuperChatEvent } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
 import type { LotteryUpdate } from '@shared/lottery'
-import { parseInteraction } from './interactions'
+import { fields, parseInteraction } from './interactions'
 import { giftPaidGold, parseGiftV2 } from './gifts'
 import { parseLotteryCommand } from './lottery'
 
@@ -98,6 +98,24 @@ function inlineEmots(extra: unknown, text: string): Record<string, InlineEmot> |
   return Object.keys(result).length ? result : undefined
 }
 
+const MAX_ENCODED_DANMAKU = 65_536
+const DANMAKU_BIZ_SCENE = 11
+
+// The live site's lottery switch blocks BizSceneLottery (1) and BizSceneSurvive (2).
+function isLotteryDanmaku(info: unknown, dmV2: unknown): boolean {
+  if (dmV2 == null || dmV2 === '') {
+    const scene = Array.isArray(info) && Array.isArray(info[0]) ? info[0][9] : undefined
+    return scene === 1 || scene === 2
+  }
+  if (typeof dmV2 !== 'string' || dmV2.length > MAX_ENCODED_DANMAKU ||
+    dmV2.length % 4 === 1 || (dmV2.endsWith('=') && dmV2.length % 4 !== 0) ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(dmV2)) return false
+  try {
+    const scene = fields(Buffer.from(dmV2, 'base64')).get(DANMAKU_BIZ_SCENE)
+    return scene === 1n || scene === 2n
+  } catch { return false }
+}
+
 function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
   if (!Array.isArray(info)) return undefined
   const meta = Array.isArray(info[0]) ? info[0] : []
@@ -173,12 +191,13 @@ export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): Su
   }
 }
 
-export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
+export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = false): ParsedCommand {
   const cmd: string = typeof raw?.cmd === 'string' ? raw.cmd : ''
   const data = raw?.data
 
   // Variants like "DANMU_MSG:4:0:2:2:2:0" carry the same payload. DANMU_MSG_MIRROR comes from other rooms.
   if (cmd === 'DANMU_MSG' || cmd.startsWith('DANMU_MSG:')) {
+    if (blockLotteryDanmaku && isLotteryDanmaku(raw.info, raw.dm_v2)) return {}
     return { event: parseDanmaku(roomId, raw.info) }
   }
 

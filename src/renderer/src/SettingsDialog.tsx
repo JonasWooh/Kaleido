@@ -69,6 +69,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
+  const [blockLotteryDanmaku, setBlockLotteryDanmaku] = useState(settings.blockLotteryDanmaku)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
   const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
   const [memorySample, setMemorySample] = useState(liveMemorySample)
@@ -119,12 +120,22 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)}, dynamicReminders:{...dynamicReminders,kinds:{...dynamicReminders.kinds},pollSeconds:Number(dynamicPoll)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
-      sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
+    try {
+      const patch: Partial<AppSettings> = {}
+      if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
+      if (blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
+      if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
+      if (Number(messageLimit) !== liveMessageLimit(settings.liveMessageLimit)) patch.liveMessageLimit = Number(messageLimit)
+      const live = { ...reminders, pollSeconds: Number(pollSeconds) }
+      const dynamic = { ...dynamicReminders, pollSeconds: Number(dynamicPoll) }
+      if (JSON.stringify(live) !== JSON.stringify(normalizeLiveReminders(settings.liveReminders))) patch.liveReminders = live
+      if (JSON.stringify(dynamic) !== JSON.stringify(normalizeDynamicReminders(settings.dynamicReminders))) patch.dynamicReminders = dynamic
+      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
+        sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       const pictureMode = nativePictures ? 'native' : 'page'
       if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效`, 'info') }
-      close() }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)) }
+      close()
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
   }
   const moveSection = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -225,6 +236,11 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           {section === 'filters' && <>
             <section className="settings-group display-setting-section">
               <h4>屏蔽</h4>
+              <div>
+                <label className="settings-toggle"><input type="checkbox" checked={blockLotteryDanmaku} disabled={busy}
+                  aria-describedby="lottery-filter-hint" onChange={e=>setBlockLotteryDanmaku(e.target.checked)}/>屏蔽抽奖弹幕</label>
+                <p className="hint" id="lottery-filter-hint">开启后，新收到的 B 站抽奖弹幕会被跳过，不写入本地记录。</p>
+              </div>
               <label htmlFor="blocked-keywords">关键词 <small>每行一个，对弹幕和 SC 生效</small></label>
               <textarea id="blocked-keywords" aria-label="屏蔽关键词" rows={4} value={blockedWords} disabled={busy} onChange={e=>setBlockedWords(e.target.value)}/>
               <label htmlFor="blocked-users">用户 <small>每行一个 UID，可在后面加备注</small></label>

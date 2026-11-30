@@ -368,3 +368,26 @@ test('dynamics reminders and the favorites\' dynamics switch travel with the fil
   }
   expect(() => sanitizePreferences({ ...file, groups: { favorites: [{ roomId: 1, name: 'x', dynamics: 'off' }] } })).toThrow('收藏')
 })
+
+test('lottery filtering moves with the filters group and legacy filter files preserve the local switch', async () => {
+  const s = setup()
+  const filters = { blockedKeywords: [], blockedUsers: [], highlightKeywords: [], highlightUsers: [] }
+  const replacement = preferenceFile({ filters: { ...filters, blockLotteryDanmaku: false } })
+  await applyPreferenceImport(s.store, s.api, replacement, ['filters'], 'replace', async saved => {
+    expect(saved.groups.filters?.blockLotteryDanmaku).toBe(true)
+  })
+  expect(s.updates).toEqual([{ blockLotteryDanmaku: false }])
+  expect(collectPreferences(s.store, s.settings()).groups.filters?.blockLotteryDanmaku).toBe(false)
+
+  const legacy = preferenceFile({ filters })
+  for (const mode of ['merge', 'replace'] as const) {
+    await applyPreferenceImport(s.store, s.api, legacy, ['filters'], mode, async () => {})
+    expect(s.settings().blockLotteryDanmaku).toBe(false)
+  }
+  expect(s.updates).toHaveLength(1)
+
+  const enable = preferenceFile({ filters: { ...filters, blockLotteryDanmaku: true } })
+  await applyPreferenceImport(s.store, s.api, enable, ['filters'], 'merge', async () => {})
+  expect(s.settings().blockLotteryDanmaku).toBe(true)
+  expect(() => preferenceFile({ filters: { ...filters, blockLotteryDanmaku: 'false' as never } })).toThrow('屏蔽抽奖弹幕')
+})

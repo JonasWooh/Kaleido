@@ -2,6 +2,7 @@ import { LiveWS } from '@laplace.live/ws'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
 import type { LotteryUpdate } from '@shared/lottery'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 import type { AuthService } from './bili/auth'
 import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
@@ -23,6 +24,7 @@ interface Deps {
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
+  blocksLotteryDanmaku: () => boolean
 }
 
 /** Also used on its own (without a column) to watch a reserved SC's room for live-start pushes. */
@@ -111,7 +113,7 @@ export class RoomConnection {
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
       this.feedWatchdog()
-      const { event, events, status, interaction, lottery } = parseCommand(roomId, data)
+      const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
       traceIdentity(roomId, data, this.deps.auth.uid, event)
       if (status) this.deps.status({ roomId, state: 'connected', ...status })
       for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
@@ -206,6 +208,7 @@ export class RoomManager {
     private readonly sendStatus: (status: RoomStatus) => void,
     private readonly onEvent?: (event: ChatEvent) => void,
     private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
+    private readonly blocksLotteryDanmaku: () => boolean = () => DEFAULT_SETTINGS.blockLotteryDanmaku,
   ) {
     this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS)
   }
@@ -244,6 +247,7 @@ export class RoomManager {
     const conn = new RoomConnection(info, {
       auth: this.auth,
       jar: this.jar,
+      blocksLotteryDanmaku: this.blocksLotteryDanmaku,
       emit: (event) => {
         for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event)
         if (this.opened.has(info.roomId)) this.queue(event)

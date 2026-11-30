@@ -208,6 +208,7 @@ app.whenReady().then(() => {
     },
     event => { autoSend.observeEvent(event); reservations.observeEvent(event); sessionRank.observe(event) },
     (roomId, update) => lottery.apply(roomId, update),
+    () => settings.blockLotteryDanmaku,
   )
   const connectionStates = new Map<number, RoomStatus['state']>()
 
@@ -400,9 +401,9 @@ app.whenReady().then(() => {
     rooms.flushPending()
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
     const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
-    archive.configure(next.saveIntervalSeconds)
-    liveMonitor.configure(next.liveReminders)
-    dynamics.configure(next.dynamicReminders)
+    if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
+    if (patch.liveReminders !== undefined) liveMonitor.configure(next.liveReminders)
+    if (patch.dynamicReminders !== undefined) dynamics.configure(next.dynamicReminders)
     if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
     if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
     return next
