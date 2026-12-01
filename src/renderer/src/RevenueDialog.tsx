@@ -351,7 +351,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                         const official = guard || item.officialAction === 'special'
                         const officialLabel = guard ? '去 B 站开通' : '去 B 站操作'
                         return <button type="button"
-                          className={`gift-card ${guard ? 'gift-guard' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
+                          className={`gift-card ${guard ? 'gift-guard' : ''} ${official ? 'gift-handoff' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
                           key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={official ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
                           disabled={busy || (!official && !!item.disabledReason)} title={official ? [item.guardDescription ?? item.disabledReason, officialLabel].filter(Boolean).join('。') : item.disabledReason ?? item.warning ?? item.name}
                           onClick={event => {

@@ -59,8 +59,9 @@ export function collectPreferenceReport(store: LocalStore, settings: AppSettings
     general: { saveDanmaku: settings.saveDanmaku, saveIntervalSeconds: settings.saveIntervalSeconds, liveMessageLimit: settings.liveMessageLimit ?? DEFAULT_SETTINGS.liveMessageLimit, liveReminders: normalizeLiveReminders(settings.liveReminders),
       dynamicReminders: normalizeDynamicReminders(settings.dynamicReminders) },
     display: { theme: theme === 'light' || theme === 'dark' ? theme : 'system', palette: validPalette(palette) ? palette : DEFAULT_PALETTE, preferences: Object.fromEntries(DISPLAY_KEYS.map(key => [key, display[key]])) },
-    filters: { blockLotteryDanmaku: settings.blockLotteryDanmaku, blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers,
-      highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers },
+    filters: { blockedKeywords: display.blockedKeywords, blockedUsers: display.blockedUsers,
+      highlightKeywords: display.highlightKeywords, highlightUsers: display.highlightUsers,
+      ...(typeof settings.blockLotteryDanmaku === 'boolean' ? { blockLotteryDanmaku: settings.blockLotteryDanmaku } : {}) },
     favorites: normalizeFavorites(json(store, STORAGE_KEYS.favorites, [])),
     layouts: normalizeLayouts(json(store, STORAGE_KEYS.layouts, []), width => width >= 340 && width <= 1400).map(wholeWidths),
     player: { ...DEFAULT_PLAYER_PREFERENCES, playbackMode: settings.playbackMode ?? DEFAULT_PLAYER_PREFERENCES.playbackMode,
@@ -137,6 +138,7 @@ async function performImport(store: LocalStore, api: SettingsApi, incoming: Pref
     for (const key of FILTER_KEYS) Object.assign(display, { [key]: filters[key] })
     const { blockLotteryDanmaku } = filters
     if (blockLotteryDanmaku !== undefined && blockLotteryDanmaku !== beforeSettings.blockLotteryDanmaku) {
+      if (typeof beforeSettings.blockLotteryDanmaku !== 'boolean') throw Error('请重启客户端后再导入抽奖弹幕屏蔽设置')
       patch.blockLotteryDanmaku = blockLotteryDanmaku
     }
   }

@@ -68,7 +68,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
     const view = button.ownerDocument.defaultView
     if (!view || !details.current) return
     const rect = button.getBoundingClientRect()
-    const above = view.innerHeight - rect.bottom < 190 && rect.top > view.innerHeight - rect.bottom
+    const above = view.innerHeight - rect.bottom < 250 && rect.top > view.innerHeight - rect.bottom
     Object.assign(details.current.style, {
       right: `${Math.max(8, view.innerWidth - rect.right)}px`,
       top: above ? 'auto' : `${rect.bottom + 6}px`,
@@ -83,25 +83,36 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
   }, [key])
   const left = lottery.endsAt - now
   const countdown = formatCountdown(left)
+  const kindName = lottery.kind === 'anchor' ? '天选时刻' : '人气红包'
+  // Titles read "天选时刻：奖品 ×2" or "人气红包：来自 某人"; the part after the colon is what this one is about.
+  const subject = lottery.title.startsWith(kindName + '：') ? lottery.title.slice(kindName.length + 1) : lottery.title === kindName ? '' : lottery.title
+  const icon = <span className="lottery-icon">{lottery.icon && !failed
+    ? <img src={lottery.icon} alt="" draggable={false} onError={() => setFailed(true)}/>
+    : <Gift size={16} aria-hidden/>}</span>
   return <div className="lottery-badge-row">
     {speaking && <span className="lottery-popup" role="status">当前有一个新的抽奖可以参与</span>}
-    <button type="button" className={`lottery-badge kind-${lottery.kind}${fresh ? ' is-new' : ''}`} aria-label={`${lottery.title}，剩余 ${countdown}，在 B 站打开`}
-      title={[lottery.title, lottery.requirement && `条件：${lottery.requirement}`, '点击在 B 站直播间参与'].filter(Boolean).join('\n')}
-      disabled={left <= 0} onClick={event => openOfficial(event.detail)}>
-      <span className="lottery-icon">{lottery.icon && !failed
-        ? <img src={lottery.icon} alt="" draggable={false} onError={() => setFailed(true)}/>
-        : <Gift size={16} aria-hidden/>}</span>
-      <span className="lottery-time">{countdown}</span>
-    </button>
-    <button type="button" className="lottery-details-button" popoverTarget={detailsId} aria-label={`查看${lottery.title}详情`}
-      title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={13}/></button>
-    <div id={detailsId} ref={details} popover="auto" className="lottery-details" aria-label="抽奖详情"
+    {/* One pill, two targets: the countdown opens Bilibili, the ⓘ opens the details here. */}
+    <div className="lottery-pill">
+      <button type="button" className={`lottery-badge kind-${lottery.kind}${fresh ? ' is-new' : ''}`} aria-label={`${lottery.title}，剩余 ${countdown}，在 B 站打开`}
+        title={[lottery.title, lottery.requirement && `条件：${lottery.requirement}`, '点击在 B 站直播间参与'].filter(Boolean).join('\n')}
+        disabled={left <= 0} onClick={event => openOfficial(event.detail)}>
+        {icon}<span className="lottery-time">{countdown}</span>
+      </button>
+      <button type="button" className="lottery-details-button" popoverTarget={detailsId} aria-label={`查看${lottery.title}详情`}
+        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={13}/></button>
+    </div>
+    <div id={detailsId} ref={details} popover="auto" className={`lottery-details kind-${lottery.kind}`} aria-label="抽奖详情"
       onBeforeToggle={event => setExpanded(event.newState === 'open')}>
       {expanded && <>
-        <strong>{lottery.title}</strong>
-        <small>{left > 0 ? '剩余 ' + countdown : '活动已结束'}</small>
-        <p>{lottery.requirement ? '条件：' + lottery.requirement : '参与条件以 B 站页面为准。'}</p>
-        <button type="button" disabled={left <= 0} onClick={event => openOfficial(event.detail)}><ExternalLink size={14}/>去 B 站参与</button>
+        <header>{icon}<div><small>{kindName}</small><strong>{subject || (lottery.kind === 'anchor' ? '奖品见 B 站页面' : '直播间红包')}</strong></div></header>
+        <dl>
+          <div><dt>{left > 0 ? '剩余时间' : '状态'}</dt><dd className="lottery-countdown" data-ended={left <= 0 || undefined}>{left > 0 ? countdown : '已结束'}</dd></div>
+          <div><dt>参与条件</dt><dd>{lottery.requirement
+            ? <ul>{lottery.requirement.split(' · ').map((item, index) => <li key={index}>{item}</li>)}</ul>
+            : '以 B 站页面为准'}</dd></div>
+        </dl>
+        <button type="button" className="primary" disabled={left <= 0} onClick={event => openOfficial(event.detail)}><ExternalLink size={14} aria-hidden/>去 B 站参与</button>
+        <p>参与和开奖都在 B 站完成，这里只提醒。</p>
       </>}
     </div>
   </div>

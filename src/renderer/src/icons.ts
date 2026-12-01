@@ -1,5 +1,6 @@
 // Keep the development icon bundle limited to the icons used by the client.
 export {
+  Activity,
   AlarmClock,
   AlignJustify,
   AppWindow,
@@ -35,6 +36,7 @@ export {
   Info,
   Keyboard,
   Layers3,
+  ListFilter,
   LayoutGrid,
   LoaderCircle,
   Lock,
@@ -55,6 +57,7 @@ export {
   Newspaper,
   Palette,
   PanelLeftOpen,
+  PanelTop,
   PanelsTopLeft,
   Pause,
   Pencil,

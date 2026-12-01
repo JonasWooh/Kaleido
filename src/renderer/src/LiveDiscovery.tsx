@@ -1,7 +1,7 @@
 import type { FavoriteRoom } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { LIVE_SEARCH_LIMIT, validLiveSearch, type LiveDiscoveryArea, type LiveDiscoveryCard, type LiveDiscoveryQuery, type LiveDiscoveryResult, type LiveSearchMode } from '@shared/liveDiscovery'
-import { ArrowUpRight, ExternalLink, LoaderCircle, Search, Star } from '@icons'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, LoaderCircle, RotateCw, Search, Star } from '@icons'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
@@ -171,10 +171,16 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     officialArea.searchParams.set('areaId', String(area.areaId))
   }
 
+  const turnPage = (step: number): void => { if (page && query && query.kind !== 'areas') void fetchPage({ ...query, page: page.page + step }) }
+  const empty = (title: string, text: string) => <div className="discovery-hint"><span><Search size={20}/></span><strong>{title}</strong><p>{text}</p></div>
+  // The first load of a query replaces the page; turning a page keeps the list in place and only dims it.
+  const idle = !loading && !error && !result
+
   return <section className="live-discovery" aria-label="发现直播">
-    <div className="discovery-options">
-      <button type="button" aria-pressed={tab === 'search'} onClick={() => selectTab('search')}>搜索</button>
-      <button type="button" aria-pressed={tab === 'area'} onClick={() => selectTab('area')}>分区</button>
+    <div className="discovery-options discovery-tabs" data-tab={tab}>
+      <span className="discovery-tabs-marker" aria-hidden/>
+      <button type="button" aria-pressed={tab === 'search'} onClick={() => selectTab('search')}><Search size={13} aria-hidden/>搜索</button>
+      <button type="button" aria-pressed={tab === 'area'} onClick={() => selectTab('area')}><LayoutGrid size={13} aria-hidden/>分区</button>
     </div>
     {tab === 'search' ? <>
       <form className="discovery-form" onSubmit={event => { event.preventDefault(); search('all') }}>
@@ -182,42 +188,48 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }}
           maxLength={LIVE_SEARCH_LIMIT * 2} aria-label="搜索全站直播" placeholder="主播名或直播标题"/></label>
-        <button type="submit" disabled={!input.trim()}>搜索</button>
+        <button type="submit" className="primary" disabled={!input.trim()}>搜索</button>
       </form>
-      {!!keyword && <div className="discovery-options" aria-label="直播搜索结果类别">{searchModes.map(({ value, name }) =>
-        <button key={value} type="button" aria-pressed={query?.kind === 'search' && query.mode === value}
-          onClick={() => search(value, keyword)}>{name}</button>)}</div>}
-      <button className="discovery-external" type="button" onClick={() => void act(() => window.api.appWindow.openLiveSearch(input.trim()))}>
-        <ExternalLink size={13}/>在 B 站搜索</button>
-    </> : <>
-      <div className="discovery-options">
-        <select aria-label="一级直播分区" value={area.parentId} onChange={event => pickArea(Number(event.target.value), 0)}>
-          <option value={0}>选择直播分区</option>
-          {areas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        {!!subAreas.length && <select aria-label="二级直播分区" value={area.areaId} onChange={event => pickArea(area.parentId, Number(event.target.value))}>
-          <option value={0}>全部子分区</option>
-          {subAreas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>}
+      <div className="discovery-filter">
+        {!!keyword && <div className="discovery-options" role="group" aria-label="直播搜索结果类别">{searchModes.map(({ value, name }) =>
+          <button key={value} type="button" className="chip chip-toggle" aria-pressed={query?.kind === 'search' && query.mode === value}
+            onClick={() => search(value, keyword)}>{name}</button>)}</div>}
+        <button className="discovery-external" type="button" onClick={() => void act(() => window.api.appWindow.openLiveSearch(input.trim()))}>
+          在 B 站搜索<ExternalLink size={12} aria-hidden/></button>
       </div>
-      <a className="discovery-external" href={area.parentId ? officialArea.href : 'https://live.bilibili.com/'} target="_blank" rel="noreferrer"><ExternalLink size={13}/>在 B 站浏览分区</a>
+    </> : <>
+      {!!areas.length && <div className="discovery-options discovery-areas" role="group" aria-label="一级直播分区">
+        {areas.map(item => <button key={item.id} type="button" className="chip chip-toggle" aria-pressed={area.parentId === item.id}
+          onClick={() => pickArea(item.id, 0)}>{item.name}</button>)}
+      </div>}
+      <div className="discovery-filter">
+        {!!subAreas.length && <label className="discovery-sub-area">子分区
+          <select aria-label="二级直播分区" value={area.areaId} onChange={event => pickArea(area.parentId, Number(event.target.value))}>
+            <option value={0}>全部</option>
+            {subAreas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>}
+        <a className="discovery-external" href={area.parentId ? officialArea.href : 'https://live.bilibili.com/'} target="_blank" rel="noreferrer">
+          在 B 站浏览分区<ExternalLink size={12} aria-hidden/></a>
+      </div>
     </>}
-    {loading && <div className="community-loading" role="status"><LoaderCircle size={18} className="spin"/>加载中…</div>}
-    {error && <div className="community-error" role="alert">{error} {attempted.current && <button type="button" disabled={loading}
-      onClick={() => { if (attempted.current) void fetchPage(attempted.current) }}>重试查询</button>}</div>}
-    {notice && <div className="community-caption" role="status">{notice}</div>}
+    {loading && !result && <div className="community-loading" role="status"><LoaderCircle size={18} className="spin"/>加载中…</div>}
+    {error && <div className="community-error discovery-error" role="alert"><span>{error}</span>{attempted.current && <button type="button" disabled={loading}
+      onClick={() => { if (attempted.current) void fetchPage(attempted.current) }}><RotateCw size={12} aria-hidden/>重试查询</button>}</div>}
+    {notice && <div className="community-feedback discovery-notice" role="status"><Check size={14} aria-hidden/>{notice}</div>}
+    {idle && (tab === 'search' ? empty('搜索全站直播', '输入主播名或直播标题后按回车。点卡片打开直播间，点星标收藏到本机。')
+      : !!areas.length && !area.parentId && empty('按分区浏览', '选择上面的一个分区，查看其中正在直播的房间。'))}
     {result?.kind === 'preview' && <>
-      {!!result.anchors.length && <><h3>主播</h3>{renderCards(result.anchors)}</>}
-      {!!result.rooms.length && <><h3>直播间</h3>{renderCards(result.rooms)}</>}
-      {!result.anchors.length && !result.rooms.length && <p className="community-caption">没有匹配的直播。</p>}
+      {!!result.anchors.length && <><h3 className="discovery-heading">主播<small>{result.anchors.length}</small></h3>{renderCards(result.anchors)}</>}
+      {!!result.rooms.length && <><h3 className="discovery-heading">直播间<small>{result.rooms.length}</small></h3>{renderCards(result.rooms)}</>}
+      {!result.anchors.length && !result.rooms.length && empty('没有匹配的直播', '换一个关键词，或到 B 站搜索页看看。')}
     </>}
     {page && <>
-      {page.cards.length ? renderCards(page.cards) : <p className="community-caption">此页没有直播间。</p>}
-      <div className="discovery-options discovery-pagination">
-        <button type="button" disabled={loading || page.page <= 1} onClick={() => { if (query && query.kind !== 'areas') void fetchPage({ ...query, page: page.page - 1 }) }}>上一页</button>
-        <span>第 {page.page} 页</span>
-        <button type="button" disabled={loading || !page.hasMore} onClick={() => { if (query && query.kind !== 'areas') void fetchPage({ ...query, page: page.page + 1 }) }}>下一页</button>
-      </div>
+      {page.cards.length ? renderCards(page.cards) : empty('此页没有直播间', '可以返回上一页，或换一个分区。')}
+      {(page.page > 1 || page.hasMore) && <nav className="discovery-options discovery-pagination" aria-label="翻页">
+        <button type="button" disabled={loading || page.page <= 1} onClick={() => turnPage(-1)}><ChevronLeft size={14} aria-hidden/>上一页</button>
+        <span role="status">{loading ? <LoaderCircle size={13} className="spin"/> : `第 ${page.page} 页`}</span>
+        <button type="button" disabled={loading || !page.hasMore} onClick={() => turnPage(1)}>下一页<ChevronRight size={14} aria-hidden/></button>
+      </nav>}
     </>}
   </section>
 }

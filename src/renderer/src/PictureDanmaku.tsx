@@ -1,5 +1,6 @@
 import { displayFilter } from '@shared/display'
 import type { DanmakuEvent } from '@shared/types'
+import { MessageSquareText } from '@icons'
 import { type CSSProperties, type RefObject, useEffect, useRef, useSyncExternalStore } from 'react'
 import { DISPLAY_PREFERENCES_CHANGED, readDisplay } from './displayPreferences'
 import { onPageVisibility, pageHidden } from './playerMode'
@@ -70,15 +71,25 @@ function writeLine(line: HTMLSpanElement, event: DanmakuEvent): (() => void)[] {
 
 export function PictureDanmakuControls() {
   const value = usePicturePreferences()
-  return <fieldset className="picture-danmaku-settings">
-    <legend>实时画面弹幕</legend>
-    <label><input type="checkbox" checked={value.enabled} onChange={event => update({ enabled: event.target.checked })}/>显示实时弹幕</label>
-    <label>字号 <input type="range" min={14} max={36} value={value.fontSize} onChange={event => update({ fontSize: Number(event.target.value) })}/></label>
-    <label>不透明度 <input type="range" min={20} max={100} value={value.opacity} onChange={event => update({ opacity: Number(event.target.value) })}/></label>
-    <label>覆盖范围 <input type="range" min={15} max={80} value={value.coverage} onChange={event => update({ coverage: Number(event.target.value) })}/></label>
-    <label>密度 <select value={value.density} onChange={event => update({ density: Number(event.target.value) })}>
-      <option value={1}>低</option><option value={2}>中</option><option value={3}>高</option></select></label>
-  </fieldset>
+  const slider = (label: string, key: 'fontSize' | 'opacity' | 'coverage', min: number, max: number, unit: string, title?: string) =>
+    <label title={title}><span>{label}</span>
+      <input type="range" aria-label={label} min={min} max={max} value={value[key]} style={{ '--fill': `${(value[key] - min) / (max - min) * 100}%` } as CSSProperties}
+        onChange={event => update({ [key]: Number(event.target.value) })}/>
+      <output>{value[key]}<small>{unit}</small></output></label>
+  // The sliders only show while the layer is on: off (the default) the menu stays three rows tall.
+  return <div className="picture-danmaku-settings" role="group" aria-label="实时画面弹幕">
+    <label className="menu-switch" title="聚焦和画面全屏时，把实时弹幕叠在画面上"><MessageSquareText size={15} aria-hidden/><span>画面弹幕</span>
+      <input type="checkbox" aria-label="显示实时弹幕" checked={value.enabled} onChange={event => update({ enabled: event.target.checked })}/></label>
+    {value.enabled && <div className="picture-danmaku-options">
+      {slider('字号', 'fontSize', 14, 36, 'px')}
+      {slider('不透明度', 'opacity', 20, 100, '%')}
+      {slider('显示区域', 'coverage', 15, 80, '%', '从画面顶部算起，弹幕最多占画面高度的多少')}
+      <div className="picture-danmaku-density"><span>密度</span>
+        <div role="group" aria-label="弹幕密度">{([[1, '低'], [2, '中'], [3, '高']] as const).map(([level, name]) =>
+          <button key={level} type="button" aria-pressed={value.density === level} onClick={() => update({ density: level })}>{name}</button>)}</div>
+      </div>
+    </div>}
+  </div>
 }
 
 export function PictureDanmaku({ roomId, stage, width, height }: {

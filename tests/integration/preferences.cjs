@@ -104,4 +104,15 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.click('.startup-error button')
   await ui.wait('document.querySelector(".account-name") && !localStorage.getItem("settingsTransfer.pending.v1")')
   assert.equal(await ui.evaluate('!!document.querySelector(".startup-error")'), false)
+
+  // Dev hot updates can pair today's renderer with a main process that has no lottery setting.
+  data.legacySettings = true
+  await win.webContents.reload()
+  await ui.wait('document.querySelector(".account-name")')
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
+  await ui.wait('document.querySelector("[aria-describedby=lottery-filter-hint]")?.disabled')
+  assert.match(await ui.evaluate('document.querySelector("#lottery-filter-hint").textContent'), /重新启动客户端/)
+  await ui.fill('[aria-label=屏蔽关键词]', '旧主进程仍可保存', 'HTMLTextAreaElement')
+  await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+  assert.deepEqual(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).blockedKeywords'), ['旧主进程仍可保存'])
 }

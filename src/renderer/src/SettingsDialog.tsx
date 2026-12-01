@@ -10,7 +10,7 @@ import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { PaymentSetting } from './PaymentSetting'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, ListFilter, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, PanelTop, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
@@ -70,7 +70,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
-  const [blockLotteryDanmaku, setBlockLotteryDanmaku] = useState(settings.blockLotteryDanmaku)
+  const canBlockLotteryDanmaku = typeof settings.blockLotteryDanmaku === 'boolean'
+  const [blockLotteryDanmaku, setBlockLotteryDanmaku] = useState(settings.blockLotteryDanmaku === true)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
   const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
   const [memorySample, setMemorySample] = useState(liveMemorySample)
@@ -127,7 +128,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     try {
       const patch: Partial<AppSettings> = {}
       if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
-      if (blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
+      if (canBlockLotteryDanmaku && blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
       if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
       if (Number(messageLimit) !== liveMessageLimit(settings.liveMessageLimit)) patch.liveMessageLimit = Number(messageLimit)
       const live = { ...reminders, pollSeconds: Number(pollSeconds) }
@@ -231,21 +232,23 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group">
               <h4>礼物</h4>
-              <div className="merge-options gift-display-options">
-                <label>礼物显示方式
-                  <select aria-label="礼物显示方式" value={giftMode} disabled={busy} onChange={e=>setGiftMode(e.target.value === 'compact' ? 'compact' : 'threshold')}>
-                    <option value="threshold">按金额分流</option><option value="compact">左上角简洁提示</option>
-                  </select>
-                </label>
-                {giftMode === 'threshold' && <>
-                  <label>他人礼物进入弹幕区的最低金额（元）
-                    <input type="number" aria-label="他人礼物进入弹幕区的最低金额（元）" min={0} step={0.001} value={giftThreshold}
-                      aria-invalid={inlineMinGold === undefined || undefined} disabled={busy} onChange={e=>setGiftThreshold(e.target.value)}/>
-                  </label>
-                  <p className="hint">低于此金额的他人礼物在左上角简洁显示，填 0 则全部进入弹幕区。</p>
-                  {inlineMinGold === undefined && <p className="error">请输入非负金额，最多三位小数。</p>}
-                </>}
+              <div className="gift-mode-choices" role="radiogroup" aria-label="礼物显示方式">
+                {([['threshold', '按金额分流', '大额礼物进弹幕列表，小额礼物在左上角一闪而过', ListFilter],
+                  ['compact', '左上角简洁提示', '所有礼物都只在左上角短暂显示，弹幕列表只留弹幕', PanelTop]] as const).map(([value, name, text, Icon]) =>
+                  <label key={value} className="gift-mode-choice" data-checked={giftMode === value || undefined}>
+                    <input type="radio" name="gift-display-mode" value={value} checked={giftMode === value} disabled={busy} onChange={() => setGiftMode(value)}/>
+                    <Icon size={18} aria-hidden/><span><strong>{name}</strong><small>{text}</small></span>
+                  </label>)}
               </div>
+              {giftMode === 'threshold' && <div className="gift-threshold">
+                <label htmlFor="gift-threshold-input"><strong>进入弹幕列表的最低金额</strong><small>只对他人的礼物生效；自己送的礼物始终进入列表</small></label>
+                <span className="gift-threshold-field" data-invalid={inlineMinGold === undefined || undefined}><i aria-hidden>¥</i>
+                  <input id="gift-threshold-input" type="number" aria-label="他人礼物进入弹幕区的最低金额（元）" min={0} step={0.001} value={giftThreshold}
+                    aria-invalid={inlineMinGold === undefined || undefined} disabled={busy} onChange={e=>setGiftThreshold(e.target.value)}/></span>
+                {inlineMinGold === undefined ? <p className="error">请输入非负金额，最多三位小数。</p>
+                  : <p className="hint">{inlineMinGold === 0 ? '他人的礼物全部进入弹幕列表，左上角不再显示。'
+                    : `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。`}</p>}
+              </div>}
               <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>在弹幕区左上角短暂显示简洁提示</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
@@ -256,9 +259,11 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <section className="settings-group display-setting-section">
               <h4>屏蔽</h4>
               <div>
-                <label className="settings-toggle"><input type="checkbox" checked={blockLotteryDanmaku} disabled={busy}
+                <label className="settings-toggle"><input type="checkbox" checked={blockLotteryDanmaku} disabled={busy || !canBlockLotteryDanmaku}
                   aria-describedby="lottery-filter-hint" onChange={e=>setBlockLotteryDanmaku(e.target.checked)}/>屏蔽抽奖弹幕</label>
-                <p className="hint" id="lottery-filter-hint">开启后，新收到的 B 站抽奖弹幕会被跳过，不写入本地记录。</p>
+                <p className="hint" id="lottery-filter-hint">{canBlockLotteryDanmaku
+                  ? '开启后，新收到的 B 站抽奖弹幕会被跳过，不写入本地记录。'
+                  : '请退出并重新启动客户端，加载这个新功能。'}</p>
               </div>
               <label htmlFor="blocked-keywords">关键词 <small>每行一个，对弹幕和 SC 生效</small></label>
               <textarea id="blocked-keywords" aria-label="屏蔽关键词" rows={4} value={blockedWords} disabled={busy} onChange={e=>setBlockedWords(e.target.value)}/>

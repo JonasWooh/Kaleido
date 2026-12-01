@@ -26,8 +26,8 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.click('.live-discovery .following-card'); await ui.wait('!document.querySelector(".live-discovery .following-card").disabled')
     assert.deepEqual(data.joins, [456], 'locating a discovered room keeps its existing connection')
     await ui.button('.live-discovery .discovery-options', '分区')
-    await ui.wait('document.querySelector("[aria-label=一级直播分区]")?.options.length === 2')
-    await ui.fill('[aria-label=一级直播分区]', '9', 'HTMLSelectElement')
+    await ui.wait('document.querySelectorAll("[aria-label=一级直播分区] button").length === 1')
+    await ui.button('[aria-label=一级直播分区]', '测试分区')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
     await ui.button('.discovery-pagination', '下一页')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 2")')
@@ -120,7 +120,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
 
   const giftRow = id => "document.querySelector('" + column + " [data-event-id=" + id + "]')"
   const tickerHas = name => "[..." + lines + "].some(line=>line.textContent.includes(" + JSON.stringify(name) + "))"
-  const searchMode = '[aria-label=礼物显示方式]'
+  const giftMode = value => '[name=gift-display-mode][value=' + value + ']'
   const amount = '[aria-label="他人礼物进入弹幕区的最低金额（元）"]'
   const giftSettings = async () => { await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]') }
   const saveGiftSettings = async () => { await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")') }
@@ -157,7 +157,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   }
 
   await giftSettings()
-  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(searchMode) + ').value'), 'threshold')
+  assert.equal(await ui.evaluate('document.querySelector("[name=gift-display-mode]:checked").value'), 'threshold')
   assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '1')
   await ui.fill(amount, '0.50')
   await saveGiftSettings()
@@ -165,7 +165,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(giftRow('custom') + '?.querySelector(".price-pill")?.textContent === "¥0.5"')
   assert.equal(await ui.evaluate(tickerHas('自定阈值')), false)
   await giftSettings()
-  await ui.fill(searchMode, 'compact', 'HTMLSelectElement')
+  await ui.click(giftMode('compact'))
   await ui.wait('!document.querySelector(' + JSON.stringify(amount) + ')')
   await saveGiftSettings()
   await ui.wait('!document.querySelector("[data-event-id=exact]")')
@@ -195,7 +195,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
   await ui.fill('[aria-label="礼物提示消隐时间（秒）"]', '2')
-  await ui.fill(searchMode, 'threshold', 'HTMLSelectElement')
+  await ui.click(giftMode('threshold'))
   assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '0.5')
   await ui.fill(amount, '1')
   await ui.click('[aria-label=合并重复弹幕与表情]'); await ui.fill('[aria-label=重复弹幕合并门槛]', '2'); await ui.fill('[aria-label=重复弹幕允许间隔条数]', '1')

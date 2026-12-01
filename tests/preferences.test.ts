@@ -390,4 +390,12 @@ test('lottery filtering moves with the filters group and legacy filter files pre
   await applyPreferenceImport(s.store, s.api, enable, ['filters'], 'merge', async () => {})
   expect(s.settings().blockLotteryDanmaku).toBe(true)
   expect(() => preferenceFile({ filters: { ...filters, blockLotteryDanmaku: 'false' as never } })).toThrow('屏蔽抽奖弹幕')
+
+  const { blockLotteryDanmaku: _unsupported, ...legacyMain } = s.settings()
+  const legacyApi = { ...s.api, get: async () => legacyMain as typeof DEFAULT_SETTINGS }
+  expect(collectPreferences(s.store, await legacyApi.get()).groups.filters).toEqual(filters)
+  await applyPreferenceImport(s.store, legacyApi, legacy, ['filters'], 'merge', async () => {})
+  await expect(applyPreferenceImport(s.store, legacyApi, replacement, ['filters'], 'replace', async () => {
+    throw Error('the unsupported setting should be caught before making a backup')
+  })).rejects.toThrow('重启客户端')
 })

@@ -59,9 +59,18 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     }, publish: value => send('overlay:changed', value) })
   const searchPage = (query, seq) => ({ hits: [{ seq, roomId: query.roomId || 456, roomName: '房间' + (query.roomId || 456),
     event: { kind: query.kinds?.[0] || 'danmaku', roomId: query.roomId || 456, id: 'search-' + seq, ts: seq, uid: 6, uname: '搜索观众', text: '搜索内容' } }], hasMore: true, before: seq, indexing: false })
+  const settingsView = value => {
+    if (!data.legacySettings) return value
+    const { blockLotteryDanmaku, ...legacy } = value
+    return legacy
+  }
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
-    'settings:get': () => settingsStore.get(), 'settings:update': value => settingsStore.update(value),
+    'settings:get': () => settingsView(settingsStore.get()),
+    'settings:update': async value => {
+      if (data.legacySettings && Object.hasOwn(value, 'blockLotteryDanmaku')) throw Error('旧版主进程拒绝未知设置')
+      return settingsView(await settingsStore.update(value))
+    },
     'settings:record-room': (roomId, on) => settingsStore.recordRoom(roomId, on),
     'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
     'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,

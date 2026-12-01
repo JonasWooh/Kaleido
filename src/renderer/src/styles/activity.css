@@ -142,8 +142,30 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .merge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
 .merge-options label { display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--text-2); }
 .merge-options label.settings-toggle { flex-direction: row; align-self: end; margin: 0 0 9px; font-size: 12px; }
-.gift-display-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.merge-options input:not([type='checkbox']), .gift-display-options select, .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
+/* Gift display: two radio cards (as the theme choices), then the amount that splits the list from the corner hint. */
+.gift-mode-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.gift-mode-choice { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.gift-mode-choice:hover { border-color: var(--text-3); }
+.gift-mode-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.gift-mode-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.gift-mode-choice > svg { flex: none; margin-top: 1px; }
+.gift-mode-choice > span { min-width: 0; display: grid; gap: 3px; }
+.gift-mode-choice strong { color: var(--text); font-size: 13px; font-weight: 600; }
+.gift-mode-choice small { color: var(--text-3); font-size: 11.5px; line-height: 1.5; }
+.gift-mode-choice[data-checked] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.gift-mode-choice[data-checked] strong { color: var(--accent); }
+.gift-mode-choice:has(:disabled) { opacity: 0.6; cursor: not-allowed; }
+.gift-threshold { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; margin-top: 8px; padding: 12px 14px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
+.gift-threshold > label { min-width: 0; display: grid; gap: 3px; }
+.gift-threshold > label strong { font-size: 13px; font-weight: 600; }
+.gift-threshold > label small { color: var(--text-3); font-size: 11.5px; line-height: 1.5; }
+.gift-threshold-field { display: flex; align-items: center; width: 116px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-1); transition: border-color var(--dur), box-shadow var(--dur); }
+.gift-threshold-field:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.gift-threshold-field[data-invalid] { border-color: var(--danger); box-shadow: 0 0 0 4px var(--danger-soft); }
+.gift-threshold-field i { flex: none; color: var(--text-3); font: 600 13px var(--font-num); }
+.gift-threshold-field input { width: 100%; min-width: 0; padding: 8px 0 8px 6px; border: 0; outline: none; background: transparent; color: var(--text); font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }
+.gift-threshold > p { grid-column: 1 / -1; margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--border); }
+.merge-options input:not([type='checkbox']), .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
 .merge-options p { grid-column: 1 / -1; margin: 0; }
 .settings-section-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .settings-section-heading > div { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }

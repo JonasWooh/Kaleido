@@ -82,11 +82,11 @@
 .palette-choice:hover .palette-swatches i:nth-child(3), .palette-choice[data-checked] .palette-swatches i:nth-child(3) { flex-grow: 2; }
 .palette-check { position: absolute; top: 15px; right: 15px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-1); color: var(--accent); box-shadow: var(--shadow-sm); animation: pop 220ms var(--ease-spring); }
 /* Every on/off setting is a switch, so its state is readable at a glance and its change can be seen. */
-.entry-setting input[type='checkbox'], .settings-toggle input[type='checkbox'] { flex: none; position: relative; width: 32px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--border-strong); appearance: none; cursor: pointer; transition: background-color 180ms var(--ease-out); }
-.entry-setting input[type='checkbox']::after, .settings-toggle input[type='checkbox']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 28%); transition: transform 220ms var(--ease-spring); }
-.entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked { background: var(--brand-strong); }
-.entry-setting input[type='checkbox']:checked::after, .settings-toggle input[type='checkbox']:checked::after { transform: translateX(14px); }
-.entry-setting input[type='checkbox']:disabled, .settings-toggle input[type='checkbox']:disabled { opacity: 0.5; cursor: not-allowed; }
+.entry-setting input[type='checkbox'], .settings-toggle input[type='checkbox'], .menu-switch input[type='checkbox'] { flex: none; position: relative; width: 32px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--border-strong); appearance: none; cursor: pointer; transition: background-color 180ms var(--ease-out); }
+.entry-setting input[type='checkbox']::after, .settings-toggle input[type='checkbox']::after, .menu-switch input[type='checkbox']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 28%); transition: transform 220ms var(--ease-spring); }
+.entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked, .menu-switch input[type='checkbox']:checked { background: var(--brand-strong); }
+.entry-setting input[type='checkbox']:checked::after, .settings-toggle input[type='checkbox']:checked::after, .menu-switch input[type='checkbox']:checked::after { transform: translateX(14px); }
+.entry-setting input[type='checkbox']:disabled, .settings-toggle input[type='checkbox']:disabled, .menu-switch input[type='checkbox']:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Switching payments off would cancel reserved SCs: asked in place, under the switch. */
 .payment-lock-confirm { display: grid; gap: 8px; margin: 8px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--danger) 8%, var(--surface-2)); }
 .payment-lock-confirm p { margin: 0; font-size: 13px; line-height: 1.6; }

@@ -164,25 +164,42 @@
 .gift-ticker-count:where(:not([data-static-count])) { animation: count-bump 280ms var(--ease-spring); }
 .gift-ticker[data-burst] .gift-ticker-line { transition-property: opacity; }
 .entry-hint-anchor:has(.gift-ticker) .entry-hint { top: 26px; }
-.entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 84px; }
+.entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 96px; }
 /* Lottery: a small official icon with a countdown at the corner of the picture. */
 .lottery-badges { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
 .lottery-badges.placement-chat { top: 3px; }
 .lottery-badge-row { display: flex; align-items: center; gap: 6px; }
-.lottery-badge { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px 2px 2px; border: 0; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: auto; cursor: pointer; }
-.lottery-badge:hover { background: rgb(0 0 0 / 72%); }
-.lottery-details-button { display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / 58%); color: #fff; pointer-events: auto; }
-.lottery-details-button:hover { background: rgb(0 0 0 / 75%); }
-.lottery-details { position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(240px, calc(100vw - 16px)); max-height: min(230px, calc(100vh - 50px)); overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
-.lottery-details strong, .lottery-details small { display: block; overflow-wrap: anywhere; }
-.lottery-details small { margin-top: 4px; color: var(--text-3); }
-.lottery-details p { margin: 8px 0; overflow-wrap: anywhere; }
-.lottery-details > button { display: inline-flex; align-items: center; gap: 5px; }
-.lottery-icon { display: grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; }
+/* One dark pill over the picture or the chat: the countdown (opens Bilibili) and, past a hairline, the ⓘ (details here). */
+.lottery-pill { position: relative; display: inline-flex; align-items: stretch; border-radius: 999px; background: rgb(12 14 20 / 68%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; pointer-events: auto; }
+.lottery-badge, .lottery-details-button { min-height: 26px; border: 0; background: transparent; color: inherit; cursor: pointer; transition: background-color var(--dur-fast); }
+.lottery-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 2px; border-radius: 999px 0 0 999px; font: 600 11.5px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.lottery-details-button { display: grid; place-items: center; width: 26px; padding: 0 2px 0 0; border-left: 1px solid rgb(255 255 255 / 14%); border-radius: 0 999px 999px 0; color: rgb(255 255 255 / 78%); }
+.lottery-badge:hover:not(:disabled), .lottery-details-button:hover:not(:disabled) { border-color: rgb(255 255 255 / 14%); background: rgb(255 255 255 / 14%); color: #fff; }
+.lottery-badge:disabled { opacity: 0.6; }
+.lottery-badge.kind-red .lottery-time { color: #ffb4a8; }
+.lottery-badge.kind-anchor .lottery-time { color: #ffe0a3; }
+.lottery-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; }
 .lottery-icon img { width: 100%; height: 100%; object-fit: contain; }
-.lottery-badge.is-new::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
+.lottery-pill:has(> .is-new)::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
 @keyframes lottery-ring { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
-.lottery-popup { padding: 3px 8px; border-radius: 6px; background: rgb(0 0 0 / 62%); color: #fff; font-size: 11px; white-space: nowrap; animation: lottery-popup 6s ease both; }
+.lottery-details { --lottery: var(--gold); position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(264px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 50px)); overflow: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.lottery-details.kind-red { --lottery: var(--danger); }
+.lottery-details:popover-open { animation: fade-up 150ms var(--ease-out); }
+.lottery-details header { display: flex; align-items: center; gap: 10px; padding: 13px 14px 12px; background: linear-gradient(120deg, color-mix(in srgb, var(--lottery) 16%, transparent), transparent 80%); border-bottom: 1px solid var(--border); }
+.lottery-details header .lottery-icon { width: 36px; height: 36px; border-radius: 11px; background: color-mix(in srgb, var(--lottery) 18%, var(--surface-1)); color: color-mix(in srgb, var(--lottery) 70%, var(--text)); }
+.lottery-details header > div { min-width: 0; display: grid; gap: 2px; }
+.lottery-details header small { color: color-mix(in srgb, var(--lottery) 60%, var(--text-2)); font-size: 11px; font-weight: 600; }
+.lottery-details header strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.lottery-details dl { display: grid; gap: 9px; margin: 0; padding: 12px 14px 4px; }
+.lottery-details dl > div { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.lottery-details dt { color: var(--text-3); font-size: 11.5px; }
+.lottery-details dd { min-width: 0; margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.lottery-details ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.lottery-countdown { color: color-mix(in srgb, var(--lottery) 65%, var(--text)); font: 700 15px/1.3 var(--font-num); font-variant-numeric: tabular-nums; }
+.lottery-countdown[data-ended] { color: var(--text-3); font: inherit; }
+.lottery-details > button { display: flex; width: calc(100% - 28px); margin: 10px 14px 0; gap: 6px; font-size: 12px; }
+.lottery-details > p { margin: 8px 14px 12px; color: var(--text-3); font-size: 11px; line-height: 1.6; text-align: center; }
+.lottery-popup { padding: 4px 9px; border-radius: 8px; background: rgb(12 14 20 / 92%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; font-size: 11px; white-space: nowrap; animation: lottery-popup 6s ease both; }
 @keyframes lottery-popup { 0% { opacity: 0; translate: 6px 0; } 5%, 92% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 /* Official and local rankings, collapsed under the room header. */
 .session-rank { max-height: min(35vh, 280px); min-height: 0; overflow-y: auto; color: var(--text-2); font-size: 12px; }
@@ -246,7 +263,7 @@ button.rank-name:hover { color: var(--accent); }
 .overlay.has-video .overlay-lines { pointer-events: none; }
 .overlay.is-locked .live-player-bar, .overlay.is-locked .player-hit-area { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .gift-ticker, .gift-ticker-count, .lottery-badge.is-new::after { animation: none; }
+  .gift-ticker, .gift-ticker-count, .lottery-pill::after, .lottery-details:popover-open { animation: none; }
   .gift-ticker-line { transition: none; }
   .lottery-popup { animation: none; }
 }
@@ -297,11 +314,44 @@ button.rank-name:hover { color: var(--accent); }
 }
 
 
-.live-discovery { display: grid; gap: 7px; min-width: 0; padding-bottom: 10px; }
-.live-discovery h3 { margin: 4px 0 0; font-size: 13px; }
-.discovery-options, .discovery-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.discovery-form .community-search { flex: 1 1 135px; margin: 0; }
-.discovery-options > button, .discovery-form > button, .discovery-options > select { min-height: 28px; max-width: 100%; font-size: 12px; }
-.discovery-options > button[aria-pressed="true"] { color: var(--accent); }
-.discovery-external { display: inline-flex; align-items: center; justify-self: start; align-self: center; gap: 5px; font-size: 12px; }
-.discovery-pagination { justify-content: center; }
+/* Live discovery: one segmented switch (search or areas), then the query's own controls, then the same cards as the lists. */
+.live-discovery { display: grid; gap: 10px; min-width: 0; padding-bottom: 10px; }
+.discovery-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.discovery-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.discovery-tabs > button { position: relative; z-index: 1; gap: 5px; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; }
+.discovery-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.discovery-tabs > button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
+/* The pressed tab's background: one element that slides (two equal tabs, 3px padding, 3px gap). */
+.discovery-tabs-marker { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 9px) / 2); border-radius: 9px; background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 240ms var(--ease-out); }
+.discovery-tabs[data-tab='area'] .discovery-tabs-marker { transform: translateX(calc(100% + 3px)); }
+.discovery-form { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.discovery-form .community-search { flex: 1; min-width: 0; margin: 0; }
+.discovery-form > button { flex: none; min-height: 0; padding: 0 16px; border-radius: 12px; font-size: 12px; }
+.discovery-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 26px; }
+.live-discovery .chip { min-height: 26px; height: 26px; padding: 0 11px; max-width: 100%; font-size: 12px; }
+.discovery-areas { gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); animation: fade-in 160ms; }
+.discovery-areas .chip { background: var(--surface-1); }
+.discovery-areas .chip[aria-pressed='true'] { background: var(--accent-soft); font-weight: 600; }
+.discovery-sub-area { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.discovery-sub-area select { min-width: 0; max-width: 190px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.discovery-sub-area select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A quiet way out to Bilibili, pushed to the far end of its row. */
+.discovery-external { display: inline-flex; align-items: center; gap: 4px; min-height: 0; margin-left: auto; padding: 4px 2px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 11px; text-decoration: none; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast); }
+.discovery-external:hover:not(:disabled) { background: transparent; color: var(--accent); }
+.discovery-heading { display: flex; align-items: baseline; gap: 6px; margin: 6px 2px -2px; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.discovery-heading small { color: var(--text-3); font: 500 11px var(--font-num); }
+.live-discovery .following-list { transition: opacity var(--dur) var(--ease-out); }
+.live-discovery .following-list[aria-busy='true'] { opacity: 0.55; }
+.discovery-hint { display: flex; flex-direction: column; align-items: center; padding: 34px 16px 26px; text-align: center; }
+.discovery-hint > span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--accent-soft); color: var(--accent); }
+.discovery-hint strong { margin-top: 14px; color: var(--text-2); font-size: 13px; }
+.discovery-hint p { max-width: 280px; margin: 6px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.8; }
+.discovery-error { display: flex; align-items: center; gap: 10px; margin-top: 0; }
+.discovery-error > span { flex: 1; min-width: 0; }
+.discovery-error > button { flex: none; gap: 4px; border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: transparent; color: var(--danger); }
+.discovery-notice { margin-top: 0; }
+.discovery-pagination { justify-content: center; gap: 4px; margin-top: 2px; }
+.discovery-pagination > button { gap: 2px; min-height: 28px; padding: 3px 10px; border-color: transparent; background: transparent; color: var(--text-2); font-size: 12px; }
+.discovery-pagination > button:hover:not(:disabled) { border-color: transparent; background: var(--surface-hover); color: var(--accent); }
+.discovery-pagination > span { display: grid; place-items: center; min-width: 64px; min-height: 26px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .discovery-tabs-marker { transition: none; } }
