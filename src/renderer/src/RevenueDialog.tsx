@@ -353,7 +353,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                         return <button type="button"
                           className={`gift-card ${guard ? 'gift-guard' : ''} ${official ? 'gift-handoff' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
                           key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={official ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
-                          disabled={busy || (!official && !!item.disabledReason)} title={official ? [item.guardDescription ?? item.disabledReason, officialLabel].filter(Boolean).join('。') : item.disabledReason ?? item.warning ?? item.name}
+                          disabled={busy || (!official && !!item.disabledReason)} title={official ? item.guardDescription ?? item.disabledReason ?? officialLabel : item.disabledReason ?? item.warning ?? item.name}
                           onClick={event => {
                             if (official) { if (event.detail < 2) void openOfficialPage(catalog.room.roomId, guard); return }
                             setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1')
