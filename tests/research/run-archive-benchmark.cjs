@@ -19,7 +19,7 @@ if (!process.versions.electron) {
   const { tmpdir } = require('node:os')
   const { DatabaseSync } = require('node:sqlite')
   const root = join(__dirname, '../..')
-  const dir = mkdtempSync(join(tmpdir(), 'kaleido-export-bench-'))
+  const dir = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-export-bench-')))
   const file = join(dir, 'archive.sqlite')
   const built = join(root, 'test-results/integration/main')
   const { ArchiveStore } = require(join(built, 'archive.js'))

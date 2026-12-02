@@ -24,7 +24,7 @@ if (!process.versions.electron) {
   const { setTimeout: delay } = require('node:timers/promises')
   const { devServer } = require('../support/ui.cjs')
   const { until } = require('../support/ui.cjs')
-  const profile = mkdtempSync(join(tmpdir(), 'kaleido-multi-stream-'))
+  const profile = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-multi-stream-')))
   const output = { startedAt: new Date().toISOString(), roomIds, readOnly: true, trials: [] }
   const save = () => {
     mkdirSync(join(root, 'test-results/multi-stream'), { recursive: true })

@@ -26,7 +26,7 @@ const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const tempRoot = resolve(tmpdir())
-const profile = mkdtempSync(join(tempRoot, 'kaleido-live-window-'))
+const profile = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tempRoot, 'kaleido-live-window-')))
 assert.equal(dirname(profile), tempRoot)
 const rooms = [456, 457, 458]
 const trials = [1000, 500, 300, 300, 500, 1000]

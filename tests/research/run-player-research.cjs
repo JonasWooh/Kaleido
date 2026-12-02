@@ -17,7 +17,7 @@ if (!process.versions.electron) {
 } else {
   const { app, protocol, BaseWindow, BrowserWindow, session } = require('electron')
   const { devServer } = require('../support/ui.cjs')
-  const dir = mkdtempSync(join(tmpdir(), 'kaleido-player-research-'))
+  const dir = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-player-research-')))
   app.setPath('userData', dir); app.setPath('sessionData', dir); app.on('window-all-closed', () => {})
   protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   for (const Window of [BaseWindow, BrowserWindow]) for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => { throw Error(`No desktop operation: ${name}`) }

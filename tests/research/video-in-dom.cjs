@@ -60,7 +60,7 @@ if (!process.versions.electron) {
   process.exit(status)
 } else {
   const { app, protocol, session, BaseWindow } = require('electron')
-  const profile = mkdtempSync(join(tmpdir(), 'kaleido-video-in-dom-'))
+  const profile = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-video-in-dom-')))
   const output = join(root, 'test-results/video-in-dom', experiment)
   mkdirSync(output, { recursive: true })
   app.setPath('userData', profile); app.setPath('sessionData', profile)

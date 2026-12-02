@@ -26,7 +26,7 @@ const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require(
 const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const tempRoot = resolve(tmpdir())
-const profile = mkdtempSync(join(tempRoot, 'kaleido-render-cost-'))
+const profile = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tempRoot, 'kaleido-render-cost-')))
 assert.equal(dirname(profile), tempRoot)
 app.setPath('userData', profile); app.setPath('sessionData', profile)
 app.disableHardwareAcceleration()

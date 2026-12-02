@@ -60,6 +60,8 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 「画面在界面里」的实验 E1–E9 用同一个入口：`bun tests/research/video-in-dom.cjs <e1…e9>`。它在隔离的临时配置里打开**可见**窗口、开启硬件加速，测试构建带探针（`window.__playerProbe`），结果写入 `test-results/video-in-dom/<实验>/`；开跑前固定的阈值在 [thresholds.json](../tests/research/video-in-dom/thresholds.json)。
 
+`tests/research/` 下在 Electron 里跑的脚本都把配置放进 `%TEMP%` 里的临时目录（`kaleido-<脚本名>-…`）。Chromium 在进程结束前一直占着配置里的文件，脚本在进程内删不掉自己的目录（2026-12-02 发现 `%TEMP%` 里积了 350 多个、4.4 GB）。现在统一由 [temp-dir.cjs](../tests/support/temp-dir.cjs) 的 `removeAfterExit` 处理：它另起一个不显示窗口的小进程，等脚本的进程结束后再删目录，超时、崩溃或被强制结束的运行同样会被清理。新写的研究脚本建临时目录时也用它包一层。
+
 - 本地流、全自动：`e1`（连续性，20 轮，每轮经过栏、聚焦、监控室、小窗和置顶窗画面）、`e2`（镜像延迟，采样 2 分钟；默认测小窗，`--target=overlay` 测置顶窗画面）、`e5`（流程覆盖；加 `--file` 改用 `file://` 加载的生产构建）、`e8`（画质增强）、`e9`（界面崩溃后的清理与恢复，自动跑「恢复播放器」开和关两次；崩溃时小窗和置顶窗画面都开着）。`--name=…` 给结果文件换名，免得覆盖之前的结果。
 - 本地流、A-B-B-A 对比：`e7`（动画期间的界面帧间隔，并在 B 下保存过渡截图）。
 - `e6` 只覆盖子窗口清单里脚本能核对的部分（带画面置顶窗、小窗、重载与关闭时的清理、切回 A），其余列在结果的 `manual` 里，需要人工。
