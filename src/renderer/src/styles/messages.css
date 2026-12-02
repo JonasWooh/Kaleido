@@ -176,7 +176,9 @@
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self {
   background: var(--self-bubble-bg);
   color: var(--self-bubble-fg);
-  border-image: none;
+  /* The longhand, not `border-image: none`: the production CSS minifier writes that shorthand out as an empty
+     declaration, and the room's bubble artwork then stays painted over the chosen colour. */
+  border-image-source: none;
   border-radius: 10px;
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
   filter: none;
