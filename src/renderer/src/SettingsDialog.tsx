@@ -1,3 +1,4 @@
+import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
 import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
@@ -336,6 +337,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </>}
 
           {section === 'storage' && <>
+            <StorageUsage/>
             <section className="settings-group settings-recording">
               <h4>本地记录</h4>
               <label className="settings-toggle"><input type="checkbox" aria-label="保存收到的消息" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />所有房间都保存收到的消息</label>

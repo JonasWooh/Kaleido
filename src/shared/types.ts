@@ -17,6 +17,11 @@ import type { OverlayPreferences, OverlayState } from './overlay'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
+/** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
+export interface StorageInfo {
+  cacheBytes: number; recordsBytes: number; otherBytes: number
+  recordsFolder: string; recordsCustom: boolean; recordsPending?: string; recordsProblem?: string
+}
 
 export interface UserInfo {
   uid: number
@@ -598,6 +603,15 @@ export interface BiliApi {
     openLiveSearch(keyword: string): Promise<void>
     info(): Promise<AppInfo>
     openDataFolder(): Promise<void>
+    storage(): Promise<StorageInfo>
+    /** Something about where the records are that the user should hear at startup, if anything. */
+    storageProblem(): Promise<string | undefined>
+    /** Empties what can be fetched or built again. Records, settings and the login stay. */
+    clearCache(): Promise<StorageInfo>
+    /** Asks for a folder; resolves with null when the dialog was cancelled. The move happens at the next start. */
+    chooseRecordsFolder(): Promise<StorageInfo | null>
+    resetRecordsFolder(): Promise<StorageInfo>
+    relaunch(): Promise<void>
   }
   popout: {
     state(): Promise<PopoutState>

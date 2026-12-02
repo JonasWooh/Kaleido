@@ -1,0 +1,135 @@
+import * as nodeFs from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+
+/** The HTTP cache (avatars, emoticons, covers) is Chromium's to trim; without a size it only grows. */
+export const DISK_CACHE_BYTES = 128 * 1024 * 1024
+/** Folders of the data folder that only hold what can be fetched or built again. */
+const CACHE_FOLDERS = ['Cache', 'Code Cache', 'GPUCache', 'GPUPersistentCache', 'GrShaderCache', 'ShaderCache', 'DawnGraphiteCache', 'DawnWebGPUCache']
+
+export const RECORDS_FILE = 'history.sqlite'
+/** SQLite keeps its write-ahead log and index next to the database; the three move together or not at all. */
+const RECORDS_PARTS = ['', '-wal', '-shm']
+const LOCATION_FILE = 'records-location.json'
+
+/** `directory`: where the user wants the records (absent: the data folder). `applied`: where they are now. */
+interface Location { directory?: string; applied?: string }
+export interface RecordsPlace {
+  /** The database this run uses. */
+  file: string
+  /** Set while a chosen folder is waiting for the next start. */
+  pending?: string
+  problem?: string
+}
+
+type Fs = Pick<typeof nodeFs, 'accessSync' | 'copyFileSync' | 'existsSync' | 'mkdirSync' | 'readFileSync' | 'renameSync' | 'rmSync' | 'statSync' | 'unlinkSync' | 'writeFileSync'>
+
+const same = (a: string, b: string): boolean => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+
+function readLocation(userData: string, fs: Fs): Location {
+  try {
+    const saved = JSON.parse(fs.readFileSync(join(userData, LOCATION_FILE), 'utf8')) as Location
+    const folder = (value: unknown): string | undefined => typeof value === 'string' && isAbsolute(value) && value.length < 1024 ? value : undefined
+    return { directory: folder(saved?.directory), applied: folder(saved?.applied) }
+  } catch { return {} }
+}
+function writeLocation(userData: string, location: Location, fs: Fs): void {
+  fs.writeFileSync(join(userData, LOCATION_FILE), JSON.stringify(location))
+}
+function usable(folder: string, fs: Fs): boolean {
+  try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); return true } catch { return false }
+}
+
+/**
+ * Moves the database between two folders. Each file is renamed where that works (same volume) and copied where it
+ * does not. Nothing is removed from the old place before every part is in the new one, and a failure on the way puts
+ * back what was already moved, so the records are always whole in exactly one of the two folders.
+ */
+function moveRecords(from: string, to: string, fs: Fs): void {
+  const done: { source: string; target: string; renamed: boolean }[] = []
+  try {
+    for (const part of RECORDS_PARTS) {
+      const source = join(from, RECORDS_FILE + part), target = join(to, RECORDS_FILE + part)
+      if (!fs.existsSync(source)) continue
+      try { fs.renameSync(source, target); done.push({ source, target, renamed: true }) } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+        fs.copyFileSync(source, target)
+        done.push({ source, target, renamed: false })
+        if (fs.statSync(target).size !== fs.statSync(source).size) throw new Error('复制不完整')
+      }
+    }
+  } catch (error) {
+    for (const item of done.reverse()) {
+      try { if (item.renamed) fs.renameSync(item.target, item.source); else fs.rmSync(item.target, { force: true }) } catch { /* Keep undoing the rest. */ }
+    }
+    throw error
+  }
+  // Every part is in place. A copy left behind is only wasted space, never a reason to give up the move.
+  for (const item of done) if (!item.renamed) { try { fs.unlinkSync(item.source) } catch { /* See above. */ } }
+}
+
+/**
+ * Called once, before the database is opened, so nothing holds the files. Carries out a move asked for in the last run.
+ * Whatever goes wrong, the app starts with a usable database and says what happened; it never overwrites a database
+ * that is already in the chosen folder, and never opens an empty one where the user expects their records without saying so.
+ */
+export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace {
+  const location = readLocation(userData, fs)
+  const from = location.applied ?? userData, to = location.directory ?? userData
+  const at = (folder: string): string => join(folder, RECORDS_FILE)
+  if (same(from, to)) {
+    if (same(to, userData) || usable(to, fs)) return { file: at(to) }
+    return { file: at(userData), problem: `记录文件夹「${to}」现在无法使用（磁盘没有连接？），这一次的记录保存在默认位置。那个文件夹恢复后，重启应用即可继续使用它。` }
+  }
+  if (!usable(to, fs)) return { file: at(from), pending: to, problem: `记录文件夹「${to}」无法写入，记录仍保存在原位置。` }
+  try {
+    if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
+      return { file: at(from), pending: to, problem: `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` }
+    }
+    if (fs.existsSync(at(from))) moveRecords(from, to, fs)
+    writeLocation(userData, { ...(location.directory ? { directory: location.directory, applied: location.directory } : {}) }, fs)
+    return { file: at(to) }
+  } catch (error) {
+    return { file: at(from), pending: to, problem: `移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}。记录仍保存在原位置。` }
+  }
+}
+
+/** Remembers where the records should go; `prepareRecords` moves them at the next start. `undefined` means the data folder. */
+export function requestRecordsFolder(userData: string, folder: string | undefined, current: RecordsPlace, fs: Fs = nodeFs): RecordsPlace {
+  const location = readLocation(userData, fs), target = folder ?? userData
+  if (folder !== undefined) {
+    if (typeof folder !== 'string' || !isAbsolute(folder) || folder.length >= 1024) throw new Error('请选择一个文件夹')
+    if (!usable(folder, fs)) throw new Error('这个文件夹无法写入，请换一个')
+    if (!same(folder, dirname(current.file)) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`这个文件夹里已经有一份记录（${RECORDS_FILE}），请先移走它或换一个文件夹`)
+  }
+  writeLocation(userData, { ...(folder !== undefined && !same(folder, userData) ? { directory: folder } : {}), ...(location.applied ? { applied: location.applied } : {}) }, fs)
+  return { file: current.file, ...(same(target, dirname(current.file)) ? {} : { pending: target }) }
+}
+
+async function folderBytes(path: string): Promise<number> {
+  let total = 0
+  let entries: nodeFs.Dirent[]
+  try { entries = await readdir(path, { withFileTypes: true }) } catch { return 0 }
+  for (const entry of entries) {
+    const child = join(path, entry.name)
+    if (entry.isDirectory()) total += await folderBytes(child)
+    else if (entry.isFile()) total += await stat(child).then(info => info.size, () => 0)
+  }
+  return total
+}
+
+/** What the data folder holds, in three kinds: what can be thrown away, the records, and everything else. */
+export async function storageUsage(userData: string, recordsFile: string): Promise<{ cacheBytes: number; recordsBytes: number; otherBytes: number }> {
+  let cacheBytes = 0, otherBytes = 0
+  const records = RECORDS_PARTS.map(part => RECORDS_FILE + part)
+  let entries: nodeFs.Dirent[] = []
+  try { entries = await readdir(userData, { withFileTypes: true }) } catch { /* A folder that cannot be read counts as empty. */ }
+  for (const entry of entries) {
+    const child = join(userData, entry.name)
+    if (entry.isDirectory()) { const bytes = await folderBytes(child); if (CACHE_FOLDERS.includes(entry.name)) cacheBytes += bytes; else otherBytes += bytes }
+    else if (entry.isFile() && !records.includes(entry.name)) otherBytes += await stat(child).then(info => info.size, () => 0)
+  }
+  let recordsBytes = 0
+  for (const part of RECORDS_PARTS) recordsBytes += await stat(recordsFile + part).then(info => info.size, () => 0)
+  return { cacheBytes, recordsBytes, otherBytes }
+}

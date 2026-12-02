@@ -4,7 +4,7 @@ const { mkdirSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 exports.options = { egg: true }
-exports.run = async ({ ui, win, reload }) => {
+exports.run = async ({ ui, win, reload, data }) => {
   const egg = 'document.querySelector(".follow-egg")'
   await ui.wait(egg)
   assert.equal(await ui.evaluate('localStorage.getItem("followEgg.seen.v1")'), '1')
@@ -37,6 +37,24 @@ exports.run = async ({ ui, win, reload }) => {
   // Pointing at it rests the countdown.
   await ui.hover('.follow-egg'); await ui.wait(`${egg}.dataset.resting==="true"`)
   await ui.button('.follow-egg', '我已关注'); await ui.wait(`!${egg}`)
+
+  // 设置 → 记录与缓存 → 磁盘占用: sizes by kind, clearing the cache, and a folder for the records that waits for a restart.
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=storage]')
+  const disk = 'document.querySelector(".settings-disk")', facts = `[...${disk}.querySelectorAll("dd")].map(dd=>dd.firstChild.textContent)`
+  await ui.wait(`${disk}?.querySelector("dl")`)
+  assert.deepEqual((await ui.evaluate(facts)).slice(0, 3), ['341 MB', '174 MB', '0.6 MB'])
+  assert.equal(await ui.evaluate(`${disk}.querySelector(".about-path").textContent.endsWith("（默认）")`), true)
+  await ui.button('.settings-disk', '清理缓存'); await ui.wait(`(${facts})[0]==="0.0 MB"`)
+  assert.equal(data.cacheClears, 1)
+  // A cancelled folder dialog changes nothing.
+  await ui.button('.settings-disk', '更改记录位置…'); await ui.frames()
+  assert.equal(await ui.evaluate(`Boolean(${disk}.querySelector(".about-pending"))`), false)
+  data.pickedRecords = 'D:\\Kaleido 记录'
+  await ui.button('.settings-disk', '更改记录位置…')
+  await ui.wait(`${disk}.querySelector(".about-pending")?.textContent.includes("D:\\\\Kaleido 记录")`)
+  assert.equal(await ui.evaluate(`[...${disk}.querySelectorAll(".about-pending button")].map(b=>b.textContent).join()`), '立即重启')
+  await ui.button('.settings-disk', '恢复默认位置'); await ui.wait(`!${disk}.querySelector(".about-pending")`)
+  if (process.env.KALEIDO_UI_SHOTS) { data.pickedRecords = 'D:\\Kaleido 记录'; await ui.button('.settings-disk', '更改记录位置…'); await ui.wait(`${disk}.querySelector(".about-pending")`); await require('../support/shots.cjs')(ui, 'storage') }
 
   // Never again by itself.
   await reload(); await delay(1500)

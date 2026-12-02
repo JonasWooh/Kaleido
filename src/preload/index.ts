@@ -178,6 +178,12 @@ const api: BiliApi = {
     openLiveSearch: keyword => invoke(IPC.openLiveSearch, keyword),
     info: () => invoke(IPC.appInfo),
     openDataFolder: () => invoke(IPC.openDataFolder),
+    storage: () => invoke(IPC.storageInfo),
+    storageProblem: () => invoke(IPC.storageProblem),
+    clearCache: () => invoke(IPC.storageClearCache),
+    chooseRecordsFolder: () => invoke(IPC.storageChooseRecords),
+    resetRecordsFolder: () => invoke(IPC.storageResetRecords),
+    relaunch: () => invoke(IPC.appRelaunch),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

@@ -1,0 +1,114 @@
+import { afterEach, expect, test } from 'bun:test'
+import * as fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { prepareRecords, requestRecordsFolder, storageUsage } from '../src/main/storage'
+
+const made: string[] = []
+afterEach(() => { for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
+const folder = (): string => { const dir = fs.mkdtempSync(join(tmpdir(), 'kaleido-storage-')); made.push(dir); return dir }
+const db = (dir: string, body = 'main'): void => { fs.writeFileSync(join(dir, 'history.sqlite'), body); fs.writeFileSync(join(dir, 'history.sqlite-wal'), 'wal'); fs.writeFileSync(join(dir, 'history.sqlite-shm'), 'shm') }
+const parts = (dir: string): string[] => fs.readdirSync(dir).filter(name => name.startsWith('history.sqlite')).sort()
+const ALL = ['history.sqlite', 'history.sqlite-shm', 'history.sqlite-wal']
+/** As if the chosen folder were on another volume: a rename across volumes is refused and the files are copied. */
+const otherVolume = (extra: Partial<typeof fs> = {}): typeof fs => ({ ...fs,
+  renameSync: (from: fs.PathLike, to: fs.PathLike) => { if (String(from).includes('history.sqlite')) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); fs.renameSync(from, to) }, ...extra }) as typeof fs
+
+test('without a chosen folder the records stay in the data folder and nothing is written', () => {
+  const data = folder()
+  expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite') })
+  expect(fs.readdirSync(data)).toEqual([])
+})
+
+test('a chosen folder waits for the next start, then the database moves there whole and back again', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  const now = prepareRecords(data)
+  const asked = requestRecordsFolder(data, chosen, now)
+  expect(asked).toEqual({ file: join(data, 'history.sqlite'), pending: chosen })
+  expect(parts(data)).toEqual(ALL)
+
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(parts(chosen)).toEqual(ALL); expect(parts(data)).toEqual([])
+  expect(fs.readFileSync(join(chosen, 'history.sqlite-wal'), 'utf8')).toBe('wal')
+  // Settled: the next start finds them there without moving anything.
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+
+  const back = requestRecordsFolder(data, undefined, prepareRecords(data))
+  expect(back.pending).toBe(data)
+  expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite') })
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+})
+
+test('across volumes the files are copied, and the old ones go only after every part arrived', () => {
+  const data = folder(), chosen = folder()
+  db(data, 'x'.repeat(5000))
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  expect(prepareRecords(data, otherVolume())).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(parts(chosen)).toEqual(ALL); expect(parts(data)).toEqual([])
+  expect(fs.statSync(join(chosen, 'history.sqlite')).size).toBe(5000)
+})
+
+test('a move that fails half way leaves the records whole where they were and says so', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  let copies = 0
+  const failing = otherVolume({ copyFileSync: ((from: fs.PathLike, to: fs.PathLike) => { if (++copies === 2) throw new Error('磁盘已满'); fs.copyFileSync(from, to) }) as typeof fs.copyFileSync })
+  const place = prepareRecords(data, failing)
+  expect(place.file).toBe(join(data, 'history.sqlite'))
+  expect(place.pending).toBe(chosen)
+  expect(place.problem).toContain('磁盘已满')
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+  // The same request is tried again at the next start.
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+})
+
+test('a database already in the chosen folder is never overwritten', () => {
+  const data = folder(), chosen = folder(), other = folder()
+  db(data, 'mine'); db(other, 'someone else')
+  expect(() => requestRecordsFolder(data, other, prepareRecords(data))).toThrow('已经有一份记录')
+  // It appeared there after the folder was chosen.
+  requestRecordsFolder(data, chosen, prepareRecords(data)); db(chosen, 'appeared later')
+  const place = prepareRecords(data)
+  expect(place.file).toBe(join(data, 'history.sqlite'))
+  expect(place.problem).toContain('没有覆盖')
+  expect(fs.readFileSync(join(chosen, 'history.sqlite'), 'utf8')).toBe('appeared later')
+  expect(fs.readFileSync(join(data, 'history.sqlite'), 'utf8')).toBe('mine')
+})
+
+test('when the chosen folder is gone (a drive not connected) this run falls back to the data folder and says so', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  requestRecordsFolder(data, chosen, prepareRecords(data)); prepareRecords(data)
+  const unplugged = { ...fs, mkdirSync: ((path: fs.PathLike, options?: fs.MakeDirectoryOptions) => { if (String(path) === chosen) throw new Error('ENOENT'); return fs.mkdirSync(path, options) }) as typeof fs.mkdirSync } as typeof fs
+  const place = prepareRecords(data, unplugged)
+  expect(place.file).toBe(join(data, 'history.sqlite'))
+  expect(place.problem).toContain('无法使用')
+  expect(parts(chosen)).toEqual(ALL)
+  // Connected again: the records there are used, untouched.
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+})
+
+test('only a real, writable folder can be chosen', () => {
+  const data = folder()
+  const now = prepareRecords(data)
+  expect(() => requestRecordsFolder(data, 'relative\\path', now)).toThrow('文件夹')
+  expect(() => requestRecordsFolder(data, 5 as unknown as string, now)).toThrow('文件夹')
+  const locked = { ...fs, accessSync: () => { throw new Error('EACCES') } } as unknown as typeof fs
+  expect(() => requestRecordsFolder(data, folder(), now, locked)).toThrow('无法写入')
+  expect(fs.existsSync(join(data, 'records-location.json'))).toBe(false)
+  // Choosing the data folder itself is the default, not a custom place.
+  expect(requestRecordsFolder(data, data, now)).toEqual({ file: join(data, 'history.sqlite') })
+})
+
+test('usage separates what can be thrown away, the records and the rest', async () => {
+  const data = folder(), chosen = folder()
+  fs.mkdirSync(join(data, 'Cache', 'Cache_Data'), { recursive: true }); fs.writeFileSync(join(data, 'Cache', 'Cache_Data', 'a'), 'x'.repeat(300))
+  fs.mkdirSync(join(data, 'Code Cache')); fs.writeFileSync(join(data, 'Code Cache', 'b'), 'x'.repeat(200))
+  fs.mkdirSync(join(data, 'Local Storage')); fs.writeFileSync(join(data, 'Local Storage', 'c'), 'x'.repeat(40))
+  fs.writeFileSync(join(data, 'settings.json'), 'x'.repeat(10))
+  db(chosen, 'x'.repeat(1000))
+  expect(await storageUsage(data, join(chosen, 'history.sqlite'))).toEqual({ cacheBytes: 500, recordsBytes: 1006, otherBytes: 50 })
+  expect(await storageUsage(join(data, 'missing'), join(data, 'missing', 'history.sqlite'))).toEqual({ cacheBytes: 0, recordsBytes: 0, otherBytes: 0 })
+})

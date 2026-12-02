@@ -156,6 +156,13 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 19)
   assert.equal((await ui.evaluate('window.api.player.playbackState()')).mode, 'single')
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)
+  // The real main process: what is on disk by kind, the HTTP cache limit, and clearing what can be fetched again.
+  const storage = await ui.evaluate('window.api.appWindow.storage()')
+  assert(storage.recordsCustom === false && !storage.recordsPending && !storage.recordsProblem && storage.otherBytes > 0 && storage.cacheBytes >= 0 && storage.recordsBytes >= 0, JSON.stringify(storage))
+  assert.equal(await ui.evaluate('window.api.appWindow.storageProblem()'), undefined)
+  assert.equal(require('electron').app.commandLine.getSwitchValue('disk-cache-size'), String(128 * 1024 * 1024))
+  const cleared = await ui.evaluate('window.api.appWindow.clearCache()')
+  assert(cleared.cacheBytes <= storage.cacheBytes && cleared.recordsBytes === storage.recordsBytes, JSON.stringify([storage, cleared]))
   completed = true
   win.close() // Uses the real close -> before-quit -> archive close -> ledger close path.
 }).catch(fail)

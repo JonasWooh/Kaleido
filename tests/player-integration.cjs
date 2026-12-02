@@ -81,7 +81,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       joinFlags.push([id, wallOnly === true])
       joins++; return rooms.get(id)
     }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) },
-    'room:send-config': () => ({ canSend: true, maxLength: 20 }),
+    'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),

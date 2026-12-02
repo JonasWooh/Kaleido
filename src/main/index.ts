@@ -11,10 +11,10 @@ import { RiskPlannerService } from './risk-planner'
 import type { RiskDictionary } from '../shared/textPlan'
 import { mkdirSync } from 'node:fs'
 import { release } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus } from '@shared/types'
-import { Menu, Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, shell } from 'electron'
+import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo } from '@shared/types'
+import { Menu, Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
@@ -52,6 +52,7 @@ import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
+import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
@@ -67,6 +68,8 @@ if (originalUserData === join(app.getPath('appData'), app.getName()) && !app.com
   if (originalSessionData === originalUserData) app.setPath('sessionData', userData)
 }
 app.setName('Kaleido')
+// Before `ready`. Without a size the HTTP cache only grows (341 MB on one machine after five weeks).
+app.commandLine.appendSwitch('disk-cache-size', String(DISK_CACHE_BYTES))
 
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -97,7 +100,11 @@ app.whenReady().then(() => {
   // Per account, apart from settings.json: nothing that saves or imports settings can switch payments on.
   const paymentConsent = new PaymentConsentStore(join(app.getPath('userData'), 'payment-consent.json'))
   const dynamicsStore = new DynamicsStore(join(app.getPath('userData'), 'dynamics.json'))
-  const archiveClient = new ArchiveClient(join(app.getPath('userData'), 'history.sqlite'))
+  // The records may live in a folder the user chose (another drive); a move asked for last time happens here, before
+  // anything opens the database.
+  let records = prepareRecords(app.getPath('userData'))
+  if (records.problem) console.warn('[storage]', records.problem)
+  const archiveClient = new ArchiveClient(records.file)
   const reportArchiveError = (error: unknown): void => {
     console.error('[archive] save failed', error)
     const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，未保存消息保留在内存中，将在下次保存时重试'
@@ -414,6 +421,30 @@ app.whenReady().then(() => {
     const failure = await shell.openPath(app.getPath('userData'))
     if (failure) throw new Error(failure)
   })
+  const storageInfo = async (): Promise<StorageInfo> => ({ ...await storageUsage(app.getPath('userData'), records.file),
+    recordsFolder: dirname(records.file), recordsCustom: dirname(records.file) !== app.getPath('userData'),
+    ...(records.pending ? { recordsPending: records.pending } : {}), ...(records.problem ? { recordsProblem: records.problem } : {}) })
+  handle(IPC.storageInfo, storageInfo)
+  handle(IPC.storageProblem, () => records.problem)
+  handle(IPC.storageClearCache, async () => {
+    // Only what can be fetched or compiled again: pictures, scripts' compiled code and the GPU's shaders.
+    await session.defaultSession.clearCache()
+    await session.defaultSession.clearCodeCaches({})
+    await session.defaultSession.clearStorageData({ storages: ['shadercache'] })
+    return storageInfo()
+  })
+  handle(IPC.storageChooseRecords, async () => {
+    const options = { title: '选择保存弹幕记录的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
+    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    records = { ...requestRecordsFolder(app.getPath('userData'), picked.filePaths[0], records), ...(records.problem && !records.pending ? { problem: records.problem } : {}) }
+    return storageInfo()
+  })
+  handle(IPC.storageResetRecords, async () => {
+    records = requestRecordsFolder(app.getPath('userData'), undefined, records)
+    return storageInfo()
+  })
+  handle(IPC.appRelaunch, () => { app.relaunch(); app.quit() })
   handle(IPC.sessionRank, (roomId: number) => sessionRank.state(roomId))
   handle(IPC.lotteryState, (roomId: number) => lottery.state(roomId))
   handle(IPC.openRoomPage, async (roomId: unknown) => {

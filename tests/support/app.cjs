@@ -23,7 +23,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // Likes and comments: every call is recorded; the scenario sets what each read returns.
     interactions: [], dynamicDetail: id => data.dynamics.items.find(item => item.id === id),
     replyPage: () => ({ items: [], pinned: [], total: 0, page: 1, hasMore: false }), replyChildren: () => ({ items: [], total: 0, page: 1, hasMore: false }),
-    replyPosted: () => null, likeGate: undefined, replyEmotes: { packs: [] }, statsCalls: [] }
+    replyPosted: () => null, likeGate: undefined, replyEmotes: { packs: [] }, statsCalls: [],
+    // 设置 → 关于 → 存储.
+    storage: { cacheBytes: 341 * 1048576, recordsBytes: 174 * 1048576, otherBytes: 600000, recordsFolder: dir, recordsCustom: false }, cacheClears: 0, pickedRecords: null }
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
   const preferenceExportPath = join(dir, 'preferences-export.json'), preferenceBackupPath = join(dir, 'preferences-backup.json')
@@ -121,6 +123,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'overlay:resize': (width, height) => overlay.resize(width, height),
     'overlay:video-preview': position => overlay.previewVideoPosition(position),
     'app:info': () => ({ version: '0.0.0-test', electron: '1', chrome: '2', node: '3', system: 'test', dataPath: dir }),
+    'storage:problem': () => undefined, 'storage:info': () => data.storage, 'storage:clear-cache': () => { data.cacheClears++; return (data.storage = { ...data.storage, cacheBytes: 0 }) },
+    'storage:choose-records': () => data.pickedRecords ? (data.storage = { ...data.storage, recordsPending: data.pickedRecords }) : null,
+    'storage:reset-records': () => { const { recordsPending, ...rest } = data.storage; return (data.storage = rest) },
     'lottery:state': id => ({ roomId: id, lotteries: data.lotteries, icon: true, popup: data.lotteryPopup }),
     'room:open-page': id => { if (data.openPageFails) throw Error('没有默认浏览器'); data.openedPages.push(id) },
     'community:room': input => ({ ...room, roomId: Number(input) }),

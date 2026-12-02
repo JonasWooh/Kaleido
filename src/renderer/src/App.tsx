@@ -317,6 +317,9 @@ export default function App() {
       })
   }, [])
 
+  // The records could not be put, or found, where the user chose: said once, when the window opens.
+  useEffect(() => { window.api.appWindow.storageProblem().then(problem => { if (problem) toast(problem, 'info', { duration: 15000 }) }).catch(() => {}) }, [])
+
   // The follow card: once per install, the first time the app is in use with an account and the guide is over.
   const loggedIn = auth?.loggedIn === true
   useEffect(() => {
