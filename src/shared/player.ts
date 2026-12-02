@@ -13,10 +13,12 @@ export type EnhancementMode = 'off' | 'clarity' | 'anime'
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
+/** What a new install plays with. A saved choice always wins. */
+export const DEFAULT_PLAYBACK_MODE: PlaybackMode = 'multi-mix'
 export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: string }[] = [
   { value: 'single', label: '单画面', detail: '省资源' },
-  { value: 'multi-single', label: '多画面 · 单声音', detail: '推荐' },
-  { value: 'multi-mix', label: '多画面 · 多声音', detail: '独立收听' },
+  { value: 'multi-single', label: '多画面 · 单声音', detail: '同一时间只听一个' },
+  { value: 'multi-mix', label: '多画面 · 多声音', detail: '默认 · 各房间独立收听' },
 ]
 export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAYBACK_MODES.some(mode => mode.value === value)
 export const DEFAULT_PLAYING_LIMIT = 3

@@ -208,3 +208,9 @@ describe('style asset configs', () => {
       .toEqual({ 1: 'https://i0.hdslb.com/bfs/live/1.png', 3: 'https://i0.hdslb.com/bfs/live/3.png' })
   })
 })
+
+test('ONLINE_RANK_COUNT carries the audience count of the web tab; the cumulative WATCHED_CHANGE is no longer read', () => {
+  expect(parseCommand(1, { cmd: 'ONLINE_RANK_COUNT', data: { count: 736, count_text: '736', online_count: 735, online_count_text: '735' } })).toEqual({ status: { audience: 735 } })
+  for (const data of [{}, { online_count: -1 }, { online_count: 'x' }, undefined]) expect(parseCommand(1, { cmd: 'ONLINE_RANK_COUNT', data })).toEqual({})
+  expect(parseCommand(1, { cmd: 'WATCHED_CHANGE', data: { num: 1884 } })).toEqual({})
+})

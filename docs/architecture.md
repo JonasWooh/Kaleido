@@ -254,7 +254,7 @@ PlayerChrome  ──命令────────────────player
 1. **纯 CSS**：`@keyframes`、`@starting-style` 入场和 popover 的 `allow-discrete` 退场。
 2. **脚本驱动的位移**（FLIP）：[useFlip.ts](../src/renderer/src/useFlip.ts) 用于房间栏和 SC 金额条换位；拖动排序在 [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)。凡是会移动画面的动画都要通知 `playerLayout`，否则视频不跟着走。
 3. **带退场延时的卸载**：`Modal`、`FloatingPanel`、通知、关闭房间栏都是先加退场样式，等固定毫秒数再卸载。CSS 里的时长和脚本里的常量必须一起改（例如 `COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`）。
-4. **脚本里的一次性动画**（Web Animations）：[useSwapIn.ts](../src/renderer/src/useSwapIn.ts) 在原地换内容时补一个短入场（换标签页、换了筛选的列表），内容不重新挂载；涉及付款的控件传 0，不让它在指针下移动。[flyToNewColumn.ts](../src/renderer/src/flyToNewColumn.ts) 让直播列表卡片的头像飞到新开的栏：抽屉挡住了后面那一排，不然看不出房间开在了哪里。系统开启减少动态效果时都跳过。
+4. **脚本里的一次性动画**（Web Animations）：[useSwapIn.ts](../src/renderer/src/useSwapIn.ts) 在原地换内容时补一个短入场（换标签页、换了筛选的列表），内容不重新挂载；涉及付款的控件传 0，不让它在指针下移动。系统开启减少动态效果时跳过。从直播列表打开房间不再有跨屏的动画：被点的卡片原地给出反馈：按下时略微收缩，箭头滑出换成转圈，连上后对勾描线画出、头像外扩散一道细环（`LiveDirectory.tsx`、`styles/community.css` 的 `enter-*` 动画，只用位移、缩放和透明度）。
 5. **整窗的 View Transition**：进出聚焦（`focusMorph.ts`）、进出监控室（`wallMorph.ts`），以及只需整窗淡入淡出的切换（`crossFade.ts`），见 3.5、3.6 节。
 
 ## 六、测试对应关系

@@ -8,8 +8,19 @@ exports.run = async context => {
   // One real worker/planner/sender route; segmentation and scheduling permutations belong in logic tests.
   await ui.click('[aria-label=打开独轮车]')
   await ui.fill('[aria-label=独轮车发送内容]', '美国 assistant 刷单返利', 'HTMLTextAreaElement')
-  await ui.fill('[aria-label=独轮车发送次数]', '0')
+  await ui.wait('document.querySelector("[aria-label=独轮车持续发送]")')
+  // The length of one danmaku is typed, never detected: it starts at the basic 20 whatever the API reports.
+  assert.deepEqual(await ui.evaluate('[document.querySelector("[aria-label=独轮车每条字数]").value,Boolean(document.querySelector("[aria-label=独轮车字数设置]")),document.querySelector(".auto-send-room").textContent.includes("上限")]'), ['20', false, false])
+  await ui.evaluate('(()=>{const el=document.querySelector("[aria-label=独轮车持续发送]");if(!el.checked)el.click()})()')
+  await ui.wait('!document.querySelector("[aria-label=独轮车发送次数]")')
   await ui.wait('document.querySelector(".risk-matches")?.textContent.includes("刷单返利 → ***")')
+  if (process.env.KALEIDO_UI_SHOTS) {
+    const shot = require('../support/shots.cjs')
+    await ui.evaluate('document.querySelector(".auto-send-body").scrollTop=0;void 0'); await shot(ui, 'auto-send-text')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=split]'); await ui.frames(); await shot(ui, 'auto-send-split')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=emoticon]'); await ui.frames(); await shot(ui, 'auto-send-emoticon')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=repeat]'); await ui.wait('document.querySelector(".risk-matches")')
+  }
   await ui.button('.auto-send-modal', '开始发送'); await until(() => data.sends.length === 1, 'worker-planned send')
   await ui.button('.auto-send-modal', '关闭面板'); await ui.wait('!document.querySelector(".auto-send-modal")')
   const originalSlotStyle = await ui.evaluate('document.querySelector(".room-slot").getAttribute("style")')
@@ -60,10 +71,18 @@ exports.run = async context => {
   win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -120, canScroll: true })
   await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs").scrollLeft>0')
   await ui.click('[aria-label=关闭表情面板]')
-  await ui.click('[aria-label=打开独轮车]'); await ui.fill('[aria-label=独轮车发送方式]', 'emoticon', 'HTMLSelectElement')
-  await ui.click('[aria-label=选择独轮车表情]'); await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
+  await ui.click('[aria-label=打开独轮车]'); await ui.click('[aria-label=独轮车发送方式] [data-value=emoticon]')
+  await ui.click('[aria-label=选择独轮车表情]'); await ui.wait('document.querySelector(".auto-send-emoticon .emoticon-grid [aria-label=房间表情]")')
+  // The picker stays inside its card, and a sticker is a thumb, not a poster.
+  assert.deepEqual(await ui.evaluate(`(()=>{const card=document.querySelector('.auto-send-emoticon').closest('.auto-send-card').getBoundingClientRect(),picker=document.querySelector('.auto-send-emoticon .emoticon-picker').getBoundingClientRect(),item=document.querySelector('.auto-send-emoticon .emoticon-grid:not(.recent) .emoticon-item').getBoundingClientRect()
+    return {inside:picker.left>=card.left&&picker.right<=card.right,small:item.width>=44&&item.width<=96}})()`), { inside: true, small: true })
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'auto-send-picker')
+  await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
   assert.deepEqual(data.stickers, [], 'selecting a scheduled sticker never sends early')
+  // 持续发送 is still on from the text task above; a count needs it off.
+  await ui.evaluate('(()=>{const el=document.querySelector("[aria-label=独轮车持续发送]");if(el.checked)el.click()})()')
   await ui.fill('[aria-label=独轮车发送次数]', '1'); await ui.button('.auto-send-modal', '开始发送')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'auto-send-done')
   await until(() => data.stickers.length === 1, 'scheduled sticker uses its sender')
   await ui.wait('document.querySelector(".auto-send-status")?.textContent.includes("已完成")')
   await ui.button('.auto-send-modal', '关闭面板')

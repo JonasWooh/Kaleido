@@ -1,3 +1,4 @@
+import { Segmented } from './Segmented'
 import { ChevronDown, History, Zap } from '@icons'
 import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatCny, SuperChatCard } from './ChatItem'
@@ -142,10 +143,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
         <div className="sc-history-panel" data-closing={historyFold.closing || undefined} inert={historyFold.closing}>
           {history.length > 1 && <div className="sc-sort-row">
             <span>排序</span>
-            <div className="sc-sort" role="group" aria-label="历史 SC 排序" data-order={historySort}>
-              <i aria-hidden/>
-              {HISTORY_SORTS.map(item => <button type="button" key={item.value} aria-pressed={historySort === item.value} title={item.title} onClick={() => onHistorySort(item.value)}>{item.label}</button>)}
-            </div>
+            <Segmented small className="sc-sort" label="历史 SC 排序" value={historySort} options={HISTORY_SORTS} onChange={onHistorySort}/>
           </div>}
           <ol className="sc-history-list" ref={historyList}>
             {sortedHistory.map(({ event, deleted }) => <SuperChatCard key={event.id} event={event} mode="history" deleted={deleted} />)}

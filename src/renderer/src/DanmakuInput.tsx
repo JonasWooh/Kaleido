@@ -171,12 +171,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }, [roomId, selfUid, configAttempt])
 
   const length = [...text.trim()].length
-  const maxLength = config?.maxLength ?? 20
-  const tooLong = length > maxLength
   // The shared per-room interval (text, +1 and stickers) shows on the button instead of failing a send.
   const cooldownEndsAt = useSendCooldown(roomId)
   const cooling = cooldownEndsAt > 0
-  const canSend = Boolean(config?.canSend) && length > 0 && !tooLong && !sending && !cooling
+  const canSend = Boolean(config?.canSend) && length > 0 && !sending && !cooling
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
@@ -216,7 +214,6 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       const start = field?.selectionStart ?? text.length, end = field?.selectionEnd ?? text.length
       const token = emoticon.text ?? ''
       const next = text.slice(0, start) + token + text.slice(end)
-      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, SEND_PROBLEM_MS); return }
       editDraft(next)
       setFeedback(undefined)
       setPickerOpen(false)
@@ -297,7 +294,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
       </div>}
       {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
-      <div className={`send-row ${tooLong ? 'over' : ''}`}>
+      <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
@@ -325,7 +322,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           aria-label="弹幕内容"
           title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
         />
-        {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
+        {/* A count only: how long a danmaku may be differs per account and no API says it reliably, so B 站 decides on sending. */}
+        {!disabled && <span className="send-count" title="已输入的字数">{length}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"
           title={cooling ? '同一直播间两次发送至少间隔 1.5 秒' : undefined}>
           {sending ? <LoaderCircle size={16} className="spin" aria-hidden />

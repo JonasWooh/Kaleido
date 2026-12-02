@@ -6,7 +6,7 @@ const { page, trapErrors } = require('./ui.cjs')
 
 // `payments`: whether the fixture account starts with payments switched on. A real install starts locked; most
 // scenarios are about something else and begin unlocked, the payment scenario walks through the lock itself.
-module.exports = async ({ dir, built, url }, { guide = false, shell = false, payments = true } = {}) => {
+module.exports = async ({ dir, built, url }, { guide = false, shell = false, payments = true, egg = false } = {}) => {
   const load = name => require(join(built, `main/${name}.js`))
   const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
   const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
@@ -161,6 +161,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
       })
     }
     await win.loadURL(url)
+    // The follow card would pop out over the top-right corner of every scenario; it reads this after the guide closes.
+    if (!egg) await win.webContents.executeJavaScript('localStorage.setItem("followEgg.seen.v1","1");void 0')
     const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, settingsStore, paymentConsent, dispose,
       preferenceExportPath, preferenceBackupPath, picture: () => picture, reveals: () => reveals, mountRequested: () => mountRequested,
       releaseMount: () => { releaseMount(); win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, localOnly) },

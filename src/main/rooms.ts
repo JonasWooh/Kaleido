@@ -13,6 +13,7 @@ const FLUSH_INTERVAL_MS = 100
 /** Heartbeat replies arrive every ~30s; treat 75s of silence as a dead connection. */
 const WATCHDOG_MS = 75_000
 const MAX_BACKOFF_MS = 30_000
+const AUDIENCE_INTERVAL_MS = 5000
 const SC_DEDUPE_LIMIT = 200
 const GIFT_DEDUPE_LIMIT = 500
 const traceIdentity = createIdentityTrace()
@@ -34,6 +35,8 @@ export class RoomConnection {
   private stopped = false
   private generation = 0
   private attempt = 0
+  private audience: number | undefined
+  private audienceAt = 0
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
   private readonly seenSuperChats = new Set<string>()
@@ -115,7 +118,11 @@ export class RoomConnection {
       this.feedWatchdog()
       const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
       traceIdentity(roomId, data, this.deps.auth.uid, event)
-      if (status) this.deps.status({ roomId, state: 'connected', ...status })
+      // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
+      const audience = status?.audience
+      const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
+      if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
+      if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
       for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
       if (lottery) this.deps.lottery(lottery)
       if (interaction) {

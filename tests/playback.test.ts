@@ -9,8 +9,8 @@ test('independent room leases survive other rooms and stale same-room cleanup', 
   leases.stopRoom(1); expect(leases.canPlay(1, 'new')).toBe(false); expect(leases.canPlay(2, 'two')).toBe(true)
   leases.reset(); expect(leases.canPlay(2, 'two')).toBe(false)
 })
-test('multi-picture defaults to one voice; silence and closing never pick another voice', () => {
-  const policy = new PlaybackPolicy()
+test('one voice among several pictures; silence and closing never pick another voice', () => {
+  const policy = new PlaybackPolicy(); policy.setMode('multi-single')
   policy.open(1); policy.open(2); policy.open(1)
   expect(policy.snapshot()).toEqual({ mode: 'multi-single', playing: [1, 2], listening: [1] })
   policy.listen(2); expect(policy.snapshot().listening).toEqual([2])
@@ -18,9 +18,10 @@ test('multi-picture defaults to one voice; silence and closing never pick anothe
   policy.listen(1); policy.pause(1)
   expect(policy.snapshot()).toEqual({ mode: 'multi-single', playing: [2, 3], listening: [] })
 })
-test('mixing is opt-in, leaving it retains the most recently selected voice without resuming paused pictures', () => {
+test('mixing is the default: a new room never starts talking by itself, and leaving the mode retains the most recently selected voice without resuming paused pictures', () => {
   const policy = new PlaybackPolicy()
-  policy.open(1); policy.open(2); policy.setMode('multi-mix'); policy.listen(2)
+  expect(policy.snapshot().mode).toBe('multi-mix')
+  policy.open(1); policy.open(2); expect(policy.snapshot().listening).toEqual([1]); policy.listen(2)
   expect(policy.snapshot().listening).toEqual([1, 2])
   policy.setMode('multi-single'); expect(policy.snapshot().listening).toEqual([2])
   policy.setMode('single'); expect(policy.snapshot().playing).toEqual([2])
@@ -39,7 +40,7 @@ test('a fourth playing room is rejected without disturbing three existing rooms;
   const before = policy.snapshot()
   expect(() => policy.open(4)).toThrow('已播放 3 路'); expect(policy.snapshot()).toEqual(before)
   policy.pause(2); policy.open(4); expect(policy.snapshot().playing).toEqual([1, 3, 4])
-  expect(() => policy.setMode('invalid' as never)).toThrow(); expect(policy.snapshot().mode).toBe('multi-single')
+  expect(() => policy.setMode('invalid' as never)).toThrow(); expect(policy.snapshot().mode).toBe('multi-mix')
 })
 
 test('configurable limits preserve existing playback, enforce new starts and allow explicit unlimited playback', () => {

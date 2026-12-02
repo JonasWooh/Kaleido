@@ -1,5 +1,5 @@
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
-import { ExternalLink, Eye, Maximize, Minimize, Minimize2, RefreshCw } from '@icons'
+import { ExternalLink, Maximize, Minimize, Minimize2, RefreshCw } from '@icons'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { RevenueButtons } from './RevenueButtons'
@@ -7,7 +7,7 @@ import { paymentsLocked, usePaymentLock } from './paymentLock'
 import { OverlayControl } from './OverlayControl'
 import { PlayerSurface } from './PlayerSurface'
 import { ListenButton } from './ListenButton'
-import { compactCount as compact } from './compactCount'
+import { AudienceChip } from './AudienceChip'
 
 /**
  * The left side of focus mode: a room bar, the picture filling the space, and an action row. The room's own column
@@ -51,7 +51,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
         <span className="focus-title" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</span>
       </div>
       <span className={`chip focus-live${live ? ' is-live' : ''}`}>{live ? '直播中' : status.liveStatus === 2 ? '轮播中' : '未开播'}</span>
-      {status.watched !== undefined && <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden/>{compact(status.watched)}</span>}
+      <AudienceChip roomId={info.roomId}/>
       <span className="focus-spacer"/>
       {navigation}
       <ListenButton roomId={info.roomId}/>

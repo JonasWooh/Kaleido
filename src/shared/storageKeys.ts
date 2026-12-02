@@ -19,4 +19,6 @@ export const STORAGE_KEYS = {
   transferJournal: 'settingsTransfer.pending.v1',
   /** Belongs to this install, so the settings transfer does not carry it. */
   onboarding: 'onboarding.seen.v1',
+  /** Belongs to this install too: the follow card shows once. */
+  followEgg: 'followEgg.seen.v1',
 } as const

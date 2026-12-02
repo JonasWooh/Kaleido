@@ -446,6 +446,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(favorites))});void 0`)
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory')
   // The directory scrolls the whole drawer. Its 收藏 / B 站关注 row replaces the heading at the top and brings a close
   // button with it; pressing the page you are on goes back to the top, like the footer's button.
   const drawer = 'document.querySelector(".community-panel.scrolls-heading")', scrollDown = () => ui.evaluate(`${drawer}.scrollTop=400;void 0`)

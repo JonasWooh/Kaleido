@@ -96,8 +96,8 @@ export interface RoomStatus {
   state: ConnState
   /** Popularity value from heartbeat replies. */
   online?: number
-  /** "N 人看过" counter from WATCHED_CHANGE. */
-  watched?: number
+  /** 房间观众, the number on the web's audience tab (ONLINE_RANK_COUNT.online_count). */
+  audience?: number
   liveStatus?: LiveStatus
   title?: string
   message?: string

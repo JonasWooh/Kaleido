@@ -180,6 +180,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
     if (!url.startsWith('file:')) await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
+    // The follow card would pop out over the players in the top-right corner; it reads this after the guide closes.
+    await ui.evaluate('localStorage.setItem("followEgg.seen.v1","1");void 0')
     if (inDom) {
       // The page reads the switch once, when it starts.
       await ui.evaluate('localStorage.setItem("player.inDom.v1","on");void 0')
@@ -190,6 +192,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector(".account-name")')
     await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
     await ui.evaluate('document.startViewTransition=undefined;void 0')
+    // What follows checks one voice among several pictures; a new install starts with independent voices.
+    assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')
+    await ui.evaluate('window.api.player.setMode("multi-single").then(()=>true)')
     const encoded=await ui.evaluate(generate(fixture))
     serve = liveFlv(encoded)
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
@@ -365,14 +370,31 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.state().effect, 'clear', 'sidebar does not blur or conceal playback')
     await same('sidebar preview')
     // Nonmodal sidebar paints above the native video while leaving its remainder transparent.
-    assert.equal((await ui.capture({ x: 10, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
+    assert.equal((await ui.capture({ x: 60, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
+    // Design previews, on request only: KALEIDO_NAV_SHOTS=<folder>.
+    if (process.env.KALEIDO_NAV_SHOTS) {
+      const { mkdirSync, writeFileSync } = require('node:fs')
+      mkdirSync(process.env.KALEIDO_NAV_SHOTS, { recursive: true })
+      const before = await ui.evaluate('document.documentElement.dataset.theme')
+      for (const theme of ['dark', 'light', before]) {
+        await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};void 0`); await new Promise(resolve => setTimeout(resolve, 500))
+        writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, `nav-${theme}.png`), (await ui.capture({ x: 0, y: 0, width: 480, height: 820 })).toPNG())
+      }
+    }
+    // A press inside the panel keeps it open; a press anywhere else in the window puts it away, still in focus mode.
+    await ui.evaluate('document.querySelector(".focus-navigation-rooms").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0'); await ui.frames()
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".focus-navigation:not([data-leaving])"))'), true, 'a press inside keeps the sidebar')
+    await ui.evaluate('document.querySelector(".focus-stage").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0')
+    await ui.wait('!document.querySelector(".focus-navigation")')
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'a press outside only closes the sidebar')
+    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:true,bubbles:true}))')
     await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
     // With nothing typed, Enter takes the previewed room into focus.
-    assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").textContent.startsWith("切换聚焦到")'), true)
+    assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").getAttribute("aria-label").startsWith("切换聚焦到")'), true)
     await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')
     await ui.wait('document.querySelector(".room-slot.is-focused").dataset.roomId==="202" && !document.querySelector(".focus-navigation")')
     await until(() => views.state().roomId === 202, 'explicit focus switch changes player room')

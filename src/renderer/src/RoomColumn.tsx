@@ -5,7 +5,7 @@ import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
+import { ChevronDown, Database, ExternalLink, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
@@ -35,7 +35,7 @@ import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
 import { morphPlayer } from './focusMorph'
-import { compactCount } from './compactCount'
+import { AudienceChip } from './AudienceChip'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -297,9 +297,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           {/* Being connected is the normal case and says nothing; only trouble takes up room here. */}
           {connection.value && <span className={`chip conn conn-${connection.value}`} data-leaving={connection.leaving || undefined}><span className="dot" />{CONN_TEXT[connection.value]}</span>}
           {!focused && <ListenButton roomId={info.roomId}/>}
-          {status.watched !== undefined && (
-            <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden />{compactCount(status.watched)}</span>
-          )}
+          <AudienceChip roomId={info.roomId}/>
           <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={preferences.giftTicker} onClick={() => onDisplayChange({ ...preferences, giftTicker: !preferences.giftTicker })}
             title={preferences.giftTicker ? '关闭左上角礼物提示（所有直播间）' : '开启左上角礼物提示（所有直播间）'}>
             <Gift size={12} aria-hidden />{preferences.giftTicker ? '礼物提示：开' : '礼物提示：关'}

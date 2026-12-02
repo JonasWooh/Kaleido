@@ -54,6 +54,15 @@ export function markTourSeen(store?: Pick<Storage, 'setItem'>): void {
   try { (store ?? localStorage).setItem(STORAGE_KEYS.onboarding, '1') } catch { /* Optional preference storage may be unavailable. */ }
 }
 
+/** The follow card (FollowEgg.tsx) shows once per install. Without working storage it stays away, like the guide. */
+export function followEggSeen(store?: Pick<Storage, 'getItem'>): boolean {
+  try { return (store ?? localStorage).getItem(STORAGE_KEYS.followEgg) !== null } catch { return true }
+}
+
+export function markFollowEggSeen(store?: Pick<Storage, 'setItem'>): void {
+  try { (store ?? localStorage).setItem(STORAGE_KEYS.followEgg, '1') } catch { /* Optional preference storage may be unavailable. */ }
+}
+
 const CARD_MARGIN = 16
 
 /** Next to the target like any panel, and always fully inside the window. */

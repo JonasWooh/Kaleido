@@ -89,11 +89,12 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
     case 'status': {
       const room = rooms.find(r => r.info.roomId === action.status.roomId)
       if (!room) return rooms
-      // Missing counters mean "unchanged"; a missing message clears the previous warning.
+      // Missing counters mean "unchanged"; a missing message clears the previous warning. A counter that changed
+      // updates the room's own store; the app above it is told only about the summary (see the status listener).
       const status: RoomStatus = { ...room.status, message: undefined, ...stripUndefined(action.status) }
       const { title } = action.status
       const info = title && title !== room.info.title ? { ...room.info, title } : room.info
-      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.watched === status.watched) return rooms
+      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.audience === status.audience) return rooms
       return rooms.map(r => r === room ? { ...r, status, info } : r)
     }
   }
@@ -312,6 +313,12 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
 export function useRoomProjection<T extends string | number | boolean | undefined>(roomId: number, fallback: RoomView, project: (room: RoomView) => T, inactive = false): T {
   const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
+}
+
+/** 房间观众. Its own subscription: the count changes every few seconds, and only the chip that shows it is drawn again. */
+export function useRoomAudience(roomId: number): number | undefined {
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, false), [roomId])
+  return useSyncExternalStore(subscribe, () => liveRooms.get(roomId)?.status.audience)
 }
 
 /**

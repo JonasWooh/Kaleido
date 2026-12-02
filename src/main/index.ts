@@ -47,7 +47,7 @@ import { AutoSendService } from './auto-send'
 import { ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
 import { SqliteLedgerDb } from './ledger-db'
-import { STREAM_SCHEME } from '../shared/player'
+import { DEFAULT_PLAYBACK_MODE, STREAM_SCHEME } from '../shared/player'
 import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
@@ -108,7 +108,7 @@ app.whenReady().then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     liveMonitor.configure(settings.get().liveReminders)
     dynamics.configure(settings.get().dynamicReminders)
-    playerView.setMode(settings.get().playbackMode ?? 'multi-single')
+    playerView.setMode(settings.get().playbackMode ?? DEFAULT_PLAYBACK_MODE)
     if (settings.get().playbackLimit !== undefined) playerView.setLimit(settings.get().playbackLimit!)
     // After the start-up rush: the helper it runs takes about a second of one core.
     setTimeout(() => fullSpeed.setEnabled(settings.get().backgroundFullSpeed === true), 5000).unref()

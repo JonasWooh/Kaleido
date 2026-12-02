@@ -288,8 +288,11 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
     case 'ROOM_CHANGE':
       return { status: { title: String(data?.title ?? '') } }
 
-    case 'WATCHED_CHANGE':
-      return { status: { watched: Number(data?.num) || 0 } }
+    // About every three seconds while anyone is in the room; RoomConnection passes on only some of them.
+    case 'ONLINE_RANK_COUNT': {
+      const audience = Number(data?.online_count)
+      return Number.isSafeInteger(audience) && audience >= 0 ? { status: { audience } } : {}
+    }
 
     case 'WARNING':
       return { event: system(roomId, `直播间被警告：${raw.msg ?? ''}`) }

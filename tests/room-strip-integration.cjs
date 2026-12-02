@@ -53,6 +53,28 @@ module.exports = async ({ ui, win, join }) => {
     await ui.wait(`(${handle}).inside`, 'the last column stops a gap short of the edge')
     assert.deepEqual(await ui.evaluate(handle), { inside: true, onTop: true, past: 0 })
 
+    // Dragging a chip past the other reorders the columns once, on release; the right button offers closing the room.
+    {
+      const order = "[...document.querySelectorAll('.room-slot')].map(el=>el.dataset.roomId).join()"
+      const before = await ui.evaluate(order), swapped = before.split(',').reverse().join()
+      const box = n => ui.evaluate(`(()=>{const r=document.querySelectorAll('.room-chip')[${n}].getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),w:Math.round(r.width)}})()`)
+      const a = await box(0), b = await box(1)
+      const send = (type, x) => win.webContents.sendInputEvent({ type, x, y: a.y, button: 'left', clickCount: 1 })
+      send('mouseMove', a.x); send('mouseDown', a.x); send('mouseMove', a.x + 20)
+      await ui.wait('document.querySelector(".room-strip.reordering .room-chip.is-dragging")')
+      send('mouseMove', b.x + b.w); await ui.frames()
+      assert.equal(await ui.evaluate(order), before, 'the order does not change while a chip is held')
+      send('mouseUp', b.x + b.w)
+      await ui.wait(`${order}===${JSON.stringify(swapped)}`)
+      assert.equal(await ui.evaluate('!document.querySelector(".room-strip.reordering") && [...document.querySelectorAll(".room-chip")].every(chip=>!chip.style.transform)'), true, 'nothing is left transformed after the drop')
+      await ui.evaluate(`document.querySelectorAll('.room-chip')[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true}));void 0`)
+      await ui.wait(`${order}===${JSON.stringify(before)}`, 'Shift+arrow on a chip moves its room')
+      await ui.evaluate(`document.querySelectorAll('.room-chip')[1].dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${b.x},clientY:${b.y}}));void 0`)
+      await ui.button('.message-menu:popover-open', '关闭直播间')
+      await ui.wait('document.querySelectorAll(".room-slot").length===1')
+      await join(Number(before.split(',')[1]))
+    }
+
     await ui.evaluate('document.querySelector(".rooms").style.width="";document.querySelector(".rooms").scrollLeft=0;void 0')
     win.setSize(900, bounds.height)
     await ui.wait('innerWidth<1000 && document.querySelector(".room-strip")')

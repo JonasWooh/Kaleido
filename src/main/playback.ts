@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYING_LIMIT, validPlaybackLimit, validPlaybackMode, type PlaybackMode } from '../shared/player'
+import { DEFAULT_PLAYBACK_MODE, DEFAULT_PLAYING_LIMIT, validPlaybackLimit, validPlaybackMode, type PlaybackMode } from '../shared/player'
 
 export interface PlaybackLease { owner: string; roomId: number; client: number }
 /** Each room owns its stream. A late cleanup cannot release a replacement's lease. */
@@ -24,7 +24,7 @@ export class PlaybackCoordinator {
 
 /** Playback and sound selection are independent; layout changes never select a sound source. */
 export class PlaybackPolicy {
-  mode: PlaybackMode = 'multi-single'
+  mode: PlaybackMode = DEFAULT_PLAYBACK_MODE
   limit: number | null = DEFAULT_PLAYING_LIMIT
   private playing = new Set<number>()
   private listening = new Set<number>()

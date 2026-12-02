@@ -182,8 +182,9 @@ export class DanmakuSender {
 
       const settings = await this.loadSettings(roomId)
       const length = [...text].length
-      const maxLength = override ?? settings.maxLength
-      if (!unique && length > maxLength) throw new Error(`弹幕太长了（${length}/${maxLength}）`)
+      // A length is enforced here only when the caller chose one (独轮车). The number the API reports is not the account's
+      // real limit, so a hand-typed danmaku goes to B 站 as it is and the server's answer is shown.
+      if (!unique && override !== undefined && length > override) throw new Error(`弹幕太长了（${length}/${override}）`)
 
       const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)

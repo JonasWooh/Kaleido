@@ -4,7 +4,7 @@ import { DEFAULT_DISPLAY, normalizeDisplay } from './display'
 import { validLiveReminders } from './live'
 import { DEFAULT_DYNAMIC_REMINDERS, REMINDABLE_KINDS, copyDynamicReminders, validDynamicReminders } from './dynamics'
 import { validLiveMessageLimit } from './messageMemory'
-import { DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMode } from './player'
+import { DEFAULT_PLAYBACK_MODE, DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMode } from './player'
 import { MAX_SAVE_INTERVAL_SECONDS, MIN_SAVE_INTERVAL_SECONDS } from './settings'
 import { normalizeLayouts, type SavedLayout } from './layouts'
 import { normalizeFavorites } from './favorites'
@@ -197,4 +197,4 @@ export function mergePreferences(current: PreferenceFile, incoming: PreferenceFi
   // Validate merged limits too; never silently truncate a user's existing rules or layouts.
   return preferenceFile(next, current.appVersion)
 }
-export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = { playbackMode: 'multi-single', playbackLimit: DEFAULT_PLAYING_LIMIT, restorePlayers: false, latency: 'normal', volume: 0.6, quality: DEFAULT_QN, height: 200, rooms: [] }
+export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = { playbackMode: DEFAULT_PLAYBACK_MODE, playbackLimit: DEFAULT_PLAYING_LIMIT, restorePlayers: false, latency: 'normal', volume: 0.6, quality: DEFAULT_QN, height: 200, rooms: [] }

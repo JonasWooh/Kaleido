@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -12,7 +12,7 @@ import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
-import { isFirstLaunch } from './onboarding'
+import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
 import { ScReservationCenter } from './ScReservationCenter'
@@ -35,6 +35,8 @@ import { PopMenu } from './PopMenu'
 import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
 import { spotlightRoom } from './spotlight'
+import { ContextMenu } from './ContextMenu'
+import { hostRoomMenu, requestRoomClose, type RoomMenuRequest } from './roomMenu'
 import { TitleTooltip } from './TitleTooltip'
 import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { crossFade } from './crossFade'
@@ -51,6 +53,7 @@ const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.L
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
+const FollowEgg = lazy(() => import('./FollowEgg'))
 
 let panelsWarmed = false
 /**
@@ -76,6 +79,8 @@ export default function App() {
   // Read during the first render: this component's own effects write the preferences that mark an existing user.
   const [tourOpen, setTourOpen] = useState(() => isFirstLaunch())
   const closeTour = useCallback(() => setTourOpen(false), [])
+  const [eggOpen, setEggOpen] = useState(false)
+  const closeEgg = useCallback(() => setEggOpen(false), [])
   const [storageStatus, setStorageStatus] = useState<SessionStorageStatus>()
   const storageWarning = useLingering(storageStatus?.message)
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
@@ -121,6 +126,18 @@ export default function App() {
     setNavigationOpen(false)
     requestAnimationFrame(() => navigationTrigger.current?.focus())
   }, [])
+  // Pressing anywhere else in the window puts the panel away. Not what it opened itself (a menu, a user card, the login
+  // dialog, a notice), and not its own toggle, which closes it by itself. The focus stays where the press went.
+  useEffect(() => {
+    if (!navigationOpen) return
+    const outside = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element) || target.closest('.focus-navigation, .focus-navigation-toolbar, [popover], dialog, .toast-stack')) return
+      setNavigationOpen(false)
+    }
+    document.addEventListener('pointerdown', outside, true)
+    return () => document.removeEventListener('pointerdown', outside, true)
+  }, [navigationOpen])
   // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
   const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
   /** The room in focus and the order of the open rooms as last rendered, for handlers that outlive a render. */
@@ -272,6 +289,23 @@ export default function App() {
   const closeRoomRef = useRef(closeRoom)
   closeRoomRef.current = closeRoom
   const closeRoomById = useCallback((roomId: number) => closeRoomRef.current(roomId), [])
+  const selectFromStrip = useCallback((roomId: number) => spotlightRoom(roomId, { focusInput: true }), [])
+  // Dragging a chip of the strip ends in the same move as dragging a column, and the columns slide to their new places.
+  const moveFromStrip = useCallback((roomId: number, to: number) => { reorderRef.current.capturePositions(); move(roomId, to) }, [move])
+  // The lists of open rooms (strip, focus navigation, directory) ask for this menu and for closing through roomMenu.ts.
+  const [roomMenu, setRoomMenu] = useState<RoomMenuRequest>()
+  const closeRoomMenu = useCallback(() => setRoomMenu(undefined), [])
+  useEffect(() => hostRoomMenu({
+    open: setRoomMenu,
+    // Closing a room stops its 独轮车; that one case asks first, and only when the close did not come from its own column.
+    close: roomId => {
+      void window.api.autoSend.state(roomId).catch(() => undefined).then(state => {
+        if (state?.phase === 'running' || state?.phase === 'paused') {
+          toast('这个直播间的独轮车还在运行，关闭会停止它', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
+        } else closeRoomById(roomId)
+      })
+    },
+  }), [closeRoomById])
 
   useEffect(() => {
     window.api.auth
@@ -282,6 +316,14 @@ export default function App() {
         toast(`检查登录状态失败：${errorMessage(err)}`)
       })
   }, [])
+
+  // The follow card: once per install, the first time the app is in use with an account and the guide is over.
+  const loggedIn = auth?.loggedIn === true
+  useEffect(() => {
+    if (tourOpen || !loggedIn || followEggSeen()) return
+    const timer = setTimeout(() => { markFollowEggSeen(); setEggOpen(true) }, 900)
+    return () => clearTimeout(timer)
+  }, [tourOpen, loggedIn])
 
   const layoutMenu = useRef<LayoutMenuHandle>(null)
   const applyLayout = async (layout: SavedLayout) => {
@@ -503,7 +545,8 @@ export default function App() {
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
                   : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}
-                <span className="account-name">{auth.user.uname}</span>
+                {/* Design preview, development builds only: double-click the name to see the follow card again. */}
+                <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
                 <button type="button" className="icon-btn" onClick={() => void onLogout()} title="退出登录" aria-label="退出登录">
                   <LogOut size={15} />
                 </button>
@@ -522,7 +565,7 @@ export default function App() {
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
         {/* Kept (hidden) behind the wall, so coming back neither opens it again nor moves the columns under it. */}
-        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} paused={columnsAsleep} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} paused={columnsAsleep} onSelect={selectFromStrip} onMove={moveFromStrip}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (
@@ -591,6 +634,14 @@ export default function App() {
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
+        {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
+          ...(focused === undefined ? [{ label: '转到这个直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
+            : focused !== roomMenu.roomId ? [{ label: '切换聚焦到这里', icon: <ArrowUpRight size={14}/>, run: () => switchFocus(roomMenu.roomId) }] : []),
+          { label: '在浏览器打开', icon: <ExternalLink size={14}/>, run: () => { window.open(`https://live.bilibili.com/${roomMenu.roomId}`, '_blank', 'noreferrer') } },
+          { label: '复制房间号', icon: <Copy size={14}/>, run: () => { window.api.clipboard.copy(String(roomMenu.roomId)).then(() => toast('已复制房间号', 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) } },
+          { label: '关闭直播间', icon: <X size={14}/>, danger: true, run: () => requestRoomClose(roomMenu.roomId) },
+        ]}/>}
+        {eggOpen && auth?.loggedIn && <Suspense fallback={null}><FollowEgg onClose={closeEgg}/></Suspense>}
         {tourOpen && auth && <Suspense fallback={null}><OnboardingTour loggedIn={auth.loggedIn} onClose={closeTour}/></Suspense>}
         <Toaster livePosition={settings?.liveReminders?.position} />
         <ImageViewer />

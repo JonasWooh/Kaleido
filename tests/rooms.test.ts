@@ -167,3 +167,23 @@ test('lottery bursts never reach room batches, watchers or the archive, and swit
     expect(watched).toHaveLength(3)
   } finally { manager.dispose(); await archive.close() }
 })
+
+test('the audience count, pushed every few seconds, reaches the window only when it changed and at most once in five seconds', async () => {
+  const statuses:any[]=[]
+  const manager=new RoomManager({ensureChecked:async()=>{},uid:123} as any,{get:()=>''} as any,()=>{},s=>statuses.push(s))
+  const pendingAt=pending.length
+  const realNow=Date.now; let now=realNow()
+  Date.now=()=>now
+  try {
+    manager.join({roomId:998,shortId:0,anchorUid:789,anchorName:'test',title:'t',liveStatus:1 as const});await Bun.sleep(5)
+    pending[pendingAt].resolve({address:'wss://example.invalid',key:'audience'});await Bun.sleep(5)
+    const ws=sockets.at(-1)!, counts=()=>statuses.filter(s=>s.audience!==undefined).map(s=>s.audience)
+    const push=(online_count:number)=>ws.emit({cmd:'ONLINE_RANK_COUNT',data:{count:online_count,online_count}})
+    push(700);push(701);now+=3000;push(702)
+    expect(counts()).toEqual([700])
+    now+=3000;push(703);now+=6000;push(703)
+    expect(counts()).toEqual([700,703])
+    now+=6000;push(710)
+    expect(counts()).toEqual([700,703,710])
+  } finally {Date.now=realNow;manager.dispose()}
+})

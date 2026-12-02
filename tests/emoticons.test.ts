@@ -94,17 +94,18 @@ test('scheduled text cancellation is checked after signing and shares manual sen
   expect(b.posts).toHaveLength(1)
 })
 
-test('an explicit auto-send length overrides a stale detected limit without changing manual sends', async () => {
+test('a length is enforced only when the caller chose one; a hand-typed danmaku is left to the server', async () => {
   const b = backend(), text = '一'.repeat(25)
-  await expect(b.sender.send(456, text)).rejects.toThrow('25/20')
+  await expect(b.sender.send(457, text, undefined, 24)).rejects.toThrow('25/24')
+  for (const limit of [0, 101, 1.5, NaN]) await expect(b.sender.send(457, 'test', undefined, limit)).rejects.toThrow('字数')
   expect(b.posts).toHaveLength(0)
   await b.sender.send(456, text, undefined, 30)
   expect(b.posts[0].get('msg')).toBe(text)
   expect(b.sender.availableIn(456)).toBeGreaterThan(0)
-  await expect(b.sender.send(457, text)).rejects.toThrow('25/20')
-  await expect(b.sender.send(457, text, undefined, 24)).rejects.toThrow('25/24')
-  for (const limit of [0, 101, 1.5, NaN]) await expect(b.sender.send(457, 'test', undefined, limit)).rejects.toThrow('字数')
-  expect(b.posts).toHaveLength(1)
+  // The API says 20 here. It is not the account's real limit either way, so nothing is refused before B 站 sees it.
+  await b.sender.send(457, text)
+  expect(b.posts).toHaveLength(2)
+  expect(b.posts[1].get('msg')).toBe(text)
 })
 
 test('standalone emotes send unique ids with dm_type=1, bypass text length and share the text cooldown', async () => {

@@ -187,10 +187,9 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-close { animation: fade-in 160ms; }
 /* This box scrolls itself and has padding, which sticky offsets do not include. */
 .focus-navigation-directory .directory-modes { --directory-stick: -13px; margin-inline: -12px; padding-inline: 12px; }
-.directory-modes button { flex: 1; gap: 6px; font-size: 11px; padding: 7px; border-radius: 10px; }
+.directory-modes .segmented { flex: 1; min-width: 0; }
+.directory-modes .segmented button { gap: 5px; padding: 0 6px; font-size: 12px; }
 .directory-modes .icon-btn { flex: none; }
-.directory-modes [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
-.directory-modes small { font-family: var(--font-num); }
 .directory-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
 .directory-caption small { color: var(--text-3); font-size: 11px; }
 .directory-caption button { gap: 4px; min-height: 26px; padding: 3px 8px; color: var(--accent); font-size: 11px; }
@@ -214,3 +213,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-empty p { font-size: 11px; line-height: 1.8; }
 .community-empty > button { margin-top: 20px; gap: 6px; font-size: 12px; }
 
+
+/* A chip held and dragged: it follows the pointer above the others, which slide aside (RoomStrip.tsx). */
+.room-strip.reordering { cursor: grabbing; user-select: none; }
+.room-strip.reordering .room-chip { animation: none; }
+.room-chip.is-dragging { z-index: 1; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-md); cursor: grabbing; transition: none; }
