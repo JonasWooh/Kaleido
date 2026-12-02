@@ -23,6 +23,8 @@ const QUIT_SAVE_TIMEOUT_MS = 15_000
 interface Services {
   mainWindow: UiWindow
   onClosed: () => void
+  /** The page is being replaced (a reload, or a reload after a crash): what only the old page knew about is let go. */
+  onPageReplaced: () => void
   manualSendRooms: Map<number, object>
   autoSend: AutoSendService
   reservations: ScReservationService
@@ -44,8 +46,8 @@ interface Services {
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
-export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, autoSend, reservations, revenue, playerView,
-  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): void {
+export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, playerView,
+  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): { relaunch: () => Promise<boolean> } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
@@ -83,7 +85,9 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
   // Reloads/crashes never leave a sender running without its visible controls.
   // Reservations too: their countdown (the last chance to cancel) must always be on screen.
   mainWindow.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) suspendPageSends(reloadReason)
+    if (!details.isMainFrame || details.isSameDocument) return
+    suspendPageSends(reloadReason)
+    onPageReplaced()
   })
   mainWindow.webContents.on('did-navigate', () => { streams.dispose() })
   let recovering = false
@@ -148,4 +152,18 @@ export function installAppLifecycle({ mainWindow, onClosed, manualSendRooms, aut
       app.quit()
     })
   })
+
+  return {
+    /**
+     * Restarting ends the same tasks as closing the window, so it asks the same question first. Quitting cancels them
+     * before the window gets to ask, which is why the question cannot be left to the window's own close.
+     */
+    relaunch: async () => {
+      if (!exitConfirmed && !await confirmLeaving('重启应用', '仍然重启')) return false
+      exitConfirmed = true
+      app.relaunch()
+      app.quit()
+      return true
+    },
+  }
 }

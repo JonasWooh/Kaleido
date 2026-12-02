@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { ArchiveStore } from './archive'
 
-const store = new ArchiveStore(workerData.file)
+const store = new ArchiveStore(workerData.file, workerData.absorb)
 const BACKFILL_DELAY_MS = 5000
 const BACKFILL_PAUSE_MS = 50
 let backfillTimer: ReturnType<typeof setTimeout> | undefined

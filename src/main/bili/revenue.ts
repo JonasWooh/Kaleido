@@ -24,6 +24,10 @@ export class RevenueService {
   isPaying(roomId: number): boolean { return this.busyRoom === roomId }
   private generation = 0
   private confirmationGeneration = 0
+  /** Counts rooms being closed, and remembers each room's last time: closing one room never touches another's payment. */
+  private leaves = 0
+  private readonly leftAt = new Map<number, number>()
+  private leftSince(mark: number, ...roomIds: number[]): boolean { return roomIds.some(id => (this.leftAt.get(id) ?? 0) > mark) }
   private spentGold = 0
   private unsettledGold = 0
 
@@ -46,7 +50,7 @@ export class RevenueService {
 
   leave(roomId: number): void {
     for (const [id, value] of this.quotes) if (value.quote.room.roomId === roomId) this.quotes.delete(id)
-    this.generation++
+    this.leftAt.set(roomId, ++this.leaves)
   }
 
   catalog(roomId: number, source: RevenueSource, fresh = false): Promise<RevenueCatalog> {
@@ -78,7 +82,7 @@ export class RevenueService {
 
   async prepare(input: RevenueRequest): Promise<RevenueQuote> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
-    const generation = this.generation
+    const generation = this.generation, leaves = this.leaves
     const confirmationGeneration = this.confirmationGeneration
     const session = await this.session()
     this.unlocked(session.uid)
@@ -87,7 +91,7 @@ export class RevenueService {
     const prepared = await this.build(request, session)
     const current = await this.session()
     if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
-    if (generation !== this.generation || current.uid !== session.uid) throw new Error('账号或房间状态已变化，请重新确认')
+    if (generation !== this.generation || current.uid !== session.uid || this.leftSince(leaves, request.roomId, prepared.quote.room.roomId)) throw new Error('账号或房间状态已变化，请重新确认')
     for (const [id, value] of this.quotes) {
       if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
     }
@@ -111,8 +115,10 @@ export class RevenueService {
     this.busy = true
     this.busyRoom = prepared.quote.room.roomId
     this.reads.clear()
-    const generation = this.generation
+    const generation = this.generation, leaves = this.leaves
     const confirmationGeneration = this.confirmationGeneration
+    /** This payment's own room was closed after the confirmation; any other room closing is none of its business. */
+    const roomLeft = (): boolean => this.leftSince(leaves, prepared.request.roomId, prepared.quote.room.roomId)
     try {
       const session = await this.session()
       if (session.uid !== prepared.quote.uid) throw new Error('登录账号已变化，请重新确认')
@@ -122,7 +128,7 @@ export class RevenueService {
         throw new Error('礼物、价格或收件主播发生变化，请重新确认')
       }
       const current = await this.session()
-      if (generation !== this.generation || current.uid !== session.uid || current.csrf !== session.csrf) {
+      if (generation !== this.generation || roomLeft() || current.uid !== session.uid || current.csrf !== session.csrf) {
         throw new Error('登录或房间状态已变化，请重新确认')
       }
       if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
@@ -133,7 +139,7 @@ export class RevenueService {
       try {
         // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
         receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
-          if (generation !== this.generation || confirmationGeneration !== this.confirmationGeneration ||
+          if (generation !== this.generation || roomLeft() || confirmationGeneration !== this.confirmationGeneration ||
             prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
           // Switched off while this order was being checked: the last moment it can still be stopped.
           this.unlocked(session.uid)
@@ -157,7 +163,7 @@ export class RevenueService {
       await Promise.all([
         (async () => {
           try {
-            if (generation === this.generation) {
+            if (generation === this.generation && !roomLeft()) {
               receipt.wallet = await this.api.wallet(fresh.quote.room)
               if (entry) this.recorder!.balance(entry, receipt.wallet.gold)
               if (prepared.request.source === 'bag') {
@@ -170,10 +176,10 @@ export class RevenueService {
           } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
         })(),
         (async () => {
-          if (prepared.request.source !== 'superchat' || generation !== this.generation) return
+          if (prepared.request.source !== 'superchat' || generation !== this.generation || roomLeft()) return
           try {
             const tiers = await this.api.tiers(fresh.quote.room)
-            if (generation === this.generation) receipt.superChatTiers = tiers
+            if (generation === this.generation && !roomLeft()) receipt.superChatTiers = tiers
           } catch {
             receipt.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准'
           }

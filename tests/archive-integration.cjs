@@ -40,8 +40,32 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(store.page(1, { before, beforeId: 'e100' }).events.at(-1).id, 'e99')
     assert.equal(store.page(1, { before, beforeId: 'missing' }).events.at(-1).id, 'e204')
 
-    // Search, export and session statistics on real SQLite, including the FTS5 options the app relies on.
     const said = (id, roomId, text, uname = '观众甲', uid = 7) => ({ kind: 'danmaku', roomId, id, ts: 2_000_000_000_000 + Number(id.slice(1)) * 1000, uid, uname, text, guardLevel: 0, isAdmin: false })
+
+    // What a run saved while the records' folder was away is taken in when they are next opened, after what was there,
+    // without doubling a message both have, searchable, and its file is removed. An unreadable file is left alone.
+    const homeFile = join(dir, 'home.sqlite'), awayFile = join(dir, 'history-offline.sqlite'), brokenFile = join(dir, 'broken.sqlite')
+    let home = new ArchiveStore(homeFile)
+    home.append([{ roomId: 20, events: [said('a1', 20, '离开之前'), said('a2', 20, '两边都有')] }])
+    home.remember(20, '旧名字')
+    home.close()
+    const away = new ArchiveStore(awayFile)
+    away.append([{ roomId: 20, events: [said('a2', 20, '两边都有'), said('a3', 20, '断开期间的弹幕')] }, { roomId: 21, events: [said('a4', 21, '另一个房间')] }])
+    away.remember(20, '新名字')
+    away.close()
+    writeFileSync(brokenFile, 'not a database')
+    home = new ArchiveStore(homeFile, [brokenFile, awayFile, join(dir, 'never-existed.sqlite')])
+    assert.deepEqual(home.page(20, { before: home.boundary(20) }).events.map(e => e.id), ['a1', 'a2', 'a3'])
+    assert.deepEqual(home.rooms().map(r => [r.roomId, r.count, r.name]).sort(), [[20, 3, '新名字'], [21, 1, '']])
+    assert.deepEqual(home.search({ text: '断开期间' }).hits.map(h => h.event.id), ['a3'])
+    assert.equal(existsSync(awayFile), false)
+    assert.equal(existsSync(awayFile + '-wal'), false)
+    assert.equal(readFileSync(brokenFile, 'utf8'), 'not a database')
+    home.append([{ roomId: 20, events: [said('a5', 20, '回来之后')] }])
+    assert.deepEqual(home.page(20, { before: home.boundary(20) }).events.map(e => e.id), ['a1', 'a2', 'a3', 'a5'])
+    home.close()
+
+    // Search, export and session statistics on real SQLite, including the FTS5 options the app relies on.
     const toolsFile = join(dir, 'tools.sqlite')
     let tools = new ArchiveStore(toolsFile)
     tools.append([{ roomId: 10, events: [said('h1', 10, '主播好厉害'), said('h2', 10, '草'), said('h3', 10, 'hello world', '观众乙', 8), said('h1', 10, '主播好厉害')] }, { roomId: 11, events: [said('h4', 11, '另一个房间也说草')] }])

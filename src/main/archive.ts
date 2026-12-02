@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
@@ -22,7 +22,44 @@ export class ArchiveStore {
   private latestRoomSequence?: StatementSync
   /** Least recently used room first. Only the finished summaries are kept. */
   private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[] }>()
-  constructor(private readonly file: string) {}
+  private readonly leftovers: string[]
+  /** `absorb`: databases of runs that could not reach this one (storage.ts), oldest first. */
+  constructor(private readonly file: string, absorb: readonly string[] = []) { this.leftovers = [...absorb] }
+
+  /**
+   * Takes in the messages of each left-over database in the order they arrived, then removes it. This runs when the
+   * database opens, before anything new is saved, so they come after what was here and before what follows. A message
+   * already here is skipped; a file that cannot be read is kept as it is and tried again at the next start.
+   */
+  private absorb(db: DatabaseSync): void {
+    for (const file of this.leftovers.splice(0)) {
+      if (!existsSync(file)) continue
+      try {
+        const other = new DatabaseSync(file)
+        try {
+          const tables = new Set(other.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name)))
+          if (tables.has('events')) {
+            const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
+            const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
+            const name = db.prepare('INSERT INTO room_names(room,name) VALUES (?,?) ON CONFLICT(room) DO UPDATE SET name=excluded.name')
+            db.exec('BEGIN')
+            try {
+              for (const row of other.prepare('SELECT room, id, payload FROM events ORDER BY seq').iterate()) {
+                const saved = insert.run(Number(row.room), String(row.id), String(row.payload))
+                if (!saved.changes) continue
+                let fields
+                try { fields = indexedFields(JSON.parse(String(row.payload)) as ChatEvent) } catch { continue } // Damaged record: kept, not indexed.
+                if (fields) index.run(Number(saved.lastInsertRowid), fields.text, fields.name)
+              }
+              if (tables.has('room_names')) for (const row of other.prepare('SELECT room, name FROM room_names').all()) name.run(Number(row.room), String(row.name))
+              db.exec('COMMIT')
+            } catch (error) { db.exec('ROLLBACK'); throw error }
+          }
+        } finally { other.close() }
+        for (const part of ['', '-wal', '-shm']) rmSync(file + part, { force: true })
+      } catch (error) { console.error('[archive] could not take in', file, error) }
+    }
+  }
 
   private database(): DatabaseSync {
     if (this.db) return this.db
@@ -38,6 +75,7 @@ export class ArchiveStore {
       CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);`)
     // Records from before the index existed are indexed newest first, in the background; new ones as they are saved.
     db.exec('INSERT OR IGNORE INTO fts_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
+    this.absorb(db)
     this.db = db
     return db
   }

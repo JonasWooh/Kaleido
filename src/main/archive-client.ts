@@ -9,10 +9,11 @@ export class ArchiveClient implements AsyncArchive {
   private worker?: Worker
   private sequence = 0
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
-  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js')) {}
+  /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
+  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private readonly absorb: readonly string[] = []) {}
   private rpc<T>(method: string, args: unknown[]): Promise<T> {
     if (!this.worker) {
-      const worker = new Worker(this.workerFile, { workerData: { file: this.file } })
+      const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })
       this.worker = worker
       worker.on('message', (reply) => {
         const request = this.pending.get(reply.id)

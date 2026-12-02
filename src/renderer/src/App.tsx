@@ -194,14 +194,14 @@ export default function App() {
   const toggleWall = useCallback(async () => {
     if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
     if (!anyRoom) return
-    // Parked wall-only rooms start connecting as the switch begins, not once the wall is up.
-    wakeWallRooms()
     try {
       const playback = await window.api.player.playbackState()
-      if (playback.mode === 'single') {
-        if (!window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
-        await window.api.player.setMode('multi-single')
-      }
+      const single = playback.mode === 'single'
+      if (single && !window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
+      // Parked wall-only rooms start connecting as the switch begins, not once the wall is up; and only once it is
+      // certain to begin, so declining the question above connects nothing.
+      wakeWallRooms()
+      if (single) await window.api.player.setMode('multi-single')
       while (dismissTop()) { /* Clear pop-ups before replacing the room controls with the wall. */ }
       setCommunityTab(undefined)
       setNavigationOpen(false)

@@ -77,17 +77,66 @@ test('a database already in the chosen folder is never overwritten', () => {
   expect(fs.readFileSync(join(data, 'history.sqlite'), 'utf8')).toBe('mine')
 })
 
-test('when the chosen folder is gone (a drive not connected) this run falls back to the data folder and says so', () => {
+const without = (gone: string): typeof fs => ({ ...fs, mkdirSync: ((path: fs.PathLike, options?: fs.MakeDirectoryOptions) => { if (String(path) === gone) throw new Error('ENOENT'); return fs.mkdirSync(path, options) }) as typeof fs.mkdirSync }) as typeof fs
+
+test('when the chosen folder is gone (a drive not connected) this run saves beside the records and they are taken in later', () => {
   const data = folder(), chosen = folder()
   db(data)
   requestRecordsFolder(data, chosen, prepareRecords(data)); prepareRecords(data)
-  const unplugged = { ...fs, mkdirSync: ((path: fs.PathLike, options?: fs.MakeDirectoryOptions) => { if (String(path) === chosen) throw new Error('ENOENT'); return fs.mkdirSync(path, options) }) as typeof fs.mkdirSync } as typeof fs
-  const place = prepareRecords(data, unplugged)
-  expect(place.file).toBe(join(data, 'history.sqlite'))
+  const place = prepareRecords(data, without(chosen))
+  // Not under the records' own name: nothing later mistakes it for them.
+  expect(place.file).toBe(join(data, 'history-offline.sqlite'))
   expect(place.problem).toContain('无法使用')
   expect(parts(chosen)).toEqual(ALL)
-  // Connected again: the records there are used, untouched.
+  // Connected again with nothing saved meanwhile: the records there are used, untouched.
   expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+  // Connected again after messages were saved meanwhile: they are handed over to be taken in.
+  fs.writeFileSync(place.file, 'saved while away')
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite'), absorb: [place.file] })
+  // Going back to the default place is not blocked by them, and they are taken in there instead.
+  expect(requestRecordsFolder(data, undefined, prepareRecords(data)).pending).toBe(data)
+  expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite'), absorb: [place.file] })
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+})
+
+test('a database an older version left in the data folder during such a run is taken in too', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  requestRecordsFolder(data, chosen, prepareRecords(data)); prepareRecords(data)
+  db(data, 'saved while away, by an older version')
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite'), absorb: [join(data, 'history.sqlite')] })
+})
+
+test('asked back to the default place while the drive is away: nothing is settled until the records can be moved', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  requestRecordsFolder(data, chosen, prepareRecords(data)); prepareRecords(data)
+  const away = prepareRecords(data, without(chosen))
+  expect(requestRecordsFolder(data, undefined, away, without(chosen)).pending).toBe(data)
+  const place = prepareRecords(data, without(chosen))
+  expect(place.file).toBe(join(data, 'history-offline.sqlite'))
+  expect(place.pending).toBe(data)
+  expect(place.problem).toContain('没有移动')
+  // The drive is back: the records move as asked.
+  expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite') })
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+})
+
+test('when the records moved but the new place could not be noted, this run still uses them where they are', () => {
+  const data = folder(), chosen = folder()
+  db(data, 'mine')
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  const noNote = { ...fs, writeFileSync: (() => { throw new Error('磁盘已满') }) as unknown as typeof fs.writeFileSync } as typeof fs
+  const place = prepareRecords(data, noNote)
+  expect(place.file).toBe(join(chosen, 'history.sqlite'))
+  expect(place.pending).toBeUndefined()
+  expect(place.problem).toContain('磁盘已满')
+  expect(fs.readFileSync(place.file, 'utf8')).toBe('mine')
+  expect(parts(data)).toEqual([])
+  // The next start finds nothing left to move and settles.
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(fs.readFileSync(join(chosen, 'history.sqlite'), 'utf8')).toBe('mine')
 })
 
 test('only a real, writable folder can be chosen', () => {

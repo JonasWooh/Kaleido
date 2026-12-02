@@ -104,7 +104,7 @@ app.whenReady().then(() => {
   // anything opens the database.
   let records = prepareRecords(app.getPath('userData'))
   if (records.problem) console.warn('[storage]', records.problem)
-  const archiveClient = new ArchiveClient(records.file)
+  const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
   const reportArchiveError = (error: unknown): void => {
     console.error('[archive] save failed', error)
     const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，未保存消息保留在内存中，将在下次保存时重试'
@@ -444,7 +444,9 @@ app.whenReady().then(() => {
     records = requestRecordsFolder(app.getPath('userData'), undefined, records)
     return storageInfo()
   })
-  handle(IPC.appRelaunch, () => { app.relaunch(); app.quit() })
+  // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
+  let relaunch: (() => Promise<boolean>) | undefined
+  handle(IPC.appRelaunch, async () => { await relaunch?.() })
   handle(IPC.sessionRank, (roomId: number) => sessionRank.state(roomId))
   handle(IPC.lotteryState, (roomId: number) => lottery.state(roomId))
   handle(IPC.openRoomPage, async (roomId: unknown) => {
@@ -514,7 +516,9 @@ app.whenReady().then(() => {
   })
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
     const info = await resolveRoom(input)
-    // Marked before the connection starts, so not one batch of a wall-only room reaches the archive.
+    // Marked before the connection starts, so not one batch of a wall-only room reaches the archive. For a room that
+    // is already open, what it received so far is handed on first, under the choice it arrived with.
+    rooms.flushPending()
     if (wallOnly === true) wallOnlyRooms.add(info.roomId)
     else wallOnlyRooms.delete(info.roomId)
     await Promise.all([
@@ -529,11 +533,13 @@ app.whenReady().then(() => {
   })
   handle(IPC.roomWallOnly, (roomId: unknown, on: unknown) => {
     if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
+    // Messages wait up to 100 ms to be handed on, and whether they are saved is decided then. Hand on what is waiting
+    // first: what arrived while the room was in the wall only is not saved once it gets a column, and the other way round.
+    rooms.flushPending()
     if (on) wallOnlyRooms.add(roomId)
     else wallOnlyRooms.delete(roomId)
   })
-  handle(IPC.roomLeave, async (roomId: number) => {
-    if (revenue.isPaying(roomId) || reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')) throw new Error('付款正在处理，请等待结果后再关闭直播间')
+  const closeRoom = (roomId: number): void => {
     manualSendRooms.delete(roomId)
     autoSend.leave(roomId)
     revenue.leave(roomId)
@@ -548,6 +554,10 @@ app.whenReady().then(() => {
     lottery.leave(roomId)
     sessionRank.leave(roomId)
     connectionStates.delete(roomId)
+  }
+  handle(IPC.roomLeave, async (roomId: number) => {
+    if (revenue.isPaying(roomId) || reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')) throw new Error('付款正在处理，请等待结果后再关闭直播间')
+    closeRoom(roomId)
     // The room is closed either way; a save failure is reported separately and its messages stay queued.
     await archive.sync().catch(reportArchiveError)
   })
@@ -623,9 +633,13 @@ app.whenReady().then(() => {
   registerLedgerIpc(handle, () => mainWindow, ledger)
 
   mainWindow = createWindow(domPlayers)
-  installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null }, manualSendRooms,
+  ;({ relaunch } = installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null },
+    // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
+    // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
+    onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },
+    manualSendRooms,
     autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
-    riskPlanner, notifications, rooms, archive, archiveClient, ledger })
+    riskPlanner, notifications, rooms, archive, archiveClient, ledger }))
 })
 
 app.on('window-all-closed', () => {

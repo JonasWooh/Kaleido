@@ -321,6 +321,25 @@ describe('manual gift and SC payments', () => {
     }
   })
 
+  test('closing another room while signing leaves this room\'s payment alone', async () => {
+    const f = fixture(); let release!: () => void, reached!: () => void
+    const reachedPost = new Promise<void>((resolve) => { reached = resolve })
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { reached(); await hold; return post(...args) }
+    const q = await f.service.prepare(f.gift)
+    const sending = f.service.confirm(q.id)
+    await reachedPost
+    f.service.leave(789)
+    release()
+    expect((await sending).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    // Another room closing between the quote and its confirmation does not spoil the quote either.
+    const next = await f.service.prepare(f.gift)
+    f.service.leave(789)
+    expect((await f.service.confirm(next.id)).state).toBe('accepted')
+  })
+
   test('reservation submission guards inspect the freshly re-read room and reject before POST', async () => {
     const f = fixture()
     f.room.liveStatus = 1

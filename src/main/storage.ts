@@ -11,6 +11,11 @@ export const RECORDS_FILE = 'history.sqlite'
 /** SQLite keeps its write-ahead log and index next to the database; the three move together or not at all. */
 const RECORDS_PARTS = ['', '-wal', '-shm']
 const LOCATION_FILE = 'records-location.json'
+/**
+ * Where a run saves while the records' own folder cannot be reached (a drive not connected). A name of its own, in the
+ * data folder: it never passes for the records themselves, and the next run that reaches them takes its messages in.
+ */
+export const OFFLINE_FILE = 'history-offline.sqlite'
 
 /** `directory`: where the user wants the records (absent: the data folder). `applied`: where they are now. */
 interface Location { directory?: string; applied?: string }
@@ -20,6 +25,8 @@ export interface RecordsPlace {
   /** Set while a chosen folder is waiting for the next start. */
   pending?: string
   problem?: string
+  /** Databases left by runs that could not reach the records, oldest first: their messages belong in `file` (archive.ts). */
+  absorb?: string[]
 }
 
 type Fs = Pick<typeof nodeFs, 'accessSync' | 'copyFileSync' | 'existsSync' | 'mkdirSync' | 'readFileSync' | 'renameSync' | 'rmSync' | 'statSync' | 'unlinkSync' | 'writeFileSync'>
@@ -77,33 +84,53 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   const location = readLocation(userData, fs)
   const from = location.applied ?? userData, to = location.directory ?? userData
   const at = (folder: string): string => join(folder, RECORDS_FILE)
-  if (same(from, to)) {
-    if (same(to, userData) || usable(to, fs)) return { file: at(to) }
-    return { file: at(userData), problem: `记录文件夹「${to}」现在无法使用（磁盘没有连接？），这一次的记录保存在默认位置。那个文件夹恢复后，重启应用即可继续使用它。` }
+  const offline = join(userData, OFFLINE_FILE)
+  const reachable = (folder: string): boolean => same(folder, userData) || usable(folder, fs)
+  /** The records are reached: whatever earlier runs saved without them goes back in. */
+  const reached = (file: string, ...older: string[]): RecordsPlace => {
+    const absorb = [...older, offline].filter(left => !same(left, file) && fs.existsSync(left))
+    return { file, ...(absorb.length ? { absorb } : {}) }
   }
-  if (!usable(to, fs)) return { file: at(from), pending: to, problem: `记录文件夹「${to}」无法写入，记录仍保存在原位置。` }
+  if (same(from, to)) {
+    // Versions before the file above saved such a run as an ordinary database in the data folder; it is taken in too.
+    if (reachable(to)) return same(to, userData) ? reached(at(to)) : reached(at(to), at(userData))
+    return { file: offline, problem: `记录文件夹「${to}」现在无法使用（磁盘没有连接？），这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，暂存的记录会自动并入其中。` }
+  }
+  if (!reachable(from)) {
+    return { file: offline, pending: to, problem: `原来的记录文件夹「${from}」现在无法使用（磁盘没有连接？），记录没有移动，这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，会继续移动并并入暂存的记录。` }
+  }
+  if (!usable(to, fs)) return { ...reached(at(from)), pending: to, problem: `记录文件夹「${to}」无法写入，记录仍保存在原位置。` }
   try {
     if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
-      return { file: at(from), pending: to, problem: `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` }
+      return { ...reached(at(from)), pending: to, problem: `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` }
     }
     if (fs.existsSync(at(from))) moveRecords(from, to, fs)
-    writeLocation(userData, { ...(location.directory ? { directory: location.directory, applied: location.directory } : {}) }, fs)
-    return { file: at(to) }
   } catch (error) {
-    return { file: at(from), pending: to, problem: `移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}。记录仍保存在原位置。` }
+    return { ...reached(at(from)), pending: to, problem: `移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}。记录仍保存在原位置。` }
   }
+  // From here the records are in `to`, and this run must use them there whether or not the note below gets written:
+  // opening the old place instead would start an empty database beside the real one. With the note missing, the next
+  // start finds nothing left to move and writes it then.
+  try {
+    writeLocation(userData, { ...(location.directory ? { directory: location.directory, applied: location.directory } : {}) }, fs)
+  } catch (error) {
+    return { ...reached(at(to)), problem: `记录已经在「${to}」，这一次也保存在那里；但新位置没能记下来（${error instanceof Error ? error.message : String(error)}），下次启动时会再记一次。` }
+  }
+  return reached(at(to))
 }
 
 /** Remembers where the records should go; `prepareRecords` moves them at the next start. `undefined` means the data folder. */
 export function requestRecordsFolder(userData: string, folder: string | undefined, current: RecordsPlace, fs: Fs = nodeFs): RecordsPlace {
   const location = readLocation(userData, fs), target = folder ?? userData
+  // While a run saves beside the records (their folder is not connected), the records are still where they were.
+  const now = same(current.file, join(userData, OFFLINE_FILE)) ? location.applied ?? userData : dirname(current.file)
   if (folder !== undefined) {
     if (typeof folder !== 'string' || !isAbsolute(folder) || folder.length >= 1024) throw new Error('请选择一个文件夹')
     if (!usable(folder, fs)) throw new Error('这个文件夹无法写入，请换一个')
-    if (!same(folder, dirname(current.file)) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`这个文件夹里已经有一份记录（${RECORDS_FILE}），请先移走它或换一个文件夹`)
+    if (!same(folder, now) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`这个文件夹里已经有一份记录（${RECORDS_FILE}），请先移走它或换一个文件夹`)
   }
   writeLocation(userData, { ...(folder !== undefined && !same(folder, userData) ? { directory: folder } : {}), ...(location.applied ? { applied: location.applied } : {}) }, fs)
-  return { file: current.file, ...(same(target, dirname(current.file)) ? {} : { pending: target }) }
+  return { file: current.file, ...(current.absorb ? { absorb: current.absorb } : {}), ...(same(target, now) ? {} : { pending: target }) }
 }
 
 async function folderBytes(path: string): Promise<number> {
@@ -121,7 +148,7 @@ async function folderBytes(path: string): Promise<number> {
 /** What the data folder holds, in three kinds: what can be thrown away, the records, and everything else. */
 export async function storageUsage(userData: string, recordsFile: string): Promise<{ cacheBytes: number; recordsBytes: number; otherBytes: number }> {
   let cacheBytes = 0, otherBytes = 0
-  const records = RECORDS_PARTS.map(part => RECORDS_FILE + part)
+  const records = RECORDS_PARTS.flatMap(part => [RECORDS_FILE + part, OFFLINE_FILE + part])
   let entries: nodeFs.Dirent[] = []
   try { entries = await readdir(userData, { withFileTypes: true }) } catch { /* A folder that cannot be read counts as empty. */ }
   for (const entry of entries) {
