@@ -4,7 +4,7 @@ import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
 import { biliData, biliRequest } from './http'
 import { signWbi } from './wbi'
-import { parseEmoticonPacks } from './emoticons'
+import { parseChargeEmoticonPack, parseEmoticonPacks } from './emoticons'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 const DEFAULT_MAX_LENGTH = 20
@@ -30,6 +30,15 @@ interface EmoticonRead {
   result?: { catalog: EmoticonCatalog; expiresAt: number }
 }
 
+/** `data.mode_info.extra` of the send response is a JSON string describing the danmaku as it was accepted. */
+function echoedType(data: unknown): number | undefined {
+  try {
+    const extra = (data as { mode_info?: { extra?: unknown } } | null)?.mode_info?.extra
+    const type = typeof extra === 'string' ? (JSON.parse(extra) as { dm_type?: unknown } | null)?.dm_type : undefined
+    return typeof type === 'number' ? type : undefined
+  } catch { return undefined }
+}
+
 export class DanmakuSender {
   private readonly settings = new Map<number, DanmuSettings>()
   private readonly emoticonReads = new Map<number, EmoticonRead>()
@@ -42,6 +51,7 @@ export class DanmakuSender {
   constructor(
     private readonly auth: AuthService,
     private readonly jar: CookieJar,
+    private readonly anchorUid?: (roomId: number) => number | undefined | Promise<number | undefined>,
   ) {}
 
   /** Login status changed: per-user limits no longer apply. */
@@ -87,8 +97,33 @@ export class DanmakuSender {
 
   private async loadEmoticons(roomId: number, uid: number): Promise<EmoticonCatalog> {
     const query = await signWbi({ platform: 'pc', room_id: roomId, web_location: '444.8' })
-    const data = await biliData<unknown>(`${LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons?${query}`, { referer: `https://live.bilibili.com/${roomId}` })
-    return { roomId, uid, packs: parseEmoticonPacks(data) }
+    const referer = `https://live.bilibili.com/${roomId}`
+    const [data, charge] = await Promise.all([
+      biliData<unknown>(`${LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons?${query}`, { referer }),
+      this.loadChargePack(roomId, referer),
+    ])
+    const packs = parseEmoticonPacks(data)
+    if (charge) {
+      // If the server ever lists these itself, its entry and its permission win.
+      const known = new Set(packs.flatMap(pack => pack.emoticons.map(emoticon => emoticon.id)))
+      charge.emoticons = charge.emoticons.filter(emoticon => !known.has(emoticon.id))
+      // After the room's own packs, before the account's decoration packs (pkg_type 5), which can be dozens.
+      const decoration = packs.findIndex(pack => pack.id.endsWith(':5'))
+      if (charge.emoticons.length) packs.splice(decoration < 0 ? packs.length : decoration, 0, { ...charge, cover: charge.emoticons[0].image })
+    }
+    return { roomId, uid, packs }
+  }
+
+  /** Optional: without it the panel still shows everything the web shows. The anchor comes from the room, never from the renderer. */
+  private async loadChargePack(roomId: number, referer: string) {
+    try {
+      const anchorUid = await this.anchorUid?.(roomId)
+      if (!anchorUid || !Number.isSafeInteger(anchorUid) || anchorUid < 1) return
+      const data = await biliData<unknown>(`https://api.bilibili.com/x/upowerv2/gw/rights/guide?up_mid=${anchorUid}`, { referer })
+      return parseChargeEmoticonPack(data, anchorUid)
+    } catch (err) {
+      console.warn(`[danmaku] charge emoticons unavailable for room ${roomId}`, err)
+    }
   }
 
   private invalidateEmoticons(catalog: EmoticonCatalog): void {
@@ -165,6 +200,11 @@ export class DanmakuSender {
         this.lastSent.delete(roomId)
         if (catalog) this.invalidateEmoticons(catalog)
         throw new Error(`${res.message || '发送失败'} [${res.code}]`)
+      }
+      // An accepted sticker is echoed with dm_type 1 (seen 2026-12-01). 0 means it went out as its token text.
+      if (unique && echoedType(res.data) === 0) {
+        if (catalog) this.invalidateEmoticons(catalog)
+        return { warning: '这个表情被当作文字发出了，可能已失去使用权限，请刷新表情列表' }
       }
       // code 0 with message "f"/"k" means the server accepted it but filtered it for everyone else.
       if (res.message === 'f' || res.message === 'k') {

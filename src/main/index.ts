@@ -124,7 +124,7 @@ app.whenReady().then(() => {
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
     room: id => rooms.info(id), mainWindow: () => mainWindow })
   const auth = new AuthService(jar)
-  const sender = new DanmakuSender(auth, jar)
+  const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
   const manualSendRooms = new Map<number, object>()
   const assets = new StyleAssetsService()
   let ledgerErrorAt = 0
