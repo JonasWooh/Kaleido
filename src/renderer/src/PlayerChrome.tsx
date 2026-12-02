@@ -117,7 +117,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
       <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
-      {canEnhancePlayer(variant, inFullscreen) && <label className="enhancement-control" title={enhancement?.message ?? '仅在单房间聚焦或画面全屏时处理，关闭可对比原画；动漫模式适合二次元画面'}>
+      {canEnhancePlayer(variant, inFullscreen) && <label className="enhancement-control" title={enhancement?.message ?? '画面增强'}>
         <select aria-label="画面增强" value={enhancement?.mode ?? 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'enhancement', value: event.target.value as 'off' | 'clarity' | 'anime' })}>
           <option value="off">超分：关</option><option value="clarity">轻量增强</option><option value="anime">动漫超分</option>
