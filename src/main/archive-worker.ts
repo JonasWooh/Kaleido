@@ -8,10 +8,13 @@ let backfillTimer: ReturnType<typeof setTimeout> | undefined
 let exportsDone: Promise<void> = Promise.resolve()
 let statsDone: Promise<void> = Promise.resolve()
 
-/** Older records are indexed in small steps, so saving and paging never wait long behind it. */
+/**
+ * Older records are counted (the saved rooms' totals) and indexed (search) in small steps, so saving and paging never
+ * wait long behind either. The totals first: they are quick, and the list of saved rooms is slow until they are done.
+ */
 function scheduleBackfill(delay: number): void {
   backfillTimer = setTimeout(() => {
-    try { if (store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
+    try { if (store.backfillTotals() || store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
     catch (error) { console.error('[archive] search index failed', error) } // Saving and paging do not depend on it.
   }, delay)
   backfillTimer.unref?.()

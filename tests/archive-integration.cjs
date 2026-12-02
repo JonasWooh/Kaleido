@@ -65,6 +65,66 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.deepEqual(home.page(20, { before: home.boundary(20) }).events.map(e => e.id), ['a1', 'a2', 'a3', 'a5'])
     home.close()
 
+    // The saved rooms' totals are kept as records are saved, and counted in steps for a database from before they
+    // existed. At every point the list equals what counting the records themselves gives.
+    const Sqlite = require('node:sqlite').DatabaseSync
+    const totalsFile = join(dir, 'totals.sqlite')
+    const old = new Sqlite(totalsFile)
+    old.exec('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room, id)); CREATE INDEX events_room_seq ON events(room, seq);')
+    const oldInsert = old.prepare('INSERT INTO events(room, id, payload) VALUES (?, ?, ?)')
+    for (let i = 1; i <= 90; i++) { const roomId = 30 + i % 3; oldInsert.run(roomId, `o${i}`, JSON.stringify(said(`o${i}`, roomId, `旧记录${i}，汉字按字节计`))) }
+    old.exec('DELETE FROM events WHERE seq BETWEEN 20 AND 60 AND room = 31')
+    old.close()
+    let totals = new ArchiveStore(totalsFile)
+    const counted = () => {
+      const reader = new Sqlite(totalsFile, { readOnly: true })
+      try { return reader.prepare('SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes FROM events GROUP BY room ORDER BY room').all().map(r => [Number(r.room), Number(r.count), Number(r.bytes)]) }
+      finally { reader.close() }
+    }
+    const listed = () => totals.rooms().map(r => [r.roomId, r.count, r.contentBytes]).sort((a, b) => a[0] - b[0])
+    const kept = () => {
+      const reader = new Sqlite(totalsFile, { readOnly: true })
+      try { return reader.prepare('SELECT room, count, bytes FROM room_totals WHERE count > 0 ORDER BY room').all().map(r => [Number(r.room), Number(r.count), Number(r.bytes)]) }
+      finally { reader.close() }
+    }
+    assert.deepEqual(listed(), counted())
+    assert.equal(listed().length, 3)
+    // Saved, saved twice, cleared and taken in while the older records are only partly counted.
+    assert.equal(totals.backfillTotals(25), true)
+    totals.append([{ roomId: 30, events: [said('n1', 30, '回填途中的新记录'), said('o3', 30, '已经有的记录不重复计')] }, { roomId: 33, events: [said('n2', 33, '新房间')] }])
+    assert.deepEqual(listed(), counted())
+    totals.clear(32)
+    assert.deepEqual(listed(), counted())
+    totals.close()
+    const extraFile = join(dir, 'totals-offline.sqlite')
+    const extra = new ArchiveStore(extraFile)
+    extra.append([{ roomId: 31, events: [said('x1', 31, '并入的记录')] }, { roomId: 32, events: [said('x2', 32, '清空之后又有了')] }])
+    extra.close()
+    totals = new ArchiveStore(totalsFile, [extraFile])
+    assert.deepEqual(listed(), counted())
+    let steps = 0
+    while (totals.backfillTotals(25)) assert.ok(++steps < 50, 'counting the older records ends')
+    assert.equal(totals.backfillTotals(25), false)
+    // From here the list reads the kept totals, and they are the same numbers.
+    assert.deepEqual(kept(), counted())
+    assert.deepEqual(listed(), counted())
+    assert.deepEqual(listed().map(r => r[0]), [30, 31, 32, 33])
+    const latestBefore = totals.rooms()[0].roomId
+    totals.append([{ roomId: 31, events: [said('n3', 31, '汇总完成之后的新记录'), said('n3', 31, '同一批里重复的一条')] }])
+    assert.deepEqual(kept(), counted())
+    assert.deepEqual(listed(), counted())
+    assert.equal(totals.rooms()[0].roomId, 31, `the room saved last is listed first (was ${latestBefore})`)
+    assert.equal(totals.rooms()[0].lastTs, said('n3', 31, '').ts)
+    totals.clear(31)
+    assert.deepEqual(kept(), counted())
+    assert.deepEqual(listed().map(r => r[0]), [30, 32, 33])
+    totals.close()
+    // Opened again: nothing is counted a second time.
+    totals = new ArchiveStore(totalsFile)
+    assert.equal(totals.backfillTotals(), false)
+    assert.deepEqual(listed(), counted())
+    totals.close()
+
     // Search, export and session statistics on real SQLite, including the FTS5 options the app relies on.
     const toolsFile = join(dir, 'tools.sqlite')
     let tools = new ArchiveStore(toolsFile)

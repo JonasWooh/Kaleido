@@ -20,6 +20,8 @@ export class ArchiveStore {
   private appendStatements?: { insert: StatementSync; index: StatementSync }
   private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync }
   private latestRoomSequence?: StatementSync
+  /** Every record is in `room_totals`; false until that has been read from the database or reached by counting. */
+  private totalsReady = false
   /** Least recently used room first. Only the finished summaries are kept. */
   private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[] }>()
   private readonly leftovers: string[]
@@ -72,9 +74,19 @@ export class ArchiveStore {
       CREATE INDEX IF NOT EXISTS events_room_seq ON events(room, seq);
       CREATE TABLE IF NOT EXISTS room_names (room INTEGER PRIMARY KEY, name TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(body, sender, content='', contentless_delete=1, tokenize='unicode61');
-      CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_totals (room INTEGER PRIMARY KEY, count INTEGER NOT NULL, bytes INTEGER NOT NULL, latest INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS totals_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS events_totals AFTER INSERT ON events BEGIN
+        INSERT OR IGNORE INTO room_totals(room, count, bytes, latest) VALUES (NEW.room, 0, 0, 0);
+        UPDATE room_totals SET count = count + 1, bytes = bytes + length(CAST(NEW.payload AS BLOB)), latest = max(latest, NEW.seq) WHERE room = NEW.room;
+      END;`)
     // Records from before the index existed are indexed newest first, in the background; new ones as they are saved.
     db.exec('INSERT OR IGNORE INTO fts_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
+    // The same for each room's totals (the list of saved rooms): the trigger above counts every record saved from now
+    // on, in the transaction that saves it and whichever statement does the saving; the ones already here are counted
+    // in steps (`backfillTotals`). A record a duplicate insert skips fires no trigger, so it is not counted twice.
+    db.exec('INSERT OR IGNORE INTO totals_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
     this.absorb(db)
     this.db = db
     return db
@@ -99,6 +111,29 @@ export class ArchiveStore {
       db.exec('COMMIT')
       return next > 0
     } catch (error) { db.exec('ROLLBACK'); throw error }
+  }
+
+  /**
+   * Counts one stretch of the records that were here before the totals existed, newest first. Returns false when
+   * nothing is left. Each step is one short transaction, so saving and paging go on between them.
+   */
+  backfillTotals(span = 10_000): boolean {
+    if (this.totalsReady) return false
+    const db = this.database()
+    const cursor = Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0)
+    // Straight to the next record that exists: cleared rooms leave long empty stretches of sequence numbers.
+    const top = cursor > 0 ? Number(db.prepare('SELECT MAX(seq) AS seq FROM events WHERE seq <= ?').get(cursor)?.seq ?? 0) : 0
+    const next = Math.max(0, top - span)
+    db.exec('BEGIN')
+    try {
+      if (top > 0) db.prepare(`INSERT INTO room_totals(room, count, bytes, latest)
+        SELECT room, COUNT(*), SUM(length(CAST(payload AS BLOB))), MAX(seq) FROM events WHERE seq > ? AND seq <= ? GROUP BY room
+        ON CONFLICT(room) DO UPDATE SET count = count + excluded.count, bytes = bytes + excluded.bytes, latest = max(latest, excluded.latest)`).run(next, top)
+      db.prepare('UPDATE totals_backfill SET cursor = ? WHERE id = 1').run(next)
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+    this.totalsReady = next <= 0
+    return !this.totalsReady
   }
 
   search(query: HistorySearchQuery): HistorySearchResult {
@@ -230,10 +265,15 @@ export class ArchiveStore {
   }
 
   rooms(): ArchivedRoom[] {
+    const db = this.database()
+    this.totalsReady ||= Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0) <= 0
+    // One row per room from the kept totals. Until the older records are all counted, the totals are read from the
+    // records themselves: right, and as slow as the database is large (every payload is read to measure it).
+    const totals = this.totalsReady ? 'SELECT room, count, bytes, latest FROM room_totals WHERE count > 0'
+      : 'SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes, MAX(seq) AS latest FROM events GROUP BY room'
     // One statement: the newest payload per room is joined back by its seq instead of queried per room.
-    return this.database().prepare(`SELECT g.room, g.count, g.bytes, g.latest, n.name, l.payload AS latestPayload FROM (
-        SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes, MAX(seq) AS latest FROM events GROUP BY room
-      ) g JOIN events l ON l.seq = g.latest LEFT JOIN room_names n ON n.room = g.room
+    return db.prepare(`SELECT g.room, g.count, g.bytes, g.latest, n.name, l.payload AS latestPayload FROM (${totals}) g
+      JOIN events l ON l.seq = g.latest LEFT JOIN room_names n ON n.room = g.room
       ORDER BY g.latest DESC`).all().map(row=>{
         let lastTs=0
         try { lastTs=Number(JSON.parse(String(row.latestPayload)).ts)||0 } catch { /* old or damaged timestamp */ }
@@ -294,6 +334,8 @@ export class ArchiveStore {
     try {
       db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE room = ?)').run(roomId)
       db.prepare('DELETE FROM events WHERE room = ?').run(roomId)
+      // Nothing of the room is left, counted yet or not, so its totals simply go; what it saves next starts them again.
+      db.prepare('DELETE FROM room_totals WHERE room = ?').run(roomId)
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
     this.sessionCache.delete(roomId)
@@ -305,6 +347,7 @@ export class ArchiveStore {
     this.appendStatements = undefined
     this.pageStatements = undefined
     this.latestRoomSequence = undefined
+    this.totalsReady = false
     this.sessionCache.clear()
   }
   private checkRoom(id: number): void {
