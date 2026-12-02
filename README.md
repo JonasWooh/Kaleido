@@ -7,7 +7,7 @@
 <p><strong>把多个哔哩哔哩直播间放进一个窗口：并排看弹幕、看画面、发弹幕，数据只留在本机。</strong></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.2.6-74bb45?style=flat-square" alt="版本 0.2.6">
+  <img src="https://img.shields.io/badge/version-1.0.0-74bb45?style=flat-square" alt="版本 1.0.0">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078d4?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white" alt="Electron 45">
   <img src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" alt="React 19">
@@ -249,7 +249,7 @@ third-party/       随包分发的第三方资源及其许可
 
 ### 平台与发行状态
 
-- 当前版本 `0.2.6`，已在本机生成 Windows x64 的 ZIP 和 Setup，见 [0.2.6 发行记录](docs/release-0.2.6.md)。GitHub Releases 上最新的是 `v0.2.5`。
+- 当前版本 `1.0.0`（以 Kaleido 为名的第一个打包版本，版本号从这里重新开始），已在本机生成 Windows x64 的 ZIP 和 Setup，见 [1.0.0 发行记录](docs/release-1.0.0.md)。GitHub Releases 上最新的是 `v0.2.5`。
 - 只配置并验收了 Windows x64。macOS 可以从 `main` 继续开发，但透明分层窗口、全屏、快捷键、登录数据加密和签名公证都还没有在 Mac 上验证。
 - 未配置代码签名和自动更新。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
