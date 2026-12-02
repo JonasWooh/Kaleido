@@ -247,6 +247,8 @@ third-party/       随包分发的第三方资源及其许可
 
 包内只有编译输出和运行依赖，不包含源码、测试结果或本机登录信息。单文件自解压版启动较慢，默认不生成；需要时执行 `bun run package:portable`。
 
+项目公开前发给测试人员的内部测试版用 `bun run package:internal`，产物在 `dist/internal/`，文件名带 `internal`，不会覆盖 `dist/` 里的正式包。它和正式包是同一个应用，区别只有：设置 → 关于 里没有「项目主页」链接、版本后标注「内部测试版」，包里也没有打包工具按 git 远端生成的更新信息文件。脚本（[package-internal.mjs](scripts/package-internal.mjs)）打完包会扫描产物，发现仓库地址或所有者名就报错退出。`dist/` 不进仓库，内部测试版只留在本机。
+
 ### 平台与发行状态
 
 - 当前版本 `1.0.0`（以 Kaleido 为名的第一个打包版本，版本号从这里重新开始），已在本机生成 Windows x64 的 ZIP 和 Setup，见 [1.0.0 发行记录](docs/release-1.0.0.md)。GitHub Releases 上最新的是 `v0.2.5`。

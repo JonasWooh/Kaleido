@@ -10,6 +10,7 @@
     "package": "bun run package:win",
     "package:win": "bun run build && electron-builder --win --x64",
     "package:portable": "bun run build && electron-builder --win portable --x64",
+    "package:internal": "bun scripts/package-internal.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node tests/run-tests.cjs quick",

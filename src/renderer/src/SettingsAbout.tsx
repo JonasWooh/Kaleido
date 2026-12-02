@@ -5,7 +5,10 @@ import logo from './assets/logo.svg'
 import { errorMessage, toast } from './toasts'
 import { useTransient } from './useTransient'
 
-const REPOSITORY = 'https://github.com/JonasWooh/Kaleido'
+/** An internal test build (`bun run package:internal`) is handed to testers before the project is public: it carries no link to the repository. */
+const INTERNAL = typeof __INTERNAL_BUILD__ !== 'undefined' && __INTERNAL_BUILD__ === true
+// Written so that the address is not in an internal build's files at all; scripts/package-internal.mjs checks that.
+const REPOSITORY = INTERNAL ? undefined : 'https://github.com/JonasWooh/Kaleido'
 /** Name, license and project page of what the app ships with. */
 const THIRD_PARTY: [string, string, string][] = [
   ['Electron', 'MIT', 'https://www.electronjs.org/'],
@@ -26,13 +29,13 @@ export function SettingsAbout() {
   const [error, setError] = useState<string>()
   const [copied, setCopied] = useTransient<'已复制' | '复制失败'>(1500)
   useEffect(() => { window.api.appWindow.info().then(setInfo).catch(err => setError(errorMessage(err))) }, [])
-  const details = info ? [`Kaleido ${info.version}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `系统 ${info.system}`].join('\n') : ''
+  const details = info ? [`Kaleido ${info.version}${INTERNAL ? '（内部测试版）' : ''}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `系统 ${info.system}`].join('\n') : ''
   return <div className="settings-about">
     <header className="about-head">
       <img className="about-mark" src={logo} alt="" draggable={false}/>
       <div>
         <h3>Kaleido</h3>
-        <p>本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}</p>
+        <p>本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}</p>
       </div>
     </header>
     {error && <p className="error" role="alert">{error}</p>}
@@ -46,7 +49,7 @@ export function SettingsAbout() {
     <div className="about-actions">
       <button type="button" disabled={!info} onClick={() => void window.api.clipboard.copy(details).then(() => setCopied('已复制')).catch(() => setCopied('复制失败', true))}><Copy size={14} aria-hidden/>{copied ?? '复制版本信息'}</button>
       <button type="button" disabled={!info} onClick={() => void window.api.appWindow.openDataFolder().catch(err => toast(`打开数据目录失败：${errorMessage(err)}`))}><FolderOpen size={14} aria-hidden/>打开数据目录</button>
-      <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>
+      {REPOSITORY && <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>}
     </div>
     <section>
       <h3>说明</h3>
