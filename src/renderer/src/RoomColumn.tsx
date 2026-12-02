@@ -1,11 +1,11 @@
 import { pageHidden } from './playerMode'
-import { useRoomSnapshot, useStaggeredWake } from './useRooms'
+import { useRoomSummary, useStaggeredWake } from './useRooms'
 import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
+import { ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
@@ -13,17 +13,16 @@ import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
 import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MessageRows } from './MessageRows'
+import { RoomMessages } from './RoomMessages'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
-import { useLingering, usePresence } from './usePresence'
+import { useLingering } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
 import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
-import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
@@ -32,7 +31,6 @@ import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './Re
 import { RevenueButtons } from './RevenueButtons'
 import { paymentsLocked as isPaymentsLocked, paymentsOpen, usePaymentLock } from './paymentLock'
 import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
-import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
@@ -48,8 +46,6 @@ const CONN_TEXT: Record<ConnState, string> = {
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
-/** Matches the jump-out animation of `.jump-latest.is-leaving`. */
-const JUMP_EXIT_MS = 120
 
 interface Props {
   room: RoomView
@@ -108,7 +104,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const slotRef = useRef<HTMLDivElement>(null)
   const onScreen = useColumnVisibility(slotRef)
   const sleeping = useStaggeredWake(inactive === true, slotRef)
-  const room = useRoomSnapshot(roomId, initialRoom, sleeping || !onScreen, sleeping)
+  // The room without its messages: those render RoomMessages below, not this component.
+  const room = useRoomSummary(roomId, initialRoom)
   const { info, status } = room
   /** The rank fold; local records moved to the record switch in the header. */
   const [fold, setFold] = useState<'rank' | null>(null)
@@ -222,17 +219,9 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     roomId: info.roomId, slotRef, columnRef, leaving, width, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
-  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
-    stuck, unseen, historyMore, historyLoading, historyError,
-    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
-  // The button fades out after returning to the latest message, still showing what it said when it was pressed.
-  const jump = usePresence(!stuck, JUMP_EXIT_MS)
-  const jumpLabel = useRef('')
-  if (!stuck) jumpLabel.current = unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'
   // The header's trouble notices fade out with their last text instead of vanishing.
   const warning = useLingering(refreshError ?? status.message)
   const connection = useLingering(status.state !== 'connected' ? status.state : undefined)
-  const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
   const live = status.liveStatus === 1
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
@@ -325,7 +314,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       </header>
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
-      <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
+      <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
+        onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {
         if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
         event.preventDefault(); event.stopPropagation()
@@ -346,36 +336,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         <EntryHint roomId={info.roomId} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>
-
-      <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
-        const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
-        const found = row && [...visible, ...visibleHistory].find(item => item.id === row.dataset.eventId)
-        if (!found) return
-        event.preventDefault()
-        const selected = getSelection()
-        setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
-      }}>
-        {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
-        {/* It keeps its height while a page loads, so the message being read never moves. */}
-        {(historyMore || historyLoading || historyError) && <li className="history-more" role={historyError ? 'alert' : undefined}>
-          {historyError ? <><span className="error">{historyError}</span><button type="button" onClick={() => void loadHistory()}>重试</button></>
-            : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
-        </li>}
-        {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} ordinals={ordinals} />
-      </ul>
-
-      {jump.mounted && (
-        <button
-          type="button"
-          className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
-          inert={jump.closing}
-          onClick={jumpToLatest}
-        >
-          <ArrowDown size={14} aria-hidden />
-          {jumpLabel.current}
-        </button>
-      )}
+      </RoomMessages>
 
       <RoomComposer key={info.roomId} roomId={info.roomId}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}

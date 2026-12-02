@@ -48,6 +48,14 @@ module.exports = async ({ ui, data, send, win }) => {
   forward([say('blocked-while-following', '屏蔽样本')])
   await ui.wait(`!document.querySelector("[data-event-id=${first}]")`)
   assert.equal(await ui.evaluate('document.querySelector("[data-event-id=full-999]").classList.contains("ev-new")'), false)
+  // A column that has just received many messages (more than 10 within a second, useRoomTimeline) shows the next ones at
+  // once; a second after it has gone quiet, arrivals animate in again.
+  forward(Array.from({ length: 12 }, (_, i) => say(`busy-${i}`, `热闹 ${i}`)))
+  await ui.wait('document.querySelector("[data-event-id=busy-11]")')
+  forward([say('while-busy', '热闹时到的一条')])
+  await ui.wait('document.querySelector("[data-event-id=while-busy]")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 0, 'rows arriving in a busy column do not animate')
+  await new Promise(resolve => setTimeout(resolve, 1100))
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 1)

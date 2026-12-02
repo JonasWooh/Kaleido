@@ -4,9 +4,10 @@ import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import { parseRoomInput } from '@shared/roomInput'
 import type { RoomInfo } from '@shared/types'
 import { ArrowDown, ArrowUpRight, Search, Star, X } from '@icons'
-import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
+import { MessageActions } from './MessageActions'
 import { ThumbnailImage } from './ThumbnailImage'
 import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter } from './displayPreferences'
@@ -31,6 +32,9 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
   const events = useMemo(() => snapshot.events.slice(-100).filter(event => filter.event(event) &&
     isGiftTimelineEvent(event, selfUid, { giftDisplayMode, giftInlineMinGold })), [snapshot.events, filter, selfUid, giftDisplayMode, giftInlineMinGold])
   const list = useRef<HTMLUListElement>(null)
+  const shown = useRef(events)
+  shown.current = events
+  const findEvent = useCallback((id: string) => shown.current.find(item => item.id === id), [])
   const follow = useRef(true)
   const [reading, setReading] = useState(false)
   useLayoutEffect(() => {
@@ -51,6 +55,8 @@ function RoomPreview({ room, selfUid, preferences, onUserCard }: {
     }}>
       <MessageRows older={EMPTY} live={events} fresh={FRESH} selfUid={selfUid} preferences={preferences}/>
     </ul>
+    {/* Read-only: a row can be copied, not repeated. */}
+    <MessageActions list={list} find={findEvent} selfUid={selfUid}/>
     {reading && <button type="button" className="focus-preview-latest" onClick={() => {
       follow.current = true; setReading(false)
       if (list.current) list.current.scrollTop = list.current.scrollHeight

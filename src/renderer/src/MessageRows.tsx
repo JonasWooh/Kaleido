@@ -1,7 +1,7 @@
 import type { ChatEvent } from '@shared/types'
 import { MessageSquareDashed } from '@icons'
 import { memo, type ReactElement, useMemo } from 'react'
-import { ChatItem, type RepeatMessage } from './ChatItem'
+import { ChatItem } from './ChatItem'
 import type { DisplayPreferences } from '@shared/community'
 import { highlightMatcher } from './displayPreferences'
 import { foldRepeated, type MessageRow } from './foldRepeated'
@@ -26,11 +26,11 @@ const EventChunk = memo(function EventChunk({ rows }: { rows: ReactElement[] }) 
 }, (a, b) => a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
-export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, repeat, preferences, ordinals }: {
+export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, preferences, ordinals }: {
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
   /** First visible arrival in the current window after returning to the latest message. */
   newBefore?: string
-  selfUid: number; repeat?: (message: RepeatMessage) => void; preferences: DisplayPreferences
+  selfUid: number; preferences: DisplayPreferences
   /**
    * Each live message's place in the room's stream (see useRoomTimeline). Given, rows are grouped into chunks of
    * CHUNK_ROWS by that place, so a chunk keeps its rows while the window slides: a batch changes the first and the last
@@ -50,8 +50,9 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
   const matcher=useMemo(()=>highlightMatcher(preferences),[highlightKey])
   // Keep unchanged React elements too, not just their memoized components. A two-line arrival used to allocate
   // thousands of JSX nodes and traverse their props again in every room, despite immutable message events.
-  // "A +1 is being sent" is a state of the list (see `data-repeating`), not of each of its rows.
-  const appearance = useMemo(() => ({ selfUid, repeat, matcher }), [selfUid, repeat, matcher])
+  // "A +1 is being sent" is a state of the list (see `data-repeating`), not of each of its rows; the copy and +1 buttons
+  // themselves belong to the list too (MessageActions.tsx).
+  const appearance = useMemo(() => ({ selfUid, matcher }), [selfUid, matcher])
   const cache = useMemo(() => new Map<string, {
     item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement
   }>(), [])
@@ -72,7 +73,7 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
       prior.item.gift?.sends === item.gift?.sends && prior.item.gift?.image === item.gift?.image &&
       prior.item.gift?.imageIsStill === item.gift?.imageIsStill) return prior.element
     const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} bump={bump} gift={item.gift}
-      selfUid={selfUid} onRepeat={repeat} mergedCount={item.count} mergedEndTs={item.endTs}
+      selfUid={selfUid} mergedCount={item.count} mergedEndTs={item.endTs}
       highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
     cache.set(item.event.id, { item, live, entrance, bump, appearance, element })
     return element

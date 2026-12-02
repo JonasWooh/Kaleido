@@ -5,6 +5,7 @@ import type { PlayerVariant } from '@shared/player'
 import { PlayerChrome } from './PlayerChrome'
 import { playerRoom, registerPlayerSurface, subscribePlayerRoom, type SurfaceHandle } from './playerRegistry'
 import { usePlayerTransfer } from './usePlayerTransfer'
+import { watchPlayerFullscreen } from './playerFullscreen'
 
 /**
  * A place a room's picture can be shown, in option B (pictures in the page). It registers with the registry, which
@@ -35,6 +36,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
   useLayoutEffect(() => {
     // In the picture window this is that window's document, with its own fullscreen element.
     const doc = root.current!.ownerDocument
+    watchPlayerFullscreen(doc)
     const changed = (): void => {
       const on = Boolean(doc.fullscreenElement && root.current?.querySelector('.live-player-stage') === doc.fullscreenElement)
       setFullscreen(on)

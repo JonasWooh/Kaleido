@@ -8,7 +8,7 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
 // `research` once the first room plays; the scenario below is the native mode's.
 // `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, round = false, roundFixture = false, hlsFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -155,7 +155,18 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // to it on 2026-11-27). `behind`: the caller has turned that detection off (video-in-dom.cjs does by default), so the
     // window opens without taking the focus and stays wherever the user's own windows leave it, drawn even when covered.
     // Otherwise it is kept above ordinary windows; the picture window and the overlay stay above it.
-    if (showWindow && behind) win.showInactive()
+    // Shown without activation a window still opens above the others, and E3's is nearly the size of the screen
+    // (2026-12-01: it covered what the user was working in). `away` places it beyond the right edge of every display
+    // before it is shown, and keeps it there when a scenario resizes or centres it: drawn, never seen.
+    if (showWindow && behind && !away) win.showInactive()
+    else if (showWindow && behind) {
+      const { screen } = require('electron')
+      const beyond = () => { const edge = Math.max(...screen.getAllDisplays().map(display => display.bounds.x + display.bounds.width)); win.setPosition(edge + 200, 0) }
+      win.center = beyond
+      beyond()
+      win.showInactive()
+      beyond()
+    }
     else if (desktop && showWindow) win.setAlwaysOnTop(true, 'floating')
     const { createDomPlayerHost } = load('player-dom')
     domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
@@ -254,8 +265,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const [fullscreenWidth, fullscreenHeight] = win.getContentSize()
     assert.deepEqual(views.contentsView(201).getBounds(), { x:0, y:0, width:fullscreenWidth, height:fullscreenHeight }, 'fullscreen picture fills the native content view')
     await same('column fullscreen')
+    // The rest of the page is hidden under a fullscreen picture, by a class on the root (playerFullscreen.ts) rather than
+    // a `:has()` on the body; the picture and its controls stay visible.
+    const pageHiddenUnder = () => ui.evaluate(`[document.documentElement.classList.contains('player-fullscreen'),getComputedStyle(document.querySelector('#root')).visibility,getComputedStyle(document.fullscreenElement??document.querySelector('.live-player-stage')).visibility]`)
+    assert.deepEqual(await pageHiddenUnder(), [true, 'hidden', 'visible'], 'the page is hidden under the fullscreen picture')
     await ui.click('[aria-label="退出画面全屏"]')
     await ui.wait('!document.fullscreenElement && !document.querySelector("[aria-label=画面增强]")')
+    assert.deepEqual(await pageHiddenUnder(), [false, 'visible', 'visible'], 'the page is back after fullscreen')
     await until(() => views.state(201).fullscreen === false, 'column fullscreen exit protocol')
     await same('column fullscreen exit')
     if (!desktop) {

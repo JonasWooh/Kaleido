@@ -17,6 +17,14 @@ const STICK_THRESHOLD = 48
 const HISTORY_TRIGGER_PX = 80
 /** Only small arrivals animate row by row; larger bursts appear at once. */
 const MAX_ANIMATED_ARRIVALS = 8
+/**
+ * A column that received more messages than this within the last second shows new rows at once. Each row's entrance
+ * plays for a fifth of a second, so in a busy column some row is always animating: every frame then has style, paint and
+ * layers to redo, the list is moving anyway, and the entrance of one row among many cannot be told apart. With the CPU
+ * slowed four times, four columns at 20 messages a second each drew 70 frames a second with the entrances and 110
+ * without (2026-12-01, docs/low-frames-2026-12-01.md). A quiet room keeps them.
+ */
+const MAX_ANIMATED_PER_SECOND = 10
 const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 /** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
 const NEW_DIVIDER_MS = 4000
@@ -136,12 +144,17 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
   // changes, large bursts and theme reveals show them at once. Other renders never cut an animation short.
   const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received, ids: EMPTY_ARRIVALS })
+  /** What arrived in the last second, for MAX_ANIMATED_PER_SECOND. */
+  const arrivals = useRef<{ at: number; count: number }[]>([])
   const visibleArrivals = (since: number, source = events) => {
     const added = received - since
     return added > 0 ? source.slice(-added).filter(e => filter.event(e) && isGiftTimelineEvent(e, selfUid, giftRules)) : []
   }
   if (fresh.current.received !== received) {
-    const canAnimate = stuckRef.current && !reading && !isThemeTransitionActive()
+    const now = performance.now()
+    arrivals.current = [...arrivals.current.filter(item => now - item.at < 1000), { at: now, count: received - fresh.current.received }]
+    const busy = arrivals.current.reduce((sum, item) => sum + item.count, 0) > MAX_ANIMATED_PER_SECOND
+    const canAnimate = !busy && stuckRef.current && !reading && !isThemeTransitionActive()
     const added = canAnimate ? visibleArrivals(fresh.current.received, latestWindow) : []
     fresh.current = { received, ids: added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
   }

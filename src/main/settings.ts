@@ -8,7 +8,7 @@ import { validLiveMessageLimit } from '../shared/messageMemory'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
-const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
+const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit', 'backgroundFullSpeed']
 /** Nested objects are copied too: callers and IPC input must never share them with the stored state. */
 const copy = ({ recordRooms, ...settings }: AppSettings): AppSettings =>
   ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders),
@@ -31,6 +31,7 @@ export class SettingsStore {
       if (validLiveMessageLimit(stored.liveMessageLimit)) this.current.liveMessageLimit = stored.liveMessageLimit
       if (validPlaybackMode(stored.playbackMode)) this.current.playbackMode = stored.playbackMode
       if (validPlaybackLimit(stored.playbackLimit)) this.current.playbackLimit = stored.playbackLimit
+      if (typeof stored.backgroundFullSpeed === 'boolean') this.current.backgroundFullSpeed = stored.backgroundFullSpeed
       this.current.liveReminders = normalizeLiveReminders(stored.liveReminders)
       this.current.dynamicReminders = normalizeDynamicReminders(stored.dynamicReminders)
     } catch {
@@ -55,6 +56,7 @@ export class SettingsStore {
       (patch.liveMessageLimit !== undefined && !validLiveMessageLimit(patch.liveMessageLimit)) ||
       (patch.playbackMode !== undefined && !validPlaybackMode(patch.playbackMode)) ||
       (patch.playbackLimit !== undefined && !validPlaybackLimit(patch.playbackLimit)) ||
+      (patch.backgroundFullSpeed !== undefined && typeof patch.backgroundFullSpeed !== 'boolean') ||
       Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('无效的设置（保存间隔 5–300 秒，开播检查间隔 30–300 秒，动态检查间隔 60–600 秒，实时缓存每房间 100–50000 条，均须为整数）')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}),

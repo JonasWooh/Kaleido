@@ -197,7 +197,22 @@ exports.run = async context => {
     // +1 uses its own feedback and also rejects a late older echo.
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
-    await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    // A row's copy and +1 buttons exist only while the pointer or the keyboard is on it; its text must not move for
+    // them, so the place they go into is as wide empty as filled, and holds nothing in the other rows.
+    await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
+    const actionsWidth = () => ui.evaluate('document.querySelector("[data-event-id=repeat] .message-actions").getBoundingClientRect().width')
+    const emptyWidth = await actionsWidth()
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .message-actions button").length'), 0, 'no row carries buttons until one is pointed at')
+    // The real pointer, not a made-up event: moved over the row's text, the buttons come and can be seen and clicked.
+    await ui.settled('.room-slot')
+    const onRow = await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...onRow })
+    await ui.wait('document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]")')
+    assert.equal(await actionsWidth(), emptyWidth, 'the buttons take exactly the room kept for them')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
+    await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
+    assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
+    await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')

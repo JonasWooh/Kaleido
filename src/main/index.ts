@@ -52,6 +52,7 @@ import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
+import { createFullSpeed } from './full-speed'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
 
@@ -109,7 +110,16 @@ app.whenReady().then(() => {
     dynamics.configure(settings.get().dynamicReminders)
     playerView.setMode(settings.get().playbackMode ?? 'multi-single')
     if (settings.get().playbackLimit !== undefined) playerView.setLimit(settings.get().playbackLimit!)
+    // After the start-up rush: the helper it runs takes about a second of one core.
+    setTimeout(() => fullSpeed.setEnabled(settings.get().backgroundFullSpeed === true), 5000).unref()
   })
+  // Windows may slow an app that has neither the foreground window nor sound (full-speed.ts). When the user has switched
+  // this on (设置 → 直播画面; off by default), each process of the app opts out once, and new ones (a window's page, a
+  // restarted GPU process) are picked up a moment after they appear.
+  const fullSpeed = createFullSpeed({ pids: () => app.getAppMetrics().map(metric => metric.pid), log: message => console.warn(message) })
+  const refreshFullSpeed = (): void => { setTimeout(() => fullSpeed.refresh(), 3000).unref() }
+  app.on('web-contents-created', refreshFullSpeed)
+  app.on('child-process-gone', refreshFullSpeed)
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
     room: id => rooms.info(id), mainWindow: () => mainWindow })
@@ -422,6 +432,7 @@ app.whenReady().then(() => {
     if (patch.dynamicReminders !== undefined) dynamics.configure(next.dynamicReminders)
     if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
     if (patch.playbackLimit !== undefined) playerView.setLimit(next.playbackLimit!)
+    if (patch.backgroundFullSpeed !== undefined) fullSpeed.setEnabled(next.backgroundFullSpeed === true)
     return next
   })
   handle(IPC.settingsRecordRoom, async (roomId: unknown, on: unknown) => {

@@ -70,6 +70,12 @@ export interface AppSettings {
   /** Rooms that differ from `saveDanmaku` (room id → saved or not); changing `saveDanmaku` clears them. */
   recordRooms?: Record<string, boolean>
   saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null
+  /**
+   * Windows only: keep the app at full speed while it has neither the foreground window nor sound (src/main/full-speed.ts).
+   * Off unless switched on (the slowdown did not show in the 2026-12-01 measurements, docs/low-frames-2026-12-01.md); a
+   * property of this computer, so settings transfer leaves it alone.
+   */
+  backgroundFullSpeed?: boolean
 }
 export interface HistoryQuery {
   before?: number

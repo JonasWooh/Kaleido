@@ -55,9 +55,15 @@
 .ev:hover .ev-time, .ev:focus-within .ev-time { color: var(--text-2); }
 .message-end { float: right; display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
 .ev-danmaku .ev-line::after { content: ''; display: block; clear: both; }
+/* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). Every row
+   keeps their width free, so its text wraps the same with and without them: the copy button (22px: its icon, the gap
+   to its result text and the padding), the gap, and +1 (20px). tests/integration/chat.cjs checks the two widths agree. */
 .message-actions { display: inline-flex; align-items: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+.room-column .message-actions { min-width: 46px; }
+.message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
-.message-actions button { display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
+.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
+.message-actions button[aria-label^='加一'] { width: 20px; }
 .message-actions button:hover { color: var(--text); background: var(--surface-hover); }
 /* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
 .event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; pointer-events: none; }

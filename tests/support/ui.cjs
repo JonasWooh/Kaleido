@@ -25,6 +25,8 @@ exports.page = contents => {
     wait: expression => exports.until(() => evaluate(`Boolean(${expression})`), expression),
     click: selector => act(`document.querySelector(${JSON.stringify(selector)})`, 'el.click()', `click ready: ${selector}`),
     fill: (selector, value, kind = 'HTMLInputElement') => act(`document.querySelector(${JSON.stringify(selector)})`, `Object.getOwnPropertyDescriptor(${kind}.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))`, `fill ready: ${selector}`),
+    // The pointer comes over an element: a message row then gets its copy and +1 buttons (MessageActions.tsx).
+    hover: selector => act(`document.querySelector(${JSON.stringify(selector)})`, `el.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}))`, `hover ready: ${selector}`),
     button: (scope, text) => act(`[...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find(b=>b.textContent.trim()===${JSON.stringify(text)})`, 'el.click()', `button ready: ${scope} / ${text}`),
     frames,
     settled: async (selector = '.room-slot') => {

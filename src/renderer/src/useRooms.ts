@@ -6,6 +6,7 @@ import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
@@ -122,6 +123,78 @@ function flushWaitingRooms(): void {
 }
 if (typeof document !== 'undefined') onPageVisibility(() => { if (!pageHidden()) flushWaitingRooms() })
 
+/**
+ * The main process hands over every room's messages in one batch each 100 ms. Telling every column at once renders them
+ * all in a single task, during which no frame can be drawn: the more columns, the longer the hitch, ten times a second.
+ * So the store takes the messages at once, and the columns are told over the following frames: in each frame as many
+ * as fit in its budget (at least one), in the order they began waiting. A column that is still waiting when its next
+ * batch arrives simply shows both when its turn comes, so a slow computer renders each column less often instead of
+ * freezing longer.
+ *
+ * The budget: every frame also costs the browser a fixed amount of its own (style, paint and handing the frame over),
+ * so splitting the columns finer than that only adds frames, each paying it again. Measured 2026-12-01 with the CPU
+ * slowed four times: one column a frame drew less than half as many frames as all at once, for hitches only a quarter
+ * shorter. So the budget is what a frame costs beyond the columns told in it, learned while frames follow one another,
+ * within the bounds below. On a fast computer that is the lower bound.
+ */
+const pacedRooms = new Set<number>()
+let paceFrame = 0, paceTimer: ReturnType<typeof setTimeout> | undefined
+/** The frame before this one: when it began, how long telling its columns took, and whether columns were left waiting. */
+let lastPace: { time: number; work: number; more: boolean } | undefined
+/** A frame's cost beyond the columns told in it (ms), smoothed. */
+let paceOverhead = 0
+const PACE_MIN_MS = 4, PACE_MAX_MS = 16
+/** The part of that cost a frame's columns may take. */
+const PACE_SHARE = 0.5
+/** Frames have stopped coming (a window that is covered but not reported hidden): tell everyone, as before. */
+const PACE_STALL_MS = 250
+/**
+ * Test builds only (`__PLAYER_PROBE__`, tests/research/video-in-dom.cjs): an experiment sets the milliseconds of a frame
+ * spent telling columns (`window.__roomPace = { budgetMs }`); 0 tells every column at once, as before 2026-12-01.
+ */
+const paceProbe = (): { budgetMs?: number; share?: number } | undefined => typeof __PLAYER_PROBE__ !== 'undefined' && __PLAYER_PROBE__ === true
+  ? (globalThis as { __roomPace?: { budgetMs?: number; share?: number } }).__roomPace : undefined
+const paceOverride = (): number | undefined => paceProbe()?.budgetMs
+const paceShare = (): number => paceProbe()?.share ?? PACE_SHARE
+function schedulePace(): void {
+  if (paceFrame) return
+  paceFrame = requestAnimationFrame(paceStep)
+  paceTimer = setTimeout(flushPacedRooms, PACE_STALL_MS)
+}
+function cancelPace(): void {
+  if (paceFrame) cancelAnimationFrame(paceFrame)
+  clearTimeout(paceTimer)
+  paceFrame = 0
+}
+function flushPacedRooms(): void {
+  cancelPace()
+  lastPace = undefined
+  const rooms = [...pacedRooms]
+  pacedRooms.clear()
+  for (const roomId of rooms) notifyRoom(roomId)
+}
+function paceStep(time: number): void {
+  cancelPace()
+  // Columns were left waiting, so this frame came as soon as the last one was done: the time between the two, less
+  // the time spent telling columns, is what the frame cost otherwise.
+  if (lastPace?.more) paceOverhead += (Math.max(0, time - lastPace.time - lastPace.work) - paceOverhead) * 0.3
+  const budget = paceOverride() ?? Math.min(PACE_MAX_MS, Math.max(PACE_MIN_MS, paceOverhead * paceShare())), started = performance.now()
+  for (const roomId of pacedRooms) {
+    pacedRooms.delete(roomId)
+    if (!subscribers.has(roomId)) continue
+    // Rendered here and now, so the time it took is known before the next column is started.
+    flushSync(() => notifyRoom(roomId))
+    if (performance.now() - started >= budget) break
+  }
+  lastPace = { time, work: performance.now() - started, more: pacedRooms.size > 0 }
+  if (pacedRooms.size) schedulePace()
+}
+/** Tells `roomId`'s columns now, ahead of its turn (the user's own message, a change of status). */
+function notifyNow(roomId: number): void {
+  pacedRooms.delete(roomId)
+  notifyRoom(roomId)
+}
+
 function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
@@ -131,8 +204,16 @@ function applyLive(action: Action, roomId: number): void {
   if (action.type === 'events' && windowHidden()) {
     waitingRooms.add(roomId)
     hiddenTimer ??= setTimeout(flushWaitingRooms, HIDDEN_NOTIFY_MS)
-  } else notifyRoom(roomId)
+  } else if (action.type === 'events' && !hasOwnMessage(action) && paceOverride() !== 0) {
+    pacedRooms.add(roomId)
+    schedulePace()
+  } else notifyNow(roomId)
   if (action.type !== 'events') inactiveSubscribers.get(roomId)?.forEach(notify => notify())
+}
+
+/** The user's own message is shown without waiting for a frame's turn, as the main process sends it without waiting for a batch. */
+function hasOwnMessage(action: Extract<Action, { type: 'events' }>): boolean {
+  return action.accountUid > 0 && action.batches.some(batch => batch.events.some(event => event.kind === 'danmaku' && event.uid === action.accountUid))
 }
 
 function subscribeToRoom(roomId: number, notify: () => void, inactive = false): () => void {
@@ -161,6 +242,24 @@ export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = f
       current.view = latest === current.base ? latest : { ...latest, events: current.base.events, superChats: current.base.superChats, received: current.base.received }
     }
     return current.view!
+  })
+}
+
+/** What a column's frame shows of its room: everything but the messages. */
+export interface RoomSummary { info: RoomInfo; status: RoomStatus; limit: number }
+/**
+ * The room without its messages, for the parts of a column that do not show them (header, picture, composer). It
+ * changes with the room's status, title or settings only, so a batch of messages renders the message list
+ * (RoomMessages) and nothing around it.
+ */
+export function useRoomSummary(roomId: number, fallback: RoomView): RoomSummary {
+  // Status changes reach both tables; messages only the other one.
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, true), [roomId])
+  const last = useRef<RoomSummary | undefined>(undefined)
+  return useSyncExternalStore(subscribe, () => {
+    const room = liveRooms.get(roomId) ?? fallback, known = last.current
+    if (known && known.info === room.info && known.status === room.status && known.limit === room.limit) return known
+    return last.current = { info: room.info, status: room.status, limit: room.limit }
   })
 }
 

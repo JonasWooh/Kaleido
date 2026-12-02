@@ -26,8 +26,8 @@ if (REAL && new Set(roomIds).size < NEEDED) {
 }
 
 if (!process.versions.electron) {
-  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies']
-  const build = spawnSync('bun', ['tests/build-integration.ts', '--mp4', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)], { cwd: root, stdio: 'inherit' })
+  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies', 'full-speed']
+  const build = spawnSync('bun', ['tests/build-integration.ts', '--mp4', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)], { cwd: root, stdio: 'inherit', windowsHide: true })
   if (build.status !== 0) process.exit(build.status ?? 1)
   // A runtime an earlier study recorded may be gone; the repository's own Electron is the one the app ships with.
   const recorded = require('./runtime-path.cjs')(), runtime = typeof recorded === 'string' && require('node:fs').existsSync(recorded) ? recorded : require('electron')
@@ -48,8 +48,8 @@ if (!process.versions.electron) {
   let status = 0
   const comparisonId = randomUUID()
   for (const [index, variant] of variants.entries()) {
-    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit',
-      env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index ? '1' : '', KALEIDO_VID_COMPARISON: comparisonId } })
+    const result = spawnSync(runtime, ['--mute-audio', __filename, ...args.filter(arg => !variant.some(item => item.split('=')[0] === arg.split('=')[0])), ...variant], { cwd: root, stdio: 'inherit', windowsHide: true,
+      env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index || flag('reuse-build') ? '1' : '', KALEIDO_VID_COMPARISON: comparisonId } })
     if (result.error) throw result.error
     status = Math.max(status, result.status ?? 1)
   }
@@ -70,6 +70,9 @@ if (!process.versions.electron) {
   // behind others. `--on-top` keeps it above ordinary windows instead, as runs did before.
   const behind = !flag('on-top')
   if (behind) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  // E3's window is nearly the size of the screen and needs nobody to look at it: it is kept off the desktop, where it
+  // covers nothing (`--on-desktop` shows it behind the other windows instead, as before 2026-12-01).
+  const away = behind && experiment === 'e3' && !flag('on-desktop')
   protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   // The load comparisons (E3, E4) run the optimized build from file://, as the packaged app does; development React is
   // several times slower under chat traffic and would measure itself. `--dev` uses the dev server for them, `--file` the build for any experiment.
@@ -84,12 +87,17 @@ if (!process.versions.electron) {
   async function fileBuild() {
     const { build } = await import('vite'), { default: react } = await import('@vitejs/plugin-react')
     const { rendererIcons } = await import('../../scripts/renderer-icons.mts')
-    const outDir = join(root, 'test-results/video-in-dom/renderer')
+    // `--build=<name>` keeps a build of its own (test-results/video-in-dom/renderer-<name>), so two versions of the page
+    // can be compared in turns; `--reuse-build` then runs it again as it was built, whatever the sources are now.
+    const outDir = join(root, 'test-results/video-in-dom', option('build') ? `renderer-${option('build')}` : 'renderer')
     // The runner's later runs of one comparison use the build its first run made.
     if (process.env.KALEIDO_VID_REUSE_BUILD === '1' && require('node:fs').existsSync(join(outDir, 'index.html'))) return { url: pathToFileURL(join(outDir, 'index.html')).href, close: async () => {} }
     await build({ configFile: false, root: join(root, 'src/renderer'), base: './', logLevel: 'warn', define: { __PLAYER_PROBE__: 'true' },
       resolve: { alias: { '@shared': join(root, 'src/shared'), '@icons': join(root, 'src/renderer/src/icons.ts') } },
-      plugins: [react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/video-in-dom/icon-cache'))],
+      // `--row-limit=N` builds the page with N rows mounted per column instead of LIVE_RENDER_LIMIT, without touching the
+      // sources (what mounting fewer rows would still gain, e.g. a virtual list; use a `--build` name of its own).
+      plugins: [...(option('row-limit') ? [{ name: 'row-limit', enforce: 'pre', transform: (code, id) => id.replaceAll('\\', '/').endsWith('src/shared/messageMemory.ts') ? code.replace(/LIVE_RENDER_LIMIT = \d+/, `LIVE_RENDER_LIMIT = ${Number(option('row-limit'))}`) : null }] : []),
+        react(), rendererIcons(join(root, 'src/renderer/src/icons.ts'), join(root, 'test-results/video-in-dom/icon-cache'))],
       // A traced run keeps function names readable; production React either way.
       build: { outDir, emptyOutDir: true, minify: !option('trace') } })
     return { url: pathToFileURL(join(outDir, 'index.html')).href, close: async () => {} }
@@ -100,9 +108,18 @@ if (!process.versions.electron) {
     // Without the foreground window (and muted) the app counts as background work to Windows, which may then run it on
     // efficiency cores at lower clocks: a run behind other windows got about 30 % fewer frames (2026-11-27). Every
     // process of the app opts out of that through a Bun helper (Node has no FFI); only these processes, while they live.
+    // `--qos=none` leaves the processes to Windows (what the app did before 2026-12-01); `--qos=app` uses the app's own
+    // way of opting out (src/main/full-speed.ts, one PowerShell run per new process) instead of the Bun helper.
     let qos, qosTick
-    if (behind && process.platform === 'win32') {
-      qos = require('node:child_process').spawn('bun', [join(__dirname, 'video-in-dom/high-qos.ts')], { stdio: ['pipe', 'ignore', 'inherit'] })
+    const qosMode = option('qos', 'helper')
+    if (behind && process.platform === 'win32' && qosMode === 'app') {
+      const speed = require(join(root, 'test-results/integration/main/full-speed.js')).createFullSpeed({ pids: () => app.getAppMetrics().map(metric => metric.pid), log: message => console.error(message) })
+      speed.setEnabled(true)
+      qosTick = setInterval(() => speed.refresh(), 1000).unref()
+      qos = { stdin: { end() {} }, kill() {}, app: true }
+    } else if (behind && process.platform === 'win32' && qosMode !== 'none') {
+      // `windowsHide`: Electron has no console, so a console program started from it would open a window of its own.
+      qos = require('node:child_process').spawn('bun', [join(__dirname, 'video-in-dom/high-qos.ts')], { stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true })
       qos.on('error', error => console.error('[high-qos] not available:', error.message))
       qos.stdin.on('error', () => { clearInterval(qosTick) })
       const send = () => {
@@ -115,7 +132,7 @@ if (!process.versions.electron) {
     const { powerMonitor } = require('electron')
     const system = () => ({ at: new Date().toISOString(), idle: powerMonitor.getSystemIdleState(60), idleSeconds: powerMonitor.getSystemIdleTime() })
     const report = { experiment, comparisonId: process.env.KALEIDO_VID_COMPARISON, startedAt: new Date().toISOString(), args, electron: process.versions.electron, chrome: process.versions.chrome,
-      loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `behind, drawn when covered${qos ? ', full-speed QoS' : ''}` : 'on top',
+      loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `${away ? 'off the desktop' : 'behind, drawn when covered'}${qos ? `, full-speed QoS${qos.app ? ' (the app\'s own)' : ''}` : ''}` : 'on top',
       thresholds: require('./video-in-dom/thresholds.json'), system: { start: system() } }
     const save = () => writeFileSync(join(output, option('name', flag('file') ? 'result-file' : 'result') + '.json'), JSON.stringify(report, null, 2))
     try {
@@ -145,7 +162,7 @@ if (!process.versions.electron) {
         realSource = (roomId, qn) => stream.getPlayInfo(roomId, qn, request)
       }
       await scenario({ root, output, profile, url, report, save, flag, option, roomIds, real: REAL, realSource, built: join(root, 'test-results/integration'),
-        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, behind, ...options }) })
+        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, behind, away, ...options }) })
       report.completedAt = new Date().toISOString()
     } catch (error) {
       report.error = error.stack ?? String(error); code = 1

@@ -45,8 +45,10 @@ html.popout-root body::before { background: #000; }
 .player-surface .live-player-stage:fullscreen { width: 100vw; height: 100vh; background: transparent; }
 .player-surface .live-player-stage::backdrop { background: transparent; }
 /* In HTML fullscreen only the controls stay in the upper view; underlying page paint must not cover the video. */
-body:has(.player-surface .live-player-stage:fullscreen) > #root,
-body:has(.player-surface .live-player-stage:fullscreen) > .floating-host { visibility: hidden; }
+/* The class is set while a picture is the fullscreen element (playerFullscreen.ts). Not `body:has(…:fullscreen)`: a
+   `:has()` on the body makes the browser look through the whole page again for every message that arrives. */
+html.player-fullscreen body > #root,
+html.player-fullscreen body > .floating-host { visibility: hidden; }
 .player-surface .live-player-stage:fullscreen, .modal-dialog[open] { visibility: visible; }
 /* The monitor wall owns the full 16:9 player rectangle in each native-video tile. */
 .monitor-wall .player-surface.variant-wall { display: block; min-width: 0; min-height: 0; }

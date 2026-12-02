@@ -1,0 +1,87 @@
+import { Check, Copy } from '@icons'
+import type { ChatEvent } from '@shared/types'
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { RepeatMessage } from './ChatItem'
+import { useTransient } from './useTransient'
+
+type Danmaku = Extract<ChatEvent, { kind: 'danmaku' }>
+
+function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number; onRepeat?: (message: RepeatMessage) => void }) {
+  // The check mark and its text clear themselves; a failure stays until the next attempt.
+  const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
+  // A sticker's text is only its description; repeating it must resend the sticker itself.
+  const sticker = Boolean(event.emoteUrl)
+  return <>
+    <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
+      void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
+    }}>{copyState === '已复制' ? <Check size={13} /> : <Copy size={13} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
+    {onRepeat && <button type="button" aria-label="加一发送相同弹幕"
+      title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
+      disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())}
+      onClick={() => onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>}
+  </>
+}
+
+/**
+ * The copy and +1 buttons of a danmaku row, for one row at a time: the one under the pointer, or the one the keyboard
+ * is in. They used to be part of every row (two buttons, an icon and a status text, invisible until hovered), which
+ * made up over a third of a row's elements and was styled and laid out for each of the hundreds of rows a window holds
+ * (2026-12-01, docs/low-frames-2026-12-01.md).
+ *
+ * Each row keeps an empty `.message-actions` of the same width. The buttons live in one element of this component's
+ * own, which is moved into the current row's `.message-actions`; so the styles, their place in the row and the tab
+ * order inside the row are what they were, and nothing is added to or taken from the rows React renders.
+ */
+export function MessageActions({ list, find, selfUid, onRepeat }: {
+  list: RefObject<HTMLElement | null>
+  /** The message a row shows, by its id. */
+  find: (id: string) => ChatEvent | undefined
+  selfUid: number
+  /** Without it there is no +1 (a read-only preview). */
+  onRepeat?: (message: RepeatMessage) => void
+}) {
+  const [items] = useState(() => { const element = document.createElement('span'); element.className = 'message-actions-items'; return element })
+  const [target, setTarget] = useState<{ host: HTMLElement; event: Danmaku }>()
+  const lookup = useRef(find)
+  lookup.current = find
+  useEffect(() => {
+    const element = list.current
+    if (!element) return
+    let hovered: HTMLElement | null = null, focused: HTMLElement | null = null
+    const rowOf = (node: EventTarget | null): HTMLElement | null => node instanceof Element && element.contains(node) ? node.closest<HTMLElement>('.ev-danmaku[data-event-id]') : null
+    const choose = (): void => {
+      const active = element.ownerDocument.activeElement
+      // A row that has left the list, or that the focus has left without an event saying so, no longer counts.
+      if (hovered && !hovered.isConnected) hovered = null
+      if (focused && !(focused.isConnected && focused.contains(active))) focused = null
+      // The keyboard's row comes first while the keyboard is in use; a button clicked with the mouse keeps the focus
+      // too, and must not keep the buttons from following the pointer to the next row.
+      const row = focused && active?.matches(':focus-visible') ? focused : hovered ?? focused
+      const host = row?.querySelector<HTMLElement>('.message-actions') ?? null
+      const event = row && host ? lookup.current(row.dataset.eventId ?? '') : undefined
+      setTarget(current => !host || event?.kind !== 'danmaku' ? undefined : current?.host === host && current.event === event ? current : { host, event })
+    }
+    const over = (event: Event): void => { const row = rowOf(event.target); if (row !== hovered) { hovered = row; choose() } }
+    const leave = (): void => { if (hovered) { hovered = null; choose() } }
+    const focusIn = (event: FocusEvent): void => { focused = rowOf(event.target); choose() }
+    // While focus moves, the element losing it is still the active one; the focusin that follows settles it.
+    const focusOut = (event: FocusEvent): void => { if (!rowOf(event.relatedTarget)) { focused = null; queueMicrotask(choose) } }
+    element.addEventListener('pointerover', over)
+    element.addEventListener('pointerleave', leave)
+    element.addEventListener('focusin', focusIn)
+    element.addEventListener('focusout', focusOut)
+    return () => {
+      element.removeEventListener('pointerover', over)
+      element.removeEventListener('pointerleave', leave)
+      element.removeEventListener('focusin', focusIn)
+      element.removeEventListener('focusout', focusOut)
+    }
+  }, [list])
+  useLayoutEffect(() => {
+    if (!target) items.remove()
+    else if (items.parentNode !== target.host) target.host.append(items)
+  }, [target, items])
+  useEffect(() => () => items.remove(), [items])
+  return target ? createPortal(<Buttons key={target.event.id} event={target.event} selfUid={selfUid} onRepeat={onRepeat} />, items) : null
+}

@@ -71,7 +71,17 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
   - `--trace=S`：在持续段和突发段各录 S 秒 Chromium trace，构建保留函数名，不再采样。用 `bun tests/research/video-in-dom/trace-summary.cjs test-results/video-in-dom/e3/<名字>.json` 汇总界面主线程的忙碌比例、按类别的自身耗时和最耗时的函数。
   - `--capture=1`：稳定后截一张测试窗口自己的页面（不截桌面），存为 `test-results/video-in-dom/e3/<名字>-capture.png`，用来看各栏的样子。
   - 每个采样另外记录每栏渲染的行数（`lists.rows`）、分成了几块（`lists.chunks`）、行是否按发出的顺序排列（`lists.ordered`）、最新一行落后最新发出消息的条数（`lists.behind`），以及距上次键鼠输入的秒数（`userIdle`）。
-- 实验期间窗口会最小化、隐藏和出现在桌面上。主测试窗口出现时不抢焦点、不置顶，可以被别的窗口盖住：运行器关掉了 Chromium 的遮挡检测（`--disable-features=CalculateNativeWinOcclusion`），盖住的窗口照常绘制，所以实验时可以继续用电脑，只是这期间的数据会更嘈杂（报告记 `placement`，E3 每次采样记 `userIdle`，即距上次键鼠输入的秒数）。窗口不在前台、又静音时，Windows 会把实验进程当后台工作降速（这台大小核 CPU 上界面少约三成帧），所以 Windows 上运行器会用 [high-qos.ts](../tests/research/video-in-dom/high-qos.ts)（Bun FFI）让实验的各个进程退出电源节流；只作用于这些进程，不改系统设置。加 `--on-top` 改回旧做法：主测试窗口全程置顶（2026-11-27 前的做法，会挡住其他窗口）。不要改 `src/renderer`（开发服务器会热更新测试中的页面）。帧数不动时脚本会先看窗口有没有在绘制，没有就报「本轮作废」。本机另开的应用实例（含自己开的 `bun run dev`）播放直播时会占一点 GPU 和网络，不必为此停跑。2026-11-27 那次真实 E3、E4 期间就开着一个，平均只占整机 CPU 约 2%，核查后按可忽略处理（实验记录 E3 的「干扰」）。换到配置较弱的机器上，最好先关掉。
+- E3 研究低帧用的输出和选项（2026-12-01，结果见 [低帧调查](low-frames-2026-12-01.md)）：
+  - 每段负载（持续、突发、突发后）都会打印一行 `E3 lows`，并写进报告的 `windows.<段>.lows`：平均帧数、1% low 和 0.1% low（最慢的 1% 和 0.1% 的帧折算成的帧数）、帧间隔 p99 和最大值、每秒超过 25ms 的卡顿次数；另有每秒的长任务数和时长（`longTasks`）、主进程事件循环的延迟（`mainLoop`，测试里它自己的采样会带来约 17ms 的延迟，只用来发现异常）。
+  - `--build=<名字>` 把这次的页面构建单独存一份（`test-results/video-in-dom/renderer-<名字>`），`--reuse-build` 直接用已有的那份而不看现在的源码。两者配合可以让改动前后的两个版本轮流跑。
+  - `--pace=N` 把「每帧通知各栏」的预算固定为 N 毫秒（0 表示像 2026-12-01 之前那样一次全部通知），`--pace-share=K` 改自适应预算占一帧开销的比例（应用里是 0.5）。只在测试构建里有效。
+  - `--row-limit=N` 构建时把每栏渲染的行数改成 N，不动源码（要配一个自己的 `--build` 名字）。
+  - `--variant=` 新增 `no-body-has`、`no-has`（从页面里删掉对应的样式规则，看 `:has()` 的代价）、`no-actions`（行尾的复制和 +1 不参与样式和排版）、`no-float`（礼物提示不浮动）。
+  - `--trace=S --trace-style=1`：trace 改录每条选择器的匹配耗时和样式失效的原因（不录 JS 采样，两者一起录会互相影响）。`bun tests/research/video-in-dom/trace-hitches.cjs test-results/video-in-dom/e3/<名字>.json` 列出界面主线程上最长的任务各由什么组成。
+  - `--qos=none` 不让实验进程退出电源节流，`--qos=app` 改用应用自己的做法（[full-speed.ts](../src/main/full-speed.ts)）。
+  - E3 的窗口放在所有显示器的右边之外再显示，不出现在桌面上，也不挡任何窗口（2026-12-01 起；帧数与放在桌面上时一致）。加 `--on-desktop` 改回在其他窗口后面打开。运行器从 Electron 里启动的辅助进程都带 `windowsHide`，不会弹出命令行窗口。
+- 另一个不开窗口的探针：`bun tests/research/room-decode-cost.ts` 量一条弹幕在主进程里解压、解析各要多久（合成数据包）。
+- 其余实验期间窗口会最小化、隐藏和出现在桌面上。主测试窗口出现时不抢焦点、不置顶，可以被别的窗口盖住：运行器关掉了 Chromium 的遮挡检测（`--disable-features=CalculateNativeWinOcclusion`），盖住的窗口照常绘制，所以实验时可以继续用电脑，只是这期间的数据会更嘈杂（报告记 `placement`，E3 每次采样记 `userIdle`，即距上次键鼠输入的秒数）。窗口不在前台、又静音时，Windows 会把实验进程当后台工作降速（这台大小核 CPU 上界面少约三成帧），所以 Windows 上运行器会用 [high-qos.ts](../tests/research/video-in-dom/high-qos.ts)（Bun FFI）让实验的各个进程退出电源节流；只作用于这些进程，不改系统设置。加 `--on-top` 改回旧做法：主测试窗口全程置顶（2026-11-27 前的做法，会挡住其他窗口）。不要改 `src/renderer`（开发服务器会热更新测试中的页面）。帧数不动时脚本会先看窗口有没有在绘制，没有就报「本轮作废」。本机另开的应用实例（含自己开的 `bun run dev`）播放直播时会占一点 GPU 和网络，不必为此停跑。2026-11-27 那次真实 E3、E4 期间就开着一个，平均只占整机 CPU 约 2%，核查后按可忽略处理（实验记录 E3 的「干扰」）。换到配置较弱的机器上，最好先关掉。
 - 主进程一侧（模式声明、只放行小窗和置顶窗画面页的开窗规则、页面重载／崩溃时收回）有单元测试 `bun test tests/player-dom.test.ts`；置顶窗画面页的放置和关闭在 `tests/overlay.test.ts`。两者随 `bun run test` 一起跑，不开窗口。
 - 实验在无人操作的电脑上跑时，屏幕熄灭或锁定会让所有窗口停止出帧。E6 在置顶窗音量一步失败时，会记下当时的系统空闲／锁定状态，便于区分。
 

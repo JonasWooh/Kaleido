@@ -10,7 +10,7 @@ import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { PaymentSetting } from './PaymentSetting'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, ListFilter, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, PanelTop, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, ListFilter, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, PanelTop, ShieldCheck, Sparkles, Sun, Timer, Zap } from '@icons'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
@@ -68,6 +68,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
   // The way back to the native views for one release cycle; read when the page starts, so it applies on a reload.
   const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
+  const [fullSpeed, setFullSpeed] = useState(settings.backgroundFullSpeed === true)
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
   const canBlockLotteryDanmaku = typeof settings.blockLotteryDanmaku === 'boolean'
@@ -130,6 +131,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
       if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
       if (canBlockLotteryDanmaku && blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
       if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
+      if (fullSpeed !== (settings.backgroundFullSpeed === true)) patch.backgroundFullSpeed = fullSpeed
       if (Number(messageLimit) !== liveMessageLimit(settings.liveMessageLimit)) patch.liveMessageLimit = Number(messageLimit)
       const live = { ...reminders, pollSeconds: Number(pollSeconds) }
       const dynamic = { ...dynamicReminders, pollSeconds: Number(dynamicPoll) }
@@ -288,6 +290,11 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <h4>画面</h4>
             <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>使用旧版画面</strong><small>每路画面改回独立的原生视图，新版画面出问题时临时切回；重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
             {nativePictures === inDomPlayers() && <p className="hint">现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。</p>}
+            {/* Windows only: elsewhere nothing slows an app for being in the background. */}
+            {/Windows/.test(navigator.userAgent) && <>
+              <h4>流畅度</h4>
+              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={19}/></span><span><strong>不在前台时保持全速</strong><small>窗口不在最前面、画面又全部静音时，有的电脑上 Windows 会让应用慢下来，弹幕和画面掉帧。遇到这种情况再开启：开启后不受影响，这时会多用一些电；关闭后重启应用生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
+            </>}
           </section>}
 
           {section === 'reminders' && <>

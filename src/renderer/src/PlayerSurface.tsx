@@ -10,6 +10,7 @@ import { presentation } from './playerPresentation'
 import { registerPlayerSurface } from './playerLayout'
 import { inDomPlayers } from './playerMode'
 import { PlayerSurfaceInDom } from './PlayerSurfaceInDom'
+import { watchPlayerFullscreen } from './playerFullscreen'
 
 interface Props { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void }
 
@@ -36,6 +37,7 @@ function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }
   const active = state?.surfaceId === id && state.roomId === roomId && !popped
   const current = useRef({ popped, active }); current.current = { popped, active }
   useLayoutEffect(() => {
+    watchPlayerFullscreen(document)
     const changed = () => setFullscreen(Boolean(slot.current?.querySelector('.live-player-stage') === document.fullscreenElement && document.fullscreenElement))
     document.addEventListener('fullscreenchange', changed)
     changed()

@@ -30,6 +30,7 @@
 | 分区 | 文件 | 职责与工作方式 |
 | --- | --- | --- |
 | 启动与窗口 | [startup.ts](../src/main/startup.ts)、[app-window.ts](../src/main/app-window.ts)、[layered-window.ts](../src/main/layered-window.ts)、[window-state.ts](../src/main/window-state.ts) | 创建“分层窗口”：一个原生窗口里放界面视图，视频视图插在它下面。记住窗口位置和最大化状态；`Ctrl+R` 刷新和 `F12` 也在这里拦截。 |
+| 不在前台时保持全速 | [full-speed.ts](../src/main/full-speed.ts) | 只在 Windows 上起作用。应用既不是前台窗口又没有声音时，Windows 会把它的线程调到能效核、降低频率；每个进程可以声明不受此限制（`SetProcessInformation` 的 `ProcessPowerThrottling`），但 Electron 没有这个接口。启动 5 秒后以及有新进程出现后，用系统自带的 PowerShell 给还没处理过的进程设置一次，设置完即退出，不常驻。由设置 `backgroundFullSpeed` 控制（**默认关**，设置 → 直播画面 → 不在前台时保持全速）：2026-12-01 在本机没有复现降速，所以不默认启用，见 [低帧调查](low-frames-2026-12-01.md)。失败只记日志。 |
 | 退出与刷新 | [app-lifecycle.ts](../src/main/app-lifecycle.ts)、[exit-guard.ts](../src/main/exit-guard.ts) | 有预约或付款在进行时用系统对话框确认；关闭、刷新、崩溃和退出按固定顺序停止任务，最后等本地记录落盘（最多 15 秒）。 |
 | 账号 | [bili/auth.ts](../src/main/bili/auth.ts)、[bili/cookies.ts](../src/main/bili/cookies.ts)、[bili/http.ts](../src/main/bili/http.ts)、[bili/wbi.ts](../src/main/bili/wbi.ts) | 扫码登录、登录状态、Cookie 加密落盘、统一请求头和 wbi 签名。登录或退出后，`index.ts` 重置播放器、独轮车、预约、付款缓存并重连所有房间。 |
 | 房间连接 | [rooms.ts](../src/main/rooms.ts)、[bili/room.ts](../src/main/bili/room.ts)、[bili/parse.ts](../src/main/bili/parse.ts)、[bili/gifts.ts](../src/main/bili/gifts.ts)、[bili/interactions.ts](../src/main/bili/interactions.ts) | 每个房间一条 WebSocket（`RoomConnection`），带看门狗和退避重连。原始命令经 `parseCommand` 变成统一事件。`RoomManager` 每 100ms 把所有房间的事件合成一批推给界面；自己账号的弹幕回显不等这 100ms，立即合批发出。排查昵称缺失时，设环境变量 `KALEIDO_TRACE_SELF_DANMAKU=1`，[bili/identity-trace.ts](../src/main/bili/identity-trace.ts) 会记下自己弹幕回显的身份字段（最多 40 条，不记整包和登录数据），见 [按需诊断开关](identity-diagnostics.md)。 |
@@ -88,6 +89,8 @@ WebSocket 消息
 
 - `useRooms` 里的 `useReducer` 保存**房间列表和摘要状态**（名字、标题、直播和连接状态、提示文字），消息数组始终是空的。它变化时 `App` 重新渲染；`RoomColumn` 用 `memo` 隔离其他栏。
 - 模块级的 `liveRooms` Map 保存每个房间的消息和完整状态。弹幕、观看人数和心跳计数通过按房间订阅更新（`useRoomSnapshot`、`useRoomProjection`）。休眠栏仅接收自己的状态更新；聚焦导航直接订阅各房间的观看人数。
+- 一栏里订阅消息的只有 [RoomMessages.tsx](../src/renderer/src/RoomMessages.tsx)（SC 条、消息列表、「回到最新」）。`RoomColumn` 本身用 `useRoomSummary` 只订阅标题、状态和缓存上限，一批消息不会让栏头、画面和输入区重新渲染（2026-12-01）。
+- **消息到了先进 store，再分帧通知各栏**（2026-12-01，`useRooms.ts` 的 `pacedRooms`）。主进程每 100ms 把所有房间的消息一起推来；以前收到就同步渲染所有可见栏，这一个任务期间出不了帧。现在每个动画帧按先后通知一部分栏，用掉预算就留到下一帧；预算是「一帧除了通知各栏以外的开销」的一半，限制在 4–16ms 之间，快电脑上就是 4ms，慢电脑上自动变大，避免拆得太碎。自己发的弹幕和状态变化不排队；窗口隐藏时仍是每秒合并通知一次；连续 250ms 没有动画帧就一次全部通知。依据和实测见 [低帧调查](low-frames-2026-12-01.md)。
 
 ### 3.2 一个房间栏：[RoomColumn.tsx](../src/renderer/src/RoomColumn.tsx)
 
@@ -100,7 +103,8 @@ WebSocket 消息
 | SC 条 | [SuperChatBoard.tsx](../src/renderer/src/SuperChatBoard.tsx)、[superChats.ts](../src/renderer/src/superChats.ts) | 金额条按剩余时间排空；到期后移入本场历史。只在下一条 SC 到期时唤醒 React。 |
 | 折叠抽屉 | `RoomColumn.tsx`、[SessionRankPanel.tsx](../src/renderer/src/SessionRankPanel.tsx) | “本地记录”和“本场排行”共用一行，同时只开一个。 |
 | 浮动提示 | [GiftTicker.tsx](../src/renderer/src/GiftTicker.tsx)、[giftTickerLines.ts](../src/renderer/src/giftTickerLines.ts)、[EntryHint.tsx](../src/renderer/src/EntryHint.tsx)、[LotteryBadges.tsx](../src/renderer/src/LotteryBadges.tsx) | 分配到左上角的礼物、进场和关注、抽奖。礼物提示和消息缓冲通过共享分流规则处理房间事件批次。 |
-| 消息列表 | [useRoomTimeline.ts](../src/renderer/src/useRoomTimeline.ts)、[followScroll.ts](../src/renderer/src/followScroll.ts)、[chatWindow.ts](../src/renderer/src/chatWindow.ts)、[MessageRows.tsx](../src/renderer/src/MessageRows.tsx)、[foldRepeated.ts](../src/renderer/src/foldRepeated.ts)、[ChatItem.tsx](../src/renderer/src/ChatItem.tsx)、[Badges.tsx](../src/renderer/src/Badges.tsx)、[styleAssets.tsx](../src/renderer/src/styleAssets.tsx) | 见下文。 |
+| 消息列表 | [RoomMessages.tsx](../src/renderer/src/RoomMessages.tsx)（一栏里唯一订阅消息的组件）、[useRoomTimeline.ts](../src/renderer/src/useRoomTimeline.ts)、[followScroll.ts](../src/renderer/src/followScroll.ts)、[chatWindow.ts](../src/renderer/src/chatWindow.ts)、[MessageRows.tsx](../src/renderer/src/MessageRows.tsx)、[foldRepeated.ts](../src/renderer/src/foldRepeated.ts)、[ChatItem.tsx](../src/renderer/src/ChatItem.tsx)、[Badges.tsx](../src/renderer/src/Badges.tsx)、[styleAssets.tsx](../src/renderer/src/styleAssets.tsx) | 见下文。 |
+| 行尾的复制和 +1 | [MessageActions.tsx](../src/renderer/src/MessageActions.tsx) | 每个列表只有一套按钮，放进鼠标所在（或键盘焦点所在）那一行的 `.message-actions` 里；其余各行只留一个等宽的空位，文字换行位置不因按钮出现而变（2026-12-01，原来每行各带一套）。聚焦模式的弹幕预览用同一个组件，只有复制。 |
 | 右键菜单 | [MessageMenu.tsx](../src/renderer/src/MessageMenu.tsx) | 复制、+1、资料、高亮、屏蔽。 |
 | 输入区 | [RoomComposer.tsx](../src/renderer/src/RoomComposer.tsx)、[composerFocus.ts](../src/renderer/src/composerFocus.ts)、[DanmakuInput.tsx](../src/renderer/src/DanmakuInput.tsx)、[EmoticonPicker.tsx](../src/renderer/src/EmoticonPicker.tsx)、[sendEcho.ts](../src/renderer/src/sendEcho.ts)、[sendCooldown.ts](../src/renderer/src/sendCooldown.ts)、[sentHistory.ts](../src/renderer/src/sentHistory.ts) | 折叠只改布局，不销毁草稿和任务。发送后监听自己的回显，6 秒没有收到就提示。 |
 | 独轮车入口 | [AutoSendControl.tsx](../src/renderer/src/AutoSendControl.tsx)、[RiskDictionaryEditor.tsx](../src/renderer/src/RiskDictionaryEditor.tsx)；顶栏汇总在 [AutoSendCenter.tsx](../src/renderer/src/AutoSendCenter.tsx) | 状态由主进程推送，按 `revision` 丢弃过期的。 |
@@ -113,7 +117,7 @@ WebSocket 消息
 
 1. **取数**：`useRoomSnapshot` 订阅这个房间的消息。栏被横向滚出窗口（[useColumnVisibility.ts](../src/renderer/src/useColumnVisibility.ts)）或被聚焦模式隐藏时暂停订阅，这期间只有它自己房间的状态变化（标题、开播、观看人数）会让它渲染。整个窗口不可见（最小化、被完全遮住）时，`useRooms` 把各栏的通知合并成每秒一次。回到视野后补齐：积压多时由 [useStagedRows.ts](../src/renderer/src/useStagedRows.ts) 先挂载最新的约两屏，其余在随后几帧补上。
 2. **两种窗口**：跟随最新时取内存里最近 200 条（`LIVE_RENDER_LIMIT`；2026-11-27 从 500 降下来，每帧都要为挂着的每一行做事，依据见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md)）；一旦向上滚，冻结成“阅读窗口”，新消息只增加未读数。阅读窗口向上翻页时先取内存里更早的，再向主进程要磁盘记录，页面最多保留 2000 条。这些上限，以及每个房间在内存里保留的条数（默认 5000，可设 100–50000），都在 [shared/messageMemory.ts](../src/shared/messageMemory.ts)；设置页按抽样估算这些消息占用的内存。
-3. **过滤与合并**：屏蔽规则在 `useRoomTimeline` 里应用；重复弹幕合并和礼物连击在 `foldRepeated` 里计算。
+3. **过滤与合并**：屏蔽规则在 `useRoomTimeline` 里应用；重复弹幕合并和礼物连击在 `foldRepeated` 里计算。新消息的入场动画也在这里决定：只有跟随最新、一批不超过 8 条、并且这一栏最近一秒收到的消息不超过 10 条时才播（2026-12-01 加了后一条：热闹的栏里总有行在播动画，每一帧都要重算样式和重画，慢电脑上占掉三分之一以上的帧）。
 4. **渲染**：`MessageRows` 缓存每一行已经生成的 React 元素，没变的行直接复用。房间栏里的行按 25 行一块（`EventChunk`，2026-11-27 起），块按每条消息在房间消息流里的序号分（`useRoomTimeline` 的 `ordinals`；冻结阅读时沿用冻结那一刻的序号，往上补的页接着往前编号），同一条消息永远在同一块里：一批消息只改首尾两块，中间的块 React 直接跳过。`content-visibility: auto` 加在块上，屏幕外的块整块不排版、不绘制；最后一块始终绘制，新消息进来时不会先按占位高度撑开。聚焦模式的弹幕预览不分块，仍逐行 `content-visibility`。依据和实测见 [界面帧率瓶颈调查](ui-frame-rate-2026-11-27.md#分块渲染)。
 5. **滚动**：`useRoomTimeline` 决定跟随还是冻结，只看用户的输入（规则见 [跟随最新与暂停](reading.md#跟随最新与暂停)，位移的分类和末尾的判定在 `followScroll.ts`）。向上的滚轮和按键先停住列表（`holdForGesture`）；停在末尾时要等列表真的往上动了才算暂停，没动就约 0.25 秒后交还；冻结窗口末尾继续向下滚轮或按键直接恢复跟随。滚动事件和一个基准比较：列表或内容尺寸变了的算布局（抽屉、SC 面板、输入区、整块移出、图片加载），不改变状态；小于 2 像素的位移不算；跟随时往上的位移只有在按住指针或手指在列表上时才算用户的，其余一律放回最新。代码自己滚动列表都经过 `place()`，同时移动基准，不会被当成用户的位移。跟随时 `ResizeObserver` 同时看列表和其中每一块，尺寸一变就贴底。「回到最新」由 `startGlide` 逐帧滑向当时的末尾，320 毫秒到达。翻页前记下锚点行，渲染后把它放回原位。
 
