@@ -52,7 +52,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 实时弹幕窗口对照使用同一个生产模式测试构建，交替测每栏 1000、500、300 条下的节点数、批次更新耗时和退出聚焦后的补齐耗时。运行 `bun tests/research/live-window-ab.cjs`，结果写入 `test-results/live-window/report.json`。窗口离屏，使用模拟消息和软件渲染。
 
-保留时间的基准用 `bun tests/research/run-retention-benchmark.cjs [条数]`（默认 100 万条、40 个房间、均匀分布在 180 天里）：按应用自己的方式写入合成记录，设 90 天期限，量删除一半记录期间翻页、保存和搜索各等多久，再量搜索索引的整理和「压缩记录文件」。结果写入 `test-results/performance-retention/`。同目录的 `run-totals-benchmark.cjs` 量的是已保存直播间列表的汇总。
+保留时间的基准用 `bun tests/research/run-retention-benchmark.cjs [条数]`（默认 100 万条、40 个房间、均匀分布在 180 天里）：按应用自己的方式写入合成记录，设 90 天期限，量删除一半记录期间翻页、保存和搜索各等多久，再量搜索索引的整理和「压缩记录文件」。结果写入 `test-results/performance-retention/`。加 `--file=<history.sqlite> [--keep=天数]` 改用一份真实记录：先复制到临时目录，原文件只读，只打印条数、大小和耗时，不打印内容。同目录的 `run-totals-benchmark.cjs` 量的是已保存直播间列表的汇总。
 
 运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
 
