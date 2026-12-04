@@ -127,8 +127,10 @@ const ActionsPlace = ({ focusable }: { focusable: boolean }) => focusable
   ? <span className="message-actions" tabIndex={0} role="group" aria-label="弹幕操作"/>
   : <span className="message-actions"/>
 
-function DanmakuItem({ event, fresh, selfUid, mergedCount=1, mergedEndTs, highlighted, highlightWords }: {
+function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndTs, highlighted, highlightWords }: {
   event: Extract<ChatEvent, { kind: 'danmaku' }>; fresh: boolean; selfUid: number
+  /** Its place among rows that arrive together and come in one after another (the recent danmaku on joining). */
+  stagger?: number
   mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
 }) {
@@ -137,8 +139,8 @@ function DanmakuItem({ event, fresh, selfUid, mergedCount=1, mergedEndTs, highli
   const sticker = Boolean(event.emoteUrl)
   return (
     <li
-      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${highlighted ? 'ev-highlight' : ''}`}
-      style={bubble.style}
+      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${fresh && stagger !== undefined ? 'ev-cascade' : ''} ${highlighted ? 'ev-highlight' : ''}`}
+      style={fresh && stagger !== undefined ? { ...bubble.style, '--n': stagger } as CSSProperties : bubble.style}
       data-event-id={event.id}
     >
       <span className="ev-line">
@@ -268,12 +270,12 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = false, gift, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
-  event: ChatEvent; fresh?: boolean; bump?: boolean; gift?: GiftTotals; selfUid: number; mergedCount?: number; mergedEndTs?: number
+export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
+  event: ChatEvent; fresh?: boolean; stagger?: number; bump?: boolean; gift?: GiftTotals; selfUid: number; mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   switch (event.kind) {
-    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
+    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} stagger={stagger} selfUid={selfUid} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
     case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} selfUid={selfUid} />
     case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />

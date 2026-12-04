@@ -56,10 +56,16 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
   // themselves belong to the list too (MessageActions.tsx).
   const appearance = useMemo(() => ({ selfUid, matcher }), [selfUid, matcher])
   const cache = useMemo(() => new Map<string, {
-    item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement
+    item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement; stagger?: number
   }>(), [])
   const retained=new Set<string>()
-  const row = (item: MessageRow, live: boolean) => {
+  // The recent danmaku shown on joining a room come in one after another: each fresh row waits for the ones above it.
+  // They are the list's last rows, so only its end is looked at, and only in a render that has arrivals.
+  let cascade: Map<string, number> | undefined
+  if (fresh.size) {
+    const tail = liveRows.slice(-(fresh.size + 8)).filter(item => fresh.has(item.lastId))
+    if (tail.some(item => item.event.kind === 'danmaku' && item.event.recent)) cascade = new Map(tail.map((item, index) => [item.event.id, index]))
+  }  const row = (item: MessageRow, live: boolean) => {
     const combo = Boolean(item.gift && item.gift.sends > 1)
     const arrived = live && fresh.has(item.lastId)
     retained.add(item.event.id)
@@ -74,10 +80,12 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
       prior.item.gift?.num === item.gift?.num && prior.item.gift?.totalCoin === item.gift?.totalCoin &&
       prior.item.gift?.sends === item.gift?.sends && prior.item.gift?.image === item.gift?.image &&
       prior.item.gift?.imageIsStill === item.gift?.imageIsStill) return prior.element
-    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} bump={bump} gift={item.gift}
+    // Decided when the row arrives, like the entrance itself.
+    const stagger = prior ? prior.stagger : entrance ? cascade?.get(item.event.id) : undefined
+    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} stagger={stagger} bump={bump} gift={item.gift}
       selfUid={selfUid} mergedCount={item.count} mergedEndTs={item.endTs}
       highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
-    cache.set(item.event.id, { item, live, entrance, bump, appearance, element })
+    cache.set(item.event.id, { item, live, entrance, bump, appearance, element, stagger })
     return element
   }
   const dividerElement = <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>

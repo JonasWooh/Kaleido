@@ -26,6 +26,9 @@
 /* Only rows that just arrived while following the chat animate; history, restores and bursts appear at once. */
 /* An arrival plays once: MessageRows marks the node when it ends, so a column shown again does not replay it. */
 .ev-new:where(:not([data-entered])) { animation: ev-in var(--dur) var(--ease-out); }
+/* The recent danmaku shown on joining a room: one row after another from the top, about a third of a second in all,
+   instead of ten rows at once. Each row has its place in the list from the start, so nothing moves but the row itself. */
+.ev-new.ev-cascade:where(:not([data-entered])) { animation: ev-in 240ms var(--ease-out) backwards; animation-delay: calc(var(--n, 0) * 30ms); }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
 /* A room's rows come in chunks (MessageRows): the browser skips a chunk off screen as a whole, so its work per frame
    stays with the rows near the screen however many are mounted. A chunk is always a formatting context of its own

@@ -26,6 +26,12 @@ const MAX_ANIMATED_ARRIVALS = 8
  * without (2026-12-01, docs/low-frames-2026-12-01.md). A quiet room keeps them.
  */
 const MAX_ANIMATED_PER_SECOND = 10
+/**
+ * The danmaku read from the server on joining a room (`recent`) arrive as one batch, with whatever was pushed while
+ * they were on their way. They come in one after another (see `.ev-cascade`) instead of all at once: up to this many
+ * rows, which is more than the list holds plus a second of pushes in any room quiet enough to tell rows apart.
+ */
+export const MAX_CASCADE_ARRIVALS = 24
 const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 /** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
 const NEW_DIVIDER_MS = 4000
@@ -164,9 +170,13 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const now = performance.now()
     arrivals.current = [...arrivals.current.filter(item => now - item.at < 1000), { at: now, count: received - fresh.current.received }]
     const busy = arrivals.current.reduce((sum, item) => sum + item.count, 0) > MAX_ANIMATED_PER_SECOND
-    const canAnimate = !busy && stuckRef.current && !reading && !isThemeTransitionActive()
-    const added = canAnimate ? visibleArrivals(fresh.current.received, latestWindow) : []
-    fresh.current = { received, ids: added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
+    const following = stuckRef.current && !reading && !isThemeTransitionActive()
+    const count = received - fresh.current.received
+    // Joining happens once a connection, so it is not held to the limits that keep a busy column cheap.
+    const joined = following && count > 0 && count <= 64 && latestWindow.slice(-count).some(event => event.kind === 'danmaku' && event.recent)
+    const added = following && (joined || !busy) ? visibleArrivals(fresh.current.received, latestWindow) : []
+    fresh.current = { received, ids: joined ? new Set(added.slice(0, MAX_CASCADE_ARRIVALS).map(e => e.id))
+      : added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
   }
   /**
    * Where the list stood when last looked at: each scroll event is compared with it (see the scroll listener). Our own
