@@ -8,6 +8,7 @@ import type { ScReservation } from '@shared/scReservation'
 import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
+import type { RecorderSnapshot } from '@shared/recorder'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -74,6 +75,17 @@ const api: BiliApi = {
   lottery: {
     state: (roomId) => invoke(IPC.lotteryState, roomId),
     onChanged: (listener) => subscribe<LotteryState>(IPC.lotteryChanged, listener),
+  },
+  recorder: {
+    get: () => invoke(IPC.recorderGet),
+    start: roomId => invoke(IPC.recorderStart, roomId),
+    stop: roomId => invoke(IPC.recorderStop, roomId),
+    auto: (roomId, on) => invoke(IPC.recorderAuto, roomId, on),
+    configure: patch => invoke(IPC.recorderConfigure, patch),
+    chooseFolder: () => invoke(IPC.recorderChooseFolder),
+    resetFolder: () => invoke(IPC.recorderResetFolder),
+    reveal: roomId => invoke(IPC.recorderReveal, roomId),
+    onChanged: listener => subscribe<RecorderSnapshot>(IPC.recorderChanged, listener),
   },
   settings: {
     get: () => invoke(IPC.settingsGet),

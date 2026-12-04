@@ -2,6 +2,7 @@ import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
 import type { LotteryState } from './lottery'
+import type { RecorderSnapshot } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
@@ -494,6 +495,21 @@ export interface BiliApi {
   lottery: {
     state(roomId: number): Promise<LotteryState>
     onChanged(listener: (state: LotteryState) => void): () => void
+  }
+  /** 录像: saving a room's live stream to files on this computer. */
+  recorder: {
+    get(): Promise<RecorderSnapshot>
+    start(roomId: number): Promise<RecorderSnapshot>
+    /** Stops a recording, or dismisses the note about one that failed. */
+    stop(roomId: number): Promise<RecorderSnapshot>
+    auto(roomId: number, on: boolean): Promise<RecorderSnapshot>
+    configure(patch: { qn?: number; splitMinutes?: number }): Promise<RecorderSnapshot>
+    /** `null` when the dialog was cancelled. */
+    chooseFolder(): Promise<RecorderSnapshot | null>
+    resetFolder(): Promise<RecorderSnapshot>
+    /** Shows the room's current file in its folder, or opens the recordings folder. */
+    reveal(roomId?: number): Promise<void>
+    onChanged(listener: (snapshot: RecorderSnapshot) => void): () => void
   }
   settings: {
     get(): Promise<AppSettings>

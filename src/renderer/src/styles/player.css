@@ -399,3 +399,32 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-diagnostics-content > p[data-tone='error'] { color: var(--danger); }
 .player-more-panel .player-diagnostics-copy { justify-content: center; gap: 5px; min-height: 28px; padding: 3px 9px; background: var(--surface-2); color: var(--text-2); font-size: 11.5px; }
 .player-more-panel .player-diagnostics-copy:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+
+/* 录像: the room header's chip, and its section in 设置 → 直播画面. */
+.room-meta .video-record-toggle { margin-left: 0; padding-inline: 6px; gap: 5px; }
+.room-meta .video-record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
+.video-record-toggle[aria-pressed='true'] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
+button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
+.video-record-toggle.is-error { color: var(--danger); }
+.video-record-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.video-record-toggle.is-recording .video-record-dot { animation: video-record-pulse 1.6s ease-in-out infinite; }
+.video-record-toggle.is-connecting .video-record-dot, .video-record-toggle.is-reconnecting .video-record-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--danger); }
+.video-record-time { font-variant-numeric: tabular-nums; }
+@keyframes video-record-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .video-record-toggle.is-recording .video-record-dot { animation: none; } }
+.settings-recorder { margin-top: 22px; }
+.settings-recorder h4:not(:first-child) { margin-top: 20px; }
+.recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.recorder-options .revenue-field { flex: 1 1 160px; }
+.recorder-add { display: flex; gap: 8px; }
+.recorder-add input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
+.recorder-add input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.recorder-add button { flex: none; gap: 4px; }
+.recorder-rooms { margin: 10px 0 0; padding: 0; list-style: none; }
+.recorder-room { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.recorder-room > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.recorder-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-room small { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-room.is-recording small { color: var(--danger); }
+.recorder-room.is-error small { color: var(--danger); white-space: normal; }
+.recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }

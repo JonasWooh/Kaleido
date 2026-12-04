@@ -2,13 +2,13 @@
 // memory), how the tidied FLV compares with a plain copy, how fast the tidying could go, which way of writing is
 // cheaper, and whether the files play (structure read back, then decoded in a hidden page).
 // Read-only: the room list, play addresses and the streams themselves are GET requests; nothing is sent.
-//   bun tests/research/recording-probe.cjs [--seconds=20] [--rooms=a,b,c] [--hls-only]
+//   bun tests/research/recording-probe.cjs [--seconds=20] [--rooms=a,b,c] [--hls-only] [--manager-only]
 // Most rooms offer FLV, which the app prefers; the HLS path is measured on the same rooms' HLS addresses, asked for by name.
 const { spawnSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
 const root = resolve(__dirname, '../..')
 if (!process.versions.electron) {
-  const build = spawnSync('bun', ['tests/build-integration.ts', 'src/main/recorder/capture.ts', 'src/main/recorder/flv.ts', 'src/main/recorder/part.ts', 'src/main/recorder/fmp4.ts', 'src/main/bili/stream.ts'], { cwd: root, stdio: 'inherit', windowsHide: true })
+  const build = spawnSync('bun', ['tests/build-integration.ts', 'src/main/recorder/capture.ts', 'src/main/recorder/flv.ts', 'src/main/recorder/part.ts', 'src/main/recorder/fmp4.ts', 'src/main/recorder/recorder.ts', 'src/main/bili/room.ts', 'src/main/bili/stream.ts'], { cwd: root, stdio: 'inherit', windowsHide: true })
   if (build.status !== 0) process.exit(build.status ?? 1)
   const result = spawnSync(require('electron'), ['--mute-audio', '--autoplay-policy=no-user-gesture-required', __filename, ...process.argv.slice(2)], { cwd: root, stdio: 'inherit', windowsHide: true })
   process.exit(result.status ?? 1)
@@ -29,6 +29,9 @@ if (!process.versions.electron) {
   const { FlvRemuxer, inspectFlv, durationBytes } = require(join(built, 'recorder/flv.js'))
   const { PartFile } = require(join(built, 'recorder/part.js'))
   const { fragmentTimes } = require(join(built, 'recorder/fmp4.js'))
+  const { Recorder } = require(join(built, 'recorder/recorder.js'))
+  const { parseRoomBase } = require(join(built, 'bili/room.js'))
+  const MANAGER_ONLY = process.argv.includes('--manager-only')
   const { parsePlayInfo } = require(join(built, 'bili/stream.js'))
   const SECONDS = Number(process.argv.find(arg => arg.startsWith('--seconds='))?.slice(10) ?? 20)
   const ASKED = (process.argv.find(arg => arg.startsWith('--rooms='))?.slice(8) ?? '').split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0)
@@ -36,7 +39,7 @@ if (!process.versions.electron) {
   const wait = ms => new Promise(done => setTimeout(done, ms))
   let cookie = ''
   const api = async url => {
-    if (!/^https:\/\/api\.live\.bilibili\.com\/(room\/v1\/Area\/getListByAreaID|xlive\/web-room\/v2\/index\/getRoomPlayInfo)\?/.test(url)) throw Error('not a listed read')
+    if (!/^https:\/\/api\.live\.bilibili\.com\/(room\/v1\/Area\/getListByAreaID|xlive\/web-room\/v2\/index\/getRoomPlayInfo|xlive\/web-room\/v1\/index\/getRoomBaseInfo)\?/.test(url)) throw Error('not a listed read')
     const response = await fetch(url, { method: 'GET', headers: { 'User-Agent': UA, Referer: 'https://live.bilibili.com/', ...(cookie ? { Cookie: cookie } : {}) }, signal: AbortSignal.timeout(15000) })
     const body = await response.json()
     if (body.code !== 0) throw Error(`read failed (${body.code})`)
@@ -118,9 +121,9 @@ if (!process.versions.electron) {
     delete report.idle.result
 
     // One stream copied as it comes (a write per chunk), then the same room through the recorder.
-    for (const item of sources) { if (hls.length >= 2) break; try { for (const found of await hlsSources(item.roomId)) if (!hls.some(other => other.container === found.container && other.codec === found.codec)) hls.push(found) } catch { /* the next room */ } }
+    for (const item of MANAGER_ONLY ? [] : sources) { if (hls.length >= 2) break; try { for (const found of await hlsSources(item.roomId)) if (!hls.some(other => other.container === found.container && other.codec === found.codec)) hls.push(found) } catch { /* the next room */ } }
     report.hlsStreams = hls.map(item => `HLS ${item.container} ${item.codec}`)
-    if (flv.length && !HLS_ONLY) {
+    if (flv.length && !HLS_ONLY && !MANAGER_ONLY) {
       const one = flv[0]
       const copy = await measure(async () => {
         const stop = new AbortController(), timer = setTimeout(() => stop.abort(), SECONDS * 1000)
@@ -174,11 +177,37 @@ if (!process.versions.electron) {
       const one = await measure(() => record(`hls${item.container}${item.codec}`, [item], SECONDS, 8000))
       report.hls.push({ kind: `HLS ${item.container} ${item.codec}`, ...one, result: undefined, runs: one.result.runs, files: one.result.files.map(file => file.path.endsWith('.mp4') ? describeMp4(file.path) : { MB: round(sizeOf(file.path) / 1048576, 2) }) })
     }
-    for (const count of HLS_ONLY ? [] : [4, 8]) {
+    for (const count of HLS_ONLY || MANAGER_ONLY ? [] : [4, 8]) {
       if (sources.length < count) { report[`streams${count}`] = `only ${sources.length} live rooms found`; continue }
       const many = await measure(() => record(`many${count}`, sources.slice(0, count), SECONDS))
       const total = many.result.files.reduce((sum, file) => sum + sizeOf(file.path), 0)
       report[`streams${count}`] = { ...many, result: undefined, MBps: round(total / 1048576 / many.seconds, 2), ends: many.result.runs.map(run => `${run.kind}: ${run.end}${run.error ? ' ' + run.error : ''}, ${round(run.ms / 1000)} s`) }
+    }
+
+    // The whole of it, as the app runs it: one room on the automatic list (found live by the regular look), one
+    // started by hand, a room number that does not exist; then everything stopped, as on quitting.
+    if (!HLS_ONLY && sources.length >= 2) {
+      const folder = join(dir, 'manager'), listed = sources[0].roomId, byHand = sources[1].roomId, changes = []
+      const recorder = new Recorder({ playInfo: roomId => source(roomId), userAgent: UA, fetch: (url, init) => fetch(url, init), exists: existsSync, folder: () => folder,
+        rooms: async ids => parseRoomBase(await api(`https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo?${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`), ids),
+        settings: () => ({ qn: 10000, splitMinutes: 0, autoRooms: [listed] }), changed: () => changes.push(performance.now()) })
+      const started = performance.now(), phases = {}
+      const watch = setInterval(() => { for (const item of recorder.list()) if (item.phase === 'recording' && phases[item.roomId] === undefined) phases[item.roomId] = Math.round(performance.now() - started) }, 50)
+      const run = await measure(async () => {
+        await recorder.tick()
+        recorder.start(byHand)
+        recorder.start(1)
+        await wait(12_000)
+        const before = recorder.list()
+        const stopping = performance.now()
+        await recorder.stopAll()
+        return { before, stopMs: Math.round(performance.now() - stopping) }
+      })
+      clearInterval(watch)
+      const saved = existsSync(folder) ? readdirSync(folder).flatMap(room => readdirSync(join(folder, room)).map(name => ({ folderNamed: /_\d+$/.test(room), name: /^\d{8}-\d{6}(-\d+)?\.(flv|mp4|ts)$/.test(name), ...(name.endsWith('.flv') ? describeFlv(join(folder, room, name)) : { MB: round(sizeOf(join(folder, room, name)) / 1048576, 2) }) }))) : []
+      report.manager = { ...run, result: undefined, msUntilRecording: Object.values(phases), stopAllMs: run.result.stopMs, notifications: changes.length,
+        states: run.result.before.map(item => ({ auto: item.auto, phase: item.phase, named: !!item.name, files: item.files, MB: round(item.bytes / 1048576, 2), seconds: round(item.ms / 1000), message: item.message })),
+        leftAfterStop: recorder.list().map(item => ({ phase: item.phase, message: item.message })), files: saved }
     }
 
     // Do they play? Each kind of file is opened in a hidden page: FLV through the demuxer the app plays with, MP4 by

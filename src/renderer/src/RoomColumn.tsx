@@ -11,6 +11,7 @@ import { bubbleTextColor } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
+import { RecordVideoButton } from './RecordVideoButton'
 import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RoomMessages } from './RoomMessages'
@@ -307,6 +308,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存这个房间的本地记录' : '保存这个房间的本地记录'}
             title={recording ? '正在把这个房间收到的消息保存到本机，点击停止。断线或休眠期间的消息不会补齐' : `没有保存这个房间的消息，点击开始保存。内存每房间最多保留 ${room.limit.toLocaleString()} 条，移出后找不回`}
             onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
+          <RecordVideoButton roomId={roomId}/>
         </div>
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>

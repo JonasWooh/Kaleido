@@ -1,10 +1,10 @@
 import { readPlaylist } from '../hls-playlist'
 import { FlvRemuxer, durationBytes } from './flv'
 import { Fmp4Rebase, trackTimescales } from './fmp4'
-import { PartFile } from './part'
+import { DiskError, PartFile } from './part'
 
-/** How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. */
-export type CaptureEnd = 'ended' | 'stopped' | 'stalled' | 'failed'
+/** How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. `disk`: the file could not be written. */
+export type CaptureEnd = 'ended' | 'stopped' | 'stalled' | 'failed' | 'disk'
 export interface CaptureResult { end: CaptureEnd; error?: string; /** Milliseconds of picture this connection saved. */ ms: number }
 
 export interface CaptureDeps {
@@ -94,7 +94,8 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
       if (part?.due) { await part.flush(); deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms }) }
     }
   } catch (failure) {
-    if (signal.aborted) end = 'stopped'
+    if (failure instanceof DiskError) { end = 'disk'; error = failure.message }
+    else if (signal.aborted) end = 'stopped'
     else if (stalled) end = 'stalled'
     else { end = 'failed'; error = message(failure) }
   } finally {
@@ -259,7 +260,8 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
       await wait(Math.max(300, Math.min(list.target * 500, 2000) - (now() - asked)), signal)
     }
   } catch (failure) {
-    if (signal.aborted) end = 'stopped'
+    if (failure instanceof DiskError) { end = 'disk'; error = failure.message }
+    else if (signal.aborted) end = 'stopped'
     else { end = 'failed'; error = message(failure) }
   } finally { finish() }
   return { end, error, ms: saved }

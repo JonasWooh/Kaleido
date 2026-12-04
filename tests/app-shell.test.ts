@@ -19,6 +19,9 @@ const reservation = (action: string, phase: string) => ({ action, phase }) as Sc
 
 test('leaving is only questioned when something would really be lost, and says what', () => {
   expect(describeActiveWork({ reservations: [], paying: false })).toEqual([])
+  // Recordings end with the app: said before quitting, since nothing brings a stopped one back.
+  expect(describeActiveWork({ reservations: [], paying: false, recordings: 0 })).toEqual([])
+  expect(describeActiveWork({ reservations: [], paying: false, recordings: 2 })).toEqual(['2 个直播间正在录像，会就此停止'])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'sent'), reservation('danmaku', 'cancelled')], paying: false })).toEqual([])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'countdown'), reservation('danmaku', 'waiting'), reservation('danmaku', 'waiting')], paying: true }))
     .toEqual(['有一笔付款正在提交，结果可能看不到', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])

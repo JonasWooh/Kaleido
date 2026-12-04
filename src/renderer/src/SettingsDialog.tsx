@@ -5,6 +5,7 @@ import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, 
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
+import { RecorderSettings } from './RecorderSettings'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { SettingsGuide } from './SettingsGuide'
@@ -291,7 +292,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
           </>}
 
-          {section === 'player' && <section className="settings-group">
+          {section === 'player' && <><section className="settings-group">
             <h4>启动</h4>
             <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={19}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
@@ -303,7 +304,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <h4>流畅度</h4>
               <label className="entry-setting"><span className="entry-setting-icon"><Zap size={19}/></span><span><strong>不在前台时保持全速</strong><small>窗口不在最前面、画面又全部静音时，有的电脑上 Windows 会让应用慢下来，弹幕和画面掉帧。遇到这种情况再开启：开启后不受影响，这时会多用一些电；关闭后重启应用生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
             </>}
-          </section>}
+          </section><RecorderSettings/></>}
 
           {section === 'reminders' && <>
             <section className="settings-group settings-notifications">

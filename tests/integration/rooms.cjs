@@ -252,6 +252,80 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => settingsStore.get().recordRooms?.[456] === undefined, 'turning it off again drops the exception')
   await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='false' && !document.querySelector(".tools-trigger.is-recording")`)
 
+  // 录像: the chip beside it starts and stops saving the room's stream. It shows the state the main process reports,
+  // offers the automatic list once, and a failure is said in a toast and on the chip.
+  const video = `${column} .video-record-toggle`, shots = process.env.KALEIDO_UI_SHOTS && require('../support/shots.cjs')
+  const videoChip = () => ui.evaluate(`(() => { const el = document.querySelector('${video}'); return [el.getAttribute('aria-pressed'), el.getAttribute('aria-label'), el.textContent, el.className.split(' ').filter(name => name.startsWith('is-')).join(' ')] })()`)
+  await ui.wait(`document.querySelector('${video}')`)
+  assert.deepEqual(await videoChip(), ['false', '开始录像', '', ''])
+  data.recorder.refuse = '最多同时录 8 个直播间'
+  await ui.click(video)
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("最多同时录 8 个直播间"))')
+  assert.deepEqual(await videoChip(), ['false', '开始录像', '', ''], 'a refused start changes nothing')
+  data.recorder.refuse = ''
+  await ui.click(video)
+  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='true'`)
+  assert.deepEqual(await videoChip(), ['true', '停止录像', '连接中', 'is-connecting'])
+  assert.deepEqual(data.recorder.calls.at(-1), ['start', 456])
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido"))')
+  // The main process reports the file growing.
+  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv' })
+  data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
+  assert.deepEqual(await videoChip(), ['true', '停止录像', '12:34', 'is-recording'])
+  assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点击停止/)
+  if (shots) await shots(ui, 'record-video-chip')
+  // The offer in the toast puts the room on the automatic list.
+  await ui.evaluate('[...document.querySelectorAll(".toast button")].find(b=>b.textContent==="以后开播自动录").click()')
+  await until(() => data.recorder.settings.autoRooms.includes(456), 'the room joins the automatic list')
+  Object.assign(data.recorder.recordings[0], { phase: 'reconnecting', message: '直播流中断' })
+  data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '重连中'`)
+  // A failure the user did not cause: said once, kept on the chip until dismissed.
+  Object.assign(data.recorder.recordings[0], { phase: 'error', message: '磁盘已满，录像已停止' })
+  data.recorderPush(); data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '录像出错'`)
+  assert.deepEqual((await videoChip()).slice(0, 2), ['false', '开始录像'])
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：磁盘已满，录像已停止")).length'), 1)
+  await ui.click(video)
+  await ui.wait(`document.querySelector('${video}').textContent === ''`)
+  assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: true, startedAt: Date.now(), bytes: 300 * 1048576, ms: 3_725_000, files: 2, file: 'C:\\x\\b.flv' },
+    { roomId: 999, name: '另一个主播', phase: 'recording', auto: false, startedAt: Date.now(), bytes: 5 * 1048576, ms: 65_000, files: 1, file: 'C:\\x\\c.flv' }]
+  await ui.click('[aria-label=打开设置]')
+  await ui.click('[data-settings-tab=player]')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido（默认）"')
+  data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="456"] small\')?.textContent === "房间 456 · 录像中 1:02:05 · 300 MB"')
+  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="手动开始的录像"] small\').textContent'), '房间 999 · 录像中 1:05 · 5.0 MB')
+  await ui.evaluate('[...document.querySelectorAll(".settings-recorder .about-actions button")].find(b=>b.textContent.includes("更改保存位置")).click()')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "E:\\\\直播录像"')
+  if (shots) { await ui.evaluate('document.querySelector(".settings-recorder").scrollIntoView({block:"start"})'); await shots(ui, 'record-video-settings') }
+  await ui.evaluate('[...document.querySelectorAll(".settings-recorder .about-actions button")].find(b=>b.textContent==="恢复默认位置").click()')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent.endsWith("（默认）")')
+  const pick = (label, value) => ui.evaluate(`(() => { const el = document.querySelector('[aria-label="${label}"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "${value}"); el.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await pick('录像画质', 400); await until(() => data.recorder.settings.qn === 400, 'quality applies at once')
+  await pick('录像分段', 60); await until(() => data.recorder.settings.splitMinutes === 60, 'splitting applies at once')
+  await ui.wait('document.querySelector(\'[aria-label="录像分段"]\').selectedOptions[0].textContent === "每 1 小时"')
+  // A room number or a link adds a room; anything else leaves the button off.
+  await ui.fill('[aria-label="要自动录像的房间号"]', '不是房间号')
+  assert.equal(await ui.evaluate('document.querySelector(".recorder-add button").disabled'), true)
+  await ui.fill('[aria-label="要自动录像的房间号"]', 'https://live.bilibili.com/7777?spm=1')
+  await ui.click('.recorder-add button')
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播"')
+  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="要自动录像的房间号"]\').value'), '')
+  await ui.click('[aria-label="不再自动录像 7777"]')
+  await ui.wait('!document.querySelector(\'[data-recorder-room="7777"]\')')
+  await ui.click('[aria-label="停止录像 999"]')
+  await ui.wait('!document.querySelector(\'[aria-label="手动开始的录像"]\')')
+  await ui.click('[aria-label="在文件夹中显示 456 的录像"]')
+  await until(() => data.recorder.calls.at(-1)?.[0] === 'reveal' && data.recorder.calls.at(-1)[1] === 456, 'the file is shown in its folder')
+  data.recorder.recordings = []; data.recorder.settings.autoRooms = []
+  data.recorderPush()
+  await ui.button('.settings-modal', '取消')
+  await ui.wait('!document.querySelector(".settings-modal")')
+
   const lottery = { kind: 'anchor', id: 77, roomId: 456, endsAt: Date.now() + 90_000, title: '天选时刻', requirement: '关注主播', icon: image }
   send('lottery:changed', { roomId: 456, lotteries: [lottery], icon: true, popup: false })
   await ui.wait(`document.querySelector('${column} .lottery-badge')`)

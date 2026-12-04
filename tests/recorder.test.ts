@@ -1,0 +1,553 @@
+import { expect, test } from 'bun:test'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { FlvRemuxer, durationBytes, inspectFlv } from '../src/main/recorder/flv'
+import { Fmp4Rebase, fragmentTimes, trackTimescales } from '../src/main/recorder/fmp4'
+import { PartFile } from '../src/main/recorder/part'
+import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
+import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorder/recorder'
+import { RecorderStore, createRecorderService } from '../src/main/recorder/service'
+import { IPC } from '../src/shared/ipc'
+import type { RecorderSnapshot } from '../src/shared/recorder'
+import { MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings } from '../src/shared/recorder'
+import type { StreamSource } from '../src/main/bili/stream'
+
+const concat = (...parts: Uint8Array[]): Uint8Array => { const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length } return out }
+const ascii = (text: string): Uint8Array => Uint8Array.from(text, char => char.charCodeAt(0))
+const FLV_HEADER = Uint8Array.of(0x46, 0x4c, 0x56, 1, 5, 0, 0, 0, 9, 0, 0, 0, 0)
+function tag(type: number, ms: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(11 + body.length + 4), view = new DataView(out.buffer)
+  out[0] = type; out[1] = body.length >> 16; out[2] = (body.length >> 8) & 255; out[3] = body.length & 255
+  out[4] = (ms >> 16) & 255; out[5] = (ms >> 8) & 255; out[6] = ms & 255; out[7] = (ms >>> 24) & 255
+  out.set(body, 11); view.setUint32(11 + body.length, 11 + body.length)
+  return out
+}
+const SCRIPT = tag(18, 0, concat(Uint8Array.of(2, 0, 10), ascii('onMetaData'), Uint8Array.of(8, 0, 0, 0, 1, 0, 8), ascii('duration'), Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9)))
+const VIDEO_CONFIG = tag(9, 0, Uint8Array.of(0x17, 0, 0, 0, 0, 1, 2, 3))
+const AUDIO_CONFIG = tag(8, 0, Uint8Array.of(0xaf, 0, 0x12, 0x10))
+const frame = (ms: number, key: boolean, size = 40): Uint8Array => tag(9, ms, concat(Uint8Array.of(key ? 0x17 : 0x27, 1, 0, 0, 0), new Uint8Array(size).fill(ms & 255)))
+const sound = (ms: number): Uint8Array => tag(8, ms, Uint8Array.of(0xaf, 1, 9, 9, 9))
+/** A stream joined `base` ms into the broadcast: a keyframe every second, a frame every 40 ms, sound in between. `BIG` frames make a second of it more than one write to disk holds. */
+const BIG = 12_000
+function liveFlv(base: number, seconds: number, size = 40): Uint8Array {
+  const parts = [FLV_HEADER, SCRIPT, VIDEO_CONFIG, AUDIO_CONFIG]
+  for (let ms = 0; ms < seconds * 1000; ms += 40) { parts.push(frame(base + ms, ms % 1000 === 0, size)); parts.push(sound(base + ms + 20)) }
+  return concat(...parts)
+}
+/** Collects what a remuxer writes: only what is whole at the last `tag()` counts, as with the real file. */
+function collector(split?: (ms: number) => boolean) {
+  const files: Uint8Array[][] = [[]]
+  let safe = 0
+  const sink = { write: (bytes: Uint8Array) => { files.at(-1)!.push(bytes.slice()) }, tag: () => { safe = files.at(-1)!.length },
+    split: split && ((ms: number) => { if (!split(ms)) return false; files.push([]); safe = 0; return true }) }
+  return { sink, files: () => files.map((pieces, index) => concat(...(index === files.length - 1 ? pieces.slice(0, safe) : pieces))) }
+}
+
+test('a live FLV stream becomes a file that starts at zero, whatever the chunks', () => {
+  const stream = liveFlv(3_600_000, 5)
+  for (const size of [1, 7, 13, 1000, stream.length]) {
+    const out = collector(), remux = new FlvRemuxer(out.sink)
+    for (let at = 0; at < stream.length; at += size) remux.push(stream.subarray(at, at + size))
+    const [file] = out.files(), summary = inspectFlv(file)
+    expect(summary).toMatchObject({ complete: true, firstMs: 0, lastMs: 4980, backwards: 0, hasVideoConfig: true, hasAudioConfig: true, keyframes: 5, media: 250 })
+    expect(file.length).toBe(stream.length)
+    expect(remux.ms).toBe(4980)
+    // The length is written into the description when the file is finished.
+    expect(remux.durationAt).toBeGreaterThan(13)
+    file.set(durationBytes(remux.ms), remux.durationAt!)
+    expect(inspectFlv(file).duration).toBe(4.98)
+  }
+})
+
+test('a stream cut off inside a tag leaves a file that ends on a whole one', () => {
+  const stream = liveFlv(50_000, 2)
+  const out = collector(), remux = new FlvRemuxer(out.sink)
+  remux.push(stream.subarray(0, stream.length - 17))
+  const summary = inspectFlv(out.files()[0])
+  expect(summary.complete).toBe(true)
+  expect(summary.media).toBe(99)
+  expect(() => new FlvRemuxer(collector().sink).push(ascii('<html>not a stream at all</html>'))).toThrow('不是 FLV 直播流')
+})
+
+test('a jump in the stream\'s clock is closed up, forwards and backwards', () => {
+  const parts = [FLV_HEADER, SCRIPT, VIDEO_CONFIG, AUDIO_CONFIG]
+  for (let ms = 0; ms < 1000; ms += 40) parts.push(frame(900_000 + ms, ms === 0))
+  for (let ms = 0; ms < 1000; ms += 40) parts.push(frame(5_000_000 + ms, ms === 0)) // the streamer's encoder restarted later
+  for (let ms = 0; ms < 1000; ms += 40) parts.push(frame(100 + ms, ms === 0)) // and again from the start
+  const out = collector(), remux = new FlvRemuxer(out.sink)
+  remux.push(concat(...parts))
+  const summary = inspectFlv(out.files()[0])
+  expect(summary).toMatchObject({ firstMs: 0, backwards: 0, media: 75 })
+  // 3 × 960 ms of frames and two joins of 20 ms.
+  expect(summary.lastMs).toBe(960 * 3 + 20 * 2)
+})
+
+test('splitting starts each file on a keyframe behind its own header and configuration', () => {
+  const stream = liveFlv(7_000_000, 10)
+  const out = collector(ms => ms >= 3000), remux = new FlvRemuxer(out.sink)
+  for (let at = 0; at < stream.length; at += 333) remux.push(stream.subarray(at, at + 333))
+  const files = out.files().map(inspectFlv)
+  expect(files.length).toBe(3)
+  for (const file of files) expect(file).toMatchObject({ complete: true, firstMs: 0, hasVideoConfig: true, hasAudioConfig: true, backwards: 0 })
+  // The first keyframe at or after 3 s of picture opens the next file; nothing is lost or doubled.
+  expect(files.map(file => file.media)).toEqual([200, 200, 100])
+  expect(files.reduce((sum, file) => sum + file.keyframes, 0)).toBe(10)
+})
+
+const box = (type: string, ...children: Uint8Array[]): Uint8Array => { const body = concat(...children), out = new Uint8Array(8 + body.length); new DataView(out.buffer).setUint32(0, out.length); out.set(ascii(type), 4); out.set(body, 8); return out }
+const u32 = (...values: number[]): Uint8Array => { const out = new Uint8Array(values.length * 4), view = new DataView(out.buffer); values.forEach((value, index) => view.setUint32(index * 4, value)); return out }
+const u64 = (value: bigint): Uint8Array => { const out = new Uint8Array(8); new DataView(out.buffer).setBigUint64(0, value); return out }
+const trak = (id: number, scale: number): Uint8Array => box('trak', box('tkhd', u32(0, 0, 0, id, 0, 0)), box('mdia', box('mdhd', u32(0, 0, 0, scale, 0, 0))))
+const INIT = concat(box('ftyp', ascii('iso5')), box('moov', trak(1, 90_000), trak(2, 48_000)))
+const fragment = (video: bigint, audio: bigint): Uint8Array => concat(
+  box('moof', box('mfhd', u32(0, 1)), box('traf', box('tfhd', u32(0, 1)), box('tfdt', u32(0x01000000), u64(video))), box('traf', box('tfhd', u32(0, 2)), box('tfdt', u32(0x01000000), u64(audio)))),
+  box('mdat', new Uint8Array(32)))
+
+test('HLS fragments are moved to start at zero, sound and picture by the same moment', () => {
+  expect([...trackTimescales(INIT)]).toEqual([[1, 90_000], [2, 48_000]])
+  // 62 days in; the sound starts 10 ms after the picture.
+  const start = 5_358_936n, rebase = new Fmp4Rebase(trackTimescales(INIT))
+  const segments = [0n, 1n, 2n].map(second => fragment((start + second) * 90_000n, (start + second) * 48_000n + 480n))
+  for (const segment of segments) rebase.apply(segment)
+  const times = fragmentTimes(concat(INIT, ...segments))
+  expect(times.filter(time => time.track === 1).map(time => time.seconds)).toEqual([0, 1, 2])
+  expect(times.filter(time => time.track === 2).map(time => time.seconds)).toEqual([0.01, 1.01, 2.01])
+  // The next file starts at zero again.
+  rebase.reset()
+  const later = fragment((start + 3n) * 90_000n, (start + 3n) * 48_000n + 480n)
+  rebase.apply(later)
+  expect(fragmentTimes(concat(INIT, later)).map(time => time.seconds)).toEqual([0, 0.01])
+  // Something that is not fragments is left alone.
+  const junk = ascii('not an mp4 segment'), same = junk.slice()
+  rebase.apply(junk)
+  expect(junk).toEqual(same)
+})
+
+test('a live playlist is read for what a recorder needs', () => {
+  const list = parseMediaPlaylist(['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-MEDIA-SEQUENCE:120', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"',
+    '#EXT-BILI-AUX:a|N|1|2', '#EXTINF:1.00,x', '120.m4s', '#EXT-BILI-AUX:b|K|1|2', '#EXTINF:0.96,x', '121.m4s?x=1', ''].join('\n'))
+  expect(list).toMatchObject({ sequence: 120, target: 1, map: 'h1.m4s', ended: false })
+  expect(list.segments).toEqual([{ uri: '120.m4s', seconds: 1, keyframe: false }, { uri: '121.m4s?x=1', seconds: 0.96, keyframe: true }])
+  expect(parseMediaPlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n').variant).toBe('low/index.m3u8')
+  expect(parseMediaPlaylist('#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n')).toMatchObject({ ended: true, sequence: 0 })
+  expect(parseMediaPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:1,\na.ts\n').unsupported).toBe('直播流已加密')
+})
+
+test('names for folders and files are safe on any system', () => {
+  expect(safeName('  主播:名字/带*符号?  ')).toBe('主播 名字 带 符号')
+  expect(safeName('结尾的点...')).toBe('结尾的点')
+  expect(roomFolderName('CON', 5)).toBe('CON_5')
+  expect(roomFolderName('///', 5)).toBe('房间_5')
+  expect([...safeName('名'.repeat(100))].length).toBe(40)
+  expect(fileStamp(new Date(2026, 11, 4, 9, 5, 7))).toBe('20261204-090507')
+  expect([clock(0), clock(65_000), clock(3_725_000)]).toEqual(['0:00', '1:05', '1:02:05'])
+  expect([megabytes(5 * 1048576), megabytes(300 * 1048576), megabytes(3 * 1073741824)]).toEqual(['5.0 MB', '300 MB', '3.00 GB'])
+  expect(validAutoRooms([1, 2])).toBe(true)
+  for (const bad of [[1, 1], [0], ['1'], 'x', Array.from({ length: 51 }, (_, i) => i + 1)]) expect(validAutoRooms(bad)).toBe(false)
+})
+
+/** A stream whose bytes the test hands out; it ends, breaks or just goes quiet when the test says so. */
+function feed() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>, opened = 0, cancelled = 0
+  const fetch = async (_url: string, init: RequestInit): Promise<Response> => {
+    opened++
+    const body = new ReadableStream<Uint8Array>({ start(c) { controller = c }, cancel() { cancelled++ } })
+    init.signal?.addEventListener('abort', () => { try { controller.error(new DOMException('Aborted', 'AbortError')) } catch { /* closed already */ } }, { once: true })
+    return new Response(body, { status: 200 })
+  }
+  return { fetch, push: (bytes: Uint8Array) => { try { controller.enqueue(bytes) } catch { /* the reader has gone */ } }, end: () => { try { controller.close() } catch { /* gone */ } }, get opened() { return opened }, get cancelled() { return cancelled } }
+}
+const pause = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+async function until(check: () => boolean, what: string, ms = 3000): Promise<void> {
+  const end = Date.now() + ms
+  while (!check()) { if (Date.now() > end) throw new Error(`timed out: ${what}`); await pause(5) }
+}
+let partNumber = 0
+function captureDeps(dir: string, fetch: CaptureDeps['fetch'], more: Partial<CaptureDeps> = {}) {
+  const paths: string[] = [], closings: Promise<unknown>[] = [], updates: { bytes: number; ms: number; opened?: boolean }[] = []
+  const deps: CaptureDeps = { fetch, userAgent: 'test', splitMs: 0, nextPath: extension => { const path = join(dir, `part-${++partNumber}.${extension}`); paths.push(path); return path },
+    progress: update => updates.push(update), closing: done => closings.push(done.catch(error => error)), ...more }
+  return { deps, paths, closings, updates }
+}
+
+test('one FLV connection: saved as it arrives, ended by the stream, a stop, or silence', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-flv-'))
+  try {
+    const stream = liveFlv(1_000_000, 4)
+    // Ended by the stream.
+    let source = feed(), run = captureDeps(dir, source.fetch)
+    let result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(stream.subarray(0, 5000)); source.push(stream.subarray(5000)); source.end()
+    expect(await result).toEqual({ end: 'ended', error: undefined, ms: 3980 })
+    await Promise.all(run.closings)
+    let saved = inspectFlv(readFileSync(run.paths[0]))
+    expect(saved).toMatchObject({ complete: true, firstMs: 0, lastMs: 3980, media: 200, duration: 3.98 })
+    // Stopped in the middle of a tag: what was whole is on disk, the rest is dropped.
+    source = feed(); run = captureDeps(dir, source.fetch)
+    const stop = new AbortController()
+    result = captureFlv(['https://a.example/live.flv'], run.deps, stop.signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(stream.subarray(0, stream.length - 30))
+    await pause(20)
+    stop.abort()
+    expect((await result).end).toBe('stopped')
+    await Promise.all(run.closings)
+    saved = inspectFlv(readFileSync(run.paths[0]))
+    // The last 30 bytes were a whole sound tag (20) and the end of the frame before it.
+    expect(saved).toMatchObject({ complete: true, media: 198 })
+    // Silence: the watchdog ends it, and what came before is kept.
+    source = feed(); run = captureDeps(dir, source.fetch, { stallMs: 1 })
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(stream.subarray(0, 8000))
+    expect((await result).end).toBe('stalled')
+    await Promise.all(run.closings)
+    expect(inspectFlv(readFileSync(run.paths[0])).complete).toBe(true)
+    // Nothing but a header and the configuration: no picture, so no file is left behind.
+    source = feed(); run = captureDeps(dir, source.fetch)
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(concat(FLV_HEADER, SCRIPT, VIDEO_CONFIG)); source.end()
+    expect(await result).toMatchObject({ end: 'ended', ms: 0 })
+    await Promise.all(run.closings)
+    expect(existsSync(run.paths[0])).toBe(false)
+    // No host answers: a failure, and no file was ever named.
+    run = captureDeps(dir, async () => new Response('gone', { status: 404 }))
+    expect(await captureFlv(['https://a.example/x.flv', 'https://b.example/x.flv'], run.deps, new AbortController().signal)).toMatchObject({ end: 'failed', ms: 0 })
+    expect(run.paths).toEqual([])
+    // A page instead of a stream is a failure too, not a file.
+    run = captureDeps(dir, async () => new Response('<html>blocked</html>', { status: 200 }))
+    expect(await captureFlv(['https://a.example/x.flv'], run.deps, new AbortController().signal)).toMatchObject({ end: 'failed', error: '不是 FLV 直播流' })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a file that cannot be written ends the connection as a disk failure', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-disk-'))
+  try {
+    // The folder's place is taken by a file: nothing can be created inside it.
+    writeFileSync(join(dir, 'taken'), 'x')
+    const source = feed(), run = captureDeps(dir, source.fetch, { nextPath: () => join(dir, 'taken', 'part.flv') })
+    const result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)
+    await until(() => source.opened === 1, 'connected')
+    const stream = liveFlv(0, 30, BIG)
+    for (let at = 0; at < stream.length; at += 100_000) { source.push(stream.subarray(at, at + 100_000)); await pause(2) }
+    expect((await result).end).toBe('disk')
+    expect(source.cancelled).toBe(1)
+    // An existing file is never written over.
+    const part = new PartFile(join(dir, 'taken'))
+    part.write(Uint8Array.of(1)); part.mark()
+    await expect(part.flush()).rejects.toThrow()
+    await part.close().catch(() => {})
+    expect(readFileSync(join(dir, 'taken'), 'utf8')).toBe('x')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('an HLS stream: new segments are appended, a new init segment or the split length starts a file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-'))
+  try {
+    const start = 9_000_000n
+    const segment = (n: number): Uint8Array => fragment((start + BigInt(n)) * 90_000n, (start + BigInt(n)) * 48_000n)
+    let first = 100, count = 3, map = 'init-a.m4s', ended = false, playlistFails = 0
+    const asked: string[] = []
+    const fetch = async (url: string): Promise<Response> => {
+      asked.push(new URL(url).pathname)
+      if (url.endsWith('index.m3u8')) {
+        if (playlistFails > 0) { playlistFails--; return new Response('busy', { status: 503 }) }
+        const lines = ['#EXTM3U', `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-TARGETDURATION:1', `#EXT-X-MAP:URI="${map}"`]
+        for (let n = first; n < first + count; n++) lines.push(`#EXT-BILI-AUX:x|${n % 2 === 0 ? 'K' : 'N'}|0`, '#EXTINF:1.0,', `${n}.m4s`)
+        if (ended) lines.push('#EXT-X-ENDLIST')
+        return new Response(lines.join('\n'), { status: 200 })
+      }
+      if (url.includes('init-')) return new Response(INIT.slice(), { status: 200 })
+      const n = Number(/(\d+)\.m4s/.exec(url)![1])
+      // One segment cannot be had: it is left out and the recording goes on.
+      return n === 104 ? new Response('gone', { status: 404 }) : new Response(segment(n), { status: 200 })
+    }
+    const stop = new AbortController()
+    const run = captureDeps(dir, fetch, { splitMs: 4000, wait: async () => { await pause(5) } })
+    const result = captureHls(['https://a.example/live/index.m3u8'], 'fmp4', run.deps, stop.signal)
+    await until(() => asked.includes('/live/102.m4s'), 'the first playlist was saved')
+    // The first file starts on the first segment marked as starting with a keyframe (100).
+    first = 102; count = 5 // 102 … 106: 103, 105, 106 are new, 104 is missing
+    await until(() => asked.includes('/live/106.m4s'), 'the new segments were saved')
+    playlistFails = 2 // two failed reads in a row are ridden out
+    first = 107; count = 2 // 107, 108
+    await until(() => asked.includes('/live/108.m4s'), 'saved after the failed reads')
+    map = 'init-b.m4s'; first = 109; count = 2 // another init segment: another file
+    await until(() => asked.includes('/live/110.m4s'), 'saved behind the new init segment')
+    ended = true
+    expect(await result).toMatchObject({ end: 'ended' })
+    await Promise.all(run.closings)
+    const files = run.paths.map(path => fragmentTimes(readFileSync(path)).filter(time => time.track === 1).map(time => time.seconds))
+    // 100–103 (four seconds, then the split waits for a keyframe segment: 105 is not one, 106 is), 105; 106–108; 109–110.
+    expect(files).toEqual([[0, 1, 2, 3, 5], [0, 1, 2], [0, 1]])
+    expect(run.paths.every(path => path.endsWith('.mp4'))).toBe(true)
+    // Every file begins with the init segment it belongs to.
+    for (const path of run.paths) expect([...trackTimescales(readFileSync(path))].length).toBe(2)
+    // Three playlist reads that all fail end the connection.
+    const failing = captureDeps(dir, async () => new Response('no', { status: 500 }), { wait: async () => {} })
+    expect(await captureHls(['https://a.example/live/index.m3u8'], 'fmp4', failing.deps, new AbortController().signal)).toMatchObject({ end: 'failed', ms: 0 })
+    expect(failing.paths).toEqual([])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+/** A recorder over a made-up site: each room is live or not, and its stream is whatever the test feeds. */
+function world(dir: string, settings: Partial<RecorderSettings> = {}) {
+  const live = new Map<number, number>(), feeds = new Map<number, ReturnType<typeof feed>[]>(), asked = { playInfo: 0, rooms: 0 }
+  const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [], ...settings }
+  let free: number | undefined = undefined, changes = 0, playInfoFails = 0, folder = dir
+  const source = (roomId: number): StreamSource => ({ roomId, liveStatus: 1, qn: 10000, qualities: [], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`] })
+  const deps: RecorderDeps = {
+    playInfo: async roomId => { asked.playInfo++; if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId) },
+    rooms: async ids => { asked.rooms++; return new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: (live.get(id) ?? 0) as 0 | 1 | 2 }])) },
+    fetch: async (url, init) => { const roomId = Number(/(\d+)\.flv/.exec(url)![1]); const next = feed(); (feeds.get(roomId) ?? feeds.set(roomId, []).get(roomId)!).push(next); return next.fetch(url, init) },
+    userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async () => free, exists: existsSync, changed: () => { changes++ },
+    wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
+  }
+  const recorder = new Recorder(deps)
+  return { recorder, live, feeds, asked, current, deps, get changes() { return changes }, set free(value: number | undefined) { free = value }, set playInfoFails(value: number) { playInfoFails = value }, set folder(value: string) { folder = value },
+    feedOf: async (roomId: number, index = 0) => { await until(() => (feeds.get(roomId)?.length ?? 0) > index && feeds.get(roomId)![index].opened === 1, `room ${roomId} connected (${index})`); return feeds.get(roomId)![index] },
+    files: (roomId: number) => { const at = join(dir, `主播${roomId}_${roomId}`); return existsSync(at) ? readdirSync(at).sort() : [] },
+    state: (roomId: number) => recorder.list().find(item => item.roomId === roomId) }
+}
+
+test('recording by hand: one broadcast, reconnecting while the room is live, over when it is not', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-manual-'))
+  try {
+    const w = world(dir)
+    // Offline: said so, and nothing is written.
+    w.recorder.start(1)
+    await until(() => w.state(1)?.phase === 'error', 'offline room is refused')
+    expect(w.state(1)).toMatchObject({ message: '主播未开播', auto: false })
+    expect(w.files(1)).toEqual([])
+    // Live: saved; a second start of the same room changes nothing.
+    w.live.set(1, 1)
+    w.recorder.start(1); w.recorder.start(1)
+    expect(w.recorder.list().length).toBe(1)
+    expect(w.state(1)?.phase).toBe('connecting')
+    let stream = await w.feedOf(1)
+    stream.push(liveFlv(500_000, 3, BIG))
+    await until(() => w.state(1)?.phase === 'recording' && w.state(1)!.bytes > 0, 'recording')
+    expect(w.state(1)).toMatchObject({ name: '主播1', files: 1 })
+    // The stream breaks while the room is still live: connected again, into a new file.
+    stream.end()
+    stream = await w.feedOf(1, 1)
+    expect(w.state(1)?.files).toBe(1)
+    stream.push(liveFlv(900_000, 2, BIG))
+    await until(() => w.state(1)?.files === 2, 'a second file')
+    // The broadcast ends: the stream closes and the room says it is offline.
+    w.live.set(1, 0)
+    stream.end()
+    await until(() => !w.state(1), 'over')
+    const files = w.files(1)
+    expect(files.length).toBe(2)
+    expect(files.every(name => /^\d{8}-\d{6}(-\d+)?\.flv$/.test(name))).toBe(true)
+    for (const name of files) expect(inspectFlv(readFileSync(join(dir, '主播1_1', name)))).toMatchObject({ complete: true, firstMs: 0 })
+    // Stopped by hand in the middle: the file is closed and whole when `stop` resolves.
+    w.live.set(2, 1)
+    w.recorder.start(2)
+    stream = await w.feedOf(2)
+    stream.push(liveFlv(0, 2).subarray(0, 9000))
+    await pause(20)
+    await w.recorder.stop(2)
+    expect(w.state(2)).toBeUndefined()
+    expect(w.files(2).length).toBe(1)
+    expect(inspectFlv(readFileSync(join(dir, '主播2_2', w.files(2)[0]))).complete).toBe(true)
+    // Stopped while the stream was still being looked up: nothing is opened afterwards.
+    w.live.set(3, 1)
+    w.recorder.start(3)
+    await w.recorder.stop(3)
+    await pause(30)
+    expect(w.feeds.get(3)).toBeUndefined()
+    expect(w.files(3)).toEqual([])
+    // No more than the limit at once.
+    for (let roomId = 10; roomId < 10 + MAX_RECORDINGS; roomId++) { w.live.set(roomId, 1); w.recorder.start(roomId) }
+    expect(() => w.recorder.start(99)).toThrow(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
+    await w.recorder.stopAll()
+    expect(w.recorder.list()).toEqual([])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the automatic list: started when a room is found live, once per broadcast, and left alone after a stop', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-auto-'))
+  try {
+    const w = world(dir, { autoRooms: [5, 6] })
+    await w.recorder.tick()
+    expect(w.recorder.list()).toEqual([])
+    // Found live by the regular look.
+    w.live.set(5, 1)
+    await w.recorder.tick(); await w.recorder.tick() // every second tick looks
+    await until(() => !!w.state(5), 'started by itself')
+    expect(w.state(5)?.auto).toBe(true)
+    let stream = await w.feedOf(5)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(5)?.phase === 'recording', 'recording')
+    // Looked at again while recording: no second session, no second connection.
+    await w.recorder.tick(); await w.recorder.tick()
+    expect(w.feeds.get(5)!.length).toBe(1)
+    // Stopped by hand during the broadcast: the list leaves it alone, however often it looks…
+    await w.recorder.stop(5)
+    for (let i = 0; i < 4; i++) await w.recorder.tick()
+    expect(w.state(5)).toBeUndefined()
+    // …until the room has been offline and comes back.
+    w.live.set(5, 0)
+    await w.recorder.tick(); await w.recorder.tick()
+    w.live.set(5, 1)
+    await w.recorder.tick(); await w.recorder.tick()
+    await until(() => !!w.state(5), 'the next broadcast is recorded again')
+    stream = await w.feedOf(5, 1)
+    stream.push(liveFlv(0, 1))
+    // The broadcast ends by itself: over, and not started again by a status read that lags behind.
+    w.live.set(5, 0); stream.end()
+    await until(() => !w.state(5), 'over')
+    w.live.set(5, 1) // the read still says live
+    await w.recorder.tick(); await w.recorder.tick()
+    expect(w.state(5)).toBeUndefined()
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a room\'s own "went live" push starts at once and rides out the first seconds without a stream', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hint-'))
+  try {
+    const w = world(dir, { autoRooms: [7] })
+    // Not listed: nothing happens.
+    w.recorder.observe(8, 1)
+    expect(w.recorder.list()).toEqual([])
+    // The push is ahead of the site: the stream is not there yet and the status read still says offline.
+    w.playInfoFails = 3
+    w.recorder.observe(7, 1)
+    w.recorder.observe(7, 1) // pushes repeat
+    expect(w.recorder.list().length).toBe(1)
+    await until(() => w.asked.playInfo >= 3, 'tried again')
+    expect(w.state(7)?.phase).toBe('connecting')
+    w.live.set(7, 1)
+    const stream = await w.feedOf(7)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(7)?.phase === 'recording', 'recording once the stream is there')
+    // An "offline" push does not stop the recording by itself (the stream's end does); it only frees the next start.
+    w.recorder.observe(7, 0)
+    expect(w.state(7)?.phase).toBe('recording')
+    await w.recorder.stopAll()
+    expect(w.files(7).length).toBe(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the disk: too little room refuses and stops, a folder that cannot be written is said once', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-space-'))
+  try {
+    const w = world(dir, { autoRooms: [4] })
+    w.live.set(4, 1)
+    w.free = MIN_FREE_BYTES - 1
+    w.recorder.start(4)
+    await until(() => w.state(4)?.phase === 'error', 'refused')
+    expect(w.state(4)?.message).toContain('磁盘剩余空间不足')
+    expect(w.feeds.get(4)).toBeUndefined()
+    // Failed: the list does not try the same thing every twenty seconds.
+    for (let i = 0; i < 4; i++) await w.recorder.tick()
+    expect(w.state(4)?.phase).toBe('error')
+    expect(w.asked.playInfo).toBe(1)
+    // Room again, and started by hand: recording, then the disk fills up while it runs.
+    w.free = MIN_FREE_BYTES * 2
+    w.recorder.start(4)
+    const stream = await w.feedOf(4)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(4)?.phase === 'recording', 'recording')
+    w.free = 5
+    await w.recorder.tick()
+    await until(() => w.state(4)?.phase === 'error', 'stopped for lack of room')
+    expect(w.state(4)?.message).toContain('录像已停止')
+    expect(inspectFlv(readFileSync(join(dir, '主播4_4', w.files(4)[0]))).complete).toBe(true)
+    // Dismissed by a stop.
+    await w.recorder.stop(4)
+    expect(w.state(4)).toBeUndefined()
+    // A folder that cannot be written.
+    w.free = undefined
+    writeFileSync(join(dir, 'file'), 'x')
+    w.folder = join(dir, 'file')
+    w.recorder.start(4)
+    const second = await w.feedOf(4, 1), long = liveFlv(0, 30, BIG)
+    for (let at = 0; at < long.length; at += 100_000) { second.push(long.subarray(at, at + 100_000)); await pause(2) }
+    await until(() => w.state(4)?.phase === 'error', 'write failure reported')
+    expect(w.state(4)?.message).toContain('录像已停止')
+    expect(w.feeds.get(4)!.length).toBe(2)
+    // Changing the settings (another folder, say) lets the list try again.
+    w.folder = dir
+    w.recorder.settingsChanged()
+    expect(w.state(4)).toBeUndefined()
+    await w.recorder.tick(); await w.recorder.tick()
+    await until(() => !!w.state(4), 'tried again after the settings changed')
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('recorder settings are validated and kept, and quick changes do not lose each other', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-store-'))
+  try {
+    const file = join(dir, 'recorder.json'), store = new RecorderStore(file)
+    await store.load()
+    expect(store.get()).toEqual({ qn: 10000, splitMinutes: 0, autoRooms: [] })
+    await Promise.all([1, 2, 3].map(roomId => store.change(current => ({ ...current, autoRooms: [...current.autoRooms, roomId] }))))
+    expect(store.get().autoRooms).toEqual([1, 2, 3])
+    await store.change(current => ({ ...current, folder: dir, splitMinutes: 60 }))
+    const again = new RecorderStore(file)
+    await again.load()
+    expect(again.get()).toEqual({ qn: 10000, splitMinutes: 60, autoRooms: [1, 2, 3], folder: dir })
+    // A change that throws leaves everything as it was, and the queue goes on.
+    await expect(store.change(() => { throw new Error('太多了') })).rejects.toThrow('太多了')
+    expect((await store.change(current => current)).autoRooms).toEqual([1, 2, 3])
+    writeFileSync(file, JSON.stringify({ folder: 'relative/path', qn: 123, splitMinutes: -1, autoRooms: [1, 1] }))
+    const bad = new RecorderStore(file)
+    await bad.load()
+    expect(bad.get()).toEqual({ qn: 10000, splitMinutes: 0, autoRooms: [] })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the recorder\'s requests: validated, answered with the new state, and a room listed at start is looked at straight away', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-service-'))
+  try {
+    writeFileSync(join(dir, 'recorder.json'), JSON.stringify({ qn: 400, splitMinutes: 30, autoRooms: [42] }))
+    const handlers = new Map<string, (...args: any[]) => unknown>(), pushed: RecorderSnapshot[] = [], revealed: [string, boolean][] = []
+    let picked: string | undefined, roomReads = 0
+    const service = createRecorderService({ handle: (channel, fn) => { handlers.set(channel, fn) }, file: join(dir, 'recorder.json'), videos: join(dir, 'Videos'), ready: Promise.resolve(),
+      send: (_channel, payload) => { pushed.push(payload) }, chooseFolder: async () => picked, reveal: async (path, file) => { revealed.push([path, file]) },
+      playInfo: async () => { throw new Error('主播未开播') }, rooms: async ids => { roomReads++; return new Map(ids.map(id => [id, { roomId: id, anchorName: '', title: '', liveStatus: 0 as const }])) }, userAgent: 'test' })
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args) as Promise<RecorderSnapshot>
+    const first = await call(IPC.recorderGet)
+    expect(first).toMatchObject({ settings: { qn: 400, splitMinutes: 30, autoRooms: [42] }, folder: join(dir, 'Videos', 'Kaleido'), defaultFolder: join(dir, 'Videos', 'Kaleido'), recordings: [] })
+    // The listed room was asked about without waiting for the first timer.
+    await until(() => roomReads === 1, 'looked at the automatic list at start')
+    for (const [channel, args] of [[IPC.recorderStart, [0]], [IPC.recorderStart, ['5']], [IPC.recorderStop, [1.5]], [IPC.recorderAuto, [5, 'yes']], [IPC.recorderConfigure, [{ qn: 123 }]], [IPC.recorderConfigure, [{ splitMinutes: -1 }]], [IPC.recorderConfigure, [null]]] as const)
+      await expect(call(channel, ...args)).rejects.toThrow()
+    expect((await call(IPC.recorderConfigure, { qn: 10000 })).settings).toMatchObject({ qn: 10000, splitMinutes: 30 })
+    expect((await call(IPC.recorderAuto, 7, true)).settings.autoRooms).toEqual([42, 7])
+    expect((await call(IPC.recorderAuto, 7, true)).settings.autoRooms).toEqual([42, 7])
+    expect((await call(IPC.recorderAuto, 42, false)).settings.autoRooms).toEqual([7])
+    // A cancelled dialog changes nothing; a folder that can be written is taken and made.
+    expect(await call(IPC.recorderChooseFolder)).toBeNull()
+    picked = join(dir, 'elsewhere', 'deep')
+    expect(await call(IPC.recorderChooseFolder)).toMatchObject({ folder: picked, settings: { folder: picked } })
+    expect(existsSync(picked)).toBe(true)
+    // A place that cannot hold a folder is refused, and the old one stays.
+    writeFileSync(join(dir, 'plain-file'), 'x')
+    picked = join(dir, 'plain-file', 'inside')
+    await expect(call(IPC.recorderChooseFolder)).rejects.toThrow('这个文件夹无法写入')
+    expect((await call(IPC.recorderGet)).folder).toBe(join(dir, 'elsewhere', 'deep'))
+    await call(IPC.recorderReveal)
+    expect(revealed.at(-1)).toEqual([join(dir, 'elsewhere', 'deep'), false])
+    expect((await call(IPC.recorderResetFolder)).settings.folder).toBeUndefined()
+    // Started by hand while offline: the answer already shows the session, the failure follows as a push.
+    expect((await call(IPC.recorderStart, 9)).recordings).toMatchObject([{ roomId: 9, phase: 'connecting' }])
+    await until(() => pushed.at(-1)?.recordings[0]?.phase === 'error', 'the failure is pushed')
+    expect(service.active()).toBe(0)
+    expect((await call(IPC.recorderStop, 9)).recordings).toEqual([])
+    // Kept across a restart.
+    const again = new RecorderStore(join(dir, 'recorder.json'))
+    await again.load()
+    expect(again.get()).toEqual({ qn: 10000, splitMinutes: 30, autoRooms: [7] })
+    await service.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})

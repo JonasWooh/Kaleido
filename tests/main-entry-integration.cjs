@@ -105,6 +105,15 @@ app.whenReady().then(async () => {
   await ui.evaluate('window.api.settings.update({saveDanmaku:false,saveIntervalSeconds:19})')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, false)
   assert.deepEqual(await ui.evaluate('window.api.history.rooms()'), [])
+  // 录像 through the real handlers and preload: recordings go under the system's videos folder unless another is
+  // chosen, and the automatic list is kept in a file of its own.
+  const recorder = await ui.evaluate('window.api.recorder.get()')
+  assert.equal(recorder.folder, join(app.getPath('videos'), 'Kaleido'))
+  assert.deepEqual([recorder.recordings, recorder.settings.autoRooms, recorder.settings.folder], [[], [], undefined])
+  assert.deepEqual((await ui.evaluate('window.api.recorder.auto(456, true)')).settings.autoRooms, [456])
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'recorder.json'), 'utf8')).autoRooms, [456])
+  assert.deepEqual((await ui.evaluate('window.api.recorder.auto(456, false)')).settings.autoRooms, [])
+  assert.equal(await ui.evaluate('window.api.recorder.chooseFolder()'), null, 'a cancelled folder dialog changes nothing')
   await ui.evaluate('window.api.history.clear(456)')
   await ui.evaluate('window.api.settings.update({saveDanmaku:true,blockLotteryDanmaku:true})')
   await ui.fill('.join-form input', String(fixtureRoomId))

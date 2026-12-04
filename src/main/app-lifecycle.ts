@@ -17,6 +17,7 @@ import type { RoomManager } from './rooms'
 import type { BufferedArchive } from './buffered-archive'
 import type { ArchiveClient } from './archive-client'
 import type { LedgerService } from './ledger'
+import type { RecorderService } from './recorder/service'
 
 const QUIT_SAVE_TIMEOUT_MS = 15_000
 
@@ -43,11 +44,12 @@ interface Services {
   archive: BufferedArchive
   archiveClient: ArchiveClient
   ledger: LedgerService
+  recorder: Pick<RecorderService, 'active' | 'stopAll'>
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
 export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, playerView,
-  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger }: Services): { relaunch: () => Promise<boolean> } {
+  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean> } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
@@ -55,7 +57,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
   let exitConfirmed = false
   let asking: Promise<boolean> | undefined
   const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
-    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() })
+    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() })
     if (!lines.length) return Promise.resolve(true)
     asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
       buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
@@ -74,7 +76,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     return leave
   })
   mainWindow.on('close', (event) => {
-    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) return
+    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() }).length) return
     event.preventDefault()
     void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
       if (!leave || mainWindow.isDestroyed()) return
@@ -139,7 +141,9 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     })
     // The dynamics cache is small and its write never fails the quit; it only waits for the coalescing delay.
     const dynamicsSaved = dynamicsStore.flush()
-    void Promise.race([Promise.all([archive.close(), dynamicsSaved]), timeout]).catch((error) => {
+    // Recordings end on a whole tag or segment: what was received is written out and the files are closed.
+    const recordingsClosed = recorder.stopAll().catch(error => console.error('[recorder] closing files failed', error))
+    void Promise.race([Promise.all([archive.close(), dynamicsSaved, recordingsClosed]), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
       dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {

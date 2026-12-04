@@ -88,6 +88,7 @@ export {
   Trophy,
   UserRound,
   Users,
+  Video,
   Volume1,
   Volume2,
   VolumeX,

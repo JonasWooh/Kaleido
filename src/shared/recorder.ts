@@ -1,0 +1,76 @@
+/** 录像: saving a room's live stream to files. Shared between the main process and the pages. */
+
+/** Qualities offered for recording; the best the room has at or below the choice is taken. */
+export const RECORD_QUALITIES = [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }, { qn: 250, name: '超清' }, { qn: 150, name: '高清' }] as const
+export const DEFAULT_RECORD_QN = 10000
+/** A new file every this many minutes of picture; 0 keeps one file per connection. */
+export const RECORD_SPLIT_MINUTES = [0, 30, 60, 120] as const
+/** Rooms recorded by themselves when they go live. */
+export const MAX_AUTO_RECORD_ROOMS = 50
+/** Streams saved at once. Eight took a tenth of one CPU core when measured (docs/recording.md). */
+export const MAX_RECORDINGS = 8
+
+export interface RecorderSettings {
+  /** Where the files go; unset means the default folder (the system's videos folder, `Kaleido`). */
+  folder?: string
+  qn: number
+  splitMinutes: number
+  autoRooms: number[]
+}
+export const DEFAULT_RECORDER_SETTINGS: RecorderSettings = { qn: DEFAULT_RECORD_QN, splitMinutes: 0, autoRooms: [] }
+
+export const validRecordQn = (value: unknown): value is number => RECORD_QUALITIES.some(quality => quality.qn === value)
+export const validSplitMinutes = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 720
+export const validRecordRoom = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+export function validAutoRooms(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length <= MAX_AUTO_RECORD_ROOMS && value.every(validRecordRoom) && new Set(value).size === value.length
+}
+
+/**
+ * `connecting`: asked for, nothing saved yet. `recording`: bytes are arriving. `reconnecting`: the stream broke while
+ * the room is still live, the next try is on its way. `error`: it stopped and will not go on by itself.
+ */
+export type RecordingPhase = 'connecting' | 'recording' | 'reconnecting' | 'error'
+export interface RecordingState {
+  roomId: number
+  /** The streamer's name, or empty when it could not be read. */
+  name: string
+  phase: RecordingPhase
+  /** Started by the automatic list rather than by hand. */
+  auto: boolean
+  startedAt: number
+  /** Bytes taken into files during this broadcast, and milliseconds of picture. */
+  bytes: number
+  ms: number
+  /** The file being written, or the last one. */
+  file?: string
+  files: number
+  message?: string
+}
+export interface RecorderSnapshot {
+  settings: RecorderSettings
+  /** The folder in use, and the one used when none is chosen. */
+  folder: string
+  defaultFolder: string
+  recordings: RecordingState[]
+}
+
+const RESERVED = /[<>:"/\\|?*\u0000-\u001f]/g
+/** A streamer's name as part of a folder name on any system: no reserved characters, no trailing dots or spaces, bounded. */
+export function safeName(name: string): string {
+  const cleaned = [...name.replace(RESERVED, ' ').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').replace(/[. ]+$/, '')
+  return cleaned
+}
+/** `<主播>_<房间号>`; the room number keeps reserved device names (CON, NUL…) and empty names from ever being the whole name. */
+export const roomFolderName = (name: string, roomId: number): string => { const safe = safeName(name); return safe ? `${safe}_${roomId}` : `房间_${roomId}` }
+/** `20261204-153045`, local time: sorts by time in a file listing. */
+export function fileStamp(at: Date): string {
+  const two = (value: number): string => String(value).padStart(2, '0')
+  return `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`
+}
+/** `1:02:03` or `2:03`. */
+export function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000)), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+export const megabytes = (bytes: number): string => bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB` : `${(bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1)} MB`

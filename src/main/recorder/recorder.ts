@@ -1,0 +1,296 @@
+import { join } from 'node:path'
+import type { StreamSource } from '../bili/stream'
+import type { RoomBase } from '../bili/room'
+import { MAX_RECORDINGS, fileStamp, roomFolderName, type RecorderSettings, type RecordingState } from '../../shared/recorder'
+import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
+
+/** Recording stops when less than this is free where the files go: a full system disk does worse than end a recording. */
+export const MIN_FREE_BYTES = 1 << 30
+/** Waits before trying a broken stream again, by how many tries in a row brought nothing. */
+const BACKOFF_MS = [1000, 2000, 4000, 8000, 15_000]
+/** A connection that saved this much picture counts as having worked: the next break starts the waits over. */
+const GOOD_MS = 30_000
+/**
+ * After a room's own "went live" push the play address may not be there yet, and the room's status read may still say
+ * offline: for this long that is waited out instead of taken as the end.
+ */
+const LIVE_HINT_MS = 60_000
+/** After a broadcast ended, the automatic list leaves the room alone this long: the status read lags behind the stream. */
+const COOLDOWN_MS = 30_000
+const TICK_MS = 10_000
+/** The automatic list is looked at every this many ticks (20 s). */
+const AUTO_EVERY = 2
+const BATCH = 20
+/** The pages hear about growing files at most this often. */
+const NOTIFY_MS = 1000
+
+export interface RecorderDeps {
+  /** The room's stream at this quality, with every codec allowed: nothing is decoded here. */
+  playInfo: (roomId: number, qn: number) => Promise<StreamSource>
+  /** Name and live state of up to 20 rooms in one read. */
+  rooms: (roomIds: readonly number[]) => Promise<Map<number, RoomBase>>
+  fetch: (url: string, init: RequestInit) => Promise<Response>
+  userAgent: string
+  settings: () => RecorderSettings
+  /** The folder in use. */
+  folder: () => string
+  /** Bytes free on the disk holding `folder`; nothing when that cannot be told. */
+  freeBytes?: (folder: string) => Promise<number | undefined>
+  exists: (path: string) => boolean
+  /** Something the pages show has changed. */
+  changed: () => void
+  now?: () => number
+  wait?: (ms: number, signal: AbortSignal) => Promise<void>
+  stallMs?: number
+}
+
+interface Session {
+  state: RecordingState
+  abort: AbortController
+  done: Promise<void>
+  /** Until when "offline" is not believed (see `LIVE_HINT_MS`). */
+  liveHintUntil: number
+  /** Set from outside to end the session with this message. */
+  failure?: string
+  doneBytes: number
+  doneMs: number
+  closings: Promise<void>[]
+}
+
+const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(resolve => {
+  if (signal.aborted) { resolve(); return }
+  const done = (): void => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+  const timer = setTimeout(done, ms)
+  signal.addEventListener('abort', done, { once: true })
+})
+
+/**
+ * 录像: one session per room for the length of one broadcast. A session finds the stream, saves it, and when the
+ * stream breaks asks whether the room is still live: if so it connects again (a new file), if not it is over. Started
+ * by hand, or by the automatic list when a listed room is found live.
+ *
+ * What is decided where, because the timing matters:
+ * - `begin` adds the session before anything is awaited, so two starts of one room (a click and the automatic check in
+ *   the same moment) cannot both get through.
+ * - Every wait in a session ends when it is stopped, and after each one the session looks at the stop first: nothing is
+ *   opened or written for a session that was stopped meanwhile.
+ * - A room stopped by hand, or stopped by an error, is not started again by the automatic list during the same
+ *   broadcast: only after it has been seen offline, or when it is started by hand or the settings change.
+ */
+export class Recorder {
+  private readonly sessions = new Map<number, Session>()
+  /** How a room's last recording failed; shown until it is started again or dismissed. */
+  private readonly errors = new Map<number, RecordingState>()
+  private readonly suppressed = new Set<number>()
+  private readonly cooldown = new Map<number, number>()
+  private readonly issued = new Set<string>()
+  private readonly now: () => number
+  private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>
+  private timer?: ReturnType<typeof setInterval>
+  private ticking = false
+  private ticks = 0
+  private notifyTimer?: ReturnType<typeof setTimeout>
+  private lastNotify = 0
+
+  constructor(private readonly deps: RecorderDeps) {
+    this.now = deps.now ?? Date.now
+    this.wait = deps.wait ?? sleep
+  }
+
+  /** The timer runs only while there is something for it to do: a recording, or a room on the automatic list. */
+  private schedule(): void {
+    const needed = this.sessions.size > 0 || this.deps.settings().autoRooms.length > 0
+    if (needed && !this.timer) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref?.() }
+    else if (!needed && this.timer) { clearInterval(this.timer); this.timer = undefined }
+  }
+
+  list(): RecordingState[] {
+    return [...[...this.sessions.values()].map(session => ({ ...session.state })), ...[...this.errors.values()].filter(error => !this.sessions.has(error.roomId)).map(error => ({ ...error }))]
+  }
+  recording(roomId: number): boolean { return this.sessions.has(roomId) }
+
+  /** By hand: also clears what kept the automatic list away from this room. */
+  start(roomId: number): void {
+    if (this.sessions.has(roomId)) return
+    if (this.sessions.size >= MAX_RECORDINGS) throw new Error(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
+    this.suppressed.delete(roomId); this.cooldown.delete(roomId)
+    this.begin(roomId, false, false)
+  }
+
+  /** Stops a recording, or dismisses the note about a failed one. Resolves when its file is closed. */
+  async stop(roomId: number): Promise<void> {
+    const session = this.sessions.get(roomId)
+    if (!session) { if (this.errors.delete(roomId)) this.notify(true); return }
+    // Stopped during a broadcast: the automatic list does not start it again until the room has been offline.
+    if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+    session.abort.abort()
+    await session.done
+  }
+
+  async stopAll(): Promise<void> {
+    clearInterval(this.timer); this.timer = undefined
+    clearTimeout(this.notifyTimer)
+    const all = [...this.sessions.values()]
+    for (const session of all) session.abort.abort()
+    await Promise.all(all.map(session => session.done))
+  }
+
+  /** The settings changed: a room that failed (a folder that could not be written, say) may be tried again. */
+  settingsChanged(): void {
+    for (const roomId of this.errors.keys()) this.suppressed.delete(roomId)
+    this.errors.clear()
+    const listed = new Set(this.deps.settings().autoRooms)
+    for (const roomId of this.suppressed) if (!listed.has(roomId)) this.suppressed.delete(roomId)
+    this.schedule()
+    this.notify(true)
+  }
+
+  /** A room's connection reported its live state: quicker than the next look at the automatic list. */
+  observe(roomId: number, liveStatus: number | undefined): void {
+    if (liveStatus === undefined) return
+    if (liveStatus !== 1) { this.suppressed.delete(roomId); return }
+    if (this.wanted(roomId)) this.begin(roomId, true, true)
+  }
+
+  private wanted(roomId: number): boolean {
+    return this.deps.settings().autoRooms.includes(roomId) && !this.sessions.has(roomId) && !this.suppressed.has(roomId) &&
+      this.sessions.size < MAX_RECORDINGS && (this.cooldown.get(roomId) ?? 0) <= this.now()
+  }
+
+  private begin(roomId: number, auto: boolean, hinted: boolean): void {
+    this.errors.delete(roomId)
+    const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0 },
+      abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [] }
+    this.sessions.set(roomId, session)
+    session.done = this.run(session).catch(error => { session.failure ??= text(error) }).then(() => this.finish(session))
+    this.schedule()
+    this.notify(true)
+  }
+
+  private finish(session: Session): void {
+    const { roomId } = session.state
+    if (this.sessions.get(roomId) === session) this.sessions.delete(roomId)
+    if (!this.sessions.size) this.issued.clear()
+    if (session.failure !== undefined) {
+      this.errors.set(roomId, { ...session.state, phase: 'error', message: session.failure })
+      // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
+      if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+    } else if (!session.abort.signal.aborted) this.cooldown.set(roomId, this.now() + COOLDOWN_MS)
+    this.schedule()
+    this.notify(true)
+  }
+
+  private async run(session: Session): Promise<void> {
+    const { state } = session, { roomId } = state, signal = session.abort.signal
+    try { state.name = (await this.deps.rooms([roomId])).get(roomId)?.anchorName ?? '' } catch { /* the folder is named by the room number alone */ }
+    let attempt = 0, saved = false
+    for (;;) {
+      if (signal.aborted || session.failure !== undefined) return
+      let source: StreamSource | undefined, problem = ''
+      try { source = await this.deps.playInfo(roomId, this.deps.settings().qn) } catch (error) { problem = text(error) }
+      if (signal.aborted || session.failure !== undefined) return
+      if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
+        const folder = join(this.deps.folder(), roomFolderName(state.name, roomId))
+        if (await this.lowSpace()) { session.failure = '磁盘剩余空间不足 1 GB，没有开始录像'; return }
+        if (signal.aborted) return
+        const result = await this.capture(session, source, folder)
+        // Files closed in the background (splits) and the last one: a failure to write any of them ends the session.
+        const closed = await Promise.allSettled(session.closings.splice(0))
+        const refused = closed.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
+        if (result.end === 'disk' || refused) { session.failure = `${result.end === 'disk' ? result.error : text(refused!.reason)}，录像已停止`; return }
+        if (result.end === 'stopped' || signal.aborted) return
+        if (result.ms > 0) saved = true
+        if (result.ms >= GOOD_MS) attempt = 0
+        problem = result.error ?? (result.end === 'stalled' ? '直播流中断' : '')
+      } else {
+        // No stream to save. Whether the broadcast is over is asked of the room itself, not guessed from the failure.
+        let live: boolean | undefined = source ? false : undefined
+        if (!source) { try { live = (await this.deps.rooms([roomId])).get(roomId)?.liveStatus === 1 } catch { /* unknown: tried again */ } }
+        if (signal.aborted) return
+        if (live === false && this.now() >= session.liveHintUntil) {
+          // Over. Asked for by hand while offline is worth saying; an automatic start that found nothing is not.
+          if (!saved && !state.auto) session.failure = source?.liveStatus === 2 ? '直播间正在轮播，没有可录的直播' : '主播未开播'
+          return
+        }
+      }
+      attempt++
+      state.phase = saved ? 'reconnecting' : 'connecting'
+      state.message = problem || undefined
+      this.notify(true)
+      await this.wait(BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length) - 1], signal)
+    }
+  }
+
+  private capture(session: Session, source: StreamSource, folder: string): Promise<CaptureResult> {
+    const { state } = session, signal = session.abort.signal
+    let current = 0, currentMs = 0
+    const deps: CaptureDeps = {
+      fetch: this.deps.fetch, userAgent: this.deps.userAgent, now: this.now, wait: this.wait, stallMs: this.deps.stallMs,
+      splitMs: this.deps.settings().splitMinutes * 60_000,
+      nextPath: extension => {
+        const stamp = fileStamp(new Date(this.now()))
+        for (let n = 0; ; n++) {
+          const path = join(folder, `${stamp}${n ? `-${n + 1}` : ''}.${extension}`)
+          // Files open when their first bytes are written, so names given out a moment ago count as taken too.
+          if (!this.issued.has(path) && !this.deps.exists(path)) { this.issued.add(path); return path }
+        }
+      },
+      // Looked at when the connection ends; until then a failed close must not count as unhandled.
+      closing: done => { done.catch(() => {}); session.closings.push(done) },
+      progress: update => {
+        if (update.opened) { state.files++; state.file = update.path; current = 0; currentMs = 0 }
+        else if (update.closed) { session.doneBytes += update.bytes; session.doneMs += update.ms; current = 0; currentMs = 0 }
+        else { current = update.bytes; currentMs = update.ms }
+        state.bytes = session.doneBytes + current; state.ms = session.doneMs + currentMs
+        const first = state.phase !== 'recording' && !update.closed
+        if (first) { state.phase = 'recording'; state.message = undefined }
+        this.notify(first || update.opened === true)
+      },
+    }
+    return source.format === 'hls' ? captureHls(source.urls, source.container ?? 'fmp4', deps, signal) : captureFlv(source.urls, deps, signal)
+  }
+
+  private async lowSpace(): Promise<boolean> {
+    if (!this.deps.freeBytes) return false
+    try { const free = await this.deps.freeBytes(this.deps.folder()); return free !== undefined && free < MIN_FREE_BYTES } catch { return false }
+  }
+
+  /** Every ten seconds while anything is recording or listed: the disk, and every second time the automatic list. */
+  async tick(): Promise<void> {
+    if (this.ticking) return
+    this.ticking = true
+    try {
+      if (this.sessions.size && await this.lowSpace()) {
+        for (const session of this.sessions.values()) { session.failure ??= '磁盘剩余空间不足 1 GB，录像已停止'; session.abort.abort() }
+      }
+      if (this.ticks++ % AUTO_EVERY === 0) await this.checkAuto()
+    } finally { this.ticking = false }
+  }
+
+  private async checkAuto(): Promise<void> {
+    const waiting = this.deps.settings().autoRooms.filter(roomId => !this.sessions.has(roomId))
+    for (let at = 0; at < waiting.length; at += BATCH) {
+      const batch = waiting.slice(at, at + BATCH)
+      let found: Map<number, RoomBase>
+      try { found = await this.deps.rooms(batch) } catch { continue }
+      for (const roomId of batch) {
+        const live = found.get(roomId)?.liveStatus
+        if (live === undefined) continue
+        if (live !== 1) { this.suppressed.delete(roomId); continue }
+        // Asked again now: the list, a click or a stop may have changed things while the read was on its way.
+        if (this.wanted(roomId)) this.begin(roomId, true, false)
+      }
+    }
+  }
+
+  /** At once for a change of state; growing numbers at most once a second. */
+  private notify(now: boolean): void {
+    const send = (): void => { clearTimeout(this.notifyTimer); this.notifyTimer = undefined; this.lastNotify = this.now(); this.deps.changed() }
+    if (now) { send(); return }
+    if (this.notifyTimer) return
+    const since = this.now() - this.lastNotify
+    if (since >= NOTIFY_MS) send()
+    else { this.notifyTimer = setTimeout(send, NOTIFY_MS - since); this.notifyTimer.unref?.() }
+  }
+}

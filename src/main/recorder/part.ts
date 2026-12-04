@@ -5,6 +5,13 @@ import { dirname } from 'node:path'
 export const FLUSH_BYTES = 256 * 1024
 export const FLUSH_MS = 1000
 
+/** The disk refused: no room left, no permission, the folder is gone. Trying again will not help by itself. */
+export class DiskError extends Error {}
+const diskError = (error: unknown): DiskError => {
+  const code = (error as NodeJS.ErrnoException)?.code
+  return new DiskError(code === 'ENOSPC' ? '磁盘已满' : code === 'EPERM' || code === 'EACCES' ? '没有写入保存位置的权限' : code === 'ENOENT' ? '保存位置不存在' : `写入失败（${code ?? (error instanceof Error ? error.message : String(error))}）`)
+}
+
 /**
  * One file of a recording. Bytes are collected as they come and written in large pieces, and only up to the last
  * `mark()` (a complete tag or segment): whatever happens to the app or the computer, the file on disk ends on a whole
@@ -75,7 +82,7 @@ export class PartFile {
   private queue(step: () => Promise<void>, always = false): void {
     this.chain = this.chain.then(async () => {
       if (this.failure !== undefined && !always) return
-      try { await step() } catch (error) { this.failure ??= error }
+      try { await step() } catch (error) { this.failure ??= diskError(error) }
     })
   }
   private settled(): Promise<void> { return this.chain.then(() => { if (this.failure !== undefined) throw this.failure }) }

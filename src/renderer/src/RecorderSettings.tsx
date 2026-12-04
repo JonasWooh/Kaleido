@@ -1,0 +1,57 @@
+import { FolderOpen, Plus, Square, Trash2, Video } from '@icons'
+import { useState } from 'react'
+import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, type RecordingState } from '@shared/recorder'
+import { recorderAct, useRecorder } from './recorder'
+
+const PHASE: Record<RecordingState['phase'], string> = { connecting: '连接中', recording: '录像中', reconnecting: '重连中', error: '已停止' }
+
+/** 设置 → 直播画面 → 录像. Everything here applies at once: none of it waits for the dialog's 保存. */
+export function RecorderSettings() {
+  const recorder = useRecorder()
+  const [room, setRoom] = useState(''), [busy, setBusy] = useState(false)
+  if (!recorder) return <section className="settings-group settings-recorder"><h4>录像</h4><p className="hint">正在读取…</p></section>
+  const { settings, recordings } = recorder
+  const act = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => { setBusy(true); try { return await recorderAct(action) } finally { setBusy(false) } }
+  const roomId = /^\s*(?:https?:\/\/live\.bilibili\.com\/(?:blanc\/)?)?(\d{1,16})\b/.exec(room)?.[1]
+  const add = async (): Promise<void> => { if (roomId && await act(() => window.api.recorder.auto(Number(roomId), true))) setRoom('') }
+  const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
+  const describe = (state: RecordingState | undefined): string => !state ? '等待开播' : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
+  const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
+  const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
+    <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state)}</small></div>
+    {state && state.phase !== 'error' && <button type="button" disabled={busy} aria-label={`停止录像 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}><Square size={12} aria-hidden/>停止</button>}
+    {state?.phase === 'error' && <button type="button" disabled={busy} aria-label={`关闭提示 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}>知道了</button>}
+    {state?.file && <button type="button" className="icon-btn" aria-label={`在文件夹中显示 ${id} 的录像`} title="在文件夹中显示" onClick={() => void act(() => window.api.recorder.reveal(id))}><FolderOpen size={14}/></button>}
+    {listed && <button type="button" className="icon-btn" disabled={busy} aria-label={`不再自动录像 ${id}`} title="从自动录像中移除（正在录的这一场不受影响）" onClick={() => void act(() => window.api.recorder.auto(id, false))}><Trash2 size={14}/></button>}
+  </li>
+  return <section className="settings-group settings-recorder">
+    <h4>录像</h4>
+    <p className="hint">把直播间的画面和声音原样保存成视频文件，不重新编码，不打开画面也能录。在直播间标题栏点 <Video size={12} aria-hidden/> 开始或停止；这里的改动立即生效。</p>
+    <dl className="about-facts">
+      <div><dt>保存位置</dt><dd className="about-path" title={recorder.folder}>{recorder.folder}{settings.folder ? '' : '（默认）'}</dd></div>
+    </dl>
+    <div className="about-actions">
+      <button type="button" disabled={busy} onClick={() => void act(() => window.api.recorder.chooseFolder())}><FolderOpen size={14} aria-hidden/>更改保存位置…</button>
+      {settings.folder && <button type="button" disabled={busy} onClick={() => void act(() => window.api.recorder.resetFolder())}>恢复默认位置</button>}
+      <button type="button" onClick={() => void act(() => window.api.recorder.reveal())}>打开文件夹</button>
+    </div>
+    <div className="recorder-options">
+      <label className="revenue-field">画质<select aria-label="录像画质" value={settings.qn} disabled={busy} onChange={event => void act(() => window.api.recorder.configure({ qn: Number(event.target.value) }))}>
+        {RECORD_QUALITIES.map(quality => <option key={quality.qn} value={quality.qn}>{quality.name}</option>)}
+      </select></label>
+      <label className="revenue-field">分段<select aria-label="录像分段" value={settings.splitMinutes} disabled={busy} onChange={event => void act(() => window.api.recorder.configure({ splitMinutes: Number(event.target.value) }))}>
+        {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes ? (minutes % 60 ? `每 ${minutes} 分钟` : `每 ${minutes / 60} 小时`) : '不分段'}</option>)}
+      </select></label>
+    </div>
+    <p className="hint">房间没有所选画质时，取低于它的最高一档。新位置、画质和分段从下一个文件开始生效；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
+    <h4>开播自动录像</h4>
+    <form className="recorder-add" onSubmit={event => { event.preventDefault(); void add() }}>
+      <input aria-label="要自动录像的房间号" placeholder="房间号或直播间链接" value={room} disabled={busy} onChange={event => setRoom(event.target.value)}/>
+      <button type="submit" disabled={busy || !roomId || settings.autoRooms.length >= MAX_AUTO_RECORD_ROOMS}><Plus size={14} aria-hidden/>添加</button>
+    </form>
+    {settings.autoRooms.length ? <ul className="recorder-rooms" aria-label="自动录像的直播间">{settings.autoRooms.map(id => row(id, stateOf(id), true))}</ul>
+      : <p className="hint">还没有直播间。加进来的房间，应用开着时一开播就开始录，下播自动结束；不用打开这个直播间。</p>}
+    {settings.autoRooms.length > 0 && <p className="hint">应用开着时每 20 秒看一次这些房间是否开播（已打开的直播间开播时立刻开始）。一场直播里手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。</p>}
+    {manual.length > 0 && <><h4>手动开始的录像</h4><ul className="recorder-rooms" aria-label="手动开始的录像">{manual.map(item => row(item.roomId, item, false))}</ul></>}
+  </section>
+}

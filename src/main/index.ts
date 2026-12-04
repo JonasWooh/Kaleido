@@ -25,7 +25,9 @@ import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
-import { initHttp } from './bili/http'
+import { USER_AGENT, initHttp } from './bili/http'
+import { getPlayInfo } from './bili/stream'
+import { createRecorderService } from './recorder/service'
 import { getRoomLotteries } from './bili/lottery'
 import { parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
 import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
@@ -203,6 +205,16 @@ app.whenReady().then(() => {
   }
   /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
   const wallOnlyRooms = new Set<number>()
+  // 录像: saves a room's stream to files. Its reads carry every codec: nothing is decoded, so H.265 is as good as H.264.
+  const recorder = createRecorderService({ handle, file: join(app.getPath('userData'), 'recorder.json'), videos: app.getPath('videos'), ready: sessionReady,
+    send: (channel, payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload) },
+    chooseFolder: async () => {
+      const options = { title: '选择保存录像的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
+      const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      return picked.canceled ? undefined : picked.filePaths[0]
+    },
+    reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
+    playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, userAgent: USER_AGENT })
   const rooms = new RoomManager(
     auth,
     jar,
@@ -217,6 +229,7 @@ app.whenReady().then(() => {
       const previousLiveStatus = playerView.state(status.roomId).liveStatus
       if (status.liveStatus !== undefined && previousLiveStatus !== undefined && previousLiveStatus !== status.liveStatus) streams.stop(status.roomId)
       liveMonitor.status(status)
+      recorder.observe(status.roomId, status.liveStatus)
       reservations.observe(status.roomId, status.liveStatus, status.title)
       autoSend.observeStatus(status.roomId, status.liveStatus, status.title)
       // Heartbeats and audience counts arrive every few seconds per room; only the title and the live state are shown
@@ -665,7 +678,7 @@ app.whenReady().then(() => {
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },
     manualSendRooms,
     autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
-    riskPlanner, notifications, rooms, archive, archiveClient, ledger }))
+    riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }))
 })
 
 app.on('window-all-closed', () => {
