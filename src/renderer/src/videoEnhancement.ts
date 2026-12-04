@@ -86,18 +86,21 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
   let stopped = false, callback = 0, device: GPUDevice | undefined, context: GPUCanvasContext | null = null
   let textures: GPUTexture[] = [], input: GPUTexture, run: Run, present: Run, signature = '', first = true
   let hung: ReturnType<typeof setTimeout> | undefined
+  /** The size of the picture the running plan was made for, what is being made ready beside it, and what is ready to take its place. */
+  let liveSource = '', building: string | undefined, ready: Built | undefined
   let initializing: ReturnType<typeof setTimeout> | undefined
   /** How many steps down the ladder, and what is running now. */
   let level = 0, plan: EnhancementPlan | undefined, lastPlan = false
   let slowInARow = 0, windowsOver = 0, restarts = 0
   const stats = { since: 0, frames: 0, ms: 0, presented: 0, interval: 1000 / 30, average: undefined as number | undefined }
-  const release = (): void => { video.cancelVideoFrameCallback(callback); clearTimeout(hung); clearTimeout(initializing); textures.forEach(t => t.destroy()); textures = []; signature = ''; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy(); device = undefined }
+  const release = (): void => { video.cancelVideoFrameCallback(callback); clearTimeout(hung); clearTimeout(initializing); textures.forEach(t => t.destroy()); textures = []; signature = ''; ready?.textures.forEach(t => t.destroy()); ready = undefined; building = undefined; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy(); device = undefined }
   const dispose = (): void => { if (stopped) return; stopped = true; release() }
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reasons[reason.message] ?? reason.message : String(reason)) } }
   const report = (): void => { if (plan) events.active({ label: plan.label, steppedDown: level > 0, averageMs: stats.average,
     detail: enhancementDetail(plan, video.videoWidth, video.videoHeight, stats.average, stats.interval, level > 0, lastPlan && windowsOver >= WINDOWS_TO_STEP_DOWN) }) }
   /** The next cheaper plan; false when there is none. */
-  const stepDown = (): boolean => { if (lastPlan) return false; level++; signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  /** `broken`: the running plan cannot go on meanwhile (an error), so the original picture stands in until the next one is there. */
+  const stepDown = (broken = false): boolean => { if (lastPlan) return false; level++; if (broken) signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   /** The graphics device is gone or stuck: once or twice that is worth setting up again, more often it is not. */
   const restart = (): void => {
     if (stopped) return
@@ -107,40 +110,70 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
   }
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((_now, metadata) => { void draw(metadata).catch(problem) }) }
   /** An error while building or drawing: usually this plan's size or shaders, so the cheaper one is tried before giving up. */
-  const problem = (error?: unknown): void => { if (stopped) return; if (stepDown()) next(); else fail(error) }
+  const problem = (error?: unknown): void => { if (stopped) return; if (stepDown(true)) next(); else fail(error) }
+  interface Built { asked: string; gpu: GPUDevice; source: string; level: number; textures: GPUTexture[]; input: GPUTexture; run: Run; present: Run; plan: EnhancementPlan; lastPlan: boolean }
+  const keyOf = (width: number, height: number, size: { width: number; height: number }, step: number): string => `${width}:${height}:${size.width}:${size.height}:${step}`
+  /** One plan for one size of picture, made beside whatever is running: nothing on screen changes until it is put in place. */
+  const build = async (gpu: GPUDevice, width: number, height: number, size: { width: number; height: number }, step: number): Promise<Built | undefined> => {
+    const asked = keyOf(width, height, size, step), made: GPUTexture[] = []
+    const alive = (): boolean => !stopped && device === gpu
+    const gone = (): undefined => { made.forEach(t => t.destroy()); return undefined }
+    const ladder = enhancementLadder(mode, strength, width, height, size)
+    step = Math.min(step, ladder.length - 1)
+    const chosen = ladder[step]
+    const source = gpu.createTexture({ size: [width, height], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); made.push(source)
+    const stage = await buildEnhancementStage(gpu, source, chosen, made, alive)
+    if (!stage) return gone()
+    const shader = gpu.createShaderModule({ code: presentShader })
+    const pipeline = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-list' } })
+    if (!alive()) return gone()
+    const bind = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: stage.output.createView() }, { binding: 1, resource: gpu.createSampler({ minFilter: 'linear', magFilter: 'linear' }) }] })
+    const show: Run = encoder => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context!.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end() }
+    return { asked, gpu, source: `${width}:${height}`, level: step, textures: made, input: source, run: stage.run, present: show, plan: chosen, lastPlan: step === ladder.length - 1 }
+  }
+  /** Put in place within one task, followed at once by a frame drawn with it, so the canvas is never seen empty. */
+  const install = (built: Built, width: number, height: number, size: { width: number; height: number }): void => {
+    textures.forEach(t => t.destroy()); textures = built.textures
+    ;({ input, run, present, plan, lastPlan, level } = built)
+    signature = keyOf(width, height, size, built.level); liveSource = built.source
+    if (canvas.width !== built.plan.width || canvas.height !== built.plan.height) { canvas.width = built.plan.width; canvas.height = built.plan.height }
+    canvas.style.aspectRatio = `${width} / ${height}`
+    context!.configure({ device: built.gpu, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
+    first = true; stats.since = 0; stats.average = undefined
+  }
+  /**
+   * The first time, after an error, and when the stream's own size changes, there is nothing to show meanwhile and the
+   * original picture stands in. A step down for being too slow, or a new size of the window, is made ready beside the
+   * plan that runs and swapped in between two frames: going through the original picture for that moment showed as a flash.
+   */
   const rebuild = async (): Promise<void> => {
     const width = video.videoWidth, height = video.videoHeight
     const size = enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio)
     if (!size || !device || size.width > device.limits.maxTextureDimension2D || size.height > device.limits.maxTextureDimension2D) throw Error('size')
-    const key = `${width}:${height}:${size.width}:${size.height}:${level}`
+    const key = keyOf(width, height, size, level), gpu = device
     if (signature === key) return
-    events.preparing()
-    textures.forEach(t => t.destroy()); textures = []; signature = key
-    const gpu = device
-    const ladder = enhancementLadder(mode, strength, width, height, size)
-    level = Math.min(level, ladder.length - 1)
-    const chosen = ladder[level]
-    lastPlan = level === ladder.length - 1
-    const texture = (w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
-    input = texture(width, height)
-    const stage = await buildEnhancementStage(gpu, input, chosen, textures, () => !stopped && device === gpu)
-    if (!stage) return
-    canvas.width = chosen.width; canvas.height = chosen.height
-    canvas.style.aspectRatio = `${width} / ${height}`
-    context!.configure({ device: gpu, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
-    const shader = gpu.createShaderModule({ code: presentShader })
-    const pipeline = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-list' } })
-    const bind = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: stage.output.createView() }, { binding: 1, resource: gpu.createSampler({ minFilter: 'linear', magFilter: 'linear' }) }] })
-    present = encoder => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context!.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end() }
-    run = stage.run; plan = chosen; first = true
-    stats.since = 0; stats.average = undefined
+    if (ready && ready.gpu === gpu && ready.asked === key) { const built = ready; ready = undefined; install(built, width, height, size); return }
+    if (!signature || liveSource !== `${width}:${height}`) {
+      events.preparing(); signature = ''
+      const built = await build(gpu, width, height, size, level)
+      if (built && !stopped && device === gpu) install(built, width, height, size); else built?.textures.forEach(t => t.destroy())
+      return
+    }
+    if (building === key) return
+    building = key
+    void build(gpu, width, height, size, level).then(built => {
+      if (building === key) building = undefined
+      if (!built) return
+      if (stopped || device !== gpu) { built.textures.forEach(t => t.destroy()); return }
+      ready?.textures.forEach(t => t.destroy()); ready = built
+    }).catch(problem)
   }
   const draw = async (metadata?: VideoFrameCallbackMetadata): Promise<void> => {
     if (stopped || !device) return
     const gpu = device
     await rebuild()
     if (stopped || device !== gpu) return
-    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
+    if (!signature || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
     gpu.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [video.videoWidth, video.videoHeight])
     const encoder = gpu.createCommandEncoder(); run(encoder); present(encoder)
     const began = performance.now()
@@ -181,7 +214,7 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('canvas')
     // A validation or memory error belongs to the plan in use; a lost device to the card or its driver.
-    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); if (device === gpu && !stopped && !stepDown()) fail(event.error?.message ?? '显卡报告了错误') })
+    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); if (device === gpu && !stopped && !stepDown(true)) fail(event.error?.message ?? '显卡报告了错误') })
     void gpu.lost.then(() => { if (!stopped && device === gpu) restart() })
     next()
   }

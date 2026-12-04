@@ -97,7 +97,9 @@ export interface InterpolationEvents {
  */
 export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, events: InterpolationEvents, enhance?: { mode: Exclude<EnhancementMode, 'off'>; strength: EnhancementStrength }): () => void {
   let stopped = false, callback = 0, animation = 0, device: GPUDevice | undefined, context: GPUCanvasContext | null = null
-  let textures: GPUTexture[] = [], signature = '', initializing: ReturnType<typeof setTimeout> | undefined
+  let textures: GPUTexture[] = [], initializing: ReturnType<typeof setTimeout> | undefined
+  /** What is running now, what is being made ready beside it, and what is ready to take its place at the next frame. */
+  let liveKey = '', liveSize = '', building: string | undefined, ready: Built | undefined
   /** Two of everything a frame needs, taking turns at being the later one. */
   let frames: GPUTexture[] = [], prepare: Run[] = [], between: Run[] = [], showFrame: Run[] = [], showBetween: Run | undefined
   /** With 超分: the later frame is worked on together with the picture in between and kept, so showing it later costs nothing. */
@@ -115,28 +117,26 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   const dispose = (): void => {
     if (stopped) return
     stopped = true; video.cancelVideoFrameCallback(callback); cancelAnimationFrame(animation); clearTimeout(initializing)
-    textures.forEach(t => t.destroy()); textures = []; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy()
+    textures.forEach(t => t.destroy()); textures = []; ready?.textures.forEach(t => t.destroy()); ready = undefined; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy()
   }
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reason.message : String(reason)) } }
   const report = (): void => events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: level > 0 },
     detail: interpolationDetail(video.videoWidth, video.videoHeight, { sourceFps: stats.sourceFps, outputFps: stats.outputFps, averageMs: stats.average, intervalMs: interval, between: stats.share })
       + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${level > 0 ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') })
   /** Too slow with 超分 on top: its next cheaper plan, if there is one. */
-  const stepDown = (): boolean => { if (!plan || lastPlan) return false; level++; signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  const stepDown = (): boolean => { if (!plan || lastPlan) return false; level++; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((now, metadata) => { void draw(now, metadata).catch(fail) }) }
 
-  const rebuild = async (): Promise<void> => {
-    const width = video.videoWidth, height = video.videoHeight, gpu = device!
-    if (!width || !height || width * height > 3840 * 2160 || Math.max(width, height) > gpu.limits.maxTextureDimension2D) throw Error('画面尺寸超出了支持的范围')
-    const size = enhance ? enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio) : undefined
-    if (enhance && (!size || Math.max(size.width, size.height) > gpu.limits.maxTextureDimension2D)) throw Error('画面尺寸超出了支持的范围')
-    const key = `${width}:${height}:${size?.width}:${size?.height}:${level}`
-    if (signature === key) return
-    events.preparing()
-    textures.forEach(t => t.destroy()); textures = []; signature = key; copied = 0; pending = undefined; previousMediaTime = undefined
+  type Size = { width: number; height: number } | undefined
+  interface Built { width: number; height: number; size: Size; level: number; textures: GPUTexture[]; frames: GPUTexture[]; prepare: Run[]; between: Run[]; showFrame: Run[]; showBetween: Run; keepFrame: Run[]; showKept?: Run; plan?: EnhancementPlan; lastPlan: boolean }
+  const keyOf = (width: number, height: number, size: Size, step: number): string => `${width}:${height}:${size?.width}:${size?.height}:${step}`
+  /** Everything for one size of picture and one step of the ladder, made beside whatever is running: nothing on screen changes until it is put in place. */
+  const build = async (width: number, height: number, size: Size, step: number): Promise<Built | undefined> => {
+    const gpu = device!, textures: GPUTexture[] = []
+    const gone = (): undefined => { textures.forEach(t => t.destroy()); return undefined }
     const texture = (w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [Math.max(1, w), Math.max(1, h)], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
     const hw = Math.ceil(width / 2), hh = Math.ceil(height / 2), ew = Math.ceil(hw / 4), eh = Math.ceil(hh / 4)
-    frames = [texture(width, height), texture(width, height)]
+    const frames = [texture(width, height), texture(width, height)]
     const half = [texture(hw, hh), texture(hw, hh)], eighth = [texture(ew, eh), texture(ew, eh)]
     const vectors = (): GPUTexture => texture(Math.ceil(hw / 4), Math.ceil(hh / 4))
     const coarse = texture(Math.ceil(ew / 2), Math.ceil(eh / 2)), rough = vectors(), calmer = vectors(), forward = vectors(), backward = vectors(), mixed = texture(width, height)
@@ -164,14 +164,12 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     let chosen: EnhancementPlan | undefined, last = true, stage: { output: GPUTexture; run: Run } | undefined, entry: GPUTexture | undefined
     if (enhance && size) {
       const ladder = enhancementLadder(enhance.mode, enhance.strength, width, height, size)
-      level = Math.min(level, ladder.length - 1); chosen = ladder[level]; last = level === ladder.length - 1
+      step = Math.min(step, ladder.length - 1); chosen = ladder[step]; last = step === ladder.length - 1
       entry = texture(width, height)
-      stage = await buildEnhancementStage(gpu, entry, chosen, textures, () => !stopped && signature === key)
-      if (!stage) return
+      stage = await buildEnhancementStage(gpu, entry, chosen, textures, () => !stopped)
+      if (!stage) return gone()
     }
-    if (stopped || signature !== key) return
-    canvas.width = chosen?.width ?? width; canvas.height = chosen?.height ?? height
-    context!.configure({ device: gpu, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
+    if (stopped) return gone()
     const shader = gpu.createShaderModule({ code: presentShader })
     const pipeline = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-list' } })
     const blit = (source: GPUTexture, using: GPURenderPipeline, target: () => GPUTextureView): Run => {
@@ -188,10 +186,47 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
       const keep = blit(stage.output, keeping, () => view)
       builtKeep = [through(frames[0], keep), through(frames[1], keep)]; builtKept = blit(kept, pipeline, screen)
     }
-    if (stopped || signature !== key) return
-    prepare = builtPrepare; between = builtBetween; showFrame = [show(frames[0]), show(frames[1])]; showBetween = show(mixed); keepFrame = builtKeep; showKept = builtKept
-    plan = chosen; lastPlan = last
+    if (stopped) return gone()
+    return { width, height, size, level: step, textures, frames, prepare: builtPrepare, between: builtBetween, showFrame: [show(frames[0]), show(frames[1])], showBetween: show(mixed), keepFrame: builtKeep, showKept: builtKept, plan: chosen, lastPlan: last }
+  }
+  /** Put in place within one task, followed at once by a picture drawn with it, so the canvas is never seen empty. */
+  const install = (built: Built): void => {
+    textures.forEach(t => t.destroy()); textures = built.textures
+    ;({ frames, prepare, between, showFrame, showBetween, keepFrame, showKept, plan, lastPlan, level } = built)
+    liveKey = keyOf(built.width, built.height, built.size, built.level); liveSize = `${built.width}:${built.height}`
+    const width = built.plan?.width ?? built.width, height = built.plan?.height ?? built.height
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
+    context!.configure({ device: device!, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
+    copied = 0; pending = undefined; previousMediaTime = undefined
     first = true; stats.since = 0; stats.average = undefined
+  }
+  /**
+   * The first time, and when the stream's own size changes, there is nothing to show meanwhile and the original picture
+   * stands in. A step down the ladder or a new size of the window is made ready beside what runs and swapped in between
+   * two frames: going through the original picture for that moment showed as a flash.
+   */
+  const rebuild = async (): Promise<void> => {
+    const width = video.videoWidth, height = video.videoHeight, gpu = device!
+    if (!width || !height || width * height > 3840 * 2160 || Math.max(width, height) > gpu.limits.maxTextureDimension2D) throw Error('画面尺寸超出了支持的范围')
+    const size = enhance ? enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio) : undefined
+    if (enhance && (!size || Math.max(size.width, size.height) > gpu.limits.maxTextureDimension2D)) throw Error('画面尺寸超出了支持的范围')
+    const key = keyOf(width, height, size, level)
+    if (liveKey === key) return
+    if (ready && keyOf(ready.width, ready.height, ready.size, level) === key) { const built = ready; ready = undefined; install(built); return }
+    if (!liveKey || liveSize !== `${width}:${height}`) {
+      events.preparing(); liveKey = ''; pending = undefined
+      const built = await build(width, height, size, level)
+      if (built && !stopped) install(built); else built?.textures.forEach(t => t.destroy())
+      return
+    }
+    if (building === key) return
+    building = key
+    void build(width, height, size, level).then(built => {
+      if (building === key) building = undefined
+      if (!built) return
+      if (stopped) { built.textures.forEach(t => t.destroy()); return }
+      ready?.textures.forEach(t => t.destroy()); ready = built
+    }).catch(fail)
   }
 
   /** A new frame of the stream: the picture between it and the one before goes on screen now, the frame itself half a frame time later. */
@@ -200,7 +235,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     const gpu = device
     await rebuild()
     if (stopped) return
-    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
+    if (!liveKey || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
     current = 1 - current
     gpu.queue.copyExternalImageToTexture({ source: video }, { texture: frames[current] }, [video.videoWidth, video.videoHeight])
     copied++

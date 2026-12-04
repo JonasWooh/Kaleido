@@ -161,11 +161,11 @@ window.runScene = async ({ width, height, every, seconds, enhance, viewWidth = 6
   const low = document.createElement('canvas'); low.width = LW; low.height = LH; const lowPen = low.getContext('2d', { willReadFrequently: true })
   const part = document.createElement('canvas'); part.width = 256; part.height = 256; const partPen = part.getContext('2d', { willReadFrequently: true })
   const keep = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; return c })
-  const recent = [], paths = [], sharps = {}, pathsBy = {}, shots = {}; let last, failed = false, measuring = false, triples = 0
+  const recent = [], paths = [], sharps = {}, pathsBy = {}, shots = {}; let last, failed = false, measuring = false, triples = 0, preparing = 0, steppedAt = 0
   for (const name of Object.keys(areas)) { sharps[name] = []; pathsBy[name] = [] }
   const distance = (a, b, x0 = 0, y0 = 0, x1 = LW, y1 = LH) => { let s = 0, c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * LW + x) * 4; s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); c++ } return s / c / 3 }
   const stop = interpolateVideo(video, canvas, {
-    active: state => { last = state }, preparing: () => {}, failed: reason => { failed = reason || true },
+    active: state => { last = state; if (state.enhancement?.steppedDown && !steppedAt) steppedAt = preparing }, preparing: () => { preparing++ }, failed: reason => { failed = reason || true },
     presented: kind => {
       if (!measuring) return
       lowPen.drawImage(canvas, 0, 0, LW, LH)
@@ -188,7 +188,7 @@ window.runScene = async ({ width, height, every, seconds, enhance, viewWidth = 6
   await wait(2500); measuring = true
   await wait(seconds * 1000); measuring = false
   const middle = list => list.length ? +[...list].sort((a, b) => a - b)[list.length >> 1].toFixed(2) : null, high = list => list.length ? +[...list].sort((a, b) => a - b)[Math.floor(list.length * 0.9)].toFixed(2) : null
-  const result = { input: [video.videoWidth, video.videoHeight], canvas: [canvas.width, canvas.height], enhancement: last?.enhancement ?? null, outputFps: last?.outputFps ? +last.outputFps.toFixed(1) : null, ready: !!last && !failed, failed, detail: last?.detail ?? null, averageMs: last?.averageMs === undefined ? null : +last.averageMs.toFixed(2), triples,
+  const result = { input: [video.videoWidth, video.videoHeight], preparing, canvas: [canvas.width, canvas.height], enhancement: last?.enhancement ?? null, outputFps: last?.outputFps ? +last.outputFps.toFixed(1) : null, ready: !!last && !failed, failed, detail: last?.detail ?? null, averageMs: last?.averageMs === undefined ? null : +last.averageMs.toFixed(2), triples,
     path: middle(paths), pathHigh: high(paths), pathBy: Object.fromEntries(Object.entries(pathsBy).map(([k, v]) => [k, middle(v)])), sharp: Object.fromEntries(Object.entries(sharps).map(([k, v]) => [k, middle(v)])), shots }
   stop(); feed.stop(); video.srcObject = null
   await wait(200)
@@ -244,7 +244,7 @@ window.ready = true
         new Promise((_, reject) => setTimeout(() => reject(Error(`the scene did not finish; page said: ${problems.slice(-3).join(' / ')}`)), (SECONDS + 40) * 1000))])
       for (const [kind, url] of Object.entries(shots)) writeFileSync(join(out, `scene-${item.key ?? item.height}-${kind}.png`), Buffer.from(url.split(',')[1], 'base64'))
       report.scenes.push({ name: item.name, ...result })
-      console.log(`${item.name} | ${result.ready ? `${result.canvas.join('x')} | ${result.outputFps} 帧/秒 | ${result.enhancement ? `${result.enhancement.label}${result.enhancement.steppedDown ? '（已降档）' : ''} | ` : ''}${result.averageMs} ms | 路径 ${result.path}（九成以内 ${result.pathHigh}；${Object.entries(result.pathBy).map(([k, v]) => `${k} ${v}`).join('，')}）| 清晰度 ${Object.entries(result.sharp).map(([k, v]) => `${k} ${v}`).join('，')} | ${result.triples} 组` : `未运行：${result.failed}`}`)
+      console.log(`${item.name} | ${result.ready ? `${result.canvas.join('x')} | ${result.outputFps} 帧/秒 | ${result.enhancement ? `${result.enhancement.label}${result.enhancement.steppedDown ? '（已降档）' : ''} | ` : ''}${result.averageMs} ms | 回原画准备 ${result.preparing} 次 | 路径 ${result.path}（九成以内 ${result.pathHigh}；${Object.entries(result.pathBy).map(([k, v]) => `${k} ${v}`).join('，')}）| 清晰度 ${Object.entries(result.sharp).map(([k, v]) => `${k} ${v}`).join('，')} | ${result.triples} 组` : `未运行：${result.failed}`}`)
     }
     if (process.argv.includes('--scenes')) { writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2)); if (problems.length) console.log('page problems:', problems.slice(0, 5)); server.close(); return }
     for (const item of cases) {
