@@ -54,6 +54,12 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 保留时间的基准用 `bun tests/research/run-retention-benchmark.cjs [条数]`（默认 100 万条、40 个房间、均匀分布在 180 天里）：按应用自己的方式写入合成记录，设 90 天期限，量删除一半记录期间翻页、保存和搜索各等多久，再量搜索索引的整理和「压缩记录文件」。结果写入 `test-results/performance-retention/`。加 `--file=<history.sqlite> [--keep=天数]` 改用一份真实记录：先复制到临时目录，原文件只读，只打印条数、大小和耗时，不打印内容。同目录的 `run-totals-benchmark.cjs` 量的是已保存直播间列表的汇总。
 
+同一个脚本加 `--rooms` 改测按房间的期限（一个房间永久保留、一个 30 天、其余 90 天），结果写入 `retention-benchmark-<条数>-rooms.json`。
+
+录像的逻辑测试是 `bun test tests/recorder.test.ts`（合成的 FLV 和分片 MP4、假的直播流与播放列表、临时目录里的真实文件，不发网络请求）。真实直播间上的测量用 `bun tests/research/recording-probe.cjs [--seconds=20] [--rooms=房间号,…] [--hls-only] [--manager-only]`：自己从直播列表里挑当前开播的房间（或用 `--rooms` 指定），量录 1、4、8 路时主进程的 CPU、事件循环延迟和内存，对比原样拷贝与整理后的文件、两种写盘方式，读回每个文件的结构，并在隐藏的离屏页面里实际播放（FLV 用应用自己的解析库，MP4 由浏览器直接播）。`--hls-only` 只测同一批房间的 HLS 地址，`--manager-only` 只跑完整流程（自动列表发现开播、手动开始、全部停止）。它只发 GET 请求（直播列表、播放地址、房间状态和直播流本身），会用本机已保存的登录信息取原画；录下的文件在临时目录里，结束后删除。结果写入 `test-results/recording/report.json`。
+
+服务器近期消息的只读探针是 `bun tests/research/recent-messages-probe.cjs [房间号 …]`：对比登录与未登录时「近期弹幕」接口返回的条数、字段和时间跨度，只打印数量和字段名，不打印昵称和内容，结果写入 `test-results/recent-messages/report.json`。这两个探针读登录信息的办法是把数据目录里的 `Local State`（解密钥匙，本身受当前 Windows 用户保护）复制到临时配置里，不往真实数据目录写任何东西。
+
 运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
 
 收藏动态的解析与状态机可单独运行 `bun test tests/dynamics.test.ts tests/dynamics-monitor.test.ts`，评论解析和点赞／发评论的守卫是 `bun test tests/replies.test.ts`（假网关，不发网络请求）。不需要登录的结构取证用 `bun tests/research/dynamics-anon-probe.ts <空间 uid> <动态 id> [房间号 ...]`：新取 `buvid3`、只发 GET，只打印字段名、类型、数量和图片域名。解析测试读取 `tests/fixtures/dynamics/` 中 B0 保存的五份脱敏样本；状态机测试注入假的网关、时钟和存储，不发网络请求。重新取证用 `bun tests/research/dynamics-probe.cjs`：它会打开隔离的临时登录窗口，需要用户本人扫码，只发只读 GET（关注流两页、增量、两类作者的空间动态、关系字段），结束后删除临时登录资料。报告写入 `test-results/dynamics-probe/report.json`，上一份改名保留；脱敏样本写入同目录的 `samples/`，不会覆盖 `tests/fixtures/dynamics/`，需要时人工挑选复制。
