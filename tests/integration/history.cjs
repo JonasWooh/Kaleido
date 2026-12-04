@@ -133,6 +133,14 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   await ui.click('.stats-moment')
   await ui.wait('document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-4321"]\')')
   assert.equal(JSON.stringify(shown), JSON.stringify([[456, 4321, 50]]))
+  // Asked for over the monitor wall, which has no message list: the wall is left and the record shows in its column.
+  await ui.evaluate('[...document.querySelectorAll(".topbar button")].find(b=>b.textContent.includes("监控室")).click()')
+  await ui.wait('document.querySelector(".monitor-wall")')
+  shown.length = 0
+  await ui.evaluate('document.querySelectorAll(".stats-moment")[1].click()')
+  await ui.wait('!document.querySelector(".monitor-wall") && document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-6000"]\')')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[456, 6000, 50]]))
+  assert.equal(data.joins.filter(id => id === 456).length, data.joins.filter(id => id === 457).length + 3, 'no room was joined again for it')
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('!document.querySelector(".floating-panel")')
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))

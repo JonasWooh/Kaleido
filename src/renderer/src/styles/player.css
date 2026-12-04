@@ -333,6 +333,8 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
   white-space: pre; font-weight: 650; text-shadow: 0 1px 2px #000, 1px 0 2px #000; opacity: var(--picture-danmaku-opacity);
   animation: picture-danmaku-fly linear both; }
 .picture-danmaku-line[data-measuring] { visibility: hidden; animation: none; }
+/* The message list's highlight, over a picture: gold and heavier, with the same outline as the other lines. */
+.picture-danmaku-line.is-highlight { color: #ffe08a; font-weight: 700; }
 .picture-danmaku-line img { display: inline-block; height: 1.25em; object-fit: contain; }
 @keyframes picture-danmaku-fly { from { transform: translateX(var(--picture-danmaku-start)); } to { transform: translateX(-100%); } }
 /* The 更多 menu: three rows of the same shape (sound only, picture danmaku, diagnostics); the last two open in place.

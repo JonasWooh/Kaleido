@@ -320,7 +320,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await view.wait('document.querySelectorAll(".overlay-line").length===2')
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
-  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  // The message list's highlight rules mark lines here too: a keyword, and the signed-in account's own name.
+  overlay.setDisplay({ blockedUsers: [], blockedKeywords: [], highlightKeywords: ['上舰'], highlightUsers: [], highlightMentions: true })
+  overlay.forward([{ roomId: 456, events: [said('mark-word', 3, '今天上舰了'), said('mark-name', 4, '测试账号 你好'), said('mark-none', 5, '路过')] }])
+  await view.wait('document.querySelectorAll(".overlay-line").length===4')
+  assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好'])
+  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }, { uid: 3, name: '' }, { uid: 4, name: '' }, { uid: 5, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] })
   const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   for (const mode of ['list', 'scroll']) {
     overlay.update({ mode, showDanmaku: true, showSuperChat: true, showGift: true })

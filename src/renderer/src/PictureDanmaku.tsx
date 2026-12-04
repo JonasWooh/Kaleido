@@ -1,8 +1,9 @@
-import { displayFilter } from '@shared/display'
+import { displayFilter, highlightMatcher } from '@shared/display'
 import type { DanmakuEvent } from '@shared/types'
 import { MessageSquareText } from '@icons'
 import { type CSSProperties, type RefObject, useEffect, useRef, useSyncExternalStore } from 'react'
 import { DISPLAY_PREFERENCES_CHANGED, readDisplay } from './displayPreferences'
+import { useSelfName } from './selfName'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { onRoomEvents } from './roomEvents'
 import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
@@ -99,6 +100,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
   height?: number
 }) {
   const p = usePicturePreferences()
+  const selfName = useSelfName()
   const layer = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const viewport = layer.current, parent = stage.current
@@ -113,6 +115,8 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
     let pending: { event: DanmakuEvent; received: number }[] = []
     let removeEvents: (() => void) | undefined
     let matches = displayFilter(readDisplay())
+    // The same rules as the message list: a keyword, a marked user, the account's own name.
+    let marks = highlightMatcher(readDisplay(), selfName)
     const reset = (): void => {
       if (frame) win.cancelAnimationFrame(frame)
       frame = 0
@@ -162,7 +166,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
         const end = offset === 0 ? capacity : fresh.length
         const candidates = fresh.slice(offset, end).map(({ event }) => {
           const node = doc.createElement('span')
-          node.className = 'picture-danmaku-line'
+          node.className = marks.event(event) ? 'picture-danmaku-line is-highlight' : 'picture-danmaku-line'
           node.dataset.measuring = ''
           const loadImages = writeLine(node, event)
           fragment.append(node)
@@ -205,7 +209,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
         if (pending.length && !frame) frame = win.requestAnimationFrame(flush)
       }, roomId)
     }
-    const changed = (): void => { matches = displayFilter(readDisplay()); reset() }
+    const changed = (): void => { matches = displayFilter(readDisplay()); marks = highlightMatcher(readDisplay(), selfName); reset() }
     const observer = new ResizeObserver(resize)
     observer.observe(parent)
     resize()
@@ -221,7 +225,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
       removeEvents?.()
       reset()
     }
-  }, [p.enabled, p.fontSize, p.coverage, p.density, roomId, stage, width, height])
+  }, [p.enabled, p.fontSize, p.coverage, p.density, roomId, stage, width, height, selfName])
   if (!p.enabled) return null
   return <div ref={layer} className="picture-danmaku" aria-hidden="true" style={{ fontSize: p.fontSize, '--picture-danmaku-opacity': p.opacity / 100 } as CSSProperties}/>
 }

@@ -249,15 +249,22 @@ export default function App() {
     setWallHidden(new Set())
     for (const roomId of wallLists.current.wallOnly) removeFromWall(roomId)
   }, [removeFromWall])
-  const openNotifiedRoom = useCallback(async (roomId: number) => {
+  const openRoom = useCallback(async (roomId: number, asColumn: boolean) => {
     // Over the wall, a room asked for from the dynamics or a reminder goes on the wall, not into a column behind it.
-    if (viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
+    if (!asColumn && viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
     const selector = `.room-slot[data-room-id="${roomId}"]`
     const canonical = document.querySelector(selector) ? roomId : (await join(String(roomId))).roomId
     setFocusRoom(current => current === undefined ? undefined : canonical)
     // A newly joined column is committed by React before the next frame.
     requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
+  const openNotifiedRoom = useCallback((roomId: number) => openRoom(roomId, false), [openRoom])
+  // A saved record is read in a column's message list, which the wall does not have: asked for over the wall, the wall
+  // is left and the room opens as a column. (It used to be added to the wall, and the request was dropped unanswered.)
+  const openForRecord = useCallback(async (roomId: number) => {
+    if ((wallHeading() ?? viewNow.current) === 'wall' && focusedNow.current === undefined) leaveWall()
+    await openRoom(roomId, true)
+  }, [openRoom, leaveWall])
   // A newer version is mentioned once, half a minute after the app is up (update-check.ts: at most one request a day).
   const checksUpdates = settings ? settings.checkUpdates !== false : undefined
   useEffect(() => {
@@ -273,7 +280,7 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [checksUpdates])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
-  useEffect(() => hostHistoryJump(openNotifiedRoom), [openNotifiedRoom])
+  useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
   // 高亮提醒: listens only while the switch is on. Names and the way to open a room are read when a notice is shown.
   const selfUid = auth?.loggedIn ? auth.user.uid : 0
