@@ -55,6 +55,7 @@ import { chooseUserData } from './user-data'
 import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
 import { installDiagnostics } from './diagnostics'
+import { UpdateChecker } from './update-check'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
 
@@ -460,6 +461,12 @@ app.whenReady().then(() => {
   // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
   let relaunch: (() => Promise<boolean>) | undefined
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
+  // The one request to anything but Bilibili (update-check.ts). Switched off, not even the remembered answer is read.
+  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: app.getVersion() })
+  handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
+    if (force !== true && settings.get().checkUpdates === false) return { current: app.getVersion(), checkedAt: 0 }
+    return updates.check(repository, force === true)
+  })
   handle(IPC.sessionRank, (roomId: number) => sessionRank.state(roomId))
   handle(IPC.lotteryState, (roomId: number) => lottery.state(roomId))
   handle(IPC.openRoomPage, async (roomId: unknown) => {

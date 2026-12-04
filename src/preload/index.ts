@@ -185,6 +185,7 @@ const api: BiliApi = {
     chooseRecordsFolder: () => invoke(IPC.storageChooseRecords),
     resetRecordsFolder: () => invoke(IPC.storageResetRecords),
     relaunch: () => invoke(IPC.appRelaunch),
+    checkUpdate: (repository, force) => invoke(IPC.appCheckUpdate, repository, force),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

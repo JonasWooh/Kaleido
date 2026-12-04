@@ -53,6 +53,7 @@ export const IPC = {
   storageChooseRecords: 'storage:choose-records',
   storageResetRecords: 'storage:reset-records',
   appRelaunch: 'app:relaunch',
+  appCheckUpdate: 'app:check-update',
   historySearch: 'history:search',
   historyContext: 'history:context',
   historyExport: 'history:export',

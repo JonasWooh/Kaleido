@@ -19,8 +19,8 @@ const files = dir => readdirSync(dir).flatMap(name => { const path = join(dir, n
 const containing = (dir, needles) => files(dir).filter(path => { const data = readFileSync(path); return needles.some(needle => data.includes(needle)) })
 
 // What must not be in the build: the repository as the app links to it, and as `git` knows it.
-const linked = readFileSync(join(root, 'src/renderer/src/SettingsAbout.tsx'), 'utf8').match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+/)?.[0]
-if (!linked) throw new Error('SettingsAbout.tsx no longer holds the repository address; update scripts/package-internal.mjs')
+const linked = readFileSync(join(root, 'src/renderer/src/repository.ts'), 'utf8').match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+/)?.[0]
+if (!linked) throw new Error('repository.ts no longer holds the repository address; update scripts/package-internal.mjs')
 const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout?.trim().replace(/\.git$/, '')
 const needles = [...new Set([linked, remote].filter(Boolean).flatMap(address => [address, address.replace(/^https?:\/\//, '')]))]
 // The owner's name alone as well: electron-builder writes `owner:` and `repo:` on lines of their own (see below).

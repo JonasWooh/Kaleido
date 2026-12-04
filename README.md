@@ -253,7 +253,7 @@ third-party/       随包分发的第三方资源及其许可
 
 - 当前版本 `1.0.0`（以 Kaleido 为名的第一个打包版本，版本号从这里重新开始），已在本机生成 Windows x64 的 ZIP 和 Setup，见 [1.0.0 发行记录](docs/release-1.0.0.md)。GitHub Releases 上最新的是 `v0.2.5`。
 - 只配置并验收了 Windows x64。macOS 可以从 `main` 继续开发，但透明分层窗口、全屏、快捷键、登录数据加密和签名公证都还没有在 Mac 上验证。
-- 未配置代码签名和自动更新。
+- 未配置代码签名和自动更新。设置 → 关于 可以检查是否有新版本（向 GitHub 查询版本号，可关闭），新版本需要自己下载安装。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 
 ## 文档

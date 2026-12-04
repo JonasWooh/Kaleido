@@ -1,15 +1,11 @@
-import type { AppInfo } from '@shared/types'
-import { Copy, ExternalLink, FolderOpen } from '@icons'
+import type { AppInfo, UpdateInfo } from '@shared/types'
+import { Copy, ExternalLink, FolderOpen, RefreshCw } from '@icons'
 import { useEffect, useState } from 'react'
 import logo from './assets/logo.svg'
 import { errorMessage, toast } from './toasts'
 import { useTransient } from './useTransient'
+import { INTERNAL, REPOSITORY } from './repository'
 
-/** An internal test build (`bun run package:internal`) is handed to testers before the project is public: it carries no link to the repository. */
-const INTERNAL = typeof __INTERNAL_BUILD__ !== 'undefined' && __INTERNAL_BUILD__ === true
-// Written so that the address is not in an internal build's files at all; scripts/package-internal.mjs checks that.
-const REPOSITORY = INTERNAL ? undefined : 'https://github.com/JonasWooh/Kaleido'
-/** Name, license and project page of what the app ships with. */
 const THIRD_PARTY: [string, string, string][] = [
   ['Electron', 'MIT', 'https://www.electronjs.org/'],
   ['React', 'MIT', 'https://react.dev/'],
@@ -23,6 +19,47 @@ const THIRD_PARTY: [string, string, string][] = [
   ['houbb/sensitive-word-data', 'Apache-2.0', 'https://github.com/houbb/sensitive-word-data'],
   ['konsheng/Sensitive-lexicon', 'MIT', 'https://github.com/konsheng/Sensitive-lexicon'],
 ]
+
+/**
+ * Whether a newer version is published. The app never downloads or installs one: it says so and links to the release
+ * page. Absent from an internal build, which has no address to ask about.
+ */
+function UpdateSection({ repository }: { repository: string }) {
+  const [auto, setAuto] = useState<boolean>()
+  const [update, setUpdate] = useState<UpdateInfo>()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  useEffect(() => {
+    let alive = true
+    // What the daily check last found; no request is made for opening this page.
+    void window.api.settings.get().then(settings => {
+      if (!alive) return
+      setAuto(settings.checkUpdates !== false)
+      if (settings.checkUpdates !== false) void window.api.appWindow.checkUpdate(repository).then(value => { if (alive && value.checkedAt) setUpdate(value) }).catch(() => {})
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [repository])
+  const check = async (): Promise<void> => {
+    setBusy(true); setFailure(undefined)
+    try { setUpdate(await window.api.appWindow.checkUpdate(repository, true)) } catch (err) { setFailure(errorMessage(err)) } finally { setBusy(false) }
+  }
+  const toggle = async (on: boolean): Promise<void> => {
+    setAuto(on)
+    try { await window.api.settings.update({ checkUpdates: on }) } catch (err) { setAuto(!on); toast(errorMessage(err)) }
+  }
+  return <section className="about-update">
+    <h3>版本更新</h3>
+    <p role="status">{update?.latest
+      ? <>有新版本 <b>{update.latest}</b>（当前 {update.current}）。<a className="about-link" href={update.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>查看发布页</a></>
+      : update ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '还没有检查过。'}</p>
+    {failure && <p className="error" role="alert">{failure}</p>}
+    <div className="about-actions">
+      <button type="button" disabled={busy} onClick={() => void check()}><RefreshCw size={14} aria-hidden className={busy ? 'spin' : undefined}/>{busy ? '正在检查…' : '检查更新'}</button>
+    </div>
+    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto ?? true} disabled={auto === undefined} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
+    <p className="hint">检查时向 GitHub 查询这个项目最新发布的版本号，不带登录信息，也不带任何能认出你或这台电脑的内容。只提示，不会自动下载或安装。</p>
+  </section>
+}
 
 export function SettingsAbout() {
   const [info, setInfo] = useState<AppInfo>()
@@ -51,13 +88,14 @@ export function SettingsAbout() {
       <button type="button" disabled={!info} onClick={() => void window.api.appWindow.openDataFolder().catch(err => toast(`打开数据目录失败：${errorMessage(err)}`))}><FolderOpen size={14} aria-hidden/>打开数据目录</button>
       {REPOSITORY && <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>}
     </div>
+    {REPOSITORY && <UpdateSection repository={REPOSITORY}/>}
     <section>
       <h3>说明</h3>
       <ul className="about-notes">
         <li>非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。</li>
         <li>登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。</li>
         <li>运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。</li>
-        <li>暂不支持自动更新；安装包未签名，Windows 可能提示未知发布者。</li>
+        <li>不会自动更新，新版本需要自己下载安装；安装包未签名，Windows 可能提示未知发布者。</li>
       </ul>
     </section>
     <section>

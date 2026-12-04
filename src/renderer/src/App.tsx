@@ -14,6 +14,10 @@ import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
 import { hostHistoryJump } from './historyJump'
+import { REPOSITORY } from './repository'
+
+/** The version last mentioned by the update notice, so each one is mentioned once. */
+const UPDATE_SEEN_KEY = 'update.seen.v1'
 import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -252,6 +256,20 @@ export default function App() {
     // A newly joined column is committed by React before the next frame.
     requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
+  // A newer version is mentioned once, half a minute after the app is up (update-check.ts: at most one request a day).
+  const checksUpdates = settings ? settings.checkUpdates !== false : undefined
+  useEffect(() => {
+    if (!REPOSITORY || !checksUpdates) return
+    const repository = REPOSITORY
+    const timer = setTimeout(() => {
+      void window.api.appWindow.checkUpdate(repository).then(update => {
+        if (!update.latest || !update.url) return
+        try { if (localStorage.getItem(UPDATE_SEEN_KEY) === update.latest) return; localStorage.setItem(UPDATE_SEEN_KEY, update.latest) } catch { /* say it this once */ }
+        toast(`有新版本 ${update.latest}`, 'ok', { duration: 12_000, action: { label: '查看', run: () => openSettings('about') } })
+      }).catch(() => {})
+    }, 30_000)
+    return () => clearTimeout(timer)
+  }, [checksUpdates])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openNotifiedRoom), [openNotifiedRoom])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))

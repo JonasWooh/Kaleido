@@ -18,6 +18,9 @@ import type { OverlayPreferences, OverlayState } from './overlay'
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
 /** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
+/** latest and url are set only when a newer version than current is published. */
+export interface UpdateInfo { current: string; latest?: string; url?: string; checkedAt: number }
+
 export interface StorageInfo {
   cacheBytes: number; recordsBytes: number; otherBytes: number
   recordsFolder: string; recordsCustom: boolean; recordsPending?: string; recordsProblem?: string
@@ -83,6 +86,8 @@ export interface AppSettings {
   backgroundFullSpeed?: boolean
   /** Saved messages older than this many days are removed; absent or 0 keeps everything. */
   historyKeepDays?: number
+  /** Ask GitHub once a day whether a newer version is published; absent means on. */
+  checkUpdates?: boolean
 }
 export interface HistoryQuery {
   before?: number
@@ -617,6 +622,8 @@ export interface BiliApi {
     chooseRecordsFolder(): Promise<StorageInfo | null>
     resetRecordsFolder(): Promise<StorageInfo>
     relaunch(): Promise<void>
+    /** The newest published version, from GitHub. Asked at most once a day unless orce; only orce reports a failure. */
+    checkUpdate(repository: string, force?: boolean): Promise<UpdateInfo>
   }
   popout: {
     state(): Promise<PopoutState>
