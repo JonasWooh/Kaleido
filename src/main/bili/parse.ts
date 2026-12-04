@@ -223,13 +223,20 @@ export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now
 
 /**
  * One SC, from the live `SUPER_CHAT_MESSAGE` data or from `super_chat_info.message_list` in the room info (same
- * shape). `start_time` / `end_time` are in seconds; `time` is the pinned duration.
+ * shape). `start_time` / `end_time` are in seconds and span the whole pinned duration. `time` is the seconds left at
+ * the server's `ts`: about the whole duration in a push, but only what remains in the room info's list. A ¥500 SC
+ * opened partway through came back with end − start 1800 and time 482, in getInfoByRoom and getMessageList alike
+ * (anonymous probe 2026-12-04, tests/research/sc-time-probe.ts).
  */
 export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): SuperChatEvent {
   const startedAt = Number(data?.start_time) > 0 ? Number(data.start_time) * 1000 : undefined
+  const endedAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : undefined
   const ts = sendTime ?? startedAt ?? Date.now()
-  const seconds = Number(data?.time) > 0 ? Number(data.time) : undefined
-  const endsAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : seconds ? (startedAt ?? ts) + seconds * 1000 : undefined
+  const left = Number(data?.time) > 0 ? Number(data.time) : undefined
+  // The bars show the share of the whole duration still left: taking `time` for it drew an SC that was two thirds
+  // through as nearly full.
+  const seconds = startedAt && endedAt && endedAt > startedAt ? (endedAt - startedAt) / 1000 : left
+  const endsAt = endedAt ?? (left ? (Number(data?.ts) > 0 ? Number(data.ts) * 1000 : startedAt ?? ts) + left * 1000 : undefined)
   return {
     kind: 'superchat',
     // The SC id lets the room connection drop the duplicate copy logged-in users receive.

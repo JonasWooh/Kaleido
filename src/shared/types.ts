@@ -231,7 +231,7 @@ export interface SuperChatEvent extends EventBase {
   guardLevel?: number
   /** Official card colors from the SC payload. */
   colors?: { header: string; body: string; price: string; text: string }
-  /** Display duration in seconds. */
+  /** The whole pinned duration in seconds, from its start; not the time left. */
   seconds?: number
   /** When Bilibili stops pinning it (ms). */
   endsAt?: number
