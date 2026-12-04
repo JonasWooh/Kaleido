@@ -1229,3 +1229,4 @@
   - 运动搜索范围固定为大约每帧 ±64 像素，超出的部分不补；没有做整帧的切镜头检测。
 - **验证**：时序策略（帧间隔估计、哪些帧之间补、显示器够不够快、预算、提示文字）在 `tests/round-playback.test.ts`；控制条、与超分互斥、退出即关闭且再进入不会自己打开、回退原因在 `player` 界面场景（测试环境没有显卡，走的是回退路径），并截图核对了控制条排版；真实显卡上用 `tests/research/interpolation-probe.cjs` 量了帧率、耗时和中间帧是否跟着运动走，并看了中间帧截图。数据、已知限制和没有验证的项见 [直播画面](player.md#补帧实验原型)。**真实直播上的观感没有验证，这正是原型要交给用户判断的。**
 - **主要代码**：`renderer/src/interpolationPolicy.ts`、`frameInterpolation.ts`、`LivePlayer.tsx`、`PlayerChrome.tsx`、`shared/player.ts`、`main/player-view.ts`。
+- **神经网络模型（RIFE）测过，没有接入**（2026-12-04）：能在应用的浏览器内核里用 WebGPU 跑起来，但能直接下载到的那个模型文件（4.9 ensemble 版）在这台显卡上 720p 每对帧 35 毫秒、1080p 68 毫秒，跟不上 30 帧直播。要继续得自己从 PyTorch 权重导出更轻的模型，并改时序、把推理运行时打进安装包。数据和可能的出路见 [直播画面](player.md#神经网络补帧rife测过现成的模型文件不够快2026-12-04)。探针 `tests/research/rife-probe.cjs`，推理库和模型文件都不在仓库里。
