@@ -4,10 +4,10 @@ import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src
 import { RevenueService } from '../src/main/bili/revenue'
 import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
 import { amountMatches, yuan } from '../src/shared/money'
-import { superChatBlockedReason } from '../src/shared/superChatEligibility'
+import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason } from '../src/shared/superChatEligibility'
 import { PAYMENTS_LOCKED } from '../src/shared/payments'
 
-function fixture() {
+function fixture(anyAmount: () => boolean = () => false) {
   let now = 1_000_000
   let uid = 123
   let balance = 100_000
@@ -38,7 +38,7 @@ function fixture() {
     authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
-  }, () => now, undefined, id => unlocked.has(id))
+  }, () => now, undefined, id => unlocked.has(id), anyAmount)
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
   return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
@@ -638,4 +638,96 @@ test('panel display cache coalesces reads, retains data across failures and reje
   expect(other.snapshot()).toEqual({})
   await expect(other.read('gold')).rejects.toThrow('offline')
   expect(cache.snapshot().superchat?.value.wallet.gold).toBe(1234)
+})
+
+describe('an SC amount typed in by hand', () => {
+  const tiers: SuperChatTier[] = [
+    { id: 2, price: 2, level: 0, maxLength: 40, seconds: 5, eligibility: { status: 'available' } },
+    { id: 30, price: 30, level: 1, maxLength: 40, seconds: 60 }, { id: 50, price: 50, level: 2, maxLength: 50, seconds: 120 }, { id: 1000, price: 1000, level: 5, maxLength: 100, seconds: 3600 }]
+  const custom = (f: ReturnType<typeof fixture>, customBatteries: number): RevenueRequest => ({ source: 'superchat', roomId: f.room.roomId, customBatteries, text: '测试留言' })
+
+  test('the tier follows from the amount as on the official page, and the rules are the page\'s', () => {
+    expect(customSuperChat(tiers, 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    expect(customSuperChat(tiers, 500, false)).toEqual({ tier: tiers[2], totalGold: 50_000 })
+    expect(customSuperChat(tiers, 20, false)).toEqual({ tier: tiers[0], totalGold: 2000 })
+    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES, false)).toEqual({ tier: tiers[3], totalGold: 100_000_000 })
+    expect(customSuperChat([...tiers].reverse(), 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    for (const [value, error] of [[10, '最少 20 电池'], [SC_CUSTOM_MAX_BATTERIES + 10, '单次最多 100 万电池'], [455, '请输入整十的电池数量'], [0, '请输入电池数量（整数）'], [-30, '请输入电池数量（整数）'], [30.5, '请输入电池数量（整数）'], ['300', '请输入电池数量（整数）'], [NaN, '请输入电池数量（整数）']] as const)
+      expect(customSuperChat(tiers, value, false)).toEqual({ error })
+    expect(customSuperChat([], 300, false)).toEqual({ error: '当前没有可用的 SC 档位' })
+    // The experiment lifts the multiple of ten and nothing else.
+    expect(customSuperChat(tiers, 30_001, true)).toEqual({ tier: tiers[3], totalGold: 3_000_100 })
+    expect(customSuperChat(tiers, 19, true)).toEqual({ error: '最少 20 电池' })
+    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES + 1, true)).toEqual({ error: '单次最多 100 万电池' })
+    // An amount that would be sent as a tier that cannot be bought is refused here, not left to the server.
+    const used = [{ ...tiers[0], eligibility: { status: 'unavailable' as const, reason: '今日已用' } }, ...tiers.slice(1)]
+    expect(customSuperChat(used, 250, false)).toEqual({ error: '这个金额按 ¥2 档位发送，而该档位：今日已用' })
+    expect(customSuperChat(used, 300, false)).toMatchObject({ tier: tiers[1] })
+  })
+
+  test('the order carries the amount typed and the tier it falls in; the page cannot choose either', async () => {
+    const f = fixture(); f.tiers(tiers); f.balance(10_000_000)
+    expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(true)
+    const quote = await f.service.prepare(custom(f, 450))
+    expect(quote).toMatchObject({ totalGold: 45_000, unitGold: 45_000, description: '醒目留言 SC · 自定义 450 电池', requiresAmountInput: false, quantity: 1 })
+    expect(quote.notices).toEqual(['自定义金额按 ¥30 档位发送：最多 40 字，展示时长与该档位相同。'])
+    expect((await f.service.confirm(quote.id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].form).toMatchObject({ pay_gold: 45_000, goods_id: 12, goods_num: 1, ruid: 789 })
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toEqual({ msg: '测试留言', level: 1, biz_id: 30, trans_key: '', sc_image_id: 0 })
+    // The length limit is the tier's; a large amount is typed in again like any other.
+    await expect(f.service.prepare({ ...custom(f, 450), text: 'x'.repeat(41) })).rejects.toThrow('SC 内容过长（41/40）')
+    expect((await f.service.prepare(custom(f, 1000))).requiresAmountInput).toBe(true)
+    // What the page may not send.
+    for (const bad of [455, 10, 2_000_000, 30.5, '45x', -450, 0, null]) await expect(f.service.prepare(custom(f, bad as number))).rejects.toThrow()
+    await expect(f.service.prepare({ ...custom(f, 450), tierId: 50 } as RevenueRequest)).rejects.toThrow('无效的赠送请求')
+    f.balance(40_000)
+    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('电池余额不足')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('a room that takes no custom amount, and a change between the review and the payment, both stop it', async () => {
+    const f = fixture(); f.balance(10_000_000)
+    f.tiers(Object.assign([...tiers], { customAmount: false }))
+    expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(false)
+    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('这个直播间不支持自定义 SC 金额')
+    f.tiers(tiers)
+    const quote = await f.service.prepare(custom(f, 450))
+    // The ¥30 tier is gone when it is confirmed: the same amount would now be sent as another tier.
+    f.tiers(tiers.filter(tier => tier.id !== 30))
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('发生变化')
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('the experiment: off, an amount that is not a multiple of ten never leaves; on, it is sent as typed after the amount is entered', async () => {
+    let on = false
+    const f = fixture(() => on); f.tiers(tiers); f.balance(10_000_000)
+    await expect(f.service.prepare(custom(f, 301))).rejects.toThrow('请输入整十的电池数量')
+    on = true
+    const quote = await f.service.prepare(custom(f, 301))
+    expect(quote).toMatchObject({ totalGold: 30_100, requiresAmountInput: true, description: '醒目留言 SC · 自定义 301 电池' })
+    expect(quote.notices?.some(notice => notice.startsWith('实验性功能：这个金额不是整十电池'))).toBe(true)
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('请输入本次人民币合计金额')
+    // Switched off between the review and the payment: the order is built again and refused.
+    const second = await f.service.prepare(custom(f, 301))
+    on = false
+    await expect(f.service.confirm(second.id, '30.1')).rejects.toThrow('请输入整十的电池数量')
+    expect(f.posts).toHaveLength(0)
+    on = true
+    const third = await f.service.prepare(custom(f, 30_001))
+    expect(third.totalGold).toBe(3_000_100)
+    await expect(f.service.confirm(third.id, '3000')).rejects.toThrow('请输入本次人民币合计金额')
+    const fourth = await f.service.prepare(custom(f, 30_001))
+    expect((await f.service.confirm(fourth.id, '3000.1')).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].form.pay_gold).toBe(3_000_100)
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toMatchObject({ level: 5, biz_id: 1000 })
+  })
+
+  test('the room\'s own switch is read from the configuration, on unless it says no', () => {
+    const config = (more: object) => ({ rate: 1000, price_configs: [{ id: 30, price: 30, limit: 40, second: 60 }], ...more })
+    expect(parseSuperChatConfig(config({})).customAmount).toBe(true)
+    expect(parseSuperChatConfig(config({ custom_gold: true })).customAmount).toBe(true)
+    expect(parseSuperChatConfig(config({ custom_gold: false })).customAmount).toBe(false)
+  })
 })

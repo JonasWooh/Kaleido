@@ -26,6 +26,7 @@ export {
   ExternalLink,
   Eye,
   FastForward,
+  FlaskConical,
   FolderOpen,
   Gift,
   GripVertical,

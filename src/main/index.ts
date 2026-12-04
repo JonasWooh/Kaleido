@@ -160,7 +160,7 @@ app.whenReady().then(() => {
     const csrf = jar.get('bili_jct')
     if (!status.loggedIn || !csrf) throw new Error('请先登录后再赠送礼物或发送 SC')
     return { uid: status.user.uid, csrf }
-  }, Date.now, ledger, uid => paymentConsent.allowed(uid))
+  }, Date.now, ledger, uid => paymentConsent.allowed(uid), () => settings.scAnyAmount)
 
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),

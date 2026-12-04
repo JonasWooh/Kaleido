@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
 import { integer, parseReceipt, type RevenueGateway } from './revenue-api'
 import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
-import { superChatBlockedReason } from '../../shared/superChatEligibility'
+import { customSuperChat, superChatBlockedReason } from '../../shared/superChatEligibility'
 import type { LedgerOrigin } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
 import { PAYMENTS_LOCKED } from '../../shared/payments'
@@ -39,6 +39,8 @@ export class RevenueService {
     private readonly recorder?: PaymentRecorder,
     /** The payment lock (payment-consent.ts). Without one, nothing is ever paid. */
     private readonly allowed: (uid: number) => boolean = () => false,
+    /** 设置 → 弹幕与礼物: an SC amount typed in by hand need not be a multiple of ten 电池 (experimental). */
+    private readonly anyAmount: () => boolean = () => false,
   ) {}
 
   private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
@@ -77,7 +79,8 @@ export class RevenueService {
       source === 'superchat' ? this.api.tiers(room) : Promise.resolve([]),
     ])
     integer(wallet.gold, '余额')
-    return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers }
+    return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers: [...tiers],
+      ...(source === 'superchat' ? { customAmount: (tiers as { customAmount?: boolean }).customAmount !== false } : {}) }
   }
 
   async prepare(input: RevenueRequest): Promise<RevenueQuote> {
@@ -194,7 +197,11 @@ export class RevenueService {
     const roomId = integer(input.roomId, '房间号', 1)
     if (input.source === 'superchat') {
       if (typeof input.text !== 'string' || !input.text.trim()) throw new Error('SC 内容不能为空')
-      return { source: input.source, roomId, tierId: integer(input.tierId, 'SC 档位', 1), text: input.text.trim() }
+      if ('customBatteries' in input && input.customBatteries !== undefined) {
+        if ('tierId' in input && (input as { tierId?: unknown }).tierId !== undefined) throw new Error('无效的赠送请求')
+        return { source: input.source, roomId, customBatteries: integer(input.customBatteries, 'SC 金额', 1), text: input.text.trim() }
+      }
+      return { source: input.source, roomId, tierId: integer((input as { tierId?: unknown }).tierId, 'SC 档位', 1), text: input.text.trim() }
     }
     if (input.source !== 'gold' && input.source !== 'bag') throw new Error('无效的赠送类型')
     return { source: input.source, roomId, giftId: integer(input.giftId, '礼物 ID', 1),
@@ -209,18 +216,37 @@ export class RevenueService {
     let bagRemaining: number | undefined
     let bagValueGold: number | undefined
     const notices: string[] = []
+    /** An amount the official page would not let through: always typed in again before it is paid. */
+    let experimental = false
     const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
     let form: Record<string, string | number>
     if (request.source === 'superchat') {
-      const tier = catalog.tiers.find((t) => t.id === request.tierId)
-      if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
-      const blocked = superChatBlockedReason(tier)
-      if (blocked) throw new Error(blocked)
+      let tier: RevenueCatalog['tiers'][number] | undefined
+      if ('customBatteries' in request) {
+        // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
+        // lowest and the highest amount, the multiple of ten (unless the experiment is on) and the tier it is sent as.
+        if (catalog.customAmount === false) throw new Error('这个直播间不支持自定义 SC 金额')
+        const custom = customSuperChat(catalog.tiers, request.customBatteries, this.anyAmount())
+        if ('error' in custom) throw new Error(custom.error)
+        tier = custom.tier
+        totalGold = integer(custom.totalGold, 'SC 总价', 1)
+        description = `醒目留言 SC · 自定义 ${request.customBatteries} 电池`
+        notices.push(`自定义金额按 ¥${tier.price} 档位发送：最多 ${tier.maxLength} 字，展示时长与该档位相同。`)
+        if (request.customBatteries % 10 !== 0) {
+          experimental = true
+          notices.push('实验性功能：这个金额不是整十电池，B 站网页端不允许这样输入。服务器可能拒绝，也可能照此扣款或按别的金额处理，结果未知，请到 B 站核对订单和余额。')
+        }
+      } else {
+        tier = catalog.tiers.find((t) => t.id === request.tierId)
+        if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
+        const blocked = superChatBlockedReason(tier)
+        if (blocked) throw new Error(blocked)
+        totalGold = integer(tier.price * 1000, 'SC 总价', 1)
+        description = `醒目留言 SC · ¥${tier.price}`
+      }
       if (tier.eligibility?.description) notices.push(`B 站档位说明：${tier.eligibility.description}`)
       if (request.text.length > tier.maxLength) throw new Error(`SC 内容过长（${request.text.length}/${tier.maxLength}）`)
-      totalGold = integer(tier.price * 1000, 'SC 总价', 1)
       unitGold = totalGold
-      description = `醒目留言 SC · ¥${tier.price}`
       quantity = 1
       path = '/xlive/revenue/v1/order/createOrder'
       form = { ...common, context_id: room.roomId, context_type: 1, ruid: room.anchorUid, goods_id: 12,
@@ -252,7 +278,7 @@ export class RevenueService {
     return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
       ...(bagValueGold ? { bagValueGold } : {}), ...(ledger ? { ledger } : {}),
       uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
-      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
+      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD || experimental, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
       text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }
   }
 }

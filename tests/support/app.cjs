@@ -50,8 +50,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     tiers: async () => load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
       { id: 30, price: 30, limit: 40, second: 60 } ] }),
-    post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; assert.equal(form.pay_gold, 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
-  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid))
+    post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; data.lastPost = form; assert.equal(form.pay_gold, data.expectGold ?? 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), () => settingsStore.scAnyAmount)
   const paymentConsent = new (load('payment-consent').PaymentConsentStore)(join(dir, 'payment-consent.json'))
   if (payments) await paymentConsent.set(123, true)
   const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),

@@ -149,13 +149,16 @@ export function parseBag(value: unknown, roomId: number, now = Date.now()): Gift
   })
 }
 
-export function parseSuperChatConfig(value: unknown): SuperChatTier[] {
+/** The tiers, and on the list itself whether the room takes an amount typed in by hand (absent: it does, as on the official page). */
+export type SuperChatTiers = SuperChatTier[] & { customAmount?: boolean }
+
+export function parseSuperChatConfig(value: unknown): SuperChatTiers {
   const data = object(value)
   if (data.user_ban_info && object(data.user_ban_info).limited) {
     throw new Error(String(object(data.user_ban_info).limited_tip || '账号暂时无法发送醒目留言'))
   }
   if (integer(data.rate, 'SC 兑换比例', 1) !== 1000) throw new Error('SC 兑换比例变化，暂不支持发送')
-  return list(data.price_configs).map((item) => {
+  const tiers: SuperChatTiers = list(data.price_configs).map((item) => {
     const tier = object(item)
     const price = integer(tier.price, 'SC 价格', 1)
     // The official SC page forwards `level` into biz_extra verbatim; it can be 0 or absent, so only reject
@@ -178,6 +181,9 @@ export function parseSuperChatConfig(value: unknown): SuperChatTier[] {
     }
     return result
   }).sort((a, b) => a.price - b.price)
+  // The official page: `!data || data.custom_gold !== false`.
+  tiers.customAmount = data.custom_gold !== false
+  return tiers
 }
 
 export function parseReceipt(source: 'gold' | 'bag' | 'superchat', response: BiliResponse<unknown>): RevenueReceipt {
@@ -204,7 +210,7 @@ export interface RevenueGateway {
   wallet(room: RoomInfo): Promise<WalletInfo>
   gifts(room: RoomInfo): Promise<GiftPanel>
   bag(room: RoomInfo): Promise<GiftOption[]>
-  tiers(room: RoomInfo): Promise<SuperChatTier[]>
+  tiers(room: RoomInfo): Promise<SuperChatTiers>
   post(room: RoomInfo, path: string, form: Record<string, string | number>, beforeSend: () => void): Promise<BiliResponse<unknown>>
 }
 

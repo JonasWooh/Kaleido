@@ -149,6 +149,16 @@
   -webkit-box-orient: vertical;
 }
 .sc-tier-note { margin: 8px 2px 0; color: var(--text-3); font-size: 12px; }
+/* An amount typed in by hand, under the tiers: while it holds one, no tier is the chosen one. */
+.sc-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.sc-custom label { display: inline-flex; align-items: center; gap: 8px; }
+.sc-custom input { width: 132px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 600 13px/1 var(--font-num); text-align: center; transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out); }
+.sc-custom input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sc-custom.is-active input { border-color: var(--accent); }
+.sc-custom input[aria-invalid] { border-color: var(--danger); }
+.sc-custom-note { flex-basis: 100%; color: var(--text-3); font-size: 12px; }
+.sc-custom-note.is-error { color: var(--danger); }
+.sc-custom-note.is-experimental { color: var(--warning, var(--danger)); }
 
 .sc-wallet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 16px; padding: 8px 10px 8px 14px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 12.5px; }
 .sc-wallet b { color: var(--text); font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }

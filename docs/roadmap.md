@@ -1186,3 +1186,12 @@
   - 同时最多录 8 路，是实测过的范围。
 - **验证**：`tests/recorder.test.ts` 16 项（格式处理、单个连接的各种结束方式、会话与自动列表的时序、磁盘、设置与请求校验）；`rooms`、`startup` 集成场景；真实直播间上的录制、读回与播放（`tests/research/recording-probe.cjs`）。没有验证的部分列在 [录像](recording.md) 的验证一节。
 - **主要代码**：`main/recorder/`、`shared/recorder.ts`、`RecordVideoButton.tsx`、`RecorderSettings.tsx`。
+
+## SC 自定义金额 ✅（2026-12-04）
+
+- **目的**：网页端可以在档位之外填一个金额，这里之前只能选固定档位。
+- **做法**：按官方 SC 页面脚本的方式下单——金额照填、档位取不超过它的最高一档；规则与网页端一致（整十电池、不低于最低档、最多 100 万电池），全部在主进程里校验。
+- **实验性开关**「SC 自定义金额不限整十」：默认关闭。打开后可以发 301、30001 这样的数，服务器如何处理没有试过；这类订单确认前一律要手动输入金额。
+- **取舍**：预约不支持自定义金额；落在不可购买档位上的金额本机直接拒绝，比网页端保守。
+- **验证与细节**：见 [礼物与 SC](revenue.md) 文末。没有用真实账号发过。
+- **主要代码**：`shared/superChatEligibility.ts`（`customSuperChat`）、`main/bili/revenue.ts`、`main/bili/revenue-api.ts`、`RevenueDialog.tsx`、`PaymentSetting.tsx`。

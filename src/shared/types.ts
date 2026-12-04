@@ -91,6 +91,8 @@ export interface AppSettings {
   historyKeepRooms?: Record<string, number>
   /** Ask GitHub once a day whether a newer version is published; absent means on. */
   checkUpdates?: boolean
+  /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
+  scAnyAmount?: boolean
 }
 export interface HistoryQuery {
   before?: number
@@ -366,11 +368,15 @@ export interface RevenueCatalog {
   /** Only for source 'gold'; empty otherwise. */
   tabs: GiftTab[]
   tiers: SuperChatTier[]
+  /** Source 'superchat': whether the room takes an amount typed in by hand (the official page's `custom_gold`). */
+  customAmount?: boolean
 }
 
 export type RevenueRequest =
   | { source: 'gold' | 'bag'; roomId: number; giftId: number; quantity: number; bagId?: number }
   | { source: 'superchat'; roomId: number; tierId: number; text: string }
+  /** An amount typed in by hand, in 电池; the tier it is sent as follows from it (shared/superChatEligibility.ts). */
+  | { source: 'superchat'; roomId: number; customBatteries: number; text: string }
 
 export interface RevenueQuote {
   id: string

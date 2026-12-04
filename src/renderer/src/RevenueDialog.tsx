@@ -1,6 +1,6 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { amountMatches, formatGold, yuan } from '@shared/money'
-import { isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel } from '@shared/superChatEligibility'
+import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel } from '@shared/superChatEligibility'
 import { AlarmClock, ExternalLink } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RevenueFrame } from './RevenuePanel'
@@ -40,6 +40,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const [selection, setSelection] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [text, setText] = useState('')
+  /** An SC amount typed in by hand, in 电池; it takes the place of a chosen tier while it is not empty. */
+  const [customText, setCustomText] = useState('')
+  /** 设置 → 弹幕与礼物: the amount need not be a multiple of ten (experimental). The main process decides again. */
+  const [anyAmount, setAnyAmount] = useState(false)
+  useEffect(() => { void window.api.settings.get().then(value => setAnyAmount(value.scAnyAmount === true)).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [refreshNotice, setRefreshNotice] = useState<string>()
@@ -160,14 +165,19 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     }
     setPage(nextPage)
     setSelection('')
+    setCustomText('')
     setQuantity('1')
   }
-  const tier = catalog?.tiers.find((item) => String(item.id) === selection)
+  const customBatteries = /^\d{1,7}$/.test(customText.trim()) ? Number(customText.trim()) : undefined
+  const custom = source === 'superchat' && catalog && customText.trim()
+    ? customBatteries === undefined ? { error: '请输入电池数量（整数）' } : customSuperChat(catalog.tiers, customBatteries, anyAmount) : undefined
+  const customTier = custom && 'tier' in custom ? custom.tier : undefined
+  const tier = custom ? customTier : catalog?.tiers.find((item) => String(item.id) === selection)
   const receiptTier = receipt?.superChatTiers?.find(item => item.id === tier?.id) ?? tier
   const receiptHasEligibility = !!receiptTier && (isDailySuperChatTier(receiptTier) || !!receiptTier.eligibility)
   const count = Number(quantity)
   const validCount = Number.isSafeInteger(count) && count > 0 && !!gift && !gift.disabledReason && count <= gift.maxQuantity
-  const totalGold = source === 'superchat' ? (tier?.price ?? 0) * 1000 : source === 'gold' ? (gift?.unitGold ?? 0) * count : 0
+  const totalGold = source === 'superchat' ? (custom ? ('totalGold' in custom ? custom.totalGold : 0) : (tier?.price ?? 0) * 1000) : source === 'gold' ? (gift?.unitGold ?? 0) * count : 0
   const balance = wallet?.gold ?? 0
   const enough = wallet !== undefined && balance >= totalGold
   const textLength = text.trim().length
@@ -183,7 +193,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     setError(undefined)
     try {
       const request: RevenueRequest = source === 'superchat'
-        ? { source, roomId: room.roomId, tierId: tier!.id, text }
+        ? (customTier ? { source, roomId: room.roomId, customBatteries: customBatteries!, text } : { source, roomId: room.roomId, tierId: tier!.id, text })
         : { source, roomId: room.roomId, giftId: gift!.id, bagId: gift!.bagId, quantity: count }
       const value = await window.api.revenue.prepare(request)
       quoteRef.current = value
@@ -326,11 +336,22 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                 {source === 'superchat' ? (
                   <>
                     {catalog.room.liveStatus !== 1 && <p className="revenue-warning">{OFFLINE_SC_WARNING}</p>}
-                    <SuperChatComposer tier={tier} profile={profile} uid={uid} text={text} length={textLength} disabled={busy} onChange={setText}/>
+                    <SuperChatComposer tier={tier} price={tier ? totalGold / 1000 : undefined} profile={profile} uid={uid} text={text} length={textLength} disabled={busy} onChange={setText}/>
                     <div className="sc-tier-grid" role="group" aria-label="SC 价格档位">
-                      {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={selection === String(item.id)}
-                        disabled={busy} onSelect={() => setSelection(String(item.id))}/>)}
+                      {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={!custom && selection === String(item.id)}
+                        disabled={busy} onSelect={() => { setCustomText(''); setSelection(String(item.id)) }}/>)}
                     </div>
+                    {catalog.customAmount !== false && catalog.tiers.length > 0 && <div className={`sc-custom${custom ? ' is-active' : ''}`}>
+                      <label>其他金额
+                        <input value={customText} inputMode="numeric" autoComplete="off" maxLength={7} disabled={busy} aria-label="自定义 SC 金额（电池）"
+                          aria-invalid={custom && 'error' in custom ? true : undefined} placeholder={anyAmount ? '电池数量' : '整十的电池数量'}
+                          onChange={event => { setCustomText(event.target.value.replace(/\D/g, '')); setSelection('') }}/>
+                        电池</label>
+                      {custom && ('error' in custom
+                        ? <small className="sc-custom-note is-error" role="alert">{custom.error}</small>
+                        : <small className="sc-custom-note">¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字</small>)}
+                      {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">实验性：不是整十电池，网页端不允许这样输入，服务器如何处理未知。</small>}
+                    </div>}
                     <div className="sc-availability" role="status">
                       {catalog.room.superChatCapability === 'disabled' && <p>房间信息提示 SC 未开启；是否能发送仍以本次档位配置和服务器校验为准。</p>}
                       {!catalog.tiers.length ? <p>本次接口未提供任何 SC 档位。可能与房间能力、账号资格或服务状态有关，可刷新或在网页端核实。</p>
@@ -401,10 +422,10 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         </div>}
         {scEditing ? <div className="modal-actions sc-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
-          <button type="button" className="sc-reserve" title="开播时或在指定时间自动发送这条 SC" disabled={busy || !valid}
+          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位，自定义金额请直接发送" : "开播时或在指定时间自动发送这条 SC"} disabled={busy || !valid || !!custom}
             onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={15} aria-hidden/>预约</button>
           <button type="button" className="primary sc-submit" disabled={busy || !valid} onClick={() => void review()}>
-            {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : '请选择价格档位'}
+            {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
           </button>
         </div> : !reserving && <div className="modal-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>{receipt ? '关闭' : '取消'}</button>
@@ -426,6 +447,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
 
 interface ComposerProps {
   tier?: SuperChatTier
+  /** What is charged, in yuan: the tier's price, or an amount typed in by hand. */
+  price?: number
   profile?: { uname: string; face?: string }
   uid: number
   text: string
@@ -435,15 +458,15 @@ interface ComposerProps {
 }
 
 /** Writes the message inside a preview of the SC card, colored by the selected tier. */
-function SuperChatComposer({ tier, profile, uid, text, length, disabled, onChange }: ComposerProps) {
+function SuperChatComposer({ tier, price = tier?.price, profile, uid, text, length, disabled, onChange }: ComposerProps) {
   const name = profile?.uname || `UID ${uid}`
-  return <div className={`sc-composer${tier ? '' : ' sc-composer-idle'}`} style={tier ? tierStyle(tier.price) : undefined}>
+  return <div className={`sc-composer${tier ? '' : ' sc-composer-idle'}`} style={tier ? tierStyle(price ?? tier.price) : undefined}>
     <div className="sc-composer-head">
       {profile?.face
         ? <img className="sc-composer-avatar" src={profile.face} alt="" draggable={false}/>
         : <span className="sc-composer-avatar">{name.slice(0, 1)}</span>}
       <span className="sc-composer-name">{name}</span>
-      {tier && <span className="sc-composer-price">¥{tier.price}</span>}
+      {tier && <span className="sc-composer-price">¥{price ?? tier.price}</span>}
     </div>
     <textarea aria-label="留言内容" value={text} disabled={disabled} rows={3}
       placeholder={tier ? '输入留言内容，传递你的心意吧' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
