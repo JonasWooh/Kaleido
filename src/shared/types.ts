@@ -86,6 +86,8 @@ export interface AppSettings {
   backgroundFullSpeed?: boolean
   /** Saved messages older than this many days are removed; absent or 0 keeps everything. */
   historyKeepDays?: number
+  /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
+  historyKeepRooms?: Record<string, number>
   /** Ask GitHub once a day whether a newer version is published; absent means on. */
   checkUpdates?: boolean
 }
@@ -498,6 +500,8 @@ export interface BiliApi {
     update(patch: Partial<AppSettings>): Promise<AppSettings>
     /** Save (or stop saving) one room's messages; the other rooms are untouched. */
     recordRoom(roomId: number, on: boolean): Promise<AppSettings>
+    /** One room's keep-for limit in days (0: for good); `null` follows the limit for every room again. */
+    keepRoom(roomId: number, days: number | null): Promise<AppSettings>
   }
   preferences: {
     exportFile(file: import('./preferences').PreferenceFile): Promise<string | null>

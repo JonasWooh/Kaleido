@@ -79,6 +79,7 @@ const api: BiliApi = {
     get: () => invoke(IPC.settingsGet),
     update: (patch) => invoke(IPC.settingsUpdate, patch),
     recordRoom: (roomId, on) => invoke(IPC.settingsRecordRoom, roomId, on),
+    keepRoom: (roomId, days) => invoke(IPC.settingsKeepRoom, roomId, days),
   },
   preferences: {
     exportFile: file => invoke(IPC.preferencesExport, file),

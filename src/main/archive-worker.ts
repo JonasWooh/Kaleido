@@ -25,6 +25,9 @@ const PRUNE_DELAY_MS = 30_000
 const PRUNE_INTERVAL_MS = 60 * 60_000
 const DAY_MS = 86_400_000
 let keepDays = 0
+/** Rooms with a limit of their own (0: kept for good). */
+let keepRooms = new Map<number, number>()
+const limited = (): boolean => keepDays > 0 || [...keepRooms.values()].some(days => days > 0)
 let pruneTimer: ReturnType<typeof setTimeout> | undefined
 /**
  * With a keep-for limit set, records older than it are removed in small steps: soon after start, then once an hour.
@@ -32,10 +35,12 @@ let pruneTimer: ReturnType<typeof setTimeout> | undefined
  */
 function schedulePrune(delay: number): void {
   clearTimeout(pruneTimer)
-  if (keepDays <= 0) return
+  if (!limited()) return
   pruneTimer = setTimeout(() => {
     let more = false
-    try { more = store.prune(Date.now() - keepDays * DAY_MS) }
+    const now = Date.now(), cutoff = (days: number): number | undefined => days > 0 ? now - days * DAY_MS : undefined
+    // Without exceptions the old records are simply the start of the table; with them each room is looked at by itself.
+    try { more = keepRooms.size ? store.pruneRooms(room => cutoff(keepRooms.get(room) ?? keepDays), keepDays > 0 ? undefined : [...keepRooms.keys()]) : store.prune(now - keepDays * DAY_MS) }
     catch (error) { console.error('[archive] removing old records failed', error) }
     schedulePrune(more ? BACKFILL_PAUSE_MS : PRUNE_INTERVAL_MS)
     if (!more) scheduleTidy(BACKFILL_PAUSE_MS)
@@ -82,7 +87,14 @@ parentPort!.on('message', async ({ id, method, args }) => {
         data = await task
         break
       }
-      case 'retention': keepDays = Number.isSafeInteger(args[0]) && args[0] > 0 ? args[0] : 0; schedulePrune(args[1] ? 1000 : PRUNE_DELAY_MS); break
+      case 'retention': {
+        const days = (value: unknown): number => Number.isSafeInteger(value) && (value as number) > 0 ? value as number : 0
+        keepDays = days(args[0])
+        keepRooms = new Map(Object.entries(args[2] ?? {}).map(([room, value]) => [Number(room), days(value)]))
+        store.restartPrune()
+        schedulePrune(args[1] ? 1000 : PRUNE_DELAY_MS)
+        break
+      }
       // Exports and summaries read through connections of their own; the rewrite needs the file to itself.
       case 'compact': await Promise.all([exportsDone, statsDone]); data = store.compact(); break
       case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); clearTimeout(tidyTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
-exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
+exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsStore }) => {
   room.historyBefore = 200; await join()
   await require('../room-timeline-integration.cjs')({ ui, data, send, setHistoryRead: read => { data.historyRead = read } })
   await reload()
@@ -174,6 +174,27 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
   await ui.click('[aria-label=打开设置]')
   await ui.click('[data-settings-tab=storage]')
+  // A room's own keep-for limit: lengthening applies at once, a change that removes records is asked about first.
+  const keepOf = roomId => `[aria-label="房间 ${roomId} 的保留期限"]`
+  await ui.wait(`document.querySelector('${keepOf(456)}')?.value === "-1"`)
+  assert.match(await ui.evaluate(`document.querySelector('${keepOf(456)}').selectedOptions[0].textContent`), /跟随全局（全部保留）/)
+  const choose = (roomId, value) => ui.evaluate(`(() => { const el = document.querySelector('${keepOf(roomId)}'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "${value}"); el.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await choose(456, 30)
+  await ui.wait('document.querySelector(".archive-confirm")?.textContent.includes("房间 456 早于 30 天的记录会被删除")')
+  assert.equal(settingsStore.get().historyKeepRooms, undefined, 'nothing changes before the answer')
+  await ui.evaluate('[...document.querySelectorAll(".archive-confirm button")].find(b=>b.textContent==="取消").click()')
+  await ui.wait('!document.querySelector(".archive-confirm")')
+  assert.equal(await ui.evaluate(`document.querySelector('${keepOf(456)}').value`), '-1')
+  await choose(456, 30)
+  if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate('document.querySelector(".archive-room").scrollIntoView({block:"center"})'); await require('../support/shots.cjs')(ui, 'keep-room-ask') }
+  await ui.click('.archive-confirm .danger')
+  await until(() => settingsStore.get().historyKeepRooms?.[456] === 30, 'the room gets its own limit')
+  await ui.wait(`document.querySelector('${keepOf(456)}').value === "30"`)
+  await choose(456, 0)
+  await until(() => settingsStore.get().historyKeepRooms?.[456] === 0, 'keeping for good needs no question')
+  assert.equal(await ui.evaluate('!!document.querySelector(".archive-confirm")'), false)
+  await choose(456, -1)
+  await until(() => settingsStore.get().historyKeepRooms === undefined, 'back to the limit for every room')
   await ui.fill('.archive-search', '461')
   await ui.wait('document.querySelectorAll(".archive-room").length === 1')
   data.archivedRooms.pop()

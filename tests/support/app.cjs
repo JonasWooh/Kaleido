@@ -74,6 +74,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
       return settingsView(await settingsStore.update(value))
     },
     'settings:record-room': (roomId, on) => settingsStore.recordRoom(roomId, on),
+    'settings:keep-room': (roomId, days) => settingsStore.keepRoom(roomId, days),
     'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
     'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,
     'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },

@@ -205,6 +205,40 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.ok(keep.compact() < 50_000, 'a second pass has next to nothing to give back')
     assert.equal(keep.tidyIndex(), false, 'the few records removed here are not worth a pass over the search index')
     keep.close()
+    // Rooms with limits of their own: each room loses only what is older than its limit, a room that keeps everything
+    // is not touched, and the totals and the search index follow as they do for the one limit.
+    const ownFile = join(dir, 'own.sqlite'), own = new ArchiveStore(ownFile)
+    for (let i = 0; i < 50; i++) own.append([{ roomId: 60, events: [aged(`x${i}`, 60, 1000 + i, `六十的弹幕${i}`)] }, { roomId: 61, events: [aged(`y${i}`, 61, 1000 + i, `六一的弹幕${i}`)] },
+      { roomId: 62, events: [aged(`z${i}`, 62, 1000 + i, `六二的弹幕${i}`)] }])
+    own.append([{ roomId: 61, events: Array.from({ length: 20 }, (_, i) => aged(`n${i}`, 61, 9000 + i, `六一的新弹幕${i}`)) }])
+    while (own.backfill(500)) { /* index everything */ }
+    const ownCounted = () => { const reader = new Sqlite(ownFile, { readOnly: true }); try { return reader.prepare('SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes FROM events GROUP BY room ORDER BY room').all().map(r => [Number(r.room), Number(r.count), Number(r.bytes)]) } finally { reader.close() } }
+    const ownListed = () => own.rooms().map(r => [r.roomId, r.count, r.contentBytes]).sort((a, b) => a[0] - b[0])
+    const limits = room => room === 62 ? undefined : room === 60 ? 5000 : 1020
+    await own.sessions(60)
+    let ownSteps = 0
+    while (own.pruneRooms(limits, undefined, 16)) { assert.ok(++ownSteps < 12, 'removing by room ends'); assert.deepEqual(ownListed(), ownCounted()) }
+    // Room 60: 16 + 16 + 16 + 2; room 61: 16 + 4.
+    assert.equal(ownSteps, 6)
+    assert.deepEqual(ownCounted().map(r => [r[0], r[1]]), [[61, 50], [62, 50]])
+    assert.equal(own.page(61, { before: Number.MAX_SAFE_INTEGER }, 100).events[0].id, 'y20')
+    assert.equal(own.search({ text: '六十的弹幕' }).hits.length, 0)
+    assert.equal(own.search({ text: '六二的弹幕' }).hits.length, 50)
+    assert.equal(own.search({ text: '六一的新弹幕' }).hits.length, 20)
+    assert.deepEqual(await own.sessions(60), [])
+    assert.equal(own.pruneRooms(limits, undefined, 16), false, 'a second pass finds nothing')
+    // Only the named rooms are looked at when the rest keep everything; a room that is not saved is no trouble.
+    assert.equal(own.pruneRooms(() => 99_999, [62, 777], 100), true)
+    assert.equal(own.pruneRooms(() => 99_999, [62, 777], 100), false)
+    assert.deepEqual(ownCounted().map(r => [r[0], r[1]]), [[61, 50]])
+    assert.deepEqual(ownListed(), ownCounted())
+    // A limit changed in the middle of a pass: every room is looked at again.
+    own.append([{ roomId: 60, events: [aged('back', 60, 1, '回来的旧弹幕')] }])
+    assert.equal(own.pruneRooms(room => room === 61 ? 1040 : undefined, undefined, 5), true)
+    own.restartPrune()
+    assert.equal(own.pruneRooms(room => room === 60 ? 500 : undefined), true, 'room 60 comes before the room the pass had reached')
+    assert.deepEqual(ownCounted().map(r => [r[0], r[1]]), [[61, 45]])
+    own.close()
     // What removing many records leaves in the search index is cleared in short steps, with records saved in between:
     // the index never does it by itself inside the removing transaction, the pass ends, and saving still works.
     const tidyFile = join(dir, 'tidy.sqlite'), tidy = new ArchiveStore(tidyFile)

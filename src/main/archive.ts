@@ -404,6 +404,58 @@ export class ArchiveStore {
     return end === rows.length && rows.length === limit
   }
 
+  /** Where `pruneRooms` carries on: rooms before this one were found to hold nothing old in this pass. */
+  private pruneFrom = 0
+
+  /**
+   * `prune` for rooms that do not all share one limit: one stretch of one room's oldest records a step. `cutoffOf`
+   * gives the time before which a room's records go, or nothing for a room that keeps everything. `only`: the rooms to
+   * look at, when the others keep everything anyway. Returns true while more may be left.
+   *
+   * A room's records are in the order they arrived as well, so its old ones are the start of its part of the
+   * room index: a room with nothing old costs one row, and a pass does not look at such a room twice.
+   */
+  /** The limits changed: the next step looks at every room again. */
+  restartPrune(): void { this.pruneFrom = 0 }
+
+  pruneRooms(cutoffOf: (roomId: number) => number | undefined, only?: readonly number[], limit = 2000): boolean {
+    if (!this.db && !existsSync(this.file)) return false
+    const db = this.database()
+    // Each room is one seek in the room index, instead of a walk over every record.
+    const rooms = only ? [...only].sort((a, b) => a - b) : db.prepare(`WITH RECURSIVE r(room) AS (SELECT MIN(room) FROM events
+      UNION ALL SELECT (SELECT MIN(room) FROM events WHERE room > r.room) FROM r WHERE r.room IS NOT NULL)
+      SELECT room FROM r WHERE room IS NOT NULL`).all().map(row => Number(row.room))
+    const first = db.prepare("SELECT json_extract(payload, '$.ts') AS ts FROM events WHERE room = ? ORDER BY seq LIMIT 1")
+    for (const room of rooms) {
+      if (room < this.pruneFrom) continue
+      const cutoff = cutoffOf(room)
+      if (cutoff === undefined) continue
+      const oldest = first.get(room)
+      if (!oldest || Number(oldest.ts) >= cutoff) continue
+      const rows = db.prepare("SELECT seq, length(CAST(payload AS BLOB)) AS bytes, json_extract(payload, '$.ts') AS ts FROM events WHERE room = ? ORDER BY seq LIMIT ?").all(room, limit)
+      let end = rows.findIndex(row => Number(row.ts) >= cutoff)
+      if (end < 0) end = rows.length
+      const upTo = Number(rows[end - 1].seq)
+      const counted = Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0)
+      let count = 0, bytes = 0
+      for (const row of rows.slice(0, end)) if (Number(row.seq) > counted) { count++; bytes += Number(row.bytes) }
+      db.exec('BEGIN')
+      try {
+        db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE room = ? AND seq <= ?)').run(room, upTo)
+        db.prepare('DELETE FROM events WHERE room = ? AND seq <= ?').run(room, upTo)
+        db.prepare('UPDATE room_totals SET count = count - ?, bytes = bytes - ? WHERE room = ?').run(count, bytes, room)
+        db.prepare('UPDATE index_debt SET removed = removed + ? WHERE id = 1').run(end)
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+      this.sessionCache.delete(room)
+      // A full stretch that was all old: the same room again next step. Otherwise it is done for this pass.
+      this.pruneFrom = end === rows.length && rows.length === limit ? room : room + 1
+      return true
+    }
+    this.pruneFrom = 0
+    return false
+  }
+
   /**
    * One short step of clearing removed records out of the search index. Returns true while more is left. Nothing is
    * done until what was removed since the last time is a fair share of the records (a tenth, and at least

@@ -2,6 +2,7 @@
 // meanwhile, and what 压缩记录文件 takes and gives back afterwards. Synthetic records in a throwaway folder.
 //   bun tests/research/run-retention-benchmark.cjs [rows]
 //   bun tests/research/run-retention-benchmark.cjs --file=<history.sqlite> [--keep=90]
+//   bun tests/research/run-retention-benchmark.cjs --rooms     (synthetic: room 2 keeps everything, room 3 keeps 30 days, the rest --keep)
 // With --file the records of a real database are used: it is copied into the throwaway folder first and the original is
 // only ever read. Nothing of its contents is printed, only counts, sizes and times.
 const { spawnSync } = require('node:child_process')
@@ -30,6 +31,7 @@ if (!process.versions.electron) {
   const { ArchiveClient } = require(join(built, 'archive-client.js'))
   app.setPath('userData', dir)
   const SOURCE = process.argv.find(arg => arg.startsWith('--file='))?.slice(7)
+  const OWN = process.argv.includes('--rooms') && !SOURCE ? { 2: 0, 3: 30 } : undefined
   let ROWS = Number(process.argv.find(arg => /^\d+$/.test(arg)) ?? 1_000_000), ROOMS = 40
   const DAY = 86_400_000, SPAN_DAYS = 180, KEEP_DAYS = Number(process.argv.find(arg => arg.startsWith('--keep='))?.slice(7) ?? 90)
   const started = Date.now(), first = started - SPAN_DAYS * DAY
@@ -70,7 +72,7 @@ if (!process.versions.electron) {
       }
       store.close()
     })
-    const results = { source: SOURCE ? 'real' : 'synthetic', rows: ROWS, rooms: ROOMS, ...(SOURCE ? {} : { spanDays: SPAN_DAYS }), keepDays: KEEP_DAYS, fillSeconds: +(filled / 1000).toFixed(1), fileMB: +(onDisk(file) / 1048576).toFixed(1) }
+    const results = { source: SOURCE ? 'real' : 'synthetic', rows: ROWS, rooms: ROOMS, ...(SOURCE ? {} : { spanDays: SPAN_DAYS }), keepDays: KEEP_DAYS, ...(OWN ? { ownLimits: OWN } : {}), fillSeconds: +(filled / 1000).toFixed(1), fileMB: +(onDisk(file) / 1048576).toFixed(1) }
     console.log(`filled ${ROWS} rows in ${results.fillSeconds} s, ${results.fileMB} MB`)
     const client = new ArchiveClient(file, join(built, 'archive-worker.js'))
     let nextId = ROWS
@@ -88,8 +90,12 @@ if (!process.versions.electron) {
       // The limit is set, as from 设置: removing starts a second later and goes on in steps.
       const cutoff = Date.now() - KEEP_DAYS * DAY
       const pruning = performance.now(), pages = [], writes = [], searches = []
-      await client.setRetention(KEEP_DAYS, true)
-      while (oldest(file) < cutoff) {
+      await client.setRetention(KEEP_DAYS, true, OWN)
+      // With limits by room: something old is left while any room's oldest record is before that room's limit.
+      const oldLeft = () => !OWN ? oldest(file) < cutoff : read(file, db => { const first = db.prepare("SELECT json_extract(payload, '$.ts') AS ts FROM events WHERE room = ? ORDER BY seq LIMIT 1")
+        for (let room = 1; room <= ROOMS; room++) { const days = OWN[room] ?? KEEP_DAYS; if (days > 0 && Number(first.get(room)?.ts ?? Infinity) < cutoff + (KEEP_DAYS - days) * DAY) return true }
+        return false })
+      while (oldLeft()) {
         pages.push(await elapsed(() => client.page(pageRoom, { before })))
         writes.push(await elapsed(() => client.append(batch())))
         if (pages.length % 10 === 0) searches.push(await elapsed(() => client.search({ text: `消息 ${pages.length % 977}` })))
@@ -112,7 +118,8 @@ if (!process.versions.electron) {
       }
       results.tidy = { seconds: +((performance.now() - tidying) / 1000).toFixed(1), indexMB: [indexBefore, ftsBytes()].map(bytes => +(bytes / 1048576).toFixed(1)), pageMs: summary(tidyPages), writeMs: summary(tidyWrites) }
       if (!same(await client.rooms(), truth(file))) throw Error('totals differ from the records after removing old ones')
-      if (oldest(file) < cutoff) throw Error('a record older than the limit is left')
+      if (oldLeft()) throw Error('a record older than the limit is left')
+      if (OWN) { const kept = Math.round(ROWS / ROOMS); const left = Object.fromEntries(truth(file).map(row => [row[0], row[1]])); results.prune.byRoom = { keepsAll: left[2], days30: left[3], others: left[5] }; if (left[2] < kept - 1) throw Error('the room that keeps everything lost records') }
       // Nothing old is left: the hourly check alone.
       const hits = await client.search({ text: '保留期限基准' })
       if (!hits.hits.length) throw Error('the records that are left cannot be searched')
@@ -128,7 +135,7 @@ if (!process.versions.electron) {
     } finally { await client.close() }
     const folder = join(root, 'test-results/performance-retention')
     mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, `retention-benchmark-${SOURCE ? 'real' : ROWS}.json`), JSON.stringify(results, null, 2))
+    writeFileSync(join(folder, `retention-benchmark-${SOURCE ? 'real' : ROWS}${OWN ? '-rooms' : ''}.json`), JSON.stringify(results, null, 2))
     console.log(JSON.stringify(results, null, 2))
   }).then(() => app.exit(0), error => { console.error(error); app.exit(1) })
 }

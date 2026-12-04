@@ -31,7 +31,7 @@ export class ArchiveClient implements AsyncArchive {
       worker.on('error', fail)
       worker.on('exit', (code) => fail(new Error(`本地记录进程已退出 (${code})`)))
       // A worker started again after a fault has to be told the limit again; id 0 has no one waiting for its answer.
-      if (this.keepDays > 0 && method !== 'retention') worker.postMessage({ id: 0, method: 'retention', args: [this.keepDays, false] })
+      if (this.limited() && method !== 'retention') worker.postMessage({ id: 0, method: 'retention', args: [this.keepDays, false, this.keepRooms] })
     }
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
@@ -51,14 +51,17 @@ export class ArchiveClient implements AsyncArchive {
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
   private keepDays = 0
+  private keepRooms: Record<string, number> = {}
+  private limited(): boolean { return this.keepDays > 0 || Object.values(this.keepRooms).some(days => days > 0) }
   /**
    * Records older than this many days are removed in the background; 0 keeps everything. `now`: the user just changed
    * it, so start in a second instead of half a minute after start-up. With no limit and no worker running, none is
-   * started for this: the database is not opened until something is saved or read.
+   * started for this: the database is not opened until something is saved or read. `rooms`: the rooms with a limit of
+   * their own (0: kept for good).
    */
-  async setRetention(days: number, now = false): Promise<void> {
-    this.keepDays = days
-    if (this.worker || days > 0) await this.rpc('retention', [days, now])
+  async setRetention(days: number, now = false, rooms: Record<string, number> = {}): Promise<void> {
+    this.keepDays = days; this.keepRooms = { ...rooms }
+    if (this.worker || this.limited()) await this.rpc('retention', [days, now, this.keepRooms])
   }
   /** Gives the space of removed records back to the disk; resolves with the bytes freed. */
   compact(): Promise<number> { return this.rpc('compact', []) }

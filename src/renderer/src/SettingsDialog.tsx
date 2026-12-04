@@ -375,7 +375,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </div>
               <p className="hint">只估算消息缓存，不含画面和图片。调低会清掉较早的消息。</p>
             </section>
-            <HistoryManager/>
+            <HistoryManager keepDays={settings.historyKeepDays ?? 0}/>
           </>}
 
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">

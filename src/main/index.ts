@@ -117,7 +117,7 @@ app.whenReady().then(() => {
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
   sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
-    void archiveClient.setRetention(settings.get().historyKeepDays ?? 0).catch(error => console.error('[archive] retention', error))
+    void archiveClient.setRetention(settings.get().historyKeepDays ?? 0, false, settings.get().historyKeepRooms).catch(error => console.error('[archive] retention', error))
     liveMonitor.configure(settings.get().liveReminders)
     dynamics.configure(settings.get().dynamicReminders)
     playerView.setMode(settings.get().playbackMode ?? DEFAULT_PLAYBACK_MODE)
@@ -481,7 +481,7 @@ app.whenReady().then(() => {
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
     const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
     if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
-    if (patch.historyKeepDays !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true)
+    if (patch.historyKeepDays !== undefined || patch.historyKeepRooms !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
     if (patch.liveReminders !== undefined) liveMonitor.configure(next.liveReminders)
     if (patch.dynamicReminders !== undefined) dynamics.configure(next.dynamicReminders)
     if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
@@ -493,6 +493,11 @@ app.whenReady().then(() => {
     if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
     rooms.flushPending()
     return archive.withRecordingPaused(roomId, () => settings.recordRoom(roomId, on))
+  })
+  handle(IPC.settingsKeepRoom, async (roomId: unknown, days: unknown) => {
+    const next = await settings.keepRoom(roomId, days)
+    await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
+    return next
   })
   registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient, flushRooms: () => rooms.flushPending() })
   handle(IPC.clipboardCopy, (text: string) => {

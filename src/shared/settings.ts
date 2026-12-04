@@ -27,6 +27,25 @@ export function validRecordRooms(value: unknown): value is Record<string, boolea
   return entries.length <= MAX_RECORD_ROOMS && entries.every(([key, on]) => ROOM_KEY.test(key) && Number.isSafeInteger(Number(key)) && typeof on === 'boolean')
 }
 
+/** Rooms with a keep-for limit of their own: days, 0 keeps that room's records for good. */
+export function validHistoryKeepRooms(value: unknown): value is Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value)
+  return entries.length <= MAX_RECORD_ROOMS && entries.every(([key, days]) => ROOM_KEY.test(key) && Number.isSafeInteger(Number(key)) && validHistoryKeepDays(days))
+}
+/** How long a room's records are kept: its own limit, otherwise the one for every room. 0 keeps everything. */
+export const keepDaysFor = (settings: Pick<AppSettings, 'historyKeepDays' | 'historyKeepRooms'>, roomId: number): number =>
+  settings.historyKeepRooms?.[roomId] ?? settings.historyKeepDays ?? 0
+/** One room's limit; `undefined` goes back to the limit for every room. */
+export function withRoomKeepDays(settings: Pick<AppSettings, 'historyKeepRooms'>, roomId: number, days: number | undefined): Record<string, number> {
+  const next = { ...settings.historyKeepRooms }
+  if (days === undefined) delete next[roomId]
+  else next[roomId] = days
+  return next
+}
+/** Whether changing a room's limit from `before` to `after` days removes records it has now (0 keeps everything). */
+export const keepChangeRemoves = (before: number, after: number): boolean => after > 0 && (before === 0 || after < before)
+
 /**
  * One room's choice. A choice equal to the all-rooms switch is dropped, so the map only holds the exceptions and
  * flipping the switch later applies to every room again.
