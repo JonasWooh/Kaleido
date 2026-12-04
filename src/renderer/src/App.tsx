@@ -13,6 +13,7 @@ import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
+import { hostHistoryJump } from './historyJump'
 import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -251,6 +252,8 @@ export default function App() {
     // A newly joined column is committed by React before the next frame.
     requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
+  // A search hit shown in its column: the column comes into view first, as for a reminder.
+  useEffect(() => hostHistoryJump(openNotifiedRoom), [openNotifiedRoom])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])

@@ -93,7 +93,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'replies:emotes': () => { data.interactions.push(['emotes']); return data.replyEmotes },
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
     'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
-    'history:context': (id, seq) => data.historyContext?.(id, seq) ?? { events: [], hitId: '' },
+    'history:context': (id, seq, around) => data.historyContext?.(id, seq, around) ?? { events: [], hitId: '', before: seq },
     'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),

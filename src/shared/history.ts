@@ -21,7 +21,8 @@ export interface HistorySearchResult {
   /** Older records are still being indexed, so results may be incomplete for now. */
   indexing: boolean
 }
-export interface HistoryContext { events: ChatEvent[]; hitId: string }
+/** hitId is empty when the record itself is gone (cleared, or past the keep-for limit). efore: the cursor for paging further back. */
+export interface HistoryContext { events: ChatEvent[]; hitId: string; before: number }
 
 export type ExportFormat = 'csv' | 'jsonl' | 'txt'
 export interface HistoryExportOptions { roomId: number; format: ExportFormat; kinds: HistoryKind[]; from?: number; to?: number; includeUid: boolean }

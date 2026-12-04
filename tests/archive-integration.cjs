@@ -168,7 +168,15 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(keep.search({ text: '较早的弹幕' }).hits.length, 0)
     assert.equal(keep.search({ text: '留下的弹幕' }).hits.length, 30)
     assert.deepEqual(await keep.sessions(40), [], 'a summary of removed records is not served from the cache')
-    assert.equal(keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100).events.length, 30)
+    const keptPage = keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100)
+    assert.equal(keptPage.events.length, 30)
+    // The records around one record, for showing a search hit in its column: the cursor continues paging before them,
+    // and a record that is gone is reported as such instead of showing its neighbours as if it were there.
+    const around = keep.context(41, keptPage.before + 10, 5)
+    assert.deepEqual([around.events.length, around.hitId, around.before], [11, 'c10', keptPage.before + 5])
+    assert.equal(keep.page(41, { before: around.before }, 100).events.at(-1).id, 'c4')
+    assert.equal(keep.context(41, keptPage.before, 500).events.length, 30, 'the reach of one read is bounded, and stops at the room\'s ends')
+    assert.equal(keep.context(40, 3, 5).hitId, '')
     while (keep.backfillTotals(25)) { /* the rest of the old stretch is empty now */ }
     assert.deepEqual(keepListed(), keepCounted())
     assert.equal(keep.prune(9000, 32), false)

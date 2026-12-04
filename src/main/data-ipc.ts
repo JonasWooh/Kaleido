@@ -60,7 +60,7 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
   // Queued messages are written first, so these see everything received so far.
   const savedHistory = async (): Promise<ArchiveClient> => { flushRooms(); await archive.sync(); return archiveClient }
   handle(IPC.historySearch, async (query: HistorySearchQuery) => (await savedHistory()).search(query))
-  handle(IPC.historyContext, async (roomId: number, seq: number) => (await savedHistory()).context(roomId, seq))
+  handle(IPC.historyContext, async (roomId: number, seq: number, around?: number) => (await savedHistory()).context(roomId, seq, around))
   handle(IPC.historySessions, async (roomId: number) => (await savedHistory()).sessions(roomId))
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {
     if (!validExportOptions(options)) throw new Error('无效的导出设置')

@@ -9,6 +9,7 @@ import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
 import { isThemeTransitionActive } from './theme'
 import { useStagedRows } from './useStagedRows'
+import { onHistoryJump } from './historyJump'
 import { AT_END_PX, boxOf, fromEnd, GLIDE_MS, glideStep, scrollChange, type ListBox } from './followScroll'
 
 /** Pixels from the bottom within which scrolling down returns to following new messages. */
@@ -28,6 +29,8 @@ const MAX_ANIMATED_PER_SECOND = 10
 const EMPTY_ARRIVALS: ReadonlySet<string> = new Set()
 /** How long the "以下是新消息" divider stays (it fades out at the end; see styles.css). */
 const NEW_DIVIDER_MS = 4000
+/** Records loaded on each side of a search hit shown in the column. */
+const SHOWN_AROUND = 50
 /** An upward wheel or key that has not moved the list this long after the last one gives its hold back (holdForGesture). */
 const HOLD_SETTLE_MS = 250
 
@@ -307,6 +310,37 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     }
   }
 
+  /**
+   * Shows one saved record (a search hit) in this list: the reading window becomes the records around it, all of them
+   * history. Paging further up continues from there; 「回到最新」, or scrolling on past the end, returns to the live
+   * list as from any other reading position. What lies between the hit and now is not loaded.
+   */
+  const showAt = useRef<string | undefined>(undefined)
+  const showRecord = async (seq: number): Promise<void> => {
+    const generation = ++historyGeneration.current
+    historyLock.current = true
+    setHistoryLoading(true); setHistoryError(undefined)
+    try {
+      const found = await window.api.history.context(info.roomId, seq, SHOWN_AROUND)
+      if (generation !== historyGeneration.current) return
+      if (!found.hitId) { setHistoryError('这条记录已经不在本地记录里了'); return }
+      stopGlide(); endHold()
+      stuckRef.current = false
+      setStuck(false)
+      if (!readingRef.current) readingFrom.current = seenCount.current
+      const next = { events: found.events, historicalCount: found.events.length, lastOrdinal: receivedRef.current - 1 }
+      readingRef.current = next
+      setReading(next)
+      historyBefore.current = found.before
+      setHistoryMore(found.before > 1)
+      showAt.current = found.hitId
+    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
+    finally { if (generation === historyGeneration.current) { historyLock.current = false; setHistoryLoading(false) } }
+  }
+  const showRecordRef = useRef(showRecord)
+  showRecordRef.current = showRecord
+  useEffect(() => onHistoryJump(info.roomId, seq => void showRecordRef.current(seq)), [info.roomId])
+
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
   const scrollActions = useRef({ pauseFollowing, followLatest, holdForGesture, settleHold, endHold, keepAtEnd, historyMore })
@@ -357,7 +391,25 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el) return
-    if (anchor.current) {
+    if (showAt.current) {
+      // The hit goes to the middle of the list and is tinted for a moment. Rows above it may still take their real
+      // height (off-screen chunks are sized by estimate), so it is centred once more in the next frame.
+      const id = showAt.current
+      showAt.current = undefined
+      anchor.current = undefined
+      const centre = (): HTMLElement | null => {
+        const list = listRef.current, row = list?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(id)}"]`)
+        if (!list || !row) return null
+        const box = row.getBoundingClientRect()
+        place(list.scrollTop + box.top - list.getBoundingClientRect().top - (list.clientHeight - box.height) / 2)
+        return row
+      }
+      const row = centre()
+      requestAnimationFrame(() => { if (!stuckRef.current) centre() })
+      if (row && !matchMedia('(prefers-reduced-motion: reduce)').matches) row.animate(
+        [{ backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)' }, { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', offset: 0.6 }, { backgroundColor: 'transparent' }],
+        { duration: 2200, easing: 'ease-out' })
+    } else if (anchor.current) {
       const saved = anchor.current
       const item = saved.id && el.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(saved.id)}"]`)
       place(item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height)

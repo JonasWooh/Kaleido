@@ -232,6 +232,8 @@ button.rank-name:hover { color: var(--accent); }
 .history-hit:hover { background: var(--surface-hover); }
 .history-hit small { color: var(--text-3); font-size: 11px; }
 .history-context { margin: 2px 8px 8px; padding: 6px 8px; border-left: 2px solid var(--border-strong); color: var(--text-2); font-size: 12px; list-style: none; overflow-wrap: anywhere; }
+.history-show { display: inline-flex; align-items: center; gap: 4px; margin: 2px 8px 4px; padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; }
+.history-show:hover, .history-show:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .history-context .is-hit { color: var(--text); font-weight: 600; }
 .history-context small { color: var(--text-3); }
 .history-kinds { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 12px 0 0; padding: 0; border: 0; }

@@ -500,7 +500,8 @@ export interface BiliApi {
     page(roomId: number, query: HistoryQuery): Promise<HistoryPage>
     clear(roomId: number): Promise<void>
     search(query: HistorySearchQuery): Promise<HistorySearchResult>
-    context(roomId: number, seq: number): Promise<HistoryContext>
+    /** The records around one saved record; round on each side (8 by default, 60 at most). */
+    context(roomId: number, seq: number, around?: number): Promise<HistoryContext>
     sessions(roomId: number): Promise<HistorySession[]>
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>

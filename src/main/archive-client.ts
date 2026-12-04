@@ -47,7 +47,7 @@ export class ArchiveClient implements AsyncArchive {
   rooms(): Promise<ArchivedRoom[]> { return this.rpc('rooms', []) }
   remember(roomId: number, name: string): Promise<void> { return this.rpc('remember', [roomId, name]) }
   search(query: HistorySearchQuery): Promise<HistorySearchResult> { return this.rpc('search', [query]) }
-  context(roomId: number, seq: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq]) }
+  context(roomId: number, seq: number, around?: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq, around]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
   private keepDays = 0

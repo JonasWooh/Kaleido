@@ -1,7 +1,8 @@
 import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
-import { Download, LoaderCircle, Search, Trash2 } from '@icons'
+import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
+import { showInColumn } from './historyJump'
 import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
@@ -113,6 +114,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>
           : <p className="history-context" role="status">读取上下文…</p>)}
+        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在这个直播间的弹幕栏里显示这条记录和它前后的消息；直播间没打开时先打开它" onClick={() => void showInColumn(hit.roomId, hit.seq)}><ArrowUpRight size={13} aria-hidden/>在弹幕栏查看</button>}
         {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}

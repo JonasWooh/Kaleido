@@ -8,6 +8,8 @@ import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
 const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 const SEARCH_PAGE = 50
+/** Most records on each side of a hit that one read returns. */
+const MAX_CONTEXT = 60
 /** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
 const SEARCH_SCAN_LIMIT = 20_000
 const EXPORT_CHUNK = 2000
@@ -166,10 +168,13 @@ export class ArchiveStore {
     this.checkRoom(roomId)
     if (!Number.isSafeInteger(seq) || seq < 1) throw new Error('无效的记录位置')
     const db = this.database()
+    around = Number.isSafeInteger(around) ? Math.max(1, Math.min(MAX_CONTEXT, around)) : 8
     const read = (rows: Record<string, unknown>[]) => rows.map(r => JSON.parse(String(r.payload)) as ChatEvent)
-    const older = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq <= ? ORDER BY seq DESC LIMIT ?').all(roomId, seq, around + 1)).reverse()
+    const before = db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq <= ? ORDER BY seq DESC LIMIT ?').all(roomId, seq, around + 1).reverse()
+    const older = read(before)
     const newer = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq > ? ORDER BY seq LIMIT ?').all(roomId, seq, around))
-    return { events: [...older, ...newer], hitId: older.at(-1)?.id ?? '' }
+    // `before`: where paging further back continues (the column showing a search hit, see useRoomTimeline).
+    return { events: [...older, ...newer], hitId: Number(before.at(-1)?.seq) === seq ? older.at(-1)!.id : '', before: Number(before[0]?.seq ?? seq) }
   }
 
   /** Reuse unchanged summaries, or scan one WAL snapshot and yield so paging and recording can continue. */
