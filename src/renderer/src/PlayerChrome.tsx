@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
-import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
+import { canEnhancePlayer, streamLabel, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
@@ -117,15 +117,21 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
       <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
-      {canEnhancePlayer(variant, inFullscreen) && <label className="enhancement-control" title={enhancement?.message ?? '画面增强'}>
+      {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
+        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大。选择会记住，对所有直播间生效。'}>
         <select aria-label="画面增强" value={enhancement?.mode ?? 'off'} disabled={phase !== 'playing' || audioOnly}
-          onChange={event => send({ action: 'enhancement', value: event.target.value as 'off' | 'clarity' | 'anime' })}>
+          onChange={event => send({ action: 'enhancement', value: event.target.value as EnhancementMode, strength: enhancement?.strength })}>
           <option value="off">超分：关</option><option value="clarity">轻量增强</option><option value="anime">动漫超分</option>
         </select>
+        {enhancement && enhancement.mode !== 'off' && <select aria-label="增强强度" value={enhancement.strength ?? 'medium'} disabled={phase !== 'playing' || audioOnly}
+          title={enhancement.mode === 'anime' ? '强度越高，修复用的模型越大，显卡负担越重；处理不过来时会自动降档' : '锐化的强弱'}
+          onChange={event => send({ action: 'enhancement', value: enhancement.mode, strength: event.target.value as EnhancementStrength })}>
+          <option value="low">弱</option><option value="medium">中</option><option value="high">强</option>
+        </select>}
         {enhancement?.status === 'preparing' && <span role="status">准备中</span>}
         {enhancement?.status === 'unavailable' && <span role="status">已回退原画</span>}
-        {enhancement?.status === 'active' && enhancement.message && <span role="status">轻量增强</span>}
-      </label>}
+        {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}
+      </span>}
       <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}

@@ -4,7 +4,8 @@ import type { biliData } from '../src/main/bili/http'
 import { StreamProxy } from '../src/main/stream-proxy'
 import { canEnhancePlayer, streamUrl } from '../src/shared/player'
 import { playRound, roundPosition } from '../src/renderer/src/roundPlayback'
-import { enhancementSize } from '../src/renderer/src/enhancementPolicy'
+import { CAS_SHARPNESS, enhancementDetail, enhancementLadder, enhancementSize, frameInterval, overBudget } from '../src/renderer/src/enhancementPolicy'
+import { parseEnhancementChoice } from '../src/shared/player'
 
 test('round-play follows the current archive item, not the absent live FLV', async () => {
   const calls: string[] = []
@@ -104,4 +105,57 @@ test('enhancement dimensions follow displayed size and bound texture cost', () =
   expect(enhancementSize(1280,720,640,360,1)).toEqual({width:1280,height:720})
   expect(enhancementSize(7680,4320,7680,4320,1)).toBeUndefined()
   expect(enhancementSize(0,0,200,100,1)).toBeUndefined()
+})
+
+test('动漫超分 restores first, enlarges only a picture shown clearly larger, and has cheaper plans to fall back to', () => {
+  const plans = (strength: 'low' | 'medium' | 'high', width: number, height: number, shown: [number, number]) =>
+    enhancementLadder('anime', strength, width, height, { width: shown[0], height: shown[1] }).map(plan => `${plan.label} ${plan.width}x${plan.height}`)
+  // A 1080p stream in a 1080p window: nothing to enlarge, so the 2x network never runs.
+  expect(plans('medium', 1920, 1080, [1920, 1080])).toEqual(['修复 1920x1080', '柔和修复 1920x1080', '锐化 1920x1080'])
+  // Shown a little larger (under 1.2 times): still restore only, and the browser does the small enlargement.
+  expect(plans('medium', 1920, 1080, [2200, 1238])[0]).toBe('修复 1920x1080')
+  // 720p shown at 1440p: restore, then 2x.
+  expect(plans('medium', 1280, 720, [2560, 1440])).toEqual(['修复 + 2 倍放大 2560x1440', '柔和修复 + 2 倍放大 2560x1440', '柔和修复 1280x720', 'Lanczos 放大 + 锐化 2560x1440'])
+  expect(plans('high', 1280, 720, [2560, 1440])).toEqual(['高质量修复 + 2 倍放大 2560x1440', '修复 + 2 倍放大 2560x1440', '修复 1280x720', '柔和修复 1280x720', 'Lanczos 放大 + 锐化 2560x1440'])
+  expect(plans('low', 1280, 720, [2560, 1440])).toEqual(['柔和修复 + 2 倍放大 2560x1440', '柔和修复 1280x720', 'Lanczos 放大 + 锐化 2560x1440'])
+  // Above 1080p of input: restored at its own size, not handed to another algorithm, and never with the largest network.
+  expect(plans('high', 2560, 1440, [3840, 2160])).toEqual(['修复 2560x1440', '柔和修复 2560x1440', 'Lanczos 放大 + 锐化 3840x2160'])
+  expect(plans('medium', 3840, 2160, [3840, 2160])).toEqual(['修复 3840x2160', '柔和修复 3840x2160', '锐化 3840x2160'])
+  // Every ladder ends in 轻量增强, never repeats a plan, and only ever gets cheaper.
+  for (const strength of ['low', 'medium', 'high'] as const) for (const [w, h, sw, sh] of [[1280, 720, 2560, 1440], [1920, 1080, 1920, 1080], [1920, 1080, 3840, 2160], [2560, 1440, 2560, 1440], [640, 360, 1280, 720]] as const) {
+    const ladder = enhancementLadder('anime', strength, w, h, { width: sw, height: sh })
+    expect(ladder.at(-1)!.kind).toBe('light')
+    expect(new Set(ladder.map(plan => JSON.stringify(plan))).size).toBe(ladder.length)
+    const cost = (plan: typeof ladder[number]) => plan.kind === 'light' ? 0 : ({ soft: 1, m: 2, vl: 6 }[plan.restore!]) + (plan.upscale ? 8 : 0)
+    for (let i = 1; i < ladder.length; i++) expect(cost(ladder[i])).toBeLessThan(cost(ladder[i - 1]))
+  }
+})
+
+test('轻量增强 sharpens by the chosen strength and enlarges only when there is something to enlarge', () => {
+  expect(enhancementLadder('clarity', 'low', 1280, 720, { width: 2560, height: 1440 })).toEqual([{ kind: 'light', upscale: true, sharpness: 0.1, width: 2560, height: 1440, label: 'Lanczos 放大 + 锐化' }])
+  expect(enhancementLadder('clarity', 'high', 1920, 1080, { width: 1920, height: 1080 })).toEqual([{ kind: 'light', upscale: false, sharpness: 0.8, width: 1920, height: 1080, label: '锐化' }])
+  expect(CAS_SHARPNESS.low).toBeLessThan(CAS_SHARPNESS.medium)
+  expect(CAS_SHARPNESS.medium).toBeLessThan(CAS_SHARPNESS.high)
+})
+
+test('the cost of a frame is held against the time between two frames of the stream', () => {
+  expect(frameInterval(120, 2000)).toBeCloseTo(16.67, 1)
+  expect(frameInterval(60, 2000)).toBeCloseTo(33.33, 1)
+  // Not known, or absurd: 30 a second, and never less than 120 or more than 20 a second.
+  expect(frameInterval(0, 2000)).toBeCloseTo(33.33, 1)
+  expect(frameInterval(10_000, 2000)).toBeCloseTo(8.33, 1)
+  expect(frameInterval(2, 2000)).toBe(50)
+  expect(overBudget(14, 16.67)).toBe(false)
+  expect(overBudget(15.1, 16.67)).toBe(true)
+  expect(overBudget(20, 33.33)).toBe(false)
+  const [plan] = enhancementLadder('anime', 'medium', 1280, 720, { width: 2560, height: 1440 })
+  expect(enhancementDetail(plan, 1280, 720, undefined, 33.3, false)).toBe('修复 + 2 倍放大：1280×720 → 2560×1440')
+  expect(enhancementDetail(plan, 1280, 720, 6.24, 16.67, false)).toBe('修复 + 2 倍放大：1280×720 → 2560×1440，每帧约 6.2 毫秒（每帧间隔 17 毫秒）')
+  expect(enhancementDetail({ ...plan, upscale: false, width: 1280, height: 720, label: '修复' }, 1280, 720, 21.7, 33.3, true)).toBe('修复：1280×720，每帧约 22 毫秒（每帧间隔 33 毫秒）。显卡处理不过来，已自动降了一档')
+  expect(enhancementDetail(plan, 1280, 720, 40, 33.3, true, true)).toContain('画面可能掉帧')
+})
+
+test('the saved 超分 choice is read back only when it is one of ours', () => {
+  expect(parseEnhancementChoice(JSON.stringify({ mode: 'anime', strength: 'high' }))).toEqual({ mode: 'anime', strength: 'high' })
+  for (const bad of [null, undefined, '', 'anime', '{}', '{"mode":"anime"}', '{"mode":"turbo","strength":"high"}', '{"mode":"anime","strength":9}', 'null', '[]']) expect(parseEnhancementChoice(bad)).toEqual({ mode: 'off', strength: 'medium' })
 })

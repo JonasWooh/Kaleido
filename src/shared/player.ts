@@ -10,6 +10,20 @@ export const DEFAULT_QN = 10000
 export interface StreamQuality { qn: number; name: string }
 export type PlayerVariant = 'column' | 'focus' | 'wall' | 'popout' | 'overlay'
 export type EnhancementMode = 'off' | 'clarity' | 'anime'
+/** 轻量增强: how hard it sharpens. 动漫超分: which restore network runs (the stronger, the heavier). */
+export type EnhancementStrength = 'low' | 'medium' | 'high'
+export const ENHANCEMENT_MODES: readonly EnhancementMode[] = ['off', 'clarity', 'anime']
+export const ENHANCEMENT_STRENGTHS: readonly EnhancementStrength[] = ['low', 'medium', 'high']
+export interface EnhancementChoice { mode: EnhancementMode; strength: EnhancementStrength }
+export const DEFAULT_ENHANCEMENT: EnhancementChoice = { mode: 'off', strength: 'medium' }
+/** The choice as it was saved on this computer; anything else is the default. */
+export function parseEnhancementChoice(text: string | null | undefined): EnhancementChoice {
+  try {
+    const value = JSON.parse(text ?? '') as Partial<EnhancementChoice> | null
+    if (value && ENHANCEMENT_MODES.includes(value.mode as EnhancementMode) && ENHANCEMENT_STRENGTHS.includes(value.strength as EnhancementStrength)) return { mode: value.mode!, strength: value.strength! }
+  } catch { /* not saved, or not ours */ }
+  return { ...DEFAULT_ENHANCEMENT }
+}
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
@@ -78,13 +92,14 @@ export interface PlayerUiState {
   round?: boolean
   /** The stream being played, for tooltips (HLS rooms run a little further behind). */
   stream?: Pick<StreamInfo, 'format' | 'codec'>
-  enhancement?: { mode: EnhancementMode; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string }
+  /** `message`: a few words next to the control. `detail`: the hover text (what is done, the sizes, the cost of a frame). */
+  enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
 }
 export type PlayerCommand = { roomId: number } & (
   { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
-  | { action: 'enhancement'; value: EnhancementMode }
+  | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )

@@ -1,4 +1,4 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, parseEnhancementChoice, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
@@ -25,6 +25,8 @@ const QN_KEY = STORAGE_KEYS.playerQuality
  * moves forwards), so that is memory held for nothing in every picture; hls.js is given 10 s above.
  */
 const FLV_BACK_BUFFER = { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 10 }
+
+const savedEnhancement = (): ReturnType<typeof parseEnhancementChoice> => { try { return parseEnhancementChoice(localStorage.getItem(STORAGE_KEYS.playerEnhancement)) } catch { return parseEnhancementChoice(null) } }
 
 function readVolume(roomId: number): number {
   try {
@@ -202,22 +204,32 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
   const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
-  useEffect(() => { if (!enhancementAllowed) setEnhancementMode('off') }, [enhancementAllowed])
+  // The choice is kept for every room on this computer: where enhancing is allowed (focus, a fullscreen column) the
+  // last choice comes back by itself, and leaving that place only stops it.
+  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>(() => savedEnhancement().strength)
+  useEffect(() => {
+    if (!enhancementAllowed) { setEnhancementMode('off'); return }
+    const saved = savedEnhancement()
+    setEnhancementMode(saved.mode); setEnhancementStrength(saved.strength)
+  }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
     if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
-      setEnhancement({ mode: enhancementMode, status: 'off' }); return
+      setEnhancement({ mode: enhancementMode, strength: enhancementStrength, status: 'off' }); return
     }
-    setEnhancement({ mode: enhancementMode, status: 'preparing' })
+    const base = { mode: enhancementMode, strength: enhancementStrength }
+    setEnhancement({ ...base, status: 'preparing' })
     void import('./videoEnhancement').then(({ enhanceVideo }) => {
       if (disposed || !video.current || !canvas.current) return
-      stop = enhanceVideo(video.current, canvas.current, enhancementMode,
-        message => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'active', message }) },
-        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强暂不可用，已显示原画' }) },
-        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'preparing' }) })
-    }).catch(() => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强加载失败，已显示原画' }) })
+      stop = enhanceVideo(video.current, canvas.current, enhancementMode, enhancementStrength, {
+        active: state => { if (!disposed) setEnhancement({ ...base, status: 'active', detail: state.detail,
+          // A few characters on the bar; what is being done and at which size is the hover text.
+          message: `${state.steppedDown ? '已降档 ' : ''}${state.averageMs === undefined ? '已开启' : `${state.averageMs < 10 ? state.averageMs.toFixed(1) : Math.round(state.averageMs)} ms`}` }) },
+        failed: reason => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: `增强不可用，已显示原画。原因：${reason}。重新选择一次可以再试。` }) },
+        preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
+    }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
     return () => { disposed = true; stop?.() }
-  }, [enhancementMode, enhancementAllowed, visible, effect, audioOnly, phase])
+  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase])
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
@@ -532,7 +544,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           setCodec(command.value)
         }
         break
-      case 'enhancement': if (command.value === 'off' || (enhancementAllowed && visible)) setEnhancementMode(command.value); break
+      case 'enhancement':
+        if (command.value === 'off' || (enhancementAllowed && visible)) {
+          const strength = command.strength ?? enhancementStrength
+          setEnhancementMode(command.value); setEnhancementStrength(strength)
+          try { localStorage.setItem(STORAGE_KEYS.playerEnhancement, JSON.stringify({ mode: command.value, strength })) } catch { /* the choice still holds for this picture */ }
+        }
+        break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])

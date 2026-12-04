@@ -1,98 +1,179 @@
-import type { EnhancementMode } from '@shared/player'
-import { enhancementSize } from './enhancementPolicy'
+import type { EnhancementMode, EnhancementStrength } from '@shared/player'
+import { enhancementDetail, enhancementLadder, enhancementSize, frameInterval, overBudget, HUNG_FRAME_MS, SLOW_FRAME_MS, SLOW_FRAMES_TO_STEP_DOWN, STATS_WINDOW_MS, WINDOWS_TO_STEP_DOWN, type EnhancementPlan } from './enhancementPolicy'
 
-const scaleShader = `@group(0) @binding(0) var src:texture_2d<f32>; @group(0) @binding(1) var dst:texture_storage_2d<rgba16float,write>; @group(0) @binding(2) var smp:sampler;
-@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){let size=textureDimensions(dst);if(any(id.xy>=size)){return;}let uv=(vec2<f32>(id.xy)+vec2<f32>(0.5))/vec2<f32>(size);textureStore(dst,id.xy,textureSampleLevel(src,smp,uv,0.0));}`
-// AMD FidelityFX CAS, MIT, no-scaling fast coefficient variant, sharpness .3; scaling is a separate pass.
+// Lanczos-2 over the 4x4 texels around each output pixel, held between the lowest and the highest of the four nearest
+// so an edge does not ring. Bilinear, which this replaces, softens the picture before the sharpening pass has seen it.
+const lanczosShader = `@group(0) @binding(0) var src:texture_2d<f32>; @group(0) @binding(1) var dst:texture_storage_2d<rgba16float,write>;
+fn lanczos(x:f32)->f32{let a=abs(x);if(a<0.0001){return 1.0;}if(a>=2.0){return 0.0;}let p=3.14159265*a;return sin(p)*sin(p*0.5)/(p*p*0.5);}
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){let size=textureDimensions(dst);if(any(id.xy>=size)){return;}
+let srcSize=vec2<f32>(textureDimensions(src));let hi=vec2<i32>(textureDimensions(src))-vec2<i32>(1);
+let pos=(vec2<f32>(id.xy)+vec2<f32>(0.5))*srcSize/vec2<f32>(size)-vec2<f32>(0.5);let base=floor(pos);let f=pos-base;let b=vec2<i32>(base);
+var sum=vec3<f32>(0.0);var total=0.0;var mn=vec3<f32>(1000000.0);var mx=vec3<f32>(-1000000.0);
+for(var j=-1;j<=2;j++){let wy=lanczos(f32(j)-f.y);for(var i=-1;i<=2;i++){let c=textureLoad(src,clamp(b+vec2<i32>(i,j),vec2<i32>(0),hi),0).rgb;let k=lanczos(f32(i)-f.x)*wy;sum+=c*k;total+=k;if(i>=0&&i<=1&&j>=0&&j<=1){mn=min(mn,c);mx=max(mx,c);}}}
+textureStore(dst,id.xy,vec4<f32>(clamp(sum/total,mn,mx),1.0));}`
+// AMD FidelityFX CAS, MIT, no-scaling fast coefficient variant; scaling is a separate pass.
 // See third-party/video-enhancement/AMD-CAS-LICENSE.txt.
-const casShader = `@group(0) @binding(0) var src:texture_2d<f32>; @group(0) @binding(1) var dst:texture_storage_2d<rgba16float,write>;
+const casShader = (sharpness: number): string => `@group(0) @binding(0) var src:texture_2d<f32>; @group(0) @binding(1) var dst:texture_storage_2d<rgba16float,write>;
 fn load(p:vec2<i32>)->vec3<f32>{let hi=vec2<i32>(textureDimensions(src))-vec2<i32>(1);return textureLoad(src,clamp(p,vec2<i32>(0),hi),0).rgb;}
-@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){let size=textureDimensions(dst);if(any(id.xy>=size)){return;}let p=vec2<i32>(id.xy);let b=load(p+vec2<i32>(0,-1));let d=load(p+vec2<i32>(-1,0));let e=load(p);let f=load(p+vec2<i32>(1,0));let h=load(p+vec2<i32>(0,1));let mn=min(min(min(d,e),f),min(b,h));let mx=max(max(max(d,e),f),max(b,h));let amp=sqrt(clamp(min(mn,vec3<f32>(1.0)-mx)/max(mx,vec3<f32>(0.000001)),vec3<f32>(0),vec3<f32>(1)));let w=amp.g*(-1.0/(8.0-3.0*0.3));let rgb=clamp(((b+d+f+h)*w+e)/(1.0+4.0*w),vec3<f32>(0),vec3<f32>(1));textureStore(dst,id.xy,vec4<f32>(rgb,1.0));}`
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){let size=textureDimensions(dst);if(any(id.xy>=size)){return;}let p=vec2<i32>(id.xy);let b=load(p+vec2<i32>(0,-1));let d=load(p+vec2<i32>(-1,0));let e=load(p);let f=load(p+vec2<i32>(1,0));let h=load(p+vec2<i32>(0,1));let mn=min(min(min(d,e),f),min(b,h));let mx=max(max(max(d,e),f),max(b,h));let amp=sqrt(clamp(min(mn,vec3<f32>(1.0)-mx)/max(mx,vec3<f32>(0.000001)),vec3<f32>(0),vec3<f32>(1)));let w=amp.g*(-1.0/(8.0-3.0*${sharpness.toFixed(3)}));let rgb=clamp(((b+d+f+h)*w+e)/(1.0+4.0*w),vec3<f32>(0),vec3<f32>(1));textureStore(dst,id.xy,vec4<f32>(rgb,1.0));}`
 const presentShader = `@group(0) @binding(0) var src:texture_2d<f32>; @group(0) @binding(1) var smp:sampler;
 struct V { @builtin(position) position:vec4<f32>, @location(0) uv:vec2<f32> };
 @vertex fn vs(@builtin(vertex_index) i:u32)->V {let p=array<vec2<f32>,3>(vec2<f32>(-1,-1),vec2<f32>(3,-1),vec2<f32>(-1,3));var v:V;v.position=vec4<f32>(p[i],0,1);v.uv=vec2<f32>((p[i].x+1)*.5,(1-p[i].y)*.5);return v;}
 @fragment fn fs(v:V)->@location(0) vec4<f32>{return vec4<f32>(clamp(textureSample(src,smp,v.uv).rgb,vec3<f32>(0),vec3<f32>(1)),1);}`
 
 type Run = (encoder: GPUCommandEncoder) => void
-async function compute(device: GPUDevice, source: GPUTexture, target: GPUTexture, code: string, scale = false): Promise<Run> {
+async function compute(device: GPUDevice, source: GPUTexture, target: GPUTexture, code: string): Promise<Run> {
   const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } })
-  const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: source.createView() }, { binding: 1, resource: target.createView() }]
-  if (scale) entries.push({ binding: 2, resource: device.createSampler({ minFilter: 'linear', magFilter: 'linear' }) })
-  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries })
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: source.createView() }, { binding: 1, resource: target.createView() }] })
   return encoder => { const pass = encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.dispatchWorkgroups(Math.ceil(target.width / 8), Math.ceil(target.height / 8)); pass.end() }
 }
 
-/** One current decoded frame at a time. No CPU pixel copies, frame queue, decoder replacement or audio processing. */
-export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, mode: Exclude<EnhancementMode, 'off'>, ready: (message?: string) => void, failed: () => void, preparing: () => void): () => void {
+export interface EnhancementEvents {
+  /** The picture is being enhanced. Called again whenever what is done, or what it costs, has changed. */
+  active(state: { label: string; detail: string; steppedDown: boolean; averageMs?: number }): void
+  /** Being set up (again): the original picture shows meanwhile. */
+  preparing(): void
+  /** Given up for good: the original picture shows. `reason` is for the hover text. */
+  failed(reason: string): void
+}
+
+/**
+ * One current decoded frame at a time. No CPU pixel copies, frame queue, decoder replacement or audio processing.
+ *
+ * A frame whose work takes too long is simply late, and the next one is taken when it is done, so a hitch costs frames
+ * and nothing else. Only hitches in a row, or an average cost above the time between two frames, step down to the next
+ * cheaper plan (enhancementPolicy.ts). A lost graphics device is set up again, twice at most.
+ */
+const reasons: Record<string, string> = { size: '画面尺寸超出了支持的范围', canvas: '无法创建画布' }
+
+export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, mode: Exclude<EnhancementMode, 'off'>, strength: EnhancementStrength, events: EnhancementEvents): () => void {
   let stopped = false, callback = 0, device: GPUDevice | undefined, context: GPUCanvasContext | null = null
   let textures: GPUTexture[] = [], input: GPUTexture, run: Run, present: Run, signature = '', first = true
-  let watchdog: ReturnType<typeof setTimeout> | undefined
+  let hung: ReturnType<typeof setTimeout> | undefined
   let initializing: ReturnType<typeof setTimeout> | undefined
-  const dispose = () => { if (stopped) return; stopped = true; video.cancelVideoFrameCallback(callback); clearTimeout(watchdog); clearTimeout(initializing); textures.forEach(t => t.destroy()); textures = []; context?.unconfigure(); device?.destroy() }
-  const fail = () => { if (!stopped) { dispose(); failed() } }
-  const next = () => { if (!stopped) callback = video.requestVideoFrameCallback(() => { void draw().catch(fail) }) }
-  const rebuild = async () => {
+  /** How many steps down the ladder, and what is running now. */
+  let level = 0, plan: EnhancementPlan | undefined, lastPlan = false
+  let slowInARow = 0, windowsOver = 0, restarts = 0
+  const stats = { since: 0, frames: 0, ms: 0, presented: 0, interval: 1000 / 30, average: undefined as number | undefined }
+  const release = (): void => { video.cancelVideoFrameCallback(callback); clearTimeout(hung); clearTimeout(initializing); textures.forEach(t => t.destroy()); textures = []; signature = ''; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy(); device = undefined }
+  const dispose = (): void => { if (stopped) return; stopped = true; release() }
+  const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reasons[reason.message] ?? reason.message : String(reason)) } }
+  const report = (): void => { if (plan) events.active({ label: plan.label, steppedDown: level > 0, averageMs: stats.average,
+    detail: enhancementDetail(plan, video.videoWidth, video.videoHeight, stats.average, stats.interval, level > 0, lastPlan && windowsOver >= WINDOWS_TO_STEP_DOWN) }) }
+  /** The next cheaper plan; false when there is none. */
+  const stepDown = (): boolean => { if (lastPlan) return false; level++; signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  /** The graphics device is gone or stuck: once or twice that is worth setting up again, more often it is not. */
+  const restart = (): void => {
+    if (stopped) return
+    if (++restarts > 2) { fail('显卡设备多次丢失或没有响应'); return }
+    release(); events.preparing()
+    initializing = setTimeout(() => { void start().catch(error => fail(error)) }, 500)
+  }
+  const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((_now, metadata) => { void draw(metadata).catch(problem) }) }
+  /** An error while building or drawing: usually this plan's size or shaders, so the cheaper one is tried before giving up. */
+  const problem = (error?: unknown): void => { if (stopped) return; if (stepDown()) next(); else fail(error) }
+  const rebuild = async (): Promise<void> => {
     const width = video.videoWidth, height = video.videoHeight
     const size = enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio)
     if (!size || !device || size.width > device.limits.maxTextureDimension2D || size.height > device.limits.maxTextureDimension2D) throw Error('size')
-    const key = `${width}:${height}:${size.width}:${size.height}`
+    const key = `${width}:${height}:${size.width}:${size.height}:${level}`
     if (signature === key) return
-    preparing()
+    events.preparing()
     textures.forEach(t => t.destroy()); textures = []; signature = key
     const gpu = device
-    const texture = (w: number, h: number) => { const t = gpu.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
+    const ladder = enhancementLadder(mode, strength, width, height, size)
+    level = Math.min(level, ladder.length - 1)
+    const chosen = ladder[level]
+    lastPlan = level === ladder.length - 1
+    const texture = (w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
     input = texture(width, height)
-    let output: GPUTexture, message: string | undefined
-    if (mode === 'anime' && width * height <= 1920 * 1080 && width * 2 <= gpu.limits.maxTextureDimension2D && height * 2 <= gpu.limits.maxTextureDimension2D) {
-      const { CNNx2M } = await import('anime4k-webgpu')
-      if (stopped) return
-      // The upstream pipeline owns intermediate textures but exposes no dispose method. Track those allocations too.
+    let output: GPUTexture, built: Run
+    if (chosen.kind === 'anime') {
+      const { ClampHighlights, CNNM, CNNSoftM, CNNVL, CNNx2M } = await import('anime4k-webgpu')
+      if (stopped || device !== gpu) return
+      const Restore = chosen.restore === 'vl' ? CNNVL : chosen.restore === 'soft' ? CNNSoftM : CNNM
+      // The upstream pipelines own their intermediate textures but expose no dispose method. Track those allocations too.
       const create = gpu.createTexture.bind(gpu)
       gpu.createTexture = descriptor => { const t = create(descriptor); textures.push(t); return t }
-      try { const cnn = new CNNx2M({ device: gpu, inputTexture: input }); output = cnn.getOutputTexture(); run = encoder => cnn.pass(encoder) } finally { gpu.createTexture = create }
+      try {
+        const passes: { pass(encoder: GPUCommandEncoder): void; getOutputTexture(): GPUTexture }[] = []
+        let current = input
+        const add = (pipeline: typeof passes[number]): void => { passes.push(pipeline); current = pipeline.getOutputTexture() }
+        // The order of Anime4K's own presets: tame the highlights the 2x network would ring on, restore, then enlarge.
+        if (chosen.upscale) add(new ClampHighlights({ device: gpu, inputTexture: current }))
+        add(new Restore({ device: gpu, inputTexture: current }))
+        if (chosen.upscale) add(new CNNx2M({ device: gpu, inputTexture: current }))
+        output = current
+        built = encoder => { for (const pipeline of passes) pipeline.pass(encoder) }
+      } finally { gpu.createTexture = create }
     } else {
-      if (mode === 'anime') message = '当前分辨率使用轻量增强'
-      const scaled = texture(size.width, size.height); output = texture(size.width, size.height)
-      const scale = await compute(gpu, input, scaled, scaleShader, true), sharpen = await compute(gpu, scaled, output, casShader)
-      run = encoder => { scale(encoder); sharpen(encoder) }
+      output = texture(chosen.width, chosen.height)
+      const scaled = chosen.upscale ? texture(chosen.width, chosen.height) : undefined
+      const scale = scaled ? await compute(gpu, input, scaled, lanczosShader) : undefined
+      const sharpen = await compute(gpu, scaled ?? input, output, casShader(chosen.sharpness))
+      built = encoder => { scale?.(encoder); sharpen(encoder) }
     }
-    if (stopped) return
-    canvas.width = size.width; canvas.height = size.height
+    if (stopped || device !== gpu) return
+    canvas.width = chosen.width; canvas.height = chosen.height
     canvas.style.aspectRatio = `${width} / ${height}`
     context!.configure({ device: gpu, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
     const shader = gpu.createShaderModule({ code: presentShader })
     const pipeline = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-list' } })
     const bind = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: output.createView() }, { binding: 1, resource: gpu.createSampler({ minFilter: 'linear', magFilter: 'linear' }) }] })
     present = encoder => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context!.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end() }
-    first = true; firstMessage = message
+    run = built; plan = chosen; first = true
+    stats.since = 0; stats.average = undefined
   }
-  let firstMessage: string | undefined
-  const draw = async () => {
+  const draw = async (metadata?: VideoFrameCallbackMetadata): Promise<void> => {
     if (stopped || !device) return
+    const gpu = device
     await rebuild()
-    if (stopped) return
+    if (stopped || device !== gpu) return
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { next(); return }
-    device.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [video.videoWidth, video.videoHeight])
-    const encoder = device.createCommandEncoder(); run(encoder); present(encoder); device.queue.submit([encoder.finish()])
-    watchdog = setTimeout(fail, 200)
-    await device.queue.onSubmittedWorkDone(); clearTimeout(watchdog)
-    if (stopped) return
-    if (first) { first = false; clearTimeout(initializing); ready(firstMessage) }
+    gpu.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [video.videoWidth, video.videoHeight])
+    const encoder = gpu.createCommandEncoder(); run(encoder); present(encoder)
+    const began = performance.now()
+    gpu.queue.submit([encoder.finish()])
+    hung = setTimeout(restart, HUNG_FRAME_MS)
+    await gpu.queue.onSubmittedWorkDone(); clearTimeout(hung)
+    if (stopped || device !== gpu) return
+    const took = performance.now() - began
+    if (first) { first = false; clearTimeout(initializing); report() }
+    // A hitch gives up frames, not the enhancement; several in a row are this plan being too much.
+    slowInARow = took > SLOW_FRAME_MS ? slowInARow + 1 : 0
+    if (slowInARow >= SLOW_FRAMES_TO_STEP_DOWN && !stepDown()) { fail('连续多帧处理过慢'); return }
+    measure(took, metadata)
     next()
   }
-  initializing = setTimeout(fail, 10000)
-  void (async () => {
-    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('WebGPU unavailable')
+  /** Averages the cost over a window, says so, and steps down when it stays above the time between two frames. */
+  const measure = (took: number, metadata?: VideoFrameCallbackMetadata): void => {
+    const now = performance.now(), presented = metadata?.presentedFrames ?? 0
+    if (!stats.since) { stats.since = now; stats.frames = 0; stats.ms = 0; stats.presented = presented; return }
+    stats.frames++; stats.ms += took
+    if (now - stats.since < STATS_WINDOW_MS) return
+    stats.average = stats.ms / stats.frames
+    stats.interval = frameInterval(presented - stats.presented, now - stats.since)
+    windowsOver = overBudget(stats.average, stats.interval) ? windowsOver + 1 : 0
+    stats.since = now; stats.frames = 0; stats.ms = 0; stats.presented = presented
+    if (windowsOver >= WINDOWS_TO_STEP_DOWN && stepDown()) return
+    report()
+  }
+  const start = async (): Promise<void> => {
+    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('这台电脑的图形环境不支持 WebGPU')
+    clearTimeout(initializing)
+    initializing = setTimeout(() => fail('准备超过 10 秒没有完成'), 10000)
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter || stopped) { if (!stopped) fail(); return }
-    if (adapter.info.isFallbackAdapter) throw Error('Hardware GPU unavailable')
+    if (!adapter || stopped) { if (!stopped) fail('没有可用的显卡（WebGPU 没有返回适配器）'); return }
+    if (adapter.info.isFallbackAdapter) throw Error('只有软件渲染可用，没有硬件显卡加速')
     const gpu = await adapter.requestDevice()
     if (stopped) { gpu.destroy(); return }
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('canvas')
-    device.addEventListener('uncapturederror', event => { event.preventDefault(); fail() })
-    void device.lost.then(() => { if (!stopped) fail() })
+    // A validation or memory error belongs to the plan in use; a lost device to the card or its driver.
+    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); if (device === gpu && !stopped && !stepDown()) fail(event.error?.message ?? '显卡报告了错误') })
+    void gpu.lost.then(() => { if (!stopped && device === gpu) restart() })
     next()
-  })().catch(fail)
+  }
+  void start().catch(error => fail(error))
   return dispose
 }

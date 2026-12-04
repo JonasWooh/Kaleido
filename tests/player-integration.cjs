@@ -285,6 +285,40 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       assert.deepEqual(win.getBounds(), columnWindowBounds, 'background fullscreen leaves OS window bounds unchanged')
     }
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus'); await same('focus')
+    // 超分: off until chosen; the strength appears with a mode; the choice is kept on this computer and comes back by
+    // itself the next time enhancing is allowed. Whether the graphics card can do it is its own question: either it
+    // runs and says what it does, or the original picture stays with 已回退原画.
+    const enhancement = () => views.uiState()?.enhancement
+    const savedChoice = () => ui.evaluate('localStorage.getItem("player.enhancement.v1")')
+    await ui.wait('document.querySelector("[aria-label=画面增强]")?.value === "off" && !document.querySelector("[aria-label=增强强度]")')
+    await ui.fill('[aria-label=画面增强]', 'anime', 'HTMLSelectElement')
+    await until(() => ['active', 'unavailable'].includes(enhancement()?.status), 'the enhancement settled')
+    await ui.wait('document.querySelector("[aria-label=增强强度]")?.value === "medium"')
+    assert.equal(await savedChoice(), JSON.stringify({ mode: 'anime', strength: 'medium' }))
+    const ran = enhancement().status === 'active'
+    if (ran) {
+      assert.match(enhancement().message, /已开启| ms/, 'a few characters on the bar')
+      assert.match(enhancement().detail, /修复.*\d+×\d+/, 'what is being done and at which size, for the hover text')
+      await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+    } else await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
+    if (!ran) assert.match(enhancement().detail, /原因：.+。重新选择/, 'says why')
+    console.log(`PASS: 超分 ${ran ? `ran on this graphics card: ${enhancement().message}` : `is not available in this session and the original picture stayed (${enhancement().detail})`}`)
+    await ui.fill('[aria-label=增强强度]', 'high', 'HTMLSelectElement')
+    await until(() => enhancement()?.strength === 'high' && ['active', 'unavailable'].includes(enhancement()?.status), 'the strength applies')
+    assert.equal(await savedChoice(), JSON.stringify({ mode: 'anime', strength: 'high' }))
+    if (ran) assert.match(enhancement().detail, /高质量修复|已自动降了一档/)
+    assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with the strength and the status shown')
+    if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'enhancement-controls') }
+    // Leaving focus stops it without forgetting; coming back starts it again.
+    await ui.click('.focus-exit'); await until(() => views.state().variant === 'column' && enhancement()?.mode === 'off', 'leaving focus stops the enhancement')
+    assert.equal(await savedChoice(), JSON.stringify({ mode: 'anime', strength: 'high' }), 'leaving does not change the choice')
+    await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus' && enhancement()?.mode === 'anime' && enhancement()?.strength === 'high', 'the choice comes back in focus')
+    await ui.wait('document.querySelector("[aria-label=画面增强]")?.value === "anime" && document.querySelector("[aria-label=增强强度]")?.value === "high"')
+    await ui.fill('[aria-label=画面增强]', 'off', 'HTMLSelectElement')
+    await until(() => enhancement()?.status === 'off' && enhancement()?.mode === 'off', 'switched off')
+    assert.equal(await savedChoice(), JSON.stringify({ mode: 'off', strength: 'high' }), 'off is remembered too')
+    await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+    await same('focus')
     const escapePopover = async () => {
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
       win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
