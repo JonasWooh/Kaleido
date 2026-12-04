@@ -61,7 +61,17 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
     return { hitId: 'saved-' + seq, before: seq - 50, events: Array.from({ length: 101 }, (_, i) => saved(seq - 50 + i)) }
   }
   const pages = []
-  data.historyRead = (roomId, query) => { pages.push(query); return { events: Array.from({ length: 20 }, (_, i) => saved(query.before - 20 + i)), before: query.before - 20, hasMore: true } }
+  // 30 records were saved after the ones around the hit: a page of 20 with more to come, then the last 10.
+  let newerLeft = 30
+  data.historyRead = (roomId, query) => {
+    pages.push(query)
+    if (query.afterId) {
+      const from = Number(query.afterId.split('-')[1]), count = Math.min(20, newerLeft)
+      newerLeft -= count
+      return { events: Array.from({ length: count }, (_, i) => saved(from + 1 + i)), before: from, hasMore: newerLeft > 0 }
+    }
+    return { events: Array.from({ length: 20 }, (_, i) => saved(query.before - 20 + i)), before: query.before - 20, hasMore: true }
+  }
   await ui.click('.history-hits li:first-child .history-hit')
   await ui.wait('document.querySelector(".history-show")')
   const hitSeq = shown[0][1]
@@ -84,8 +94,26 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   await until(() => pages.length >= 1, 'a page before the shown records')
   assert.equal(pages[0].before, hitSeq - 50)
   await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq - 70}"]')`)
-  await ui.evaluate('[...document.querySelectorAll(".room-column button")].find(b=>b.textContent.includes("条新消息")).click()')
+  // Scrolling to the end reads on: the records saved after the stretch, a page at a time, without moving what is on
+  // screen. Past the newest saved record, scrolling on returns to the live list.
+  const toEnd = () => ui.evaluate('(()=>{const l=document.querySelector(".event-list");l.dispatchEvent(new WheelEvent("wheel",{deltaY:120,bubbles:true,cancelable:true}));l.scrollTop=l.scrollHeight;return Math.round(l.scrollTop)})()')
+  const firstOnScreen = () => ui.evaluate('(()=>{const l=document.querySelector(".event-list"),top=l.getBoundingClientRect().top;const row=[...l.querySelectorAll("[data-event-id]")].find(r=>r.getBoundingClientRect().bottom>top+1);return [row.dataset.eventId,Math.round(row.getBoundingClientRect().top-top),Math.round(l.scrollTop)]})()')
+  const endedAt = await toEnd(), held = await firstOnScreen()
+  assert.equal(held[2], endedAt)
+  await until(() => pages.some(query => query.afterId), 'a page after the shown records')
+  assert.equal(pages.find(query => query.afterId).afterId, `saved-${hitSeq + 50}`)
+  await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq + 70}"]')`); await ui.frames()
+  assert.deepEqual(await firstOnScreen(), held, 'the rows on screen stay where they were when newer records are added below')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 141)
+  assert.equal(await ui.evaluate('!!document.querySelector(\'.event-list [data-event-id="while-shown"]\')'), false, 'still reading the records')
+  await toEnd()
+  await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq + 80}"]')`); await ui.frames()
+  assert.equal(pages.filter(query => query.afterId).at(-1).afterId, `saved-${hitSeq + 70}`)
+  // Paging up still continues from the first row of the window.
+  assert.equal(await ui.evaluate(`!!${hitRow}`), true)
+  await toEnd()
   await ui.wait(`!${hitRow} && document.querySelector('.event-list [data-event-id="while-shown"]')`)
+  assert.equal(pages.filter(query => query.afterId).length, 2, 'the newest saved record was reached: no further page is asked for')
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 0, 'the live list is back, without the shown records')
   assert.ok(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length') >= liveRows)
   if (process.env.KALEIDO_UI_SHOTS) {

@@ -97,6 +97,12 @@ export interface HistoryQuery {
    * or at the newest record when none of them were stored (for example while recording was paused).
    */
   windowIds?: string[]
+  /**
+   * The other direction: the records saved after this one, oldest first (a column reading on from a saved record).
+   * By id and not by sequence number, so it stays right when the window it belongs to has dropped rows at either end.
+   * An id that is no longer saved (cleared, past the keep-for limit) gives an empty page with nothing more.
+   */
+  afterId?: string
 }
 export interface HistoryPage { events: ChatEvent[]; before: number; hasMore: boolean }
 export interface ArchivedRoom { roomId: number; name: string; count: number; contentBytes: number; lastTs: number }

@@ -22,7 +22,7 @@ const LATEST_ROOM_SEQUENCE = 'SELECT MAX(seq) AS seq FROM events WHERE room = ?'
 export class ArchiveStore {
   private db?: DatabaseSync
   private appendStatements?: { insert: StatementSync; index: StatementSync }
-  private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync }
+  private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync; newer: StatementSync }
   private latestRoomSequence?: StatementSync
   /** Every record is in `room_totals`; false until that has been read from the database or reached by counting. */
   private totalsReady = false
@@ -322,6 +322,14 @@ export class ArchiveStore {
       first: db.prepare('SELECT MIN(seq) AS seq FROM events WHERE room = ? AND id IN (SELECT value FROM json_each(?))'),
       byId: db.prepare('SELECT seq FROM events WHERE room = ? AND id = ?'),
       page: db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq < ? ORDER BY seq DESC LIMIT ?'),
+      newer: db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq > ? ORDER BY seq LIMIT ?'),
+    }
+    const count = Math.max(1, Math.min(100, Math.trunc(limit)))
+    if (typeof query.afterId === 'string') {
+      const from = statements.byId.get(roomId, query.afterId)
+      if (!from) return { events: [], before: query.before!, hasMore: false }
+      const rows = statements.newer.all(roomId, Number(from.seq), count + 1)
+      return { events: rows.slice(0, count).map((r) => JSON.parse(String(r.payload)) as ChatEvent), before: Number(from.seq), hasMore: rows.length > count }
     }
     let before = query.before!
     const ids = Array.isArray(query.windowIds) ? query.windowIds.filter((id) => typeof id === 'string').slice(0, MAX_WINDOW_IDS) : []
@@ -334,7 +342,6 @@ export class ArchiveStore {
       const matched = statements.byId.get(roomId, query.beforeId)
       if (matched) before = Number(matched.seq)
     }
-    const count = Math.max(1, Math.min(100, Math.trunc(limit)))
     const rows = statements.page.all(roomId, before, count + 1)
     const selected = rows.slice(0, count)
     return { events: selected.map((r) => JSON.parse(String(r.payload)) as ChatEvent).reverse(),

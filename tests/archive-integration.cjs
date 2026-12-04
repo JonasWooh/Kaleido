@@ -177,6 +177,15 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(keep.page(41, { before: around.before }, 100).events.at(-1).id, 'c4')
     assert.equal(keep.context(41, keptPage.before, 500).events.length, 30, 'the reach of one read is bounded, and stops at the room\'s ends')
     assert.equal(keep.context(40, 3, 5).hitId, '')
+    // Reading on from a record: the ones saved after it, oldest first, a bounded page at a time.
+    const onward = keep.page(41, { before: 1, afterId: 'c4' }, 10)
+    assert.deepEqual(onward.events.map(event => event.id), Array.from({ length: 10 }, (_, i) => `c${5 + i}`))
+    assert.equal(onward.hasMore, true)
+    const rest = keep.page(41, { before: 1, afterId: 'c14' })
+    assert.equal(rest.events.length, 15); assert.equal(rest.events.at(-1).id, 'c29'); assert.equal(rest.hasMore, false)
+    assert.deepEqual(keep.page(41, { before: 1, afterId: 'c29' }).events, [], 'nothing was saved after the newest record')
+    assert.deepEqual(keep.page(41, { before: 1, afterId: 'a1' }), { events: [], before: 1, hasMore: false }, 'a record that is gone has nothing after it')
+    assert.deepEqual(keep.page(40, { before: 1, afterId: 'c4' }).events, [], 'another room\'s record is not a place in this one')
     while (keep.backfillTotals(25)) { /* the rest of the old stretch is empty now */ }
     assert.deepEqual(keepListed(), keepCounted())
     assert.equal(keep.prune(9000, 32), false)
@@ -295,7 +304,7 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const prepare = DatabaseSync.prototype.prepare
     let scans = 0
     DatabaseSync.prototype.prepare = function (sql) {
-      if (sql === 'SELECT payload FROM events WHERE room = ? ORDER BY seq') scans++
+      if (sql === 'SELECT seq, payload FROM events WHERE room = ? ORDER BY seq') scans++
       return prepare.call(this, sql)
     }
     try {

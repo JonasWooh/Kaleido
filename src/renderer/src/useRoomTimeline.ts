@@ -4,7 +4,7 @@ import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
 import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import type { RoomView } from './useRooms'
 import { displayFilter } from './displayPreferences'
-import { bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
+import { appendHistory, bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
 import { isThemeTransitionActive } from './theme'
@@ -111,6 +111,13 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const canReadEarlier = () => hasBufferedEarlier || diskMayHaveEarlier()
   const historyBefore = useRef<number | undefined>(undefined)
   const historyLock = useRef(false)
+  /** Who holds `historyLock`: only the read that took it last gives it back, whatever happens meanwhile. */
+  const lockOwner = useRef(0)
+  /**
+   * Set while the reading window is a stretch of saved records opened on one of them (`showRecord`), not the live
+   * list frozen and paged back. Such a window can be read on downwards too; `end`: its last row is the newest record.
+   */
+  const recordWindow = useRef<{ end: boolean } | undefined>(undefined)
   const historyGeneration = useRef(0)
   const anchor = useRef<Anchor>(undefined)
   const latestWindow = useMemo(() => liveWindow(events), [events])
@@ -262,6 +269,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     seenCount.current = received
     readingRef.current = null
     setReading(null)
+    recordWindow.current = undefined
     historyBefore.current = undefined
     setHistoryMore(canReadEarlier())
   }
@@ -270,6 +278,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const el = listRef.current
     if (!el || historyLock.current || !historyMore) return
     historyLock.current = true
+    const owner = ++lockOwner.current
     const generation = historyGeneration.current
     setHistoryLoading(true)
     setHistoryError(undefined)
@@ -282,6 +291,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       const fromMemory = memory.length > 0
       const page = fromMemory ? { events: memory, before: 0, hasMore: true } : await window.api.history.page(info.roomId, {
         before: historyBefore.current ?? info.historyBefore ?? 1,
+        // A stretch of records that has been read on downwards may have dropped its oldest rows: continue from the
+        // row that is first now, not from where the last page up ended.
+        ...(recordWindow.current && snapshot.events.length ? { beforeId: snapshot.events[0].id } : {}),
         windowIds: historyBefore.current === undefined
           ? historyWindowIds(snapshot, eventsRef.current) : undefined,
       })
@@ -304,7 +316,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       setHistoryMore(fromMemory ? bufferedPage(next, eventsRef.current).length > 0 || diskMayHaveEarlier() : page.hasMore)
     } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
     finally {
-      historyLock.current = false; setHistoryLoading(false)
+      if (lockOwner.current === owner) { historyLock.current = false; setHistoryLoading(false) }
       // An empty or failed page leaves a held gesture with nothing to show for it.
       if (holdingRef.current) { clearTimeout(holdTimer.current); holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), 0) }
     }
@@ -319,6 +331,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const showRecord = async (seq: number): Promise<void> => {
     const generation = ++historyGeneration.current
     historyLock.current = true
+    const owner = ++lockOwner.current
     setHistoryLoading(true); setHistoryError(undefined)
     try {
       const found = await window.api.history.context(info.roomId, seq, SHOWN_AROUND)
@@ -331,11 +344,44 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       const next = { events: found.events, historicalCount: found.events.length, lastOrdinal: receivedRef.current - 1 }
       readingRef.current = next
       setReading(next)
+      recordWindow.current = { end: false }
       historyBefore.current = found.before
       setHistoryMore(found.before > 1)
       showAt.current = found.hitId
     } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
-    finally { if (generation === historyGeneration.current) { historyLock.current = false; setHistoryLoading(false) } }
+    // Given back by whoever took it last: `回到最新` pressed while this read was out must not leave it taken.
+    finally { if (lockOwner.current === owner) { historyLock.current = false; setHistoryLoading(false) } }
+  }
+
+  /**
+   * The next records after a stretch opened on a saved record, when the list is scrolled to its end. Once the newest
+   * saved record is in the window, scrolling on returns to the live list as from any other reading position.
+   */
+  const loadNewer = async (): Promise<void> => {
+    const el = listRef.current, shown = readingRef.current, mode = recordWindow.current
+    if (!el || !shown?.events.length || !mode || mode.end || historyLock.current) return
+    historyLock.current = true
+    const owner = ++lockOwner.current, generation = historyGeneration.current
+    setHistoryLoading(true); setHistoryError(undefined)
+    try {
+      const page = await window.api.history.page(info.roomId, { before: 1, afterId: shown.events.at(-1)!.id })
+      if (generation !== historyGeneration.current || recordWindow.current !== mode) return
+      if (!page.hasMore) mode.end = true
+      const current = readingRef.current
+      if (!page.events.length || !current) return
+      // What is on screen stays where it is: rows are added below, and a full window gives up rows above.
+      anchor.current = readAnchor(el)
+      const next = appendHistory(current, page.events)
+      readingRef.current = next
+      setReading(next)
+      if (next.events[0]?.id !== current.events[0]?.id) setHistoryMore(true)
+    } catch (err) { if (generation === historyGeneration.current) setHistoryError(`读取记录失败：${errorMessage(err)}`) }
+    finally { if (lockOwner.current === owner) { historyLock.current = false; setHistoryLoading(false) } }
+  }
+  /** The list is at its end and the user scrolls on. */
+  const reachEnd = (): void => {
+    if (recordWindow.current && !recordWindow.current.end) void loadNewer()
+    else followLatest()
   }
   const showRecordRef = useRef(showRecord)
   showRecordRef.current = showRecord
@@ -343,8 +389,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
 
   const loadHistoryRef = useRef(loadHistory)
   loadHistoryRef.current = loadHistory
-  const scrollActions = useRef({ pauseFollowing, followLatest, holdForGesture, settleHold, endHold, keepAtEnd, historyMore })
-  scrollActions.current = { pauseFollowing, followLatest, holdForGesture, settleHold, endHold, keepAtEnd, historyMore }
+  const scrollActions = useRef({ pauseFollowing, followLatest, reachEnd, holdForGesture, settleHold, endHold, keepAtEnd, historyMore })
+  scrollActions.current = { pauseFollowing, followLatest, reachEnd, holdForGesture, settleHold, endHold, keepAtEnd, historyMore }
 
   // Returning to the latest message: a short distance glides there (what is on screen stays put while the frozen
   // reading window is swapped for the live list); a long one jumps with a brief fade. Messages that arrived while
@@ -457,7 +503,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       if (event.deltaY > 0) {
         // At the end of a frozen window the browser has nowhere to scroll and no scroll event follows: scrolling on
         // past the end is what returns to the latest message.
-        if (!stuckRef.current && atEnd(el)) actions.followLatest()
+        if (!stuckRef.current && atEnd(el)) actions.reachEnd()
         return
       }
       const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
@@ -489,7 +535,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       look()
       wheelDirection = 0
       const actions = scrollActions.current
-      if (direction > 0) { if (!stuckRef.current && atEnd(el)) actions.followLatest(); return }
+      if (direction > 0) { if (!stuckRef.current && atEnd(el)) actions.reachEnd(); return }
       const loads = el.scrollTop <= HISTORY_TRIGGER_PX && actions.historyMore
       if (el.scrollTop > 0 || loads) actions.holdForGesture()
       if (loads) void loadHistoryRef.current()
@@ -510,7 +556,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
         } else actions.endHold() // A held gesture's pause stands.
         // Any way of reaching the top (scrollbar drag, keyboard, wheel) loads the next page.
         if (now.top <= HISTORY_TRIGGER_PX) void loadHistoryRef.current()
-      } else if (change === 'down' && !stuckRef.current && fromEnd(now) < STICK_THRESHOLD && wheelDirection >= 0) actions.followLatest()
+      } else if (change === 'down' && !stuckRef.current && fromEnd(now) < STICK_THRESHOLD && wheelDirection >= 0) actions.reachEnd()
       else actions.keepAtEnd()
     }
     // While following, stay on the latest message whenever the list or anything in it changes size: the SC board or

@@ -17,6 +17,17 @@ export function prependHistory(current: ReadingWindow, incoming: ChatEvent[]): R
     ...(current.lastOrdinal === undefined ? {} : { lastOrdinal: current.lastOrdinal - dropped }) }
 }
 
+/**
+ * Reading on from saved records (a window opened on a search hit): newer records go below, and the bounded window
+ * drops its oldest rows instead. The rows that stay keep their places, so their chunks are not rebuilt.
+ */
+export function appendHistory(current: ReadingWindow, incoming: ChatEvent[]): ReadingWindow {
+  const ids = new Set(current.events.map((e) => e.id))
+  const newer = incoming.filter((e) => !ids.has(e.id))
+  const all = [...current.events, ...newer], events = all.slice(Math.max(0, all.length - MAX_READING_EVENTS))
+  return { events, historicalCount: events.length, ...(current.lastOrdinal === undefined ? {} : { lastOrdinal: current.lastOrdinal + newer.length }) }
+}
+
 export const liveWindow = (events: ChatEvent[]): ChatEvent[] => events.length > LIVE_RENDER_LIMIT ? events.slice(-LIVE_RENDER_LIMIT) : events
 /** Earlier buffered messages precede disk paging, even if recording is disabled. */
 export function bufferedPage(current: ReadingWindow, buffer: ChatEvent[], size = 100): ChatEvent[] {
