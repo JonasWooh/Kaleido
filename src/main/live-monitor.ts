@@ -1,8 +1,15 @@
 import type { FavoriteRoom } from '../shared/community'
 import { DEFAULT_LIVE_REMINDERS, type LiveReminderSettings, type LiveRoomSnapshot, type LiveStartedNotice } from '../shared/live'
 import type { RoomInfo, RoomStatus } from '../shared/types'
+import { BiliApiError } from './bili/http'
+import type { RoomBase } from './bili/room'
+import { RISK_CODES } from './reconnect'
 
 const REMINDER_COOLDOWN_MS = 5 * 60_000
+const LIVE_BATCH = 20
+/** How often one room may get a lookup of its own while the batch covers its state. */
+const DETAIL_RETRY_MS = 10 * 60_000
+export const REFUSED_PAUSE_MS = 10 * 60_000
 interface WatchedRoom {
   favorite?: FavoriteRoom
   opened: boolean
@@ -11,6 +18,8 @@ interface WatchedRoom {
   revision: number
   armed: boolean
   notifiedAt?: number
+  /** When this room last got a lookup of its own. */
+  detailAt?: number
 }
 
 /** One state machine per canonical room: HTTP polling and websocket messages share the same baseline. */
@@ -20,9 +29,12 @@ export class LiveMonitor {
   private timer?: ReturnType<typeof setTimeout>
   private pending?: Promise<void>
   private disposed = false
+  private pausedUntil = 0
 
   constructor(private readonly deps: {
     load: (roomId: number) => Promise<RoomInfo>
+    /** States of up to twenty rooms in one request; rooms it leaves out fall back to `load`. */
+    loadMany?: (roomIds: number[]) => Promise<Map<number, RoomBase>>
     publish: (rooms: LiveRoomSnapshot[]) => void
     notify: (notice: LiveStartedNotice) => void
     now?: () => number
@@ -141,29 +153,67 @@ export class LiveMonitor {
     return [...this.entries].filter(([, e]) => this.eligible(e) && (!e.opened || !e.connected)).map(([id]) => id)
   }
 
-  /** Bounded concurrency, no overlapping rounds; failures preserve the last known state. */
+  /**
+   * One round: no overlapping rounds, and a failure leaves the last known state as it was.
+   * With `loadMany`, the states come twenty rooms to a request. A single lookup is then only made for a room the batch
+   * did not return, or once for a room whose avatar is not known yet (the batch has none), and for any one room at most
+   * every ten minutes: a hundred favourites cost five requests a round instead of a hundred signed ones.
+   */
   poll(): Promise<void> {
     if (this.disposed) return Promise.resolve()
     if (this.pending) return this.pending
     clearTimeout(this.timer)
     this.timer = undefined
-    const ids = this.targets()
-    let index = 0
-    this.pending = Promise.all(Array.from({ length: Math.min(3, ids.length) }, async () => {
-      while (index < ids.length && !this.disposed) {
-        const roomId = ids[index++], entry = this.entries.get(roomId)
-        if (!entry || !this.eligible(entry)) continue
-        const revision = entry.revision
-        try {
-          const info = await this.deps.load(roomId)
-          // A pushed status, removal/re-add, or scope change must not be undone by an older HTTP request.
-          if (!this.disposed && this.entries.get(roomId) === entry && entry.revision === revision && this.eligible(entry) && info.roomId === roomId) this.accept(entry, info)
-        } catch { /* Network failure is unknown, never an offline transition or a toast on every interval. */ }
-      }
-    })).then(() => {}).finally(() => { this.pending = undefined; this.schedule() })
+    this.pending = this.round(this.targets()).catch(() => {}).finally(() => { this.pending = undefined; this.schedule() })
     return this.pending
   }
 
+  private async round(ids: number[]): Promise<void> {
+    // Refused for asking too often: every further request in the next minutes would only prolong it.
+    if (this.now() < this.pausedUntil) return
+    let single = ids
+    const { loadMany } = this.deps
+    if (loadMany) {
+      single = []
+      for (let start = 0; start < ids.length && !this.disposed; start += LIVE_BATCH) {
+        const chunk = ids.slice(start, start + LIVE_BATCH).flatMap(roomId => {
+          const entry = this.entries.get(roomId)
+          return entry && this.eligible(entry) ? [{ roomId, entry, revision: entry.revision }] : []
+        })
+        if (!chunk.length) continue
+        let found: Map<number, RoomBase>
+        try { found = await loadMany(chunk.map(item => item.roomId)) } catch (error) {
+          if (this.refused(error)) return
+          continue
+        }
+        for (const { roomId, entry, revision } of chunk) {
+          const info = found.get(roomId)
+          // A pushed status, removal/re-add, or scope change must not be undone by an older HTTP request.
+          if (info && !this.disposed && this.entries.get(roomId) === entry && entry.revision === revision && this.eligible(entry)) this.accept(entry, info)
+          if ((!info || !entry.info?.anchorFace) && (entry.detailAt === undefined || this.now() - entry.detailAt >= DETAIL_RETRY_MS)) single.push(roomId)
+        }
+      }
+    }
+    let index = 0
+    await Promise.all(Array.from({ length: Math.min(3, single.length) }, async () => {
+      while (index < single.length && !this.disposed && this.now() >= this.pausedUntil) {
+        const roomId = single[index++], entry = this.entries.get(roomId)
+        if (!entry || !this.eligible(entry)) continue
+        const revision = entry.revision
+        entry.detailAt = this.now()
+        try {
+          const info = await this.deps.load(roomId)
+          if (!this.disposed && this.entries.get(roomId) === entry && entry.revision === revision && this.eligible(entry) && info.roomId === roomId) this.accept(entry, info)
+        } catch (error) { this.refused(error) /* Otherwise unknown, never an offline transition or a toast on every interval. */ }
+      }
+    }))
+  }
+
+  private refused(error: unknown): boolean {
+    if (!(error instanceof BiliApiError) || !RISK_CODES.has(error.code)) return false
+    this.pausedUntil = this.now() + REFUSED_PAUSE_MS
+    return true
+  }
   private schedule(immediate = false): void {
     if (this.disposed || this.deps.autoPoll === false || this.pending || !this.targets().length) {
       clearTimeout(this.timer); this.timer = undefined; return

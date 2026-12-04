@@ -86,3 +86,34 @@ export async function getDanmuConf(roomId: number): Promise<DanmuConf> {
     key: data.token,
   }
 }
+
+/** What the reminder poll needs of a room, and all the batch endpoint is read for. */
+export type RoomBase = Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'liveStatus'>
+export const ROOM_BASE_BATCH = 20
+
+/**
+ * `getRoomBaseInfo` with several `room_ids`: `data.by_room_ids` is keyed by the real room id, each entry with `room_id`,
+ * `live_status`, `title` and `uname` (anonymous, unsigned probe 2026-12-04: code 0 for an offline and a live room; a
+ * short id came back under its real id). No avatar. Entries that are not a requested room, or whose state is not one
+ * of the three known ones, are left out, so the caller falls back to the single lookup for them.
+ */
+export function parseRoomBase(raw: unknown, requested: readonly number[]): Map<number, RoomBase> {
+  const rooms = (raw as { by_room_ids?: unknown } | null)?.by_room_ids, wanted = new Set(requested), found = new Map<number, RoomBase>()
+  if (!rooms || typeof rooms !== 'object') return found
+  for (const [key, value] of Object.entries(rooms as Record<string, unknown>)) {
+    const entry = value as { room_id?: unknown; live_status?: unknown; title?: unknown; uname?: unknown } | null, roomId = Number(key)
+    if (!entry || typeof entry !== 'object' || !wanted.has(roomId) || entry.room_id !== roomId) continue
+    if (entry.live_status !== 0 && entry.live_status !== 1 && entry.live_status !== 2) continue
+    found.set(roomId, { roomId, liveStatus: entry.live_status, title: typeof entry.title === 'string' ? entry.title : '',
+      anchorName: typeof entry.uname === 'string' ? entry.uname : '' })
+  }
+  return found
+}
+
+/** Up to {@link ROOM_BASE_BATCH} rooms in one unsigned request. */
+export async function roomsBaseInfo(roomIds: readonly number[]): Promise<Map<number, RoomBase>> {
+  const ids = roomIds.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, ROOM_BASE_BATCH)
+  if (!ids.length) return new Map()
+  const query = `${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`
+  return parseRoomBase(await biliData(`${LIVE_API}/xlive/web-room/v1/index/getRoomBaseInfo?${query}`), ids)
+}

@@ -269,7 +269,9 @@ export class DanmakuSender {
         mode: Number(danmu?.mode) || settings.mode,
       }
     } catch (err) {
+      // Not remembered: one failed read while the room opens must not pin it to the defaults until the next login.
       console.warn(`[danmaku] getInfoByUser failed for room ${roomId}, using defaults`, err)
+      return settings
     }
     if (generation === this.generation) this.settings.set(roomId, settings)
     return settings

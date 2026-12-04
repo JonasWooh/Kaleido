@@ -27,7 +27,7 @@ import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
 import { initHttp } from './bili/http'
 import { getRoomLotteries } from './bili/lottery'
-import { parseRoomInput, resolveRoom } from './bili/room'
+import { parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
 import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
 import { LotteryService } from './lottery'
 import { SessionRankService } from './session-rank'
@@ -54,6 +54,7 @@ import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
 import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
+import { installDiagnostics } from './diagnostics'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
 
@@ -73,6 +74,8 @@ app.commandLine.appendSwitch('disk-cache-size', String(DISK_CACHE_BYTES))
 
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
+// From here on warnings and errors are also kept in <data folder>/logs, and an uncaught fault no longer ends the app.
+installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
 app.on('second-instance', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -214,7 +217,9 @@ app.whenReady().then(() => {
       liveMonitor.status(status)
       reservations.observe(status.roomId, status.liveStatus, status.title)
       autoSend.observeStatus(status.roomId, status.liveStatus, status.title)
-      playerView.observe(status.roomId)
+      // Heartbeats and audience counts arrive every few seconds per room; only the title and the live state are shown
+      // by a picture, so only those re-place the pictures and republish what is playing.
+      if (status.title !== undefined || status.liveStatus !== undefined) playerView.observe(status.roomId)
       popout.observe(status.roomId, status.liveStatus, status.title)
       overlay.observe(status.roomId, status.liveStatus)
       sessionRank.status(status)
@@ -324,6 +329,7 @@ app.whenReady().then(() => {
   })
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true),
+    loadMany: roomsBaseInfo,
     publish: (snapshots) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {

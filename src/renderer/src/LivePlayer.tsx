@@ -14,13 +14,17 @@ import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
+import { onlineRetryDelay, retryStep, STABLE_PLAY_MS, starved } from './streamRetry'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
 const VOLUME_KEY = STORAGE_KEYS.playerVolume
 const QN_KEY = STORAGE_KEYS.playerQuality
-/** Automatic reconnects after a stream error, before the player waits for a click. A success starts the count again. */
-const RETRY_DELAYS = [1000, 3000, 10_000]
+/**
+ * mpegts.js keeps two to three minutes behind the playhead by default. Nothing here seeks backwards (catching up only
+ * moves forwards), so that is memory held for nothing in every picture; hls.js is given 10 s above.
+ */
+const FLV_BACK_BUFFER = { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 10 }
 
 function readVolume(roomId: number): number {
   try {
@@ -193,6 +197,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [codec, setCodec] = useState<StreamCodecPreference>('auto')
   const nextAlternate = useRef<string>(undefined)
   const retries = useRef(0)
+  /** Set by the connection in use: ends it as a failed stream, from the watch on the buffer further down. */
+  const stalled = useRef<() => void>(undefined)
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
   const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
@@ -235,9 +241,14 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     nextAlternate.current = undefined
     let ownsLease = false
     let cancelFirstFrame: (() => void) | undefined
+    let stableTimer: ReturnType<typeof setTimeout> | undefined
+    let offOnline: (() => void) | undefined
+    const retry = (): void => { if (!disposed) setAttempt((n) => n + 1) }
     const playing = (media: HTMLMediaElement): void => {
       if (disposed || failed) return
-      retries.current = 0
+      // A source that starts and drops at once must not be retried every second for ever: the count only starts again
+      // once the picture has stayed up.
+      stableTimer = setTimeout(() => { retries.current = 0 }, STABLE_PLAY_MS)
       setPhase('playing')
       const picture = video.current
       if (audioOnly || media !== picture || !picture?.requestVideoFrameCallback) return
@@ -255,7 +266,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
       if (ownsLease && !disposed) {
-        disposed = true; startup.abort(); clearTimeout(retryTimer); cancelFirstFrame?.(); stopPlayers(); nativeCleanup?.()
+        disposed = true; startup.abort(); clearTimeout(retryTimer); clearTimeout(stableTimer); offOnline?.(); cancelFirstFrame?.(); stopPlayers(); nativeCleanup?.()
         setWanted(false); setPhase('yielded')
       }
     })
@@ -269,13 +280,20 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         setCodec('auto')
         return
       }
-      const wait = RETRY_DELAYS[retries.current]
-      setMessage(text)
-      if (wait === undefined) { setPhase('error'); return }
+      clearTimeout(stableTimer)
+      const { wait, gaveUp } = retryStep(retries.current)
+      setMessage(gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text)
+      setPhase(gaveUp ? 'error' : 'loading')
+      if (wait === undefined) return
       retries.current++
-      setPhase('loading')
-      retryTimer = setTimeout(() => { if (!disposed) setAttempt((n) => n + 1) }, wait)
+      retryTimer = setTimeout(retry, wait)
+      if (!gaveUp) return
+      // The quick tries are spent, so this was more than a hiccup. When the network returns, do not wait out the timer.
+      const online = (): void => { clearTimeout(retryTimer); retryTimer = setTimeout(retry, onlineRetryDelay()) }
+      window.addEventListener('online', online, { once: true })
+      offOnline = () => window.removeEventListener('online', online)
     }
+    stalled.current = () => { stopPlayers(); fail('直播流中断') }
     probeAttempt(roomId, owner, instance)
     void (async () => {
       try {
@@ -347,7 +365,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly },
           // Demuxing runs in a worker; keeping MSE here orders its shutdown with video detach. MSE in the worker too was
           // tried for pictures in the page (2026-11-27): no clear gain, and the worker then logs errors on every shutdown.
-          { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true,
+          { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true, ...FLV_BACK_BUFFER,
             // Catching up is done by the adaptive controller below (warm-up cushion, stall-aware target), not mpegts.js.
             liveSync: false, liveBufferLatencyChasing: false })
         player.on(mpegts.Events.ERROR, (type: string, detail: string) => {
@@ -374,6 +392,9 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       disposed = true
       startup.abort()
       clearTimeout(retryTimer)
+      clearTimeout(stableTimer)
+      offOnline?.()
+      stalled.current = undefined
       cancelFirstFrame?.()
       stopPlayers()
       nativeCleanup?.()
@@ -413,7 +434,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     controller.current = state
     const onWaiting = (): void => { if (Date.now() - jumpedAt.current > 1000) recordStall(state, Date.now()) }
     el.addEventListener('waiting', onWaiting)
-    let ticks = 0
+    let ticks = 0, bufferedEnd = -1, newDataAt = Date.now()
     // The bar shows one decimal. Reporting only a changed figure spares an IPC round and a control bar render twice a second.
     const report = (ahead: number, target: number): void => setBuffer(old => {
       const next = { ahead: Math.round(ahead * 10) / 10, target: Math.round(target * 10) / 10 }
@@ -424,6 +445,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       const ranges = el.buffered
       const { continuous, lead } = playbackBuffer(ranges, el.currentTime)
       const now = Date.now()
+      // A sender that goes quiet without closing raises no error anywhere; the frozen picture is reconnected from here.
+      const end = ranges.length ? ranges.end(ranges.length - 1) : 0
+      if (end !== bufferedEnd) { bufferedEnd = end; newDataAt = now }
+      else if (starved(now - newDataAt, lead, holding.current || !el.paused)) { stalled.current?.(); return }
       // Start-up hold (see latencyController.ts): pause until a small cushion exists, then play.
       if (holdAtStart(state, continuous, now)) {
         if (!el.paused) { holding.current = true; setStarting(true); el.pause() }

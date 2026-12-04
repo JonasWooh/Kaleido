@@ -330,7 +330,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         </div></div>
       </div>
       <div className="entry-hint-anchor">
-        <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving}/>
+        <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         <EntryHint roomId={info.roomId} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>

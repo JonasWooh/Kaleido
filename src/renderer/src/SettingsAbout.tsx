@@ -56,6 +56,7 @@ export function SettingsAbout() {
       <ul className="about-notes">
         <li>非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。</li>
         <li>登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。</li>
+        <li>运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。</li>
         <li>暂不支持自动更新；安装包未签名，Windows 可能提示未知发布者。</li>
       </ul>
     </section>

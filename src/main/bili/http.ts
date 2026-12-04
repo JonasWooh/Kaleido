@@ -65,6 +65,8 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
   })
   options.signal?.throwIfAborted()
   if (requestJar.loginRevision === loginRevision && requestJar.get('SESSDATA') === sessionCookie && requestJar.applySetCookie(res.headers.getSetCookie())) void requestJar.save()
+  // An unread body keeps its connection until it is collected; during a run of refusals that is one per request.
+  if (!res.ok) void res.body?.cancel().catch(() => {})
   if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
   return (await res.json()) as BiliResponse<T>
 }

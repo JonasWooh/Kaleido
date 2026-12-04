@@ -8,15 +8,27 @@ import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
 import { createIdentityTrace } from './bili/identity-trace'
 import { getDanmuConf } from './bili/room'
+import { BiliApiError } from './bili/http'
+import { reconnectDelay, RISK_CODES } from './reconnect'
 
 const FLUSH_INTERVAL_MS = 100
 /** Heartbeat replies arrive every ~30s; treat 75s of silence as a dead connection. */
 const WATCHDOG_MS = 75_000
-const MAX_BACKOFF_MS = 30_000
 const AUDIENCE_INTERVAL_MS = 5000
 const SC_DEDUPE_LIMIT = 200
 const GIFT_DEDUPE_LIMIT = 500
 const traceIdentity = createIdentityTrace()
+/** After a login change every room reconnects; this far apart, so their token requests do not leave in one burst. */
+const RESTART_STAGGER_MS = 200
+
+const reported = new Set<string>()
+/** A push the code cannot handle is skipped and logged once per kind of failure, never thrown at the whole app. */
+function reportOnce(scope: string, error: unknown): void {
+  const key = `${scope}: ${error instanceof Error ? error.message : String(error)}`
+  if (reported.has(key) || reported.size >= 50) return
+  reported.add(key)
+  console.error(`[room] ${scope}`, error)
+}
 
 interface Deps {
   auth: AuthService
@@ -35,6 +47,7 @@ export class RoomConnection {
   private stopped = false
   private generation = 0
   private attempt = 0
+  private refusals = 0
   private audience: number | undefined
   private audienceAt = 0
   private watchdog: NodeJS.Timeout | undefined
@@ -53,11 +66,13 @@ export class RoomConnection {
   }
 
   /** Drop the current socket and connect again with fresh credentials (e.g. after login/logout). */
-  restart(): void {
+  restart(delay = 0): void {
     if (this.stopped) return
-    this.attempt = 0
+    this.attempt = 0; this.refusals = 0
     this.teardown()
-    void this.connect()
+    if (delay <= 0) { void this.connect(); return }
+    this.deps.status({ roomId: this.info.roomId, state: 'reconnecting' })
+    this.retryTimer = setTimeout(() => void this.connect(), delay)
   }
 
   stop(): void {
@@ -88,23 +103,30 @@ export class RoomConnection {
       conf = await getDanmuConf(roomId)
     } catch (err) {
       if (!current()) return
-      this.scheduleRetry(err instanceof Error ? err.message : String(err))
+      this.scheduleRetry(err instanceof Error ? err.message : String(err), err instanceof BiliApiError && RISK_CODES.has(err.code))
       return
     }
     if (!current() || this.live) return
 
-    const live = new LiveWS(roomId, {
-      address: conf.address,
-      key: conf.key,
-      uid: this.deps.auth.uid,
-      buvid: this.deps.jar.get('buvid3'),
-    })
+    let live: LiveWS
+    try {
+      live = new LiveWS(roomId, {
+        address: conf.address,
+        key: conf.key,
+        uid: this.deps.auth.uid,
+        buvid: this.deps.jar.get('buvid3'),
+      })
+    } catch (err) {
+      // An address the socket refuses outright would otherwise leave the room on 正在连接 for good.
+      this.scheduleRetry(err instanceof Error ? err.message : String(err))
+      return
+    }
     this.live = live
     const isCurrent = (): boolean => current() && this.live === live
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
-      this.attempt = 0
+      this.attempt = 0; this.refusals = 0
       this.feedWatchdog()
       this.deps.status({ roomId, state: 'connected' })
     })
@@ -116,23 +138,7 @@ export class RoomConnection {
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
       this.feedWatchdog()
-      const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
-      traceIdentity(roomId, data, this.deps.auth.uid, event)
-      // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
-      const audience = status?.audience
-      const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
-      if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
-      if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
-      for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
-      if (lottery) this.deps.lottery(lottery)
-      if (interaction) {
-        const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
-        if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
-          this.seenInteractions.set(key, now)
-          if (this.seenInteractions.size > 500) this.seenInteractions.delete(this.seenInteractions.keys().next().value!)
-          this.deps.interact(interaction)
-        }
-      }
+      try { this.receive(data) } catch (err) { reportOnce(`push ${String((data as { cmd?: unknown } | undefined)?.cmd)}`, err) }
     })
     live.addEventListener('error', () => {
       if (isCurrent()) console.warn(`[room ${roomId}] socket error`)
@@ -143,6 +149,27 @@ export class RoomConnection {
       this.clearWatchdog()
       this.scheduleRetry('连接已断开')
     })
+  }
+
+  private receive(data: Parameters<typeof parseCommand>[1]): void {
+    const { roomId } = this.info
+    const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    traceIdentity(roomId, data, this.deps.auth.uid, event)
+    // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
+    const audience = status?.audience
+    const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
+    if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
+    if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
+    for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
+    if (lottery) this.deps.lottery(lottery)
+    if (interaction) {
+      const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
+      if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
+        this.seenInteractions.set(key, now)
+        if (this.seenInteractions.size > 500) this.seenInteractions.delete(this.seenInteractions.keys().next().value!)
+        this.deps.interact(interaction)
+      }
+    }
   }
 
   private isDuplicate(event: ChatEvent): boolean {
@@ -178,9 +205,10 @@ export class RoomConnection {
     this.watchdog = undefined
   }
 
-  private scheduleRetry(reason: string): void {
+  private scheduleRetry(reason: string, refused = false): void {
     if (this.stopped) return
-    const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** this.attempt)
+    const delay = reconnectDelay(refused ? this.refusals : this.attempt, refused)
+    if (refused) this.refusals++
     this.attempt++
     this.deps.status({
       roomId: this.info.roomId,
@@ -310,7 +338,8 @@ export class RoomManager {
   }
 
   restartAll(): void {
-    for (const conn of this.rooms.values()) conn.restart()
+    let index = 0
+    for (const conn of this.rooms.values()) conn.restart(index++ * RESTART_STAGGER_MS)
   }
 
   dispose(): void {
