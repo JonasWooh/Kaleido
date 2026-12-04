@@ -178,10 +178,12 @@ test('补帧: which frames get a picture between them, whether the display has r
   expect(policy.displayFastEnough(1000 / 60, 1000 / 60)).toBe(false)
   expect(policy.displayFastEnough(1000 / 144, 1000 / 60)).toBe(true)
   expect(policy.displayFastEnough(1000 / 360, 1000 / 60)).toBe(true)
-  // The work has to fit well inside half a frame time.
+  // The work has to be done before the next frame of the stream, with room to spare.
   expect(policy.overBudget(4, 33.3)).toBe(false)
-  expect(policy.overBudget(16, 33.3)).toBe(true)
-  expect(policy.overBudget(8, 16.7)).toBe(true)
+  expect(policy.overBudget(16, 33.3)).toBe(false)
+  expect(policy.overBudget(8, 16.7)).toBe(false)
+  expect(policy.overBudget(28, 33.3)).toBe(true)
+  expect(policy.overBudget(14, 16.7)).toBe(true)
   expect(policy.addedDelay(33.3, 3.3)).toBeCloseTo(19.95, 1)
   expect(policy.interpolationDetail(1920, 1080, {})).toBe('补帧 ×2（实验）：1920×1080。快速运动、字幕和场景切换处可能有拖影')
   expect(policy.interpolationDetail(1920, 1080, { sourceFps: 30, outputFps: 59.94, averageMs: 3.42, intervalMs: 33.3, between: 0.98 }))

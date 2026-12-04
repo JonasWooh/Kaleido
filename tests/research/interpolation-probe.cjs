@@ -148,7 +148,7 @@ function scene(width, height, every) {
 // "path" = (|M-A| + |B-M|) / |B-A| over the whole picture at a small size. 1 when M lies on the way from A to B;
 // more when it goes somewhere else and comes back, which is what the eye sees as flicker.
 // "sharp" = fine detail of M next to that of A and B at full size. Below 1, every other picture is softer.
-window.runScene = async ({ width, height, every, seconds, enhance, viewWidth = 640, viewHeight = 360 }) => {
+window.runScene = async ({ width, height, every, seconds, enhance, viewWidth = 640, viewHeight = 360, light = false }) => {
   const stage = document.getElementById('stage'); stage.textContent = ''
   const video = document.createElement('video'), canvas = document.createElement('canvas')
   video.muted = true; video.playsInline = true
@@ -167,7 +167,8 @@ window.runScene = async ({ width, height, every, seconds, enhance, viewWidth = 6
   const stop = interpolateVideo(video, canvas, {
     active: state => { last = state; if (state.enhancement?.steppedDown && !steppedAt) steppedAt = preparing }, preparing: () => { preparing++ }, failed: reason => { failed = reason || true },
     presented: kind => {
-      if (!measuring) return
+      // "light": nothing is read back, so the page is as free as it is in the app; only the rates and the cost are told.
+      if (!measuring || light) return
       lowPen.drawImage(canvas, 0, 0, LW, LH)
       const entry = { kind, low: lowPen.getImageData(0, 0, LW, LH).data, detail: {} }
       const zoom = canvas.width / width
@@ -238,7 +239,8 @@ window.ready = true
       { name: '1080p 30 帧 + 动漫超分（强），4K 窗口', key: 'chain-anime-4k', width: 1920, height: 1080, fps: 30, viewWidth: 3840, viewHeight: 2160, enhance: anime('high') },
       { name: '1080p 60 帧 + 动漫超分（强），1080p 窗口', key: 'chain-anime-60', width: 1920, height: 1080, fps: 60, viewWidth: 1920, viewHeight: 1080, enhance: anime('high') },
     ]
-    for (const item of [{ name: '1080p 30 帧，仿直播画面', width: 1920, height: 1080, fps: 30 }, { name: '720p 30 帧，仿直播画面', width: 1280, height: 720, fps: 30 }, ...chains]) {
+    const lights = chains.map(item => ({ ...item, name: item.name + '（不读回画面）', key: undefined, light: true }))
+    for (const item of process.argv.includes('--light') ? lights : [{ name: '1080p 30 帧，仿直播画面', width: 1920, height: 1080, fps: 30 }, { name: '720p 30 帧，仿直播画面', width: 1280, height: 720, fps: 30 }, ...chains, ...lights]) {
       win.webContents.setFrameRate(120); await new Promise(done => setTimeout(done, 300))
       const { shots = {}, ...result } = await Promise.race([win.webContents.executeJavaScript(`window.runScene(${JSON.stringify({ seconds: SECONDS, every: 120 / item.fps, ...item })})`, true),
         new Promise((_, reject) => setTimeout(() => reject(Error(`the scene did not finish; page said: ${problems.slice(-3).join(' / ')}`)), (SECONDS + 40) * 1000))])

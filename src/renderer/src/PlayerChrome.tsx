@@ -133,7 +133,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control interpolation-control"
-        title={interpolation?.detail ?? '补帧（实验）：在直播流每两帧之间用显卡算出一帧，30 帧的画面按 60 帧显示，运动更顺。代价是画面晚半帧出现，快速运动、字幕和切镜头处可能有拖影。可以和超分一起开：先补帧，再对每张画面做超分，显卡负担是两者相加还多。离开聚焦或退出全屏时关闭。'}>
+        title={interpolation?.detail ?? '补帧（实验）：在直播流每两帧之间用显卡算出一帧，30 帧的画面按 60 帧显示，运动更顺。代价是画面晚半帧多一点出现，快速运动、字幕和切镜头处可能有拖影。可以和超分一起开：先补帧，再对每张画面做超分，显卡负担是两者相加还多。离开聚焦或退出全屏时关闭。'}>
         <select aria-label="补帧" value={interpolation?.on ? 'on' : 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'interpolation', value: event.target.value === 'on' })}>
           <option value="off">补帧：关</option><option value="on">补帧 ×2（实验）</option>

@@ -1,4 +1,4 @@
-import { INTERVAL_SAMPLES, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, interpolationDetail, median, neighbours, overBudget, streamInterval } from './interpolationPolicy'
+import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, interpolationDetail, median, neighbours, overBudget, streamInterval } from './interpolationPolicy'
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
 import { enhancementLadder, enhancementSize, type EnhancementPlan } from './enhancementPolicy'
 import { buildEnhancementStage } from './videoEnhancement'
@@ -102,12 +102,18 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   let liveKey = '', liveSize = '', building: string | undefined, ready: Built | undefined
   /** Two of everything a frame needs, taking turns at being the later one. */
   let frames: GPUTexture[] = [], prepare: Run[] = [], between: Run[] = [], showFrame: Run[] = [], showBetween: Run | undefined
-  /** With 超分: the later frame is worked on together with the picture in between and kept, so showing it later costs nothing. */
-  let keepFrame: Run[] = [], showKept: Run | undefined
+  /** With 超分: what puts a real frame, and the picture in between, through it and keeps the result until it is shown. */
+  let enhanceFrame: Run[] = [], enhanceBetween: Run | undefined
   let current = 0, copied = 0, first = true
   let previousMediaTime: number | undefined
-  /** The later frame of the pair just shown in between, and when it is due itself. */
-  let pending: { at: number; index: number } | undefined
+  /**
+   * Nothing goes on screen when it is worked out. Each picture is kept and shown at its time: the picture in between
+   * `lag` after the later frame arrived, that frame half a frame time after it. `lag` follows what a pair takes, so the
+   * work has nearly a whole frame time and the pictures still come evenly. (Shown the moment they were ready, the work
+   * had to fit in half a frame time, and 超分 on top stepped down all the time.)
+   */
+  let queue: { at: number; show: Run; kind: 'between' | 'frame' }[] = [], lag = 0
+  let outWidth = 0, outHeight = 0, canvasKey = ''
   const mediaTimes: number[] = [], displaySteps: number[] = []
   let lastTick = 0, displayInterval: number | undefined, interval: number | undefined
   let slowInARow = 0, windowsOver = 0
@@ -128,7 +134,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((now, metadata) => { void draw(now, metadata).catch(fail) }) }
 
   type Size = { width: number; height: number } | undefined
-  interface Built { width: number; height: number; size: Size; level: number; textures: GPUTexture[]; frames: GPUTexture[]; prepare: Run[]; between: Run[]; showFrame: Run[]; showBetween: Run; keepFrame: Run[]; showKept?: Run; plan?: EnhancementPlan; lastPlan: boolean }
+  interface Built { width: number; height: number; size: Size; level: number; textures: GPUTexture[]; frames: GPUTexture[]; prepare: Run[]; between: Run[]; showFrame: Run[]; showBetween: Run; enhanceFrame: Run[]; enhanceBetween?: Run; plan?: EnhancementPlan; lastPlan: boolean }
   const keyOf = (width: number, height: number, size: Size, step: number): string => `${width}:${height}:${size?.width}:${size?.height}:${step}`
   /** Everything for one size of picture and one step of the ladder, made beside whatever is running: nothing on screen changes until it is put in place. */
   const build = async (width: number, height: number, size: Size, step: number): Promise<Built | undefined> => {
@@ -178,26 +184,29 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     }
     const screen = (): GPUTextureView => context!.getCurrentTexture().createView()
     const through = (source: GPUTexture, then: Run): Run => encoder => { encoder.copyTextureToTexture({ texture: source }, { texture: entry! }, [width, height]); stage!.run(encoder); then(encoder) }
-    const show = (source: GPUTexture): Run => stage ? through(source, blit(stage.output, pipeline, screen)) : blit(source, pipeline, screen)
-    let builtKeep: Run[] = [], builtKept: Run | undefined
+    const show = (source: GPUTexture): Run => blit(source, pipeline, screen)
+    // Without 超分 the pictures to show are the frames themselves and the one mixed between them. With it they are its
+    // results, kept: two for the real frames, which wait longest, one for the picture in between.
+    let makeFrame: Run[] = [], makeBetween: Run | undefined, shownFrame = [show(frames[0]), show(frames[1])], shownBetween = show(mixed)
     if (stage && chosen) {
-      const kept = texture(chosen.width, chosen.height), view = kept.createView()
+      const out = stage.output, large = chosen
       const keeping = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] }, primitive: { topology: 'triangle-list' } })
-      const keep = blit(stage.output, keeping, () => view)
-      builtKeep = [through(frames[0], keep), through(frames[1], keep)]; builtKept = blit(kept, pipeline, screen)
+      const hold = (): GPUTexture => texture(large.width, large.height)
+      const into = (target: GPUTexture): Run => { const view = target.createView(); return blit(out, keeping, () => view) }
+      const kept = [hold(), hold()], held = hold()
+      makeFrame = [through(frames[0], into(kept[0])), through(frames[1], into(kept[1]))]; makeBetween = through(mixed, into(held))
+      shownFrame = [show(kept[0]), show(kept[1])]; shownBetween = show(held)
     }
     if (stopped) return gone()
-    return { width, height, size, level: step, textures, frames, prepare: builtPrepare, between: builtBetween, showFrame: [show(frames[0]), show(frames[1])], showBetween: show(mixed), keepFrame: builtKeep, showKept: builtKept, plan: chosen, lastPlan: last }
+    return { width, height, size, level: step, textures, frames, prepare: builtPrepare, between: builtBetween, showFrame: shownFrame, showBetween: shownBetween, enhanceFrame: makeFrame, enhanceBetween: makeBetween, plan: chosen, lastPlan: last }
   }
-  /** Put in place within one task, followed at once by a picture drawn with it, so the canvas is never seen empty. */
+  /** Put in place between two frames. The canvas keeps its last picture, and its size, until the first picture made with this is shown. */
   const install = (built: Built): void => {
     textures.forEach(t => t.destroy()); textures = built.textures
-    ;({ frames, prepare, between, showFrame, showBetween, keepFrame, showKept, plan, lastPlan, level } = built)
+    ;({ frames, prepare, between, showFrame, showBetween, enhanceFrame, enhanceBetween, plan, lastPlan, level } = built)
     liveKey = keyOf(built.width, built.height, built.size, built.level); liveSize = `${built.width}:${built.height}`
-    const width = built.plan?.width ?? built.width, height = built.plan?.height ?? built.height
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
-    context!.configure({ device: device!, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
-    copied = 0; pending = undefined; previousMediaTime = undefined
+    outWidth = built.plan?.width ?? built.width; outHeight = built.plan?.height ?? built.height
+    copied = 0; queue = []; previousMediaTime = undefined
     first = true; stats.since = 0; stats.average = undefined
   }
   /**
@@ -214,7 +223,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (liveKey === key) return
     if (ready && keyOf(ready.width, ready.height, ready.size, level) === key) { const built = ready; ready = undefined; install(built); return }
     if (!liveKey || liveSize !== `${width}:${height}`) {
-      events.preparing(); liveKey = ''; pending = undefined
+      events.preparing(); liveKey = ''; queue = []
       const built = await build(width, height, size, level)
       if (built && !stopped) install(built); else built?.textures.forEach(t => t.destroy())
       return
@@ -229,7 +238,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     }).catch(fail)
   }
 
-  /** A new frame of the stream: the picture between it and the one before goes on screen now, the frame itself half a frame time later. */
+  /** A new frame of the stream: the picture between it and the one before is worked out, and both get their time on screen. */
   const draw = async (now: number, metadata: VideoFrameCallbackMetadata): Promise<void> => {
     if (stopped || !device) return
     const gpu = device
@@ -243,14 +252,20 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     interval = streamInterval(mediaTimes) ?? interval
     const paired = copied >= 2 && interval !== undefined && previousMediaTime !== undefined && neighbours(previousMediaTime, metadata.mediaTime, interval)
     previousMediaTime = metadata.mediaTime
+    // What has not been shown by now (the page was busy) and is about to be written over is given up: the picture in
+    // between, and any real frame but the last one, which has a place of its own.
+    const waiting = queue.filter(item => item.kind === 'frame').pop()
+    queue = waiting ? [waiting] : []
     const encoder = gpu.createCommandEncoder()
     prepare[current](encoder)
-    if (paired) { between[current](encoder); keepFrame[current]?.(encoder); showBetween!(encoder); pending = { at: now + interval! / 2, index: current } }
-    else { showFrame[current](encoder); pending = undefined }
+    if (paired) {
+      between[current](encoder); enhanceBetween?.(encoder); enhanceFrame[current]?.(encoder)
+      queue.push({ at: now + lag, show: showBetween!, kind: 'between' }, { at: now + lag + interval! / 2, show: showFrame[current], kind: 'frame' })
+    } else { enhanceFrame[current]?.(encoder); queue.push({ at: now + lag, show: showFrame[current], kind: 'frame' }) }
+    while (queue.length > 6) queue.shift()
     const began = performance.now()
     gpu.queue.submit([encoder.finish()])
-    stats.shown++; stats.frames++; if (paired) stats.betweens++
-    events.presented?.(paired ? 'between' : 'frame')
+    stats.frames++; if (paired) stats.betweens++
     await gpu.queue.onSubmittedWorkDone()
     if (stopped) return
     const took = performance.now() - began
@@ -258,10 +273,13 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     slowInARow = took > SLOW_PAIR_MS ? slowInARow + 1 : 0
     if (slowInARow >= SLOW_PAIRS_TO_STOP && !stepDown()) { fail('连续多帧处理过慢'); return }
     if (paired) { stats.pairs++; stats.ms += took }
+    // Up at once when a pair took longer than allowed for, down slowly: an even rhythm matters more than the last millisecond.
+    const wanted = Math.min(took * LAG_MARGIN + 1, (interval ?? 1000 / 30) * LAG_LIMIT)
+    lag = wanted > lag ? wanted : lag * 0.98 + wanted * 0.02
     measure()
     next()
   }
-  /** Every refresh of the display: the frame that was held back goes on screen when its time has come. */
+  /** Every refresh of the display: the picture whose time has come goes on screen. */
   const tick = (time: number): void => {
     if (stopped) return
     animation = requestAnimationFrame(tick)
@@ -270,12 +288,18 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (displayInterval !== undefined && interval !== undefined && !displayFastEnough(displayInterval, interval)) {
       fail(`显示器每秒刷新约 ${Math.round(1000 / displayInterval)} 次，不到直播流帧率的两倍，放不下补出来的帧`); return
     }
-    if (!pending || !device || time < pending.at - (displayInterval ?? 0) / 2) return
+    if (!device || !queue.length) return
+    let due: typeof queue[number] | undefined
+    while (queue.length && queue[0].at <= time + (displayInterval ?? 0) / 2) due = queue.shift()
+    if (!due) return
+    // The canvas takes the size of what it is about to show in the same task as showing it, so it is never seen empty.
+    const key = `${outWidth}:${outHeight}`
+    if (canvasKey !== key) { canvas.width = outWidth; canvas.height = outHeight; context!.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' }); canvasKey = key }
     const encoder = device.createCommandEncoder()
-    const showLater = showKept ?? showFrame[pending.index]; showLater(encoder); pending = undefined
+    due.show(encoder)
     device.queue.submit([encoder.finish()])
     stats.shown++
-    events.presented?.('frame')
+    events.presented?.(due.kind)
   }
   const measure = (): void => {
     const now = performance.now()
@@ -286,7 +310,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     stats.sourceFps = stats.frames / seconds; stats.outputFps = stats.shown / seconds; stats.share = stats.frames ? stats.betweens / stats.frames : undefined
     windowsOver = stats.average !== undefined && interval !== undefined && overBudget(stats.average, interval) ? windowsOver + 1 : 0
     stats.since = now; stats.pairs = 0; stats.ms = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0
-    if (windowsOver >= WINDOWS_TO_STOP) { if (stepDown()) return; fail(plan ? '显卡来不及在半帧时间内算出中间帧并做完超分' : '显卡来不及在半帧时间内算出中间帧'); return }
+    if (windowsOver >= WINDOWS_TO_STOP) { if (stepDown()) return; fail(plan ? '显卡来不及在一帧时间内算出中间帧并做完超分' : '显卡来不及在一帧时间内算出中间帧'); return }
     report()
   }
   const start = async (): Promise<void> => {

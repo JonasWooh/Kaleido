@@ -2,9 +2,9 @@
  * 补帧 (prototype): the timing rules of frameInterpolation.ts, apart from the graphics code so they can be tested.
  *
  * A frame between two frames of the stream can only be made once the later one is there. So when frame N arrives the
- * picture between N-1 and N is shown at once, and N itself half a frame time later: everything is seen half a frame
- * time (plus the time the graphics card takes) later than without it. That delay is the price of 补帧, and it is the
- * smallest there can be.
+ * picture between N-1 and N is worked out and shown a little later (what the work takes, with a margin), and N itself
+ * half a frame time after that: everything is seen half a frame time plus the time of the work later than without
+ * it. That delay is the price of 补帧.
  */
 
 /** Frames of the stream whose times are this much further apart than usual are not neighbours: one was dropped, or the stream jumped. */
@@ -42,8 +42,15 @@ export const neighbours = (previousMediaTime: number, mediaTime: number, interva
  */
 export const displayFastEnough = (displayIntervalMs: number, streamIntervalMs: number): boolean => displayIntervalMs <= streamIntervalMs / 2 * 1.15
 
-/** The work for one pair has to be done well within the half frame time the picture between them is on screen. */
-export const overBudget = (averageMs: number, streamIntervalMs: number): boolean => averageMs > streamIntervalMs / 2 * 0.9
+/** How long after a frame arrives the picture before it is shown, as a multiple of what a pair takes, and at most this share of the frame time. */
+export const LAG_MARGIN = 1.15
+export const LAG_LIMIT = 0.8
+/**
+ * The work for one pair has to be done before the next frame of the stream arrives, with room to spare. (It used to be
+ * half of this, when the picture in between went on screen the moment it was ready; with 超分 on top that stepped down
+ * all the time.)
+ */
+export const overBudget = (averageMs: number, streamIntervalMs: number): boolean => averageMs > streamIntervalMs * LAG_LIMIT
 
 /** How much later the picture is seen than without 补帧. */
 export const addedDelay = (streamIntervalMs: number, averageMs = 0): number => streamIntervalMs / 2 + averageMs
