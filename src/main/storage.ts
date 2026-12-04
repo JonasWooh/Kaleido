@@ -40,8 +40,21 @@ function readLocation(userData: string, fs: Fs): Location {
     return { directory: folder(saved?.directory), applied: folder(saved?.applied) }
   } catch { return {} }
 }
+/**
+ * Written beside the file and renamed over it: a crash in the middle leaves the old location or the new one. A torn
+ * file would read as "the default folder", start an empty database there, and that database would then refuse the
+ * user's own folder ("already has records").
+ */
 function writeLocation(userData: string, location: Location, fs: Fs): void {
-  fs.writeFileSync(join(userData, LOCATION_FILE), JSON.stringify(location))
+  const file = join(userData, LOCATION_FILE), temporary = `${file}.tmp`
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(location))
+    fs.renameSync(temporary, file)
+  } catch {
+    // Something holds the file for a moment (antivirus, an indexer): the direct write is still better than none.
+    try { fs.rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
+    fs.writeFileSync(file, JSON.stringify(location))
+  }
 }
 function usable(folder: string, fs: Fs): boolean {
   try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); return true } catch { return false }

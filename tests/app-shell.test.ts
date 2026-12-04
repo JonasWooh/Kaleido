@@ -123,3 +123,21 @@ test('reading preferences have safe defaults and stay in range', () => {
   expect(normalizeDisplay({ chatFontSize: 19 }).chatFontSize).toBe(14)
   expect(normalizeDisplay({ chatFontSize: 18, showMessageTime: false }).showMessageTime).toBe(false)
 })
+
+test('messages that mention the signed-in account are tinted, unless switched off or the name is a single character', async () => {
+  const { highlightMatcher, normalizeDisplay } = await import('../src/shared/display')
+  const said = (text: string, uid = 9) => ({ kind: 'danmaku', id: text, roomId: 1, ts: 1, uid, uname: '别人', text }) as any
+  const on = normalizeDisplay({ highlightKeywords: ['晚安'] })
+  expect(on.highlightMentions).toBe(true)
+  const matcher = highlightMatcher(on, ' Kaleido观众 ')
+  expect(matcher.event(said('@kaleido观众 在吗'))).toBe(true)
+  expect(matcher.event(said('大家晚安'))).toBe(true)
+  expect(matcher.event(said('今天播什么'))).toBe(false)
+  // The name is marked inside the text like any other word, once even if it is also a keyword.
+  expect(matcher.words).toEqual(['晚安', 'Kaleido观众'])
+  expect(highlightMatcher(normalizeDisplay({ highlightKeywords: ['kaleido观众'] }), 'Kaleido观众').words).toEqual(['kaleido观众'])
+  // Not signed in, a one-character name, or the switch off: only the user's own rules apply.
+  for (const other of [highlightMatcher(on), highlightMatcher(on, '猫'), highlightMatcher(normalizeDisplay({ highlightMentions: false }), 'Kaleido观众')]) {
+    expect(other.event(said('@Kaleido观众 猫'))).toBe(false)
+  }
+})

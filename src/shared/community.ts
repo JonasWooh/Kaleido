@@ -53,6 +53,8 @@ export interface DisplayPreferences {
   scHistorySort: 'price' | 'time'
   /** Reopen pictures that were open when the app last closed. Off by default: each one pulls a stream at startup. */
   restorePlayers: boolean
+  /** Tint messages that contain the signed-in account's name. */
+  highlightMentions: boolean
 }
 export const CHAT_FONT_SIZE = { min: 12, max: 18, fallback: 14 } as const
 export const GIFT_TICKER_SECONDS = { min: 2, max: 30, fallback: 5 } as const

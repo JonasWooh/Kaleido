@@ -12,6 +12,7 @@ import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
+import { setSelfName } from './selfName'
 import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -85,6 +86,8 @@ export default function App() {
   const storageWarning = useLingering(storageStatus?.message)
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
+  const selfName = auth?.loggedIn ? auth.user.uname : ''
+  useEffect(() => { setSelfName(selfName) }, [selfName])
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
   const dialogOpens = useRef(0)
   const [loginId, setLoginId] = useState<number>()
