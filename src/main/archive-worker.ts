@@ -38,9 +38,25 @@ function schedulePrune(delay: number): void {
     try { more = store.prune(Date.now() - keepDays * DAY_MS) }
     catch (error) { console.error('[archive] removing old records failed', error) }
     schedulePrune(more ? BACKFILL_PAUSE_MS : PRUNE_INTERVAL_MS)
+    if (!more) scheduleTidy(BACKFILL_PAUSE_MS)
   }, delay)
   pruneTimer.unref?.()
 }
+
+let tidyTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * What removing records leaves in the search index is cleared in small steps too: after old records were removed,
+ * after a room was cleared, and soon after start for a pass the last run did not finish.
+ */
+function scheduleTidy(delay: number): void {
+  clearTimeout(tidyTimer)
+  tidyTimer = setTimeout(() => {
+    try { if (store.tidyIndex()) scheduleTidy(BACKFILL_PAUSE_MS) }
+    catch (error) { console.error('[archive] tidying the search index failed', error) }
+  }, delay)
+  tidyTimer.unref?.()
+}
+scheduleTidy(PRUNE_DELAY_MS)
 
 parentPort!.on('message', async ({ id, method, args }) => {
   try {
@@ -49,7 +65,7 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'append': data = store.append(args[0]); break
       case 'boundary': data = store.boundary(args[0]); break
       case 'page': data = store.page(args[0], args[1]); break
-      case 'clear': data = store.clear(args[0]); break
+      case 'clear': data = store.clear(args[0]); scheduleTidy(BACKFILL_DELAY_MS); break
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
@@ -69,7 +85,7 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'retention': keepDays = Number.isSafeInteger(args[0]) && args[0] > 0 ? args[0] : 0; schedulePrune(args[1] ? 1000 : PRUNE_DELAY_MS); break
       // Exports and summaries read through connections of their own; the rewrite needs the file to itself.
       case 'compact': await Promise.all([exportsDone, statsDone]); data = store.compact(); break
-      case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
+      case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); clearTimeout(tidyTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

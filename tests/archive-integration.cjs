@@ -194,7 +194,39 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     keep.append([{ roomId: 41, events: [aged('after', 41, 20100, '压缩之后还能保存')] }])
     assert.equal(keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100).events.at(-1).id, 'after')
     assert.ok(keep.compact() < 50_000, 'a second pass has next to nothing to give back')
+    assert.equal(keep.tidyIndex(), false, 'the few records removed here are not worth a pass over the search index')
     keep.close()
+    // What removing many records leaves in the search index is cleared in short steps, with records saved in between:
+    // the index never does it by itself inside the removing transaction, the pass ends, and saving still works.
+    const tidyFile = join(dir, 'tidy.sqlite'), tidy = new ArchiveStore(tidyFile)
+    for (let at = 0; at < 30_000; at += 500) tidy.append([{ roomId: 50, events: Array.from({ length: 500 }, (_, i) => aged(`t${at + i}`, 50, at + i, `整理索引的弹幕 第${(at + i) % 211}句`)) }])
+    const peek = action => { const reader = new Sqlite(tidyFile, { readOnly: true }); try { return action(reader) } finally { reader.close() } }
+    const indexBytes = () => peek(db => Number(db.prepare('SELECT SUM(length(block)) AS n FROM events_fts_data').get().n))
+    const debt = () => peek(db => Number(db.prepare('SELECT removed FROM index_debt WHERE id = 1').get().removed))
+    const cleanUp = () => peek(db => Number(db.prepare("SELECT v FROM events_fts_config WHERE k = 'deletemerge'").get().v))
+    assert.equal(cleanUp(), 0)
+    assert.equal(tidy.tidyIndex(), false, 'nothing was removed yet')
+    while (tidy.prune(25_000)) { /* 25 000 of the 30 000 are old */ }
+    assert.equal(debt(), 25_000)
+    const untidy = indexBytes()
+    let tidySteps = 0, late = 0
+    while (tidy.tidyIndex()) {
+      assert.ok(++tidySteps < 600, 'the pass ends although records keep arriving')
+      assert.equal(cleanUp(), 0, 'the index\'s own clean-up is off again after every step')
+      tidy.append([{ roomId: 50, events: Array.from({ length: 20 }, () => aged(`late${late}`, 50, 40_000 + late, `整理期间的弹幕${late++}`)) }])
+    }
+    assert.ok(tidySteps > 0, 'there was something to clear')
+    assert.equal(debt(), 0)
+    assert.ok(indexBytes() < untidy * 0.6, `the index gave up the removed records (${untidy} -> ${indexBytes()} bytes, ${tidySteps} steps)`)
+    assert.equal(tidy.rooms()[0].count, 5000 + late)
+    assert.equal(tidy.search({ text: '整理索引的弹幕' }).hits.length, 50)
+    assert.ok(tidy.search({ text: '整理索引的弹幕' }).hits.every(hit => hit.event.ts >= 25_000), 'removed records are not found')
+    assert.equal(tidy.search({ text: `整理期间的弹幕${late - 1}` }).hits.length, 1)
+    assert.equal(tidy.tidyIndex(), false)
+    // Clearing a room counts towards the next pass as well.
+    tidy.clear(50)
+    assert.equal(debt(), 5000 + late)
+    tidy.close()
     // Search, export and session statistics on real SQLite, including the FTS5 options the app relies on.
     const toolsFile = join(dir, 'tools.sqlite')
     let tools = new ArchiveStore(toolsFile)

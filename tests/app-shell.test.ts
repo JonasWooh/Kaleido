@@ -7,7 +7,7 @@ import { readWindowState, restoredBounds } from '../src/main/window-state'
 import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/src/sendEcho'
 import { configureSentHistory } from '../src/renderer/src/sentHistory'
 import { errorMessage } from '../src/renderer/src/errorText'
-import { anchoredPosition } from '../src/renderer/src/panelPosition'
+import { anchoredPosition, besidePosition } from '../src/renderer/src/panelPosition'
 import { normalizeLayouts } from '../src/renderer/src/layouts'
 import { normalizeDisplay } from '../src/renderer/src/displayPreferences'
 import type { ScReservation } from '../src/shared/scReservation'
@@ -140,4 +140,17 @@ test('messages that mention the signed-in account are tinted, unless switched of
   for (const other of [highlightMatcher(on), highlightMatcher(on, '猫'), highlightMatcher(normalizeDisplay({ highlightMentions: false }), 'Kaleido观众')]) {
     expect(other.event(said('@Kaleido观众 猫'))).toBe(false)
   }
+})
+
+test('a panel over the column it sent the user to steps beside it', () => {
+  // Not over it: left where it is.
+  expect(besidePosition({ x: 600, width: 300 }, { left: 0, right: 500 }, 1600)).toBeUndefined()
+  // Room on both sides: the shorter move.
+  expect(besidePosition({ x: 700, width: 300 }, { left: 500, right: 900 }, 1600)).toBe(908)
+  expect(besidePosition({ x: 400, width: 300 }, { left: 500, right: 900 }, 1600)).toBe(192)
+  // Only one side fits.
+  expect(besidePosition({ x: 100, width: 560 }, { left: 8, right: 520 }, 1600)).toBe(528)
+  // Neither fits: the window edge away from the column, which covers the least of it.
+  expect(besidePosition({ x: 250, width: 560 }, { left: 520, right: 1040 }, 1050)).toBe(8)
+  expect(besidePosition({ x: 250, width: 560 }, { left: 8, right: 520 }, 1050)).toBe(482)
 })

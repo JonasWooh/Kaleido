@@ -1,0 +1,64 @@
+// A live picture that loses its stream, on the real player (mpegts.js through the real StreamProxy, decoding the local
+// fixture) with the upstream misbehaving the two ways a real one does:
+//   stall: the sender stops sending but keeps the connection open. Nothing reports an error; the picture is reconnected
+//          from the watch on its buffer.
+//   retry: the sender refuses every connection. Three quick tries, then the error with its slow tries; when the network
+//          is back the picture does not wait out the half minute.
+const assert = require('node:assert/strict')
+const { until } = require('../support/ui.cjs')
+
+module.exports = mode => {
+  const control = { generation: 0, quietUpTo: 0, refuse: false, refused: 0, open: new Set() }
+  const hook = (_req, response) => {
+    if (control.refuse) { control.refused++; response.writeHead(503); response.end(); return true }
+    const generation = ++control.generation, write = response.write.bind(response)
+    // A quiet sender: the fixture goes on "sending", nothing reaches the socket, the connection stays open.
+    response.write = (...args) => generation <= control.quietUpTo ? true : write(...args)
+    control.open.add(response); response.once('close', () => control.open.delete(response))
+    return false
+  }
+  const run = async ({ ui, views, roomConnections, upstreamActive }) => {
+    const room = 201, video = 'document.querySelector(".player-source video")'
+    const clock = () => ui.evaluate(`${video}.currentTime`)
+    const moving = async label => { const from = await clock(); await until(async () => await clock() > from + 0.5, label) }
+    const phases = []
+    const sampler = setInterval(() => { const state = views.uiState(room); if (state && phases.at(-1)?.phase !== state.phase) phases.push({ phase: state.phase, message: state.message, at: Math.round(performance.now()) }) }, 50)
+    try {
+      await moving('the picture moves before anything goes wrong')
+      const connections = roomConnections.get(room)
+      if (mode === 'stall') {
+        const started = performance.now()
+        control.quietUpTo = control.generation
+        // The buffered second or so plays out; eight seconds without new data later the connection is given up.
+        await until(() => roomConnections.get(room) > connections, 'a new connection after the sender went quiet', 20_000)
+        const noticed = performance.now() - started
+        assert.ok(noticed > 7000 && noticed < 16_000, `given up after about eight quiet seconds, not at once and not much later (${Math.round(noticed)} ms)`)
+        await until(() => views.uiState(room)?.phase === 'playing', 'playing again', 10_000)
+        await moving('the picture moves again')
+        assert.ok(phases.some(entry => entry.phase === 'loading'), `the picture said it was reconnecting: ${JSON.stringify(phases)}`)
+        assert.ok(!phases.some(entry => entry.phase === 'error'), `one quiet connection is not an error: ${JSON.stringify(phases)}`)
+        assert.equal(roomConnections.get(room), connections + 1, 'one new connection')
+        await until(() => upstreamActive() === 1, 'the quiet connection was closed')
+        return
+      }
+      control.refuse = true
+      for (const response of control.open) response.destroy()
+      // Tries after 1 s, 3 s and 10 s; then the error stays up, saying that it goes on trying.
+      await until(() => views.uiState(room)?.phase === 'error', 'the error after the quick tries', 25_000)
+      const state = views.uiState(room)
+      assert.match(state.message ?? '', /稍后自动重试$/, JSON.stringify(state))
+      assert.ok(control.refused >= 3, `the quick tries reached the sender (${control.refused})`)
+      assert.equal(await ui.evaluate('[...document.querySelectorAll(".live-player button")].some(button => button.textContent.includes("重试"))'), true, 'the 重试 button is there meanwhile')
+      const refusedAtError = control.refused
+      // The network is back: the next try comes within a few seconds, not after the half minute of a slow try.
+      control.refuse = false
+      const back = performance.now()
+      await ui.evaluate('window.dispatchEvent(new Event("online"));void 0')
+      await until(() => views.uiState(room)?.phase === 'playing', 'playing again after the network returned', 8000)
+      assert.ok(performance.now() - back < 8000)
+      await moving('the picture moves again')
+      assert.equal(control.refused, refusedAtError, 'no try was wasted on the refusing sender after the error')
+    } finally { clearInterval(sampler) }
+  }
+  return { hook, run }
+}

@@ -10,6 +10,8 @@ const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 const SEARCH_PAGE = 50
 /** Most records on each side of a hit that one read returns. */
 const MAX_CONTEXT = 60
+/** Fewer removed records than this are never worth a pass over the search index. */
+const TIDY_MIN = 20_000
 /** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
 const SEARCH_SCAN_LIMIT = 20_000
 const EXPORT_CHUNK = 2000
@@ -24,6 +26,7 @@ export class ArchiveStore {
   private latestRoomSequence?: StatementSync
   /** Every record is in `room_totals`; false until that has been read from the database or reached by counting. */
   private totalsReady = false
+  private tidying?: { steps: number; idle?: number }
   /** Least recently used room first. Only the finished summaries are kept. */
   private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[] }>()
   private readonly leftovers: string[]
@@ -79,6 +82,8 @@ export class ArchiveStore {
       CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS room_totals (room INTEGER PRIMARY KEY, count INTEGER NOT NULL, bytes INTEGER NOT NULL, latest INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS totals_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS index_debt (id INTEGER PRIMARY KEY CHECK (id = 1), removed INTEGER NOT NULL);
+      INSERT OR IGNORE INTO index_debt(id, removed) VALUES (1, 0);
       CREATE TRIGGER IF NOT EXISTS events_totals AFTER INSERT ON events BEGIN
         INSERT OR IGNORE INTO room_totals(room, count, bytes, latest) VALUES (NEW.room, 0, 0, 0);
         UPDATE room_totals SET count = count + 1, bytes = bytes + length(CAST(NEW.payload AS BLOB)), latest = max(latest, NEW.seq) WHERE room = NEW.room;
@@ -89,6 +94,10 @@ export class ArchiveStore {
     // on, in the transaction that saves it and whichever statement does the saving; the ones already here are counted
     // in steps (`backfillTotals`). A record a duplicate insert skips fires no trigger, so it is not counted twice.
     db.exec('INSERT OR IGNORE INTO totals_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
+    // Left to itself the index rewrites a whole segment, inside the transaction that removes records, once a tenth of
+    // it is gone: 0.2-0.5 s at 300 thousand records and more as it grows, with saving and paging waiting behind it.
+    // Switched off; what removing leaves behind is cleared in short steps instead (`tidyIndex`).
+    if (Number(db.prepare("SELECT v FROM events_fts_config WHERE k = 'deletemerge'").get()?.v ?? -1) !== 0) db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 0)")
     this.absorb(db)
     this.db = db
     return db
@@ -338,7 +347,8 @@ export class ArchiveStore {
     db.exec('BEGIN')
     try {
       db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE room = ?)').run(roomId)
-      db.prepare('DELETE FROM events WHERE room = ?').run(roomId)
+      const gone = Number(db.prepare('DELETE FROM events WHERE room = ?').run(roomId).changes)
+      db.prepare('UPDATE index_debt SET removed = removed + ? WHERE id = 1').run(gone)
       // Nothing of the room is left, counted yet or not, so its totals simply go; what it saves next starts them again.
       db.prepare('DELETE FROM room_totals WHERE room = ?').run(roomId)
       db.exec('COMMIT')
@@ -379,11 +389,53 @@ export class ArchiveStore {
       db.prepare('DELETE FROM events WHERE seq <= ?').run(upTo)
       const less = db.prepare('UPDATE room_totals SET count = count - ?, bytes = bytes - ? WHERE room = ?')
       for (const [room, total] of removed) less.run(total.count, total.bytes, room)
+      db.prepare('UPDATE index_debt SET removed = removed + ? WHERE id = 1').run(end)
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
     // The summaries are keyed by each room's newest record, which removing old ones does not change.
     this.sessionCache.clear()
     return end === rows.length && rows.length === limit
+  }
+
+  /**
+   * One short step of clearing removed records out of the search index. Returns true while more is left. Nothing is
+   * done until what was removed since the last time is a fair share of the records (a tenth, and at least
+   * `TIDY_MIN`); until then the removed entries only cost space, and searching skips them.
+   *
+   * The index's own clean-up is switched on for the length of one bounded `merge` and off again: asked for this way it
+   * rewrites the segments that lost records a few pages at a time and carries on where the last step stopped, and new
+   * records may be saved in between. (A negative page count, SQLite's "optimize in steps", is not usable here: with
+   * records arriving between the steps it never finishes and piles up segments until saving fails.)
+   */
+  tidyIndex(pages = 8): boolean {
+    if (!this.db && !existsSync(this.file)) return false
+    const db = this.database()
+    if (!this.tidying) {
+      const debt = Number(db.prepare('SELECT removed FROM index_debt WHERE id = 1').get()?.removed ?? 0)
+      const span = Number(db.prepare('SELECT COALESCE(MAX(seq) - MIN(seq) + 1, 0) AS n FROM events').get()?.n ?? 0)
+      if (debt < TIDY_MIN || debt < span / 10) return false
+      // Far more steps than the clean-up needs (under 100 at 300 thousand records): a stop for a pass that would
+      // otherwise go on with the small merges every newly saved record leaves to do.
+      this.tidying = { steps: 200 + Math.ceil(span / 500) }
+    }
+    const changes = (): number => Number(db.prepare('SELECT total_changes() AS n').get()?.n ?? 0)
+    const step = (merge: boolean): number => {
+      const before = changes()
+      db.exec('BEGIN')
+      try {
+        db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 10)")
+        if (merge) db.prepare("INSERT INTO events_fts(events_fts, rank) VALUES('merge', ?)").run(pages)
+        db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 0)")
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+      return changes() - before
+    }
+    // SQLite's test for "the merge found nothing to do" is fewer than two changes; the two switches count as well.
+    this.tidying.idle ??= step(false)
+    if (step(true) - this.tidying.idle >= 2 && --this.tidying.steps > 0) return true
+    db.prepare('UPDATE index_debt SET removed = 0 WHERE id = 1').run()
+    this.tidying = undefined
+    return false
   }
 
   /**
@@ -399,6 +451,7 @@ export class ArchiveStore {
     // Prepared statements are made again afterwards; none may be in use while the file is rewritten.
     this.appendStatements = undefined; this.pageStatements = undefined; this.latestRoomSequence = undefined
     db.exec("INSERT INTO events_fts(events_fts) VALUES('optimize')")
+    db.exec('UPDATE index_debt SET removed = 0 WHERE id = 1'); this.tidying = undefined
     db.exec('VACUUM')
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     return Math.max(0, before - size())

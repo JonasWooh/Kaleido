@@ -19,7 +19,9 @@ export function hostHistoryJump(open: (roomId: number) => Promise<unknown>): () 
 export function onHistoryJump(roomId: number, show: Show): () => void {
   lists.set(roomId, show)
   const pending = waiting.get(roomId)
-  if (pending) { clearTimeout(pending.timer); waiting.delete(roomId); queueMicrotask(() => { if (lists.get(roomId) === show) show(pending.seq) }) }
+  // Delivered to whichever list is registered once this commit is over: in development React mounts every effect
+  // twice, and the list that saw the request first is already gone by then.
+  if (pending) { clearTimeout(pending.timer); waiting.delete(roomId); queueMicrotask(() => lists.get(roomId)?.(pending.seq)) }
   return () => { if (lists.get(roomId) === show) lists.delete(roomId) }
 }
 

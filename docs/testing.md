@@ -37,6 +37,8 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `player` | 原生视图透明区域、持续解码和连接、聚焦/小窗/置顶窗、监控室视图交接/播放上限/位置/每个播放格子中心像素透明/细栏打开抽屉/深色下拉列表/声音/键盘/进入聚焦、等分宫格与一大多小的拖动换位和换主画面、`Shift+方向键`、重新排列、名字与控制条随鼠标出现并在静止后淡出、收听按钮是带文字的耳机而音量是喇叭（[wall-order-integration.cjs](../tests/wall-order-integration.cjs)）、进出监控室的过渡（各栏的部分如何命名、画面帧落在画面矩形上、无残留、原生画面归位且透明洞恢复、中途掉头不闪出另一边、减少动画只淡化、退出途中各栏保持休眠且房间切换条不重新展开、落定后各栏分帧补上、只有屏幕上的栏对应的房间单独移动、在画面里按 Alt+W 也能进出；[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)）、监控室自己的房间列表（移除不动房间栏、只在墙上播放的画面停止、抽屉添加为仅监控室、改动跨进出保留、离开 2 分钟后断开并在进入时重连（测试时钟）、只留最近 200 条、重置、加入房间栏；[wall-list-integration.cjs](../tests/wall-list-integration.cjs)）、排序、音量与音频模式、多路限制、启动失败恢复；拖动视频不被邻栏盖住、浮窗位置预览/保存/取消及输入区折叠保留播放；监控室自由排布的铺满、拖缝逐帧跟随与单次保存、改窗口大小只定位一次、拖格子交换与墙边停靠、`Esc` 取消、键盘调缝与换位（[wall-free-integration.cjs](../tests/wall-free-integration.cjs)） |
 | `round` | 本地 MP4 / Range、换片、音频、暂停取消重连、轮播转直播 |
 | `hls` | 只有 HLS 的直播间（[integration/hls.cjs](../tests/integration/hls.cjs)）：本地 fMP4 HLS 流仿照 B 站的样子（1 秒分段、约 4 秒一个关键帧并用 `#EXT-BILI-AUX` 标 K/N、两条线路），经真实 `StreamProxy` 和 hls.js 在页面里解码；检查画面尺寸与持续出帧、缓冲领先与至少 1.5 个分段的目标、一个会话一次取地址、hls.js 起播无重试（从关键帧分段起播）、仅听声音走音频元素、暂停后释放会话且不再刷新播放列表 |
+| `stall` | 对端不再发数据也不断开（[integration/recovery.cjs](../tests/integration/recovery.cjs)）：真实播放器经真实 `StreamProxy` 播本地 FLV，上游保持连接但停止发送；检查约 8 秒后放弃这条连接、只重连一次、期间显示正在连接而不是错误、画面继续走、旧连接被关闭 |
+| `retry` | 对端拒绝连接（同一个文件）：上游断开并对之后的请求一律返回 503；检查三次快速重试后显示带「稍后自动重试」的错误和「重试」按钮，上游恢复并收到联网事件后几秒内自己恢复播放，其间没有多余请求 |
 
 逻辑测试负责组合、边界、协议解析和竞态枚举；集成检查保留真实 React → preload → 服务和解码路径。颜色或排版检查使用实际 DOM/CSS 断言，常规成功流程不再写无断言截图。必要的透明像素检查统一等待绘制帧；仅对 `UnknownVizError` 最多尝试五次并记录重试，其他错误、空图片及持续失败立即报错。
 
@@ -49,6 +51,8 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 最新结果在 `test-results/checks/latest.json`，后台各场景结果在 `integration.json`，原始输出按阶段写入同目录的 `.log`。失败包含场景名、轮次、堆栈及隔离窗口状态。报告和日志覆盖上次结果，不积累应用包。
 
 实时弹幕窗口对照使用同一个生产模式测试构建，交替测每栏 1000、500、300 条下的节点数、批次更新耗时和退出聚焦后的补齐耗时。运行 `bun tests/research/live-window-ab.cjs`，结果写入 `test-results/live-window/report.json`。窗口离屏，使用模拟消息和软件渲染。
+
+保留时间的基准用 `bun tests/research/run-retention-benchmark.cjs [条数]`（默认 100 万条、40 个房间、均匀分布在 180 天里）：按应用自己的方式写入合成记录，设 90 天期限，量删除一半记录期间翻页、保存和搜索各等多久，再量搜索索引的整理和「压缩记录文件」。结果写入 `test-results/performance-retention/`。同目录的 `run-totals-benchmark.cjs` 量的是已保存直播间列表的汇总。
 
 运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
 

@@ -4,7 +4,7 @@ import type { ArchivedRoom, ChatEvent } from '@shared/types'
 import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
 import { showInColumn } from './historyJump'
 import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { FloatingPanel } from './FloatingPanel'
+import { FloatingPanel, type FloatingActions } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
 import { useSwapIn } from './useSwapIn'
@@ -54,7 +54,7 @@ function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[
   </label>
 }
 
-function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
+function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
   const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
   const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery }>()
@@ -114,7 +114,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>
           : <p className="history-context" role="status">读取上下文…</p>)}
-        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在这个直播间的弹幕栏里显示这条记录和它前后的消息；直播间没打开时先打开它" onClick={() => void showInColumn(hit.roomId, hit.seq)}><ArrowUpRight size={13} aria-hidden/>在弹幕栏查看</button>}
+        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在这个直播间的弹幕栏里显示这条记录和它前后的消息；直播间没打开时先打开它" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={13} aria-hidden/>在弹幕栏查看</button>}
         {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}
@@ -234,13 +234,20 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
   useEffect(readRooms, [])
   const page = useRef<HTMLDivElement>(null)
   useSwapIn(page, tab)
-  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
+  // The record was asked for to be looked at: the panel steps off its column (a newly opened one is laid out by the next frame).
+  const actions = useRef<FloatingActions>(null)
+  const stepAside = (roomId: number, tries = 30): void => { requestAnimationFrame(() => {
+    const column = document.querySelector(`.room-slot[data-room-id="${roomId}"] .event-list`)?.getBoundingClientRect()
+    if (column?.width) actions.current?.avoid(column)
+    else if (tries > 0) stepAside(roomId, tries - 1)
+  }) }
+  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" actions={actions} onClose={onClose}>
     <div className="revenue-tabs" role="tablist" aria-label="工具">
       {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出'], ['manage', '管理']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
     {rooms && !rooms.length && <p className="hint">还没有本地记录。在房间栏点亮数据库图标（或在工具菜单里为所有房间开启）后，这里才有内容。</p>}
-    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
+    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }

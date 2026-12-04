@@ -88,6 +88,37 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   await ui.wait(`!${hitRow} && document.querySelector('.event-list [data-event-id="while-shown"]')`)
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 0, 'the live list is back, without the shown records')
   assert.ok(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length') >= liveRows)
+  if (process.env.KALEIDO_UI_SHOTS) {
+    await ui.click('.history-show'); await ui.wait(hitRow); await ui.frames(); await ui.frames()
+    await require('../support/shots.cjs')(ui, 'jump-open-room')
+    await ui.evaluate('[...document.querySelectorAll(".room-column button")].find(b=>b.textContent.includes("回到最新")||b.textContent.includes("条新消息")).click()')
+    await ui.wait(`!${hitRow}`)
+  }
+
+  // A hit of a room that is not open: the room is opened first, and its new column shows the record once it is there.
+  await ui.fill('[aria-label=选择直播间]', '457', 'HTMLSelectElement'); await ui.fill('[aria-label=消息类型]', '', 'HTMLSelectElement')
+  await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
+  await ui.wait('document.querySelectorAll(".history-hit").length===1 && document.querySelector(".history-hit").textContent.includes("房间457")')
+  shown.length = 0
+  data.historyContext = (roomId, seq, around) => {
+    shown.push([roomId, seq, around])
+    return { hitId: 'other-' + seq, before: seq - 50, events: Array.from({ length: 101 }, (_, i) => ({ ...saved(seq - 50 + i), id: 'other-' + (seq - 50 + i), roomId })) }
+  }
+  await ui.click('.history-hits li:first-child .history-hit'); await ui.wait('document.querySelector(".history-show")')
+  const otherSeq = shown[0][1]
+  assert.equal(await ui.evaluate('!!document.querySelector(\'.room-slot[data-room-id="457"]\')'), false)
+  await ui.click('.history-show')
+  const otherRow = `document.querySelector('.room-slot[data-room-id="457"] .event-list [data-event-id="other-${otherSeq}"]')`
+  await ui.wait(otherRow); await ui.frames(); await ui.frames()
+  assert.equal(data.joins.filter(id => id === 457).length, 1, 'the room was opened once')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[457, otherSeq, null], [457, otherSeq, 50]]))
+  assert.equal(await ui.evaluate('document.querySelectorAll(\'.room-slot[data-room-id="457"] .event-list [data-event-id^=other-]\').length'), 101)
+  assert.equal(await ui.evaluate('document.querySelectorAll(\'.room-slot[data-room-id="456"] .event-list [data-event-id^=other-]\').length'), 0, 'the other column is left alone')
+  const placedOther = await ui.evaluate(`(()=>{const l=document.querySelector('.room-slot[data-room-id="457"] .event-list').getBoundingClientRect(),r=${otherRow}.getBoundingClientRect();return {middle:(r.top+r.bottom)/2-(l.top+l.bottom)/2,height:l.height}})()`)
+  assert.ok(Math.abs(placedOther.middle) < Math.max(24, placedOther.height * 0.15), `the hit is in the middle of the new column (${JSON.stringify(placedOther)})`)
+  // The search panel was over that column: it has stepped aside, and the record is not under it.
+  await ui.wait(`(()=>{const r=${otherRow}.getBoundingClientRect(),at=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);return ${otherRow}.contains(at)})()`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'jump-new-room')
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('!document.querySelector(".floating-panel")')
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
