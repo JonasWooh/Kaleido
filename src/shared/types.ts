@@ -233,7 +233,7 @@ export interface SuperChatEvent extends EventBase {
   colors?: { header: string; body: string; price: string; text: string }
   /** The whole pinned duration in seconds, from its start; not the time left. */
   seconds?: number
-  /** When Bilibili stops pinning it (ms). */
+  /** When Bilibili stops pinning it (ms), on this computer's clock: corrected by how far it is from Bilibili's. */
   endsAt?: number
 }
 

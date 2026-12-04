@@ -4,6 +4,7 @@ import type { LotteryUpdate } from '@shared/lottery'
 import { fields, parseInteraction } from './interactions'
 import { giftPaidGold, parseGiftV2 } from './gifts'
 import { parseLotteryCommand } from './lottery'
+import { clockSkew } from './serverClock'
 
 export interface ParsedCommand {
   event?: ChatEvent
@@ -227,8 +228,11 @@ export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now
  * the server's `ts`: about the whole duration in a push, but only what remains in the room info's list. A ¥500 SC
  * opened partway through came back with end − start 1800 and time 482, in getInfoByRoom and getMessageList alike
  * (anonymous probe 2026-12-04, tests/research/sc-time-probe.ts).
+ *
+ * `endsAt` is on this computer's clock, which the countdown compares it with: Bilibili's times are moved by `skew`
+ * (see serverClock.ts). `ts`, the time shown on the card, stays Bilibili's like every other message's.
  */
-export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): SuperChatEvent {
+export function parseSuperChat(roomId: number, data: Raw, sendTime?: number, skew = clockSkew()): SuperChatEvent {
   const startedAt = Number(data?.start_time) > 0 ? Number(data.start_time) * 1000 : undefined
   const endedAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : undefined
   const ts = sendTime ?? startedAt ?? Date.now()
@@ -236,7 +240,9 @@ export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): Su
   // The bars show the share of the whole duration still left: taking `time` for it drew an SC that was two thirds
   // through as nearly full.
   const seconds = startedAt && endedAt && endedAt > startedAt ? (endedAt - startedAt) / 1000 : left
-  const endsAt = endedAt ?? (left ? (Number(data?.ts) > 0 ? Number(data.ts) * 1000 : startedAt ?? ts) + left * 1000 : undefined)
+  // Without end_time, `time` counts from `ts`, when Bilibili answered; with no Bilibili time at all, from now.
+  const base = Number(data?.ts) > 0 ? Number(data.ts) * 1000 : startedAt ?? sendTime
+  const endsAt = endedAt ? endedAt + skew : left ? (base ? base + skew : Date.now()) + left * 1000 : undefined
   return {
     kind: 'superchat',
     // The SC id lets the room connection drop the duplicate copy logged-in users receive.
