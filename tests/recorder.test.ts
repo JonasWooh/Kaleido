@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FlvRemuxer, durationBytes, inspectFlv } from '../src/main/recorder/flv'
+import { FlvRemuxer, KEYFRAME_SLOTS, inspectFlv, keyframesBlock, type FlvPatch } from '../src/main/recorder/flv'
 import { Fmp4Rebase, fragmentTimes, trackTimescales } from '../src/main/recorder/fmp4'
 import { PartFile } from '../src/main/recorder/part'
 import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
@@ -36,6 +36,8 @@ function liveFlv(base: number, seconds: number, size = 40): Uint8Array {
   for (let ms = 0; ms < seconds * 1000; ms += 40) { parts.push(frame(base + ms, ms % 1000 === 0, size)); parts.push(sound(base + ms + 20)) }
   return concat(...parts)
 }
+const KEYFRAMES_KEY_BYTES = 2 + 'keyframes'.length
+const patched = (file: Uint8Array, patches: readonly FlvPatch[]): Uint8Array => { const out = file.slice(); for (const patch of patches) out.set(patch.bytes, patch.at); return out }
 /** Collects what a remuxer writes: only what is whole at the last `tag()` counts, as with the real file. */
 function collector(split?: (ms: number) => boolean) {
   const files: Uint8Array[][] = [[]]
@@ -52,13 +54,67 @@ test('a live FLV stream becomes a file that starts at zero, whatever the chunks'
     for (let at = 0; at < stream.length; at += size) remux.push(stream.subarray(at, at + size))
     const [file] = out.files(), summary = inspectFlv(file)
     expect(summary).toMatchObject({ complete: true, firstMs: 0, lastMs: 4980, backwards: 0, hasVideoConfig: true, hasAudioConfig: true, keyframes: 5, media: 250 })
-    expect(file.length).toBe(stream.length)
+    // The description grew by the room for the keyframe index; everything else is the stream's.
+    expect(file.length).toBe(stream.length + KEYFRAMES_KEY_BYTES + keyframesBlock([], [], KEYFRAME_SLOTS).length)
     expect(remux.ms).toBe(4980)
-    // The length is written into the description when the file is finished.
-    expect(remux.durationAt).toBeGreaterThan(13)
-    file.set(durationBytes(remux.ms), remux.durationAt!)
-    expect(inspectFlv(file).duration).toBe(4.98)
+    // Before anything is written over it the description says nothing wrong: no length, an index that points nowhere.
+    expect(summary).toMatchObject({ descriptions: 1, duration: 0, index: { entries: 1, lastMs: 0 } })
+    // The length and the keyframes are written over the description as the file grows and when it is finished.
+    expect(inspectFlv(patched(file, remux.patches()))).toMatchObject({ complete: true, media: 250, duration: 4.98, index: { entries: 5, lastMs: 4000, sound: true } })
   }
+})
+
+test('the keyframe index: thinned when its room runs out, kept for each file of a split, added to any description', () => {
+  // Room for 4 keyframes and a keyframe a second: the spacing doubles each time the room is used up.
+  const stream = liveFlv(40_000, 20)
+  let out = collector(), remux = new FlvRemuxer(out.sink, 4)
+  const lengths: number[] = []
+  for (let at = 0; at < stream.length; at += 997) { remux.push(stream.subarray(at, at + 997)); lengths.push(remux.patches()[1].bytes.length) }
+  expect(new Set(lengths).size).toBe(1)
+  let summary = inspectFlv(patched(out.files()[0], remux.patches()))
+  expect(summary).toMatchObject({ keyframes: 20, duration: 19.98, index: { sound: true, lastMs: 16_000 } })
+  expect(summary.index!.entries).toBeLessThanOrEqual(4)
+  expect(summary.index!.entries).toBeGreaterThanOrEqual(2)
+
+  // Each file of a split has its own, with positions counted from its own start.
+  const patchesAtSplit: FlvPatch[][] = []
+  out = collector(ms => { if (ms < 3000) return false; patchesAtSplit.push(remux.patches()); return true }); remux = new FlvRemuxer(out.sink, 50)
+  remux.push(liveFlv(7_000_000, 10))
+  const files = out.files()
+  expect(files.length).toBe(3)
+  for (const [index, file] of files.entries()) {
+    summary = inspectFlv(patched(file, index < 2 ? patchesAtSplit[index] : remux.patches()))
+    expect(summary).toMatchObject({ descriptions: 1, hasVideoConfig: true, hasAudioConfig: true, index: { sound: true, entries: index < 2 ? 4 : 2 }, duration: index < 2 ? 3.98 : 1.98 })
+  }
+
+  // A stream with no description at all, and one whose description comes late: one description, at the head, ours.
+  const late = concat(FLV_HEADER, VIDEO_CONFIG, AUDIO_CONFIG, frame(500, true), frame(540, false), SCRIPT, frame(1500, true), frame(1540, false))
+  for (const [bytes, tags] of [[concat(FLV_HEADER, VIDEO_CONFIG, AUDIO_CONFIG, frame(500, true), frame(540, false)), 5], [late, 7]] as const) {
+    out = collector(); remux = new FlvRemuxer(out.sink, 8)
+    remux.push(bytes)
+    const file = patched(out.files()[0], remux.patches())
+    expect(file[13]).toBe(18)
+    expect(inspectFlv(file)).toMatchObject({ complete: true, tags, descriptions: 1, index: { sound: true, entries: tags === 5 ? 1 : 2 }, duration: tags === 5 ? 0.04 : 1.04 })
+  }
+  // A description written as an object, not an array, and with fields of its own: they stay, the two are added.
+  const own = tag(18, 0, concat(Uint8Array.of(2, 0, 10), ascii('onMetaData'), Uint8Array.of(3, 0, 5), ascii('width'), Uint8Array.of(0, 0x40, 0x9e, 0, 0, 0, 0, 0, 0, 0, 0, 9)))
+  out = collector(); remux = new FlvRemuxer(out.sink, 8)
+  remux.push(concat(FLV_HEADER, own, VIDEO_CONFIG, frame(0, true), frame(40, false)))
+  let file = patched(out.files()[0], remux.patches())
+  expect(inspectFlv(file)).toMatchObject({ descriptions: 1, duration: 0.04, index: { sound: true, entries: 1 } })
+  expect(Buffer.from(file).includes(Buffer.from(concat(Uint8Array.of(3, 0, 5), ascii('width'), Uint8Array.of(0, 0x40, 0x9e))))).toBe(true)
+  // One that lists keyframes already is not touched, and nothing is written over it.
+  const indexed = tag(18, 0, concat(Uint8Array.of(2, 0, 10), ascii('onMetaData'), Uint8Array.of(8, 0, 0, 0, 1, 0, 9), ascii('keyframes'), keyframesBlock([], [], 1), Uint8Array.of(0, 0, 9)))
+  out = collector(); remux = new FlvRemuxer(out.sink, 8)
+  remux.push(concat(FLV_HEADER, indexed, VIDEO_CONFIG, frame(0, true)))
+  file = out.files()[0]
+  expect(file.subarray(13, 13 + indexed.length)).toEqual(indexed)
+  expect(remux.patches()).toEqual([])
+  // No room asked for: only the length.
+  out = collector(); remux = new FlvRemuxer(out.sink, 0)
+  remux.push(liveFlv(0, 1))
+  expect(remux.patches().map(patch => patch.bytes.length)).toEqual([8])
+  expect(inspectFlv(patched(out.files()[0], remux.patches()))).toMatchObject({ duration: 0.98, descriptions: 1 })
 })
 
 test('a stream cut off inside a tag leaves a file that ends on a whole one', () => {
@@ -184,7 +240,7 @@ test('one FLV connection: saved as it arrives, ended by the stream, a stop, or s
     expect(await result).toEqual({ end: 'ended', error: undefined, ms: 3980 })
     await Promise.all(run.closings)
     let saved = inspectFlv(readFileSync(run.paths[0]))
-    expect(saved).toMatchObject({ complete: true, firstMs: 0, lastMs: 3980, media: 200, duration: 3.98 })
+    expect(saved).toMatchObject({ complete: true, firstMs: 0, lastMs: 3980, media: 200, duration: 3.98, descriptions: 1, index: { entries: 4, lastMs: 3000, sound: true } })
     // Stopped in the middle of a tag: what was whole is on disk, the rest is dropped.
     source = feed(); run = captureDeps(dir, source.fetch)
     const stop = new AbortController()
@@ -549,5 +605,29 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     await again.load()
     expect(again.get()).toEqual({ qn: 10000, splitMinutes: 30, autoRooms: [7] })
     await service.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a growing FLV file already holds its length and keyframes, so one cut short by a crash still has them', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-grow-'))
+  try {
+    const source = feed(), run = captureDeps(dir, source.fetch)
+    const stop = new AbortController()
+    const result = captureFlv(['https://a.example/live.flv'], run.deps, stop.signal)
+    await until(() => source.opened === 1, 'connected')
+    const stream = liveFlv(2_000_000, 3, BIG)
+    for (let at = 0; at < stream.length; at += 50_000) { source.push(stream.subarray(at, at + 50_000)); await pause(1) }
+    // Still recording: read what is on disk now, as it would be found after a crash.
+    const growing = (): ReturnType<typeof inspectFlv> | undefined => { try { return inspectFlv(readFileSync(run.paths[0])) } catch { return undefined } }
+    await until(() => (growing()?.duration ?? 0) > 0, 'the length is on disk while recording')
+    const found = growing()!
+    expect(found.complete).toBe(true)
+    expect(found.index).toMatchObject({ sound: true })
+    expect(found.index!.entries).toBeGreaterThanOrEqual(1)
+    expect(found.duration! * 1000).toBeLessThanOrEqual(found.lastMs)
+    stop.abort()
+    await result
+    await Promise.all(run.closings)
+    expect(inspectFlv(readFileSync(run.paths[0]))).toMatchObject({ complete: true, descriptions: 1, index: { sound: true } })
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

@@ -18,8 +18,8 @@ const LIVE_HINT_MS = 60_000
 /** After a broadcast ended, the automatic list leaves the room alone this long: the status read lags behind the stream. */
 const COOLDOWN_MS = 30_000
 const TICK_MS = 10_000
-/** The automatic list is looked at every this many ticks (20 s). */
-const AUTO_EVERY = 2
+/** The automatic list is looked at every this many ticks (10 s): one request for 20 rooms, so a broadcast of a room that is not open is missed for 10 s at most. */
+const AUTO_EVERY = 1
 const BATCH = 20
 /** The pages hear about growing files at most this often. */
 const NOTIFY_MS = 1000

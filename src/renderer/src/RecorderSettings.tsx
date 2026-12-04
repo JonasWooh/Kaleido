@@ -51,7 +51,7 @@ export function RecorderSettings() {
     </form>
     {settings.autoRooms.length ? <ul className="recorder-rooms" aria-label="自动录像的直播间">{settings.autoRooms.map(id => row(id, stateOf(id), true))}</ul>
       : <p className="hint">还没有直播间。加进来的房间，应用开着时一开播就开始录，下播自动结束；不用打开这个直播间。</p>}
-    {settings.autoRooms.length > 0 && <p className="hint">应用开着时每 20 秒看一次这些房间是否开播（已打开的直播间开播时立刻开始）。一场直播里手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。</p>}
+    {settings.autoRooms.length > 0 && <p className="hint">应用开着时每 10 秒看一次这些房间是否开播（已打开的直播间开播时立刻开始）。一场直播里手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。</p>}
     {manual.length > 0 && <><h4>手动开始的录像</h4><ul className="recorder-rooms" aria-label="手动开始的录像">{manual.map(item => row(item.roomId, item, false))}</ul></>}
   </section>
 }

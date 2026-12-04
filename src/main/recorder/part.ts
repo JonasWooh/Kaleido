@@ -60,19 +60,26 @@ export class PartFile {
     return this.settled()
   }
 
+  /** Puts bytes over places already on disk (the length and the keyframes in an FLV description); the file goes on growing at its end. */
+  patch(patches: readonly { at: number; bytes: Uint8Array }[]): void {
+    if (patches.length) this.queue(() => this.overwrite(patches))
+  }
+  private async overwrite(patches: readonly { at: number; bytes: Uint8Array }[]): Promise<void> {
+    for (const patch of patches) if (this.handle && this.written >= patch.at + patch.bytes.length) await this.handle.write(patch.bytes, 0, patch.bytes.length, patch.at)
+  }
+
   /**
-   * Writes what is whole, optionally puts `patch` at a place already written (the length in an FLV header), and closes.
+   * Writes what is whole, puts `patches` at places already written, and closes.
    * A file that never got `keepFrom` bytes holds nothing to watch and is removed.
    */
-  close(patch?: { at: number; bytes: Uint8Array }, keepFrom = 1): Promise<void> {
+  close(patches: readonly { at: number; bytes: Uint8Array }[] = [], keepFrom = 1): Promise<void> {
     void this.flush().catch(() => {})
     this.pieces = []; this.waiting = 0; this.safePieces = 0; this.safeBytes = 0
     this.queue(async () => {
       const handle = this.handle
       if (!handle) return
-      this.handle = undefined
-      try { if (patch && this.written >= patch.at + patch.bytes.length) await handle.write(patch.bytes, 0, patch.bytes.length, patch.at) }
-      finally { await handle.close() }
+      try { await this.overwrite(patches) }
+      finally { this.handle = undefined; await handle.close() }
       if (this.written < keepFrom) await rm(this.path, { force: true })
     }, true)
     return this.settled()

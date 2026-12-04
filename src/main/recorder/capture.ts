@@ -1,5 +1,5 @@
 import { readPlaylist } from '../hls-playlist'
-import { FlvRemuxer, durationBytes } from './flv'
+import { FlvRemuxer } from './flv'
 import { Fmp4Rebase, trackTimescales } from './fmp4'
 import { DiskError, PartFile } from './part'
 
@@ -57,6 +57,9 @@ async function connect(urls: readonly string[], deps: CaptureDeps, signal: Abort
   return undefined
 }
 
+/** A growing FLV file's length and keyframe index are brought up to date this often (108 KB written over the description). */
+const PATCH_MS = 10_000
+
 /**
  * Saves one HTTP-FLV connection until it ends, stalls or is stopped. The download is read only as fast as the disk
  * takes it, and a watchdog (one timer, not one per read) ends a connection that has gone silent.
@@ -71,7 +74,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
     const length = remux.ms
     saved += length
     deps.progress({ path: file.path, bytes: file.taken, ms: length, closed: file })
-    deps.closing(file.close(remux.durationAt === undefined ? undefined : { at: remux.durationAt, bytes: durationBytes(length) }, remux.mediaTags ? 1 : Infinity))
+    deps.closing(file.close(remux.patches(), remux.mediaTags ? 1 : Infinity))
   }
   const remux: FlvRemuxer = new FlvRemuxer({
     write: bytes => { if (!part) { part = new PartFile(deps.nextPath('flv'), now); deps.progress({ path: part.path, bytes: 0, ms: 0, opened: true }) } part.write(bytes) },
@@ -82,7 +85,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
       return true
     },
   })
-  let lastData = now(), stalled = false
+  let lastData = now(), stalled = false, patched: PartFile | undefined, patchedAt = 0
   const watchdog = setInterval(() => { if (now() - lastData > (deps.stallMs ?? STALL_MS)) { stalled = true; link.abort.abort() } }, 1000)
   let end: CaptureEnd = 'ended', error: string | undefined
   try {
@@ -91,7 +94,12 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
       if (next.done) break
       lastData = now()
       remux.push(next.value)
-      if (part?.due) { await part.flush(); deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms }) }
+      if (part?.due) {
+        await part.flush()
+        // The length and the keyframes so far, written over the description: a file cut short by a crash still has them.
+        if (patched !== part || now() - patchedAt >= PATCH_MS) { patched = part; patchedAt = now(); part.patch(remux.patches()) }
+        deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms })
+      }
     }
   } catch (failure) {
     if (failure instanceof DiskError) { end = 'disk'; error = failure.message }
@@ -165,7 +173,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     saved += partMs
     deps.progress({ path: part.path, bytes: part.taken, ms: partMs, closed: part })
     // A file with only the init segment has no picture.
-    deps.closing(part.close(undefined, partMs > 0 ? 1 : Infinity))
+    deps.closing(part.close([], partMs > 0 ? 1 : Infinity))
     part = undefined; partMs = 0
   }
   const begin = (): void => {
