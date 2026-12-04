@@ -205,8 +205,8 @@ export class ArchiveStore {
       seq = Number(reader.prepare(LATEST_ROOM_SEQUENCE).get(roomId)?.seq ?? 0)
       const builder = new SessionBuilder()
       let scanned = 0
-      for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
-        try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
+      for (const row of reader.prepare('SELECT seq, payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
+        try { builder.add(JSON.parse(String(row.payload)) as ChatEvent, Number(row.seq)) } catch { /* damaged record */ }
         if (++scanned === 1024) {
           scanned = 0
           await yieldToWorker()

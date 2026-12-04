@@ -119,6 +119,20 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
   // The search panel was over that column: it has stepped aside, and the record is not under it.
   await ui.wait(`(()=>{const r=${otherRow}.getBoundingClientRect(),at=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);return ${otherRow}.contains(at)})()`)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'jump-new-room')
+  // 高能时刻: a session's busy stretches are listed under its curve, and one click shows that moment in the column.
+  const sessionStart = new Date('2026-11-20T20:00').getTime()
+  data.historySessions = roomId => roomId !== 456 ? [] : [{ startedAt: sessionStart, endedAt: sessionStart + 90 * 60_000, danmaku: 5000, senders: 300, gifts: 0, giftGold: 0, superChats: 0, superChatGold: 0, guards: 0, guardGold: 0,
+    curve: Array.from({ length: 91 }, (_, i) => i === 30 || i === 31 ? 240 : 40), bucketMinutes: 1, payers: [], words: [],
+    moments: [{ at: sessionStart + 30 * 60_000, seq: 4321, minutes: 2, peak: 240 }, { at: sessionStart + 70 * 60_000, seq: 6000, minutes: 1, peak: 130 }] }]
+  await ui.button('.history-tools [role=tablist]', '单场统计')
+  await ui.wait('document.querySelectorAll(".stats-moment").length===2')
+  assert.equal(await ui.evaluate('document.querySelector(".stats-moment").textContent'), '20:30持续 2 分钟 · 最高每分钟 240 条')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".stats-curve-moment").length'), 2)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'moments')
+  shown.length = 0
+  await ui.click('.stats-moment')
+  await ui.wait('document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-4321"]\')')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[456, 4321, 50]]))
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('!document.querySelector(".floating-panel")')
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))

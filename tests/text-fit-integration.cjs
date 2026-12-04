@@ -30,6 +30,7 @@ module.exports = async ({ ui, win, data, join, send }) => {
     curve: Array.from({ length: 107 }, (_, i) => 200 + Math.round(120 * Math.sin(i / 5)) + (i === 50 ? 230 : 0)), bucketMinutes: 3,
     payers: ['落影繁华', '丸子大白熊', '桜陆', '捏孖孖的', '猪颈肉寿司船', '_Fumi_', '久奈滨的鸢泽美咲本人', '丫丫别路边了', '星霭流川', '当泪水凝成诗行',
       '一个付费用户的名字特别长特别长特别长特别长'].map((name, i) => ({ name, uid: i + 1, gold: (12 - i) * 100000 })),
+    moments: [{ at: new Date('2026-11-20T10:29').getTime(), seq: 4321, minutes: 12, peak: 1234 }, { at: new Date('2026-11-20T12:05').getTime(), seq: 8765, minutes: 1, peak: 96 }],
     words: words.map((word, i) => ({ word, count: 123 - i * 4 })) }]
 
   const view = win.contentView.children.find(child => child.webContents === win.webContents)

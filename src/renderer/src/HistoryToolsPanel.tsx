@@ -126,14 +126,17 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
 
 function Curve({ session }: { session: HistorySession }) {
   const peak = Math.max(1, ...session.curve), last = Math.max(1, session.curve.length - 1)
+  // The moments are marked where they fall on the curve: its first point is the session's first minute.
+  const first = Math.floor(session.startedAt / 60_000), span = Math.max(1, last * session.bucketMinutes)
+  const marks = (session.moments ?? []).map(moment => ({ key: moment.seq, x: Math.max(0, Math.min(300, ((moment.at / 60_000 - first - 0.5) / span) * 300)), width: Math.max(2, (moment.minutes / span) * 300) }))
   const points = session.curve.map((value, index) => `${(index / last) * 300},${60 - (value / peak) * 56}`).join(' ')
   return <figure className="stats-curve">
-    <svg key={session.startedAt} viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
+    <svg key={session.startedAt} viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}>{marks.map(mark => <rect key={mark.key} className="stats-curve-moment" x={mark.x} y="0" width={mark.width} height="60"/>)}<polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
     <figcaption>弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条</figcaption>
   </figure>
 }
 
-function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
+function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0)
   const [sessions, setSessions] = useState<HistorySession[]>(), [index, setIndex] = useState(0)
   const [error, setError] = useState<string>()
@@ -162,6 +165,16 @@ function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
         <div><dt>大航海</dt><dd>¥{yuan(session.guardGold)}<small>{session.guards} 次</small></dd></div>
       </dl>
       {session.curve.length > 1 && <Curve session={session}/>}
+      {(session.moments ?? []).length > 0 && <section className="stats-section"><h3>高能时刻</h3>
+        <ul className="stats-moments">{session.moments.map(moment => <li key={moment.seq}>
+          <button type="button" className="stats-moment" title="在这个直播间的弹幕栏里显示这一刻的记录；直播间没打开时先打开它" onClick={() => void showInColumn(roomId, moment.seq).then(() => onShown(roomId))}>
+            <b>{new Date(moment.at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}</b>
+            <span>{moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条</span>
+            <ArrowUpRight size={13} aria-hidden/>
+          </button>
+        </li>)}</ul>
+        <p className="hint">弹幕比这一场平时密得多的时段（至少是中位数的 2.5 倍，且每分钟不少于 20 条），最多列 6 个。点一下在弹幕栏里从那一刻看起。</p>
+      </section>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
         <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
       </li>)}</ol></section>}
@@ -248,6 +261,6 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
     {rooms && !rooms.length && <p className="hint">还没有本地记录。在房间栏点亮数据库图标（或在工具菜单里为所有房间开启）后，这里才有内容。</p>}
-    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
+    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }
