@@ -55,6 +55,8 @@ export interface DisplayPreferences {
   restorePlayers: boolean
   /** Tint messages that contain the signed-in account's name. */
   highlightMentions: boolean
+  /** Say so in a notice when a highlighted message arrives in a room that is not in view. Off unless switched on. */
+  highlightAlerts: boolean
 }
 export const CHAT_FONT_SIZE = { min: 12, max: 18, fallback: 14 } as const
 export const GIFT_TICKER_SECONDS = { min: 2, max: 30, fallback: 5 } as const

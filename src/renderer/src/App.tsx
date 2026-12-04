@@ -13,6 +13,8 @@ import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
+import { columnWatched, createHighlightAlerter } from './highlightAlerts'
+import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
 import { REPOSITORY } from './repository'
 
@@ -273,6 +275,22 @@ export default function App() {
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openNotifiedRoom), [openNotifiedRoom])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
+  // 高亮提醒: listens only while the switch is on. Names and the way to open a room are read when a notice is shown.
+  const selfUid = auth?.loggedIn ? auth.user.uid : 0
+  const alertContext = useRef({ rooms, wallRooms, open: openNotifiedRoom })
+  alertContext.current = { rooms, wallRooms, open: openNotifiedRoom }
+  useEffect(() => {
+    if (!preferences.highlightAlerts) return
+    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName })
+    return onRoomEvents(batch => {
+      const event = alerter(batch, columnWatched)
+      if (!event) return
+      const { rooms: columns, wallRooms: onWall, open } = alertContext.current
+      const room = [...columns, ...onWall].find(item => item.info.roomId === batch.roomId)?.info.anchorName ?? `直播间 ${batch.roomId}`
+      const text = event.text.length > 60 ? `${event.text.slice(0, 60)}…` : event.text
+      toast(`${room} · ${event.uname}：${text}`, 'info', { duration: 8000, action: { label: '查看', run: () => void open(batch.roomId) } })
+    })
+  }, [preferences, selfUid, selfName])
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
   useDynamics(openDynamics)

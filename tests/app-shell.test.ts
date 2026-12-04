@@ -10,6 +10,7 @@ import { errorMessage } from '../src/renderer/src/errorText'
 import { anchoredPosition, besidePosition } from '../src/renderer/src/panelPosition'
 import { MAX_QUICK_PHRASES, parseQuickPhrases, toggleQuickPhrase } from '../src/renderer/src/quickPhrases'
 import { normalizeLayouts } from '../src/renderer/src/layouts'
+import { ALERT_COOLDOWN_MS, ALERT_FRESH_MS, createHighlightAlerter } from '../src/renderer/src/highlightAlerts'
 import { normalizeDisplay } from '../src/renderer/src/displayPreferences'
 import type { ScReservation } from '../src/shared/scReservation'
 import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
@@ -170,4 +171,29 @@ test('quick phrases: what is stored is cleaned, and the list is bounded', () => 
   expect(toggleQuickPhrase(full, '再来一条')).toBeUndefined()
   // A full list can still give one up.
   expect(toggleQuickPhrase(full, '第0条')).toHaveLength(MAX_QUICK_PHRASES - 1)
+})
+
+test('highlight alerts: new, matching, not mine, not hidden, not watched, and one a room per half minute', () => {
+  let now = 1_000_000
+  const preferences = normalizeDisplay({ highlightKeywords: ['抽奖'], highlightUsers: [{ uid: 77, name: '关注的人' }], blockedUsers: [{ uid: 66, name: '屏蔽的人' }], highlightAlerts: true })
+  const say = (text: string, uid = 5, ts = now) => ({ kind: 'danmaku', id: `${uid}-${text}-${ts}`, roomId: 1, ts, uid, uname: `u${uid}`, text, guardLevel: 0, isAdmin: false }) as ChatEvent
+  const alerter = createHighlightAlerter(preferences, { uid: 9, name: '小明' }, () => now)
+  const away = () => false
+  let watchedCalls = 0
+  expect(alerter({ roomId: 1, events: [say('普通弹幕')] }, () => { watchedCalls++; return false })).toBeUndefined()
+  expect(watchedCalls).toBe(0)
+  // My own line, a blocked sender, an old message replayed on joining: none is news.
+  expect(alerter({ roomId: 1, events: [say('我自己说抽奖', 9), say('抽奖', 66), say('抽奖', 5, now - ALERT_FRESH_MS)] }, away)).toBeUndefined()
+  // In view: no notice, and the room is not silenced for it.
+  expect(alerter({ roomId: 1, events: [say('小明在吗')] }, () => true)).toBeUndefined()
+  expect(alerter({ roomId: 1, events: [say('小明在吗')] }, away)?.text).toBe('小明在吗')
+  // Half a minute of quiet for that room only.
+  expect(alerter({ roomId: 1, events: [say('抽奖了')] }, away)).toBeUndefined()
+  expect(alerter({ roomId: 2, events: [say('随便说说', 77)] }, away)?.uid).toBe(77)
+  now += ALERT_COOLDOWN_MS
+  expect(alerter({ roomId: 1, events: [say('别的'), { kind: 'superchat', id: 's', roomId: 1, ts: now, uid: 5, uname: 'u5', text: '抽奖吗', price: 30 } as ChatEvent] }, away)?.kind).toBe('superchat')
+  // Nothing to match at all: batches are not even looked through.
+  const idle = createHighlightAlerter(normalizeDisplay({ highlightMentions: false }), { uid: 9, name: '小明' }, () => now)
+  expect(idle({ roomId: 1, events: [say('小明')] }, away)).toBeUndefined()
+  expect(normalizeDisplay({}).highlightAlerts).toBe(false)
 })

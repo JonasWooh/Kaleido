@@ -4,7 +4,7 @@ import { DEFAULT_GIFT_INLINE_GOLD } from './giftDisplay'
 
 export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
   giftDisplayMode: 'threshold', giftInlineMinGold: DEFAULT_GIFT_INLINE_GOLD, giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
-  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false, highlightMentions: true }
+  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false, highlightMentions: true, highlightAlerts: false }
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -34,6 +34,7 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     scHistorySort: value.scHistorySort === 'time' ? 'time' : 'price',
     restorePlayers: value.restorePlayers === true,
     highlightMentions: value.highlightMentions !== false,
+    highlightAlerts: value.highlightAlerts === true,
     entryHints: typeof value.entryHints === 'boolean' ? value.entryHints : false,
     mergeRepeated: value.mergeRepeated === true,
     mergeWindowSeconds: integer(value.mergeWindowSeconds, 1, 30, 5),

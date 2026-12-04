@@ -263,4 +263,22 @@ exports.run = async context => {
   await ui.button(`${column} .danmaku-input`, '重试读取')
   await ui.wait(`!document.querySelector('${field}').disabled`)
   assert.equal(data.sentDanmaku.length, beforeRetry)
+  // 高亮提醒: off until switched on; then a message that names the account, in a room that is not being looked at
+  // (this window never has the focus), raises one notice that opens the room. The same room is quiet for half a minute.
+  const named = (id, text) => ({ kind: 'danmaku', roomId: 456, id, ts: Date.now(), uid: 99, uname: '路人', guardLevel: 0, isAdmin: false, text })
+  send('room:events', [{ roomId: 456, events: [named('alert-off', '测试账号 在吗')] }])
+  await ui.wait('document.querySelector(\'[data-event-id="alert-off"]\')'); await ui.frames()
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(el=>el.textContent.includes("在吗"))'), false, 'no notice while the switch is off')
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
+  assert.equal(await ui.evaluate('document.querySelector("[aria-label=高亮的弹幕不在眼前时提醒]").checked'), false)
+  await ui.click('[aria-label=高亮的弹幕不在眼前时提醒]'); await ui.button('.settings-modal', '保存')
+  await ui.wait('!document.querySelector(".settings-modal")')
+  send('room:events', [{ roomId: 456, events: [named('alert-own', '我自己提到 测试账号'), named('alert-1', '测试账号 来一下')].map((item, i) => i ? item : { ...item, uid: 123 }) }])
+  await ui.wait('[...document.querySelectorAll(".toast")].some(el=>el.textContent.includes("测试主播 · 路人：测试账号 来一下"))')
+  send('room:events', [{ roomId: 456, events: [named('alert-2', '测试账号 第二次')] }])
+  await ui.wait('document.querySelector(\'[data-event-id="alert-2"]\')'); await ui.frames()
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(el=>el.textContent.includes("测试账号")).length'), 1, 'one notice a room in half a minute')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'highlight-alert')
+  await ui.evaluate('[...document.querySelectorAll(".toast")].find(el=>el.textContent.includes("来一下")).querySelector(".toast-action").click()')
+  await ui.wait('![...document.querySelectorAll(".toast:not(.is-leaving)")].some(el=>el.textContent.includes("来一下"))')
 }

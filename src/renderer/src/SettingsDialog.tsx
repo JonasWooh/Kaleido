@@ -68,6 +68,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [chatFont, setChatFont] = useState(preferences.chatFontSize), [compact, setCompact] = useState(preferences.chatCompact), [showTime, setShowTime] = useState(preferences.showMessageTime)
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
   const [mentions, setMentions] = useState(preferences.highlightMentions)
+  const [alerts, setAlerts] = useState(preferences.highlightAlerts)
   // The way back to the native views for one release cycle; read when the page starts, so it applies on a reload.
   const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
   const [fullSpeed, setFullSpeed] = useState(settings.backgroundFullSpeed === true)
@@ -141,7 +142,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
       const dynamic = { ...dynamicReminders, pollSeconds: Number(dynamicPoll) }
       if (JSON.stringify(live) !== JSON.stringify(normalizeLiveReminders(settings.liveReminders))) patch.liveReminders = live
       if (JSON.stringify(dynamic) !== JSON.stringify(normalizeDynamicReminders(settings.dynamicReminders))) patch.dynamicReminders = dynamic
-      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,highlightMentions:mentions,
+      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,highlightMentions:mentions,highlightAlerts:alerts,
         sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       const pictureMode = nativePictures ? 'native' : 'page'
       if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效`, 'info') }
@@ -279,6 +280,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <section className="settings-group display-setting-section">
               <h4>高亮</h4>
               <label className="settings-toggle"><input type="checkbox" aria-label="高亮提到我的弹幕" checked={mentions} disabled={busy} onChange={e=>setMentions(e.target.checked)}/>提到我的弹幕（内容里有我的昵称）</label>
+              <label className="settings-toggle"><input type="checkbox" aria-label="高亮的弹幕不在眼前时提醒" checked={alerts} disabled={busy} onChange={e=>setAlerts(e.target.checked)}/>高亮的弹幕不在眼前时提醒我</label>
+              <p className="hint">命中关键词、标记的用户或提到我的弹幕和 SC，如果它所在的栏不在屏幕上（被滚到一边、在聚焦或监控室之外，或者窗口不在前台），弹一条可以点开的提示。同一个直播间半分钟内最多一条，自己发的不算。</p>
               <label htmlFor="highlight-keywords">关键词 <small>每行一个，匹配的弹幕会加底色</small></label>
               <textarea id="highlight-keywords" aria-label="高亮关键词" rows={3} value={markedWords} disabled={busy} onChange={e=>setMarkedWords(e.target.value)}/>
               <label htmlFor="highlight-users">用户 <small>每行一个 UID，可在后面加备注</small></label>
