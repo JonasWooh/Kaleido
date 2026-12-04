@@ -1,6 +1,6 @@
-import type { LiveStatus, RoomInfo } from '@shared/types'
+import type { ChatEvent, LiveStatus, RoomInfo } from '@shared/types'
 import { biliData } from './http'
-import { parseSuperChat } from './parse'
+import { parseRecentDanmaku, parseSuperChat } from './parse'
 import { signWbi } from './wbi'
 import { parseRoomInput } from '../../shared/roomInput'
 
@@ -116,4 +116,14 @@ export async function roomsBaseInfo(roomIds: readonly number[]): Promise<Map<num
   if (!ids.length) return new Map()
   const query = `${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`
   return parseRoomBase(await biliData(`${LIVE_API}/xlive/web-room/v1/index/getRoomBaseInfo?${query}`), ids)
+}
+
+/**
+ * The room's last ten or so danmaku, for a column that would otherwise start empty and for the gap of a short
+ * reconnect. Only worth asking with a login: without one the server answers with an empty list, and caches that answer
+ * for a few seconds for whoever asks next.
+ */
+export async function getRecentDanmaku(roomId: number): Promise<ChatEvent[]> {
+  const data = await biliData<{ room?: unknown }>(`${LIVE_API}/xlive/web-room/v1/dM/gethistory?roomid=${roomId}&room_type=0`)
+  return parseRecentDanmaku(roomId, data?.room)
 }

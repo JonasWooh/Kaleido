@@ -58,7 +58,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 录像的逻辑测试是 `bun test tests/recorder.test.ts`（合成的 FLV 和分片 MP4、假的直播流与播放列表、临时目录里的真实文件，不发网络请求）。真实直播间上的测量用 `bun tests/research/recording-probe.cjs [--seconds=20] [--rooms=房间号,…] [--hls-only] [--manager-only]`：自己从直播列表里挑当前开播的房间（或用 `--rooms` 指定），量录 1、4、8 路时主进程的 CPU、事件循环延迟和内存，对比原样拷贝与整理后的文件、两种写盘方式，读回每个文件的结构，并在隐藏的离屏页面里实际播放（FLV 用应用自己的解析库，MP4 由浏览器直接播）。`--hls-only` 只测同一批房间的 HLS 地址，`--manager-only` 只跑完整流程（自动列表发现开播、手动开始、全部停止）。它只发 GET 请求（直播列表、播放地址、房间状态和直播流本身），会用本机已保存的登录信息取原画；录下的文件在临时目录里，结束后删除。结果写入 `test-results/recording/report.json`。
 
-服务器近期消息的只读探针是 `bun tests/research/recent-messages-probe.cjs [房间号 …]`：对比登录与未登录时「近期弹幕」接口返回的条数、字段和时间跨度，只打印数量和字段名，不打印昵称和内容，结果写入 `test-results/recent-messages/report.json`。这两个探针读登录信息的办法是把数据目录里的 `Local State`（解密钥匙，本身受当前 Windows 用户保护）复制到临时配置里，不往真实数据目录写任何东西。
+服务器近期消息的只读探针是 `bun tests/research/recent-messages-probe.cjs [房间号 …]`：对比登录与未登录时「近期弹幕」接口返回的条数、字段和时间跨度，只打印数量和字段名，不打印昵称和内容，结果写入 `test-results/recent-messages/report.json`。这两个探针读登录信息的办法是把数据目录里的 `Local State`（解密钥匙，本身受当前 Windows 用户保护）复制到临时配置里，不往真实数据目录写任何东西。 另有两个同样只读的探针：`bun tests/research/recent-id-probe.cjs [房间号]` 核对实时推送与列表里同一条弹幕的 id 是否一致；`bun tests/research/recent-join-probe.cjs [房间号]` 用应用自己的房间管理器进房并重连一次，检查近期弹幕是否排在最前、有没有重复。两者都以观众身份连接，不发送任何消息，只打印数量。
 
 运行 `bun tests/research/render-cost-ab.cjs` 可对比输入区渲染、SC 倒计时、历史搜索、收藏刷新和播放器样式体积。该脚本从 Git 读取 `91cfc9e` 对应源码，各场景使用本地夹具；结果写入 `test-results/performance-followup/render-cost.json`。
 

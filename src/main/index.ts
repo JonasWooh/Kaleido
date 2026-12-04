@@ -29,7 +29,7 @@ import { USER_AGENT, initHttp } from './bili/http'
 import { getPlayInfo } from './bili/stream'
 import { createRecorderService } from './recorder/service'
 import { getRoomLotteries } from './bili/lottery'
-import { parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
+import { getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
 import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
 import { LotteryService } from './lottery'
 import { SessionRankService } from './session-rank'
@@ -247,6 +247,7 @@ app.whenReady().then(() => {
     event => { autoSend.observeEvent(event); reservations.observeEvent(event); sessionRank.observe(event) },
     (roomId, update) => lottery.apply(roomId, update),
     () => settings.blockLotteryDanmaku,
+    getRecentDanmaku,
   )
   const connectionStates = new Map<number, RoomStatus['state']>()
 

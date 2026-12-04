@@ -187,6 +187,8 @@ test('highlight alerts: new, matching, not mine, not hidden, not watched, and on
   expect(watchedCalls).toBe(0)
   // My own line, a blocked sender, an old message replayed on joining: none is news.
   expect(alerter({ roomId: 1, events: [say('我自己说抽奖', 9), say('抽奖', 66), say('抽奖', 5, now - ALERT_FRESH_MS)] }, away)).toBeUndefined()
+  // Read from the server's recent list on joining, however few seconds old.
+  expect(alerter({ roomId: 1, events: [{ ...say('抽奖'), recent: true } as ChatEvent] }, away)).toBeUndefined()
   // In view: no notice, and the room is not silenced for it.
   expect(alerter({ roomId: 1, events: [say('小明在吗')] }, () => true)).toBeUndefined()
   expect(alerter({ roomId: 1, events: [say('小明在吗')] }, away)?.text).toBe('小明在吗')

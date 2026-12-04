@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { parseGuardIcons, parseWealthConfig } from '../src/main/bili/assets'
-import { cssColor, parseCommand } from '../src/main/bili/parse'
+import { cssColor, parseCommand, parseRecentDanmaku, RECENT_MAX_AGE_MS } from '../src/main/bili/parse'
 import { createIdentityTrace } from '../src/main/bili/identity-trace'
 
 // Shapes below mirror DANMU_MSG / SEND_GIFT / SUPER_CHAT_MESSAGE payloads captured from live rooms.
@@ -213,4 +213,66 @@ test('ONLINE_RANK_COUNT carries the audience count of the web tab; the cumulativ
   expect(parseCommand(1, { cmd: 'ONLINE_RANK_COUNT', data: { count: 736, count_text: '736', online_count: 735, online_count_text: '735' } })).toEqual({ status: { audience: 735 } })
   for (const data of [{}, { online_count: -1 }, { online_count: 'x' }, undefined]) expect(parseCommand(1, { cmd: 'ONLINE_RANK_COUNT', data })).toEqual({})
   expect(parseCommand(1, { cmd: 'WATCHED_CHANGE', data: { num: 1884 } })).toEqual({})
+})
+
+describe('danmaku ids from the server', () => {
+  const withId = (id: unknown) => danmaku({ meta: { 15: { extra: JSON.stringify({ send_from_me: false, content: '你好', id_str: id }), user: { base: { name: '测试用户' }, medal: null } } } })
+
+  test('a pushed danmaku takes the id the server gave it, so the same one read from the recent list is recognised', () => {
+    expect(parseCommand(1, withId('5f3a9c0de1b24a7788c1d2e3f4a5b6c7d8'), false).event?.id).toBe('dm-5f3a9c0de1b24a7788c1d2e3f4a5b6c7d8')
+    // Twice the same push gives the same id; the connection drops the second.
+    expect(parseCommand(1, withId('abcdef0123'), false).event?.id).toBe(parseCommand(1, withId('abcdef0123'), false).event?.id)
+  })
+
+  test('without a usable id the local numbering is kept', () => {
+    const local = [danmaku(), withId(''), withId('short'), withId(12345678901), withId('has space in it'), withId('x'.repeat(65)), danmaku({ meta: { 15: { extra: 'not json', user: { base: { name: '测试用户' } } } } })]
+      .map(command => parseCommand(1, command, false).event!.id)
+    for (const id of local) expect(id.startsWith('dm-')).toBe(false)
+    expect(new Set(local).size).toBe(local.length)
+  })
+})
+
+describe('parseRecentDanmaku', () => {
+  const now = 1_792_000_600_000
+  const item = (overrides: Record<string, unknown> = {}) => ({
+    text: '晚上好', uid: 123, nickname: '测试用户', uname_color: '#58A1F8', isadmin: 0, guard_level: 3, bubble: 0, bubble_color: '', bubble_id_v2: 0,
+    medal: [], emots: null, emoticon: { url: '' }, id_str: '5f3a9c0de1b24a7788c1d2e3f4a5b6c7d8', wealth_level: 12,
+    check_info: { ts: now / 1000 - 30, ct: 'x' }, user: { base: { name: '测试用户' }, medal: null }, ...overrides,
+  })
+
+  test('maps the list to danmaku marked as recent, oldest first', () => {
+    const events = parseRecentDanmaku(7, [
+      item({ id_str: 'bbbbbbbbbb', check_info: { ts: now / 1000 - 10 }, text: '第二条' }),
+      item({ id_str: 'aaaaaaaaaa', check_info: { ts: now / 1000 - 40 }, isadmin: 1 }),
+    ], now)
+    expect(events.map(event => event.id)).toEqual(['dm-aaaaaaaaaa', 'dm-bbbbbbbbbb'])
+    expect(events[0]).toMatchObject({ kind: 'danmaku', roomId: 7, recent: true, uid: 123, uname: '测试用户', text: '晚上好', guardLevel: 3, isAdmin: true, wealthLevel: 12, nameColor: '#58A1F8', ts: now - 40_000 })
+    expect(events[1]).toMatchObject({ text: '第二条', isAdmin: false })
+    expect(events[0].kind === 'danmaku' && events[0].emoteUrl).toBeUndefined()
+  })
+
+  test('a big emote keeps its picture, and only https pictures are taken', () => {
+    const [emote] = parseRecentDanmaku(7, [item({ emoticon: { url: 'https://i0.hdslb.com/bfs/live/a.png', emoticon_unique: 'room_1_2' } })], now)
+    expect(emote).toMatchObject({ emoteUrl: 'https://i0.hdslb.com/bfs/live/a.png' })
+    const [plain] = parseRecentDanmaku(7, [item({ emoticon: { url: 'javascript:alert(1)' } })], now)
+    expect(plain.kind === 'danmaku' && plain.emoteUrl).toBeUndefined()
+  })
+
+  test('leaves out what cannot be matched to a push, what has no time and what is too old', () => {
+    expect(parseRecentDanmaku(7, [
+      item({ id_str: undefined }), item({ id_str: 'short' }), item({ id_str: 42 }),
+      item({ id_str: 'cccccccccc', check_info: null }), item({ id_str: 'dddddddddd', check_info: { ts: 'x' } }),
+      item({ id_str: 'eeeeeeeeee', check_info: { ts: (now - RECENT_MAX_AGE_MS - 1000) / 1000 } }),
+      item({ id_str: 'ffffffffff', check_info: { ts: (now - RECENT_MAX_AGE_MS + 1000) / 1000 } }),
+      null, 'text', 5,
+    ], now).map(event => event.id)).toEqual(['dm-ffffffffff'])
+  })
+
+  test('anything that is not a list gives nothing, and a long list is cut to its newest part', () => {
+    for (const bad of [undefined, null, {}, 'x', 3]) expect(parseRecentDanmaku(7, bad, now)).toEqual([])
+    const many = Array.from({ length: 50 }, (_, index) => item({ id_str: `id${String(index).padStart(8, '0')}`, check_info: { ts: now / 1000 - 100 + index } }))
+    const events = parseRecentDanmaku(7, many, now)
+    expect(events).toHaveLength(20)
+    expect(events.at(-1)!.id).toBe('dm-id00000049')
+  })
 })

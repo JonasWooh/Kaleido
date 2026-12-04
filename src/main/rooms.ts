@@ -17,6 +17,16 @@ const WATCHDOG_MS = 75_000
 const AUDIENCE_INTERVAL_MS = 5000
 const SC_DEDUPE_LIMIT = 200
 const GIFT_DEDUPE_LIMIT = 500
+/** Danmaku ids remembered per room: enough to cover what a read of the recent list can return again after a reconnect. */
+const DANMAKU_DEDUPE_LIMIT = 400
+/**
+ * While the list of recent danmaku is being read, what the new connection pushes is held back so the older ones go
+ * first. The read takes 40–250 ms; a connection needs longer than that to deliver its first push, so nothing is
+ * usually held at all. Past this the pushes go out and a late list is dropped.
+ */
+const RECENT_HOLD_MS = 1500
+/** A connection that drops and returns at once does not ask for the list again within this. */
+const RECENT_INTERVAL_MS = 5000
 const traceIdentity = createIdentityTrace()
 /** After a login change every room reconnects; this far apart, so their token requests do not leave in one burst. */
 const RESTART_STAGGER_MS = 200
@@ -38,6 +48,10 @@ interface Deps {
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
   blocksLotteryDanmaku: () => boolean
+  /** The room's recent danmaku, read as a connection is made; absent where nobody would read them. */
+  recent?: (roomId: number) => Promise<ChatEvent[]>
+  /** Takes the ones not seen yet; they did not arrive live, so they do not go where live events go. */
+  emitRecent?: (events: ChatEvent[]) => void
 }
 
 /** Also used on its own (without a column) to watch a reserved SC's room for live-start pushes. */
@@ -55,7 +69,13 @@ export class RoomConnection {
   private readonly seenSuperChats = new Set<string>()
   private readonly seenGifts = new Set<string>()
   private readonly seenInteractions = new Map<string, number>()
-
+  private readonly seenDanmaku = new Set<string>()
+  /** Pushes waiting for the recent list (see `RECENT_HOLD_MS`); unset when nothing is being waited for. */
+  private held: ChatEvent[] | undefined
+  private holdTimer: NodeJS.Timeout | undefined
+  private recentAt = 0
+  /** The time of the newest danmaku given out so far; 0 before the first. */
+  private newestDanmaku = 0
   constructor(
     readonly info: RoomInfo,
     private readonly deps: Deps,
@@ -85,6 +105,8 @@ export class RoomConnection {
     this.generation++
     this.clearWatchdog()
     clearTimeout(this.retryTimer)
+    // What was held belongs to the connection that is going; the next one reads the list again.
+    clearTimeout(this.holdTimer); this.held = undefined
     const live = this.live
     this.live = undefined
     live?.close()
@@ -107,6 +129,7 @@ export class RoomConnection {
       return
     }
     if (!current() || this.live) return
+    this.readRecent(current)
 
     let live: LiveWS
     try {
@@ -160,7 +183,10 @@ export class RoomConnection {
     const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
     if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
     if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
-    for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
+    for (const item of events ?? (event ? [event] : [])) {
+      if (this.held) this.held.push(item)
+      else if (!this.isDuplicate(item)) this.deps.emit(item)
+    }
     if (lottery) this.deps.lottery(lottery)
     if (interaction) {
       const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
@@ -172,7 +198,48 @@ export class RoomConnection {
     }
   }
 
+  /**
+   * Reads the recent danmaku for this connection: with a login only (without one the list is empty), and before the
+   * socket is opened, so the list is normally back before the first push. The ones already seen (a reconnect returns
+   * mostly those) are dropped; the rest go out first, then whatever was pushed meanwhile.
+   */
+  private readRecent(current: () => boolean): void {
+    const { recent, emitRecent } = this.deps
+    if (!recent || !emitRecent || this.deps.auth.uid <= 0 || Date.now() - this.recentAt < RECENT_INTERVAL_MS) return
+    this.recentAt = Date.now()
+    const held: ChatEvent[] = []
+    const release = (): void => {
+      if (this.held !== held) return
+      clearTimeout(this.holdTimer); this.held = undefined
+      for (const item of held) if (!this.isDuplicate(item)) this.deps.emit(item)
+    }
+    this.held = held
+    clearTimeout(this.holdTimer)
+    this.holdTimer = setTimeout(release, RECENT_HOLD_MS)
+    recent(this.info.roomId).then(events => {
+      // Too late, or for a connection that is gone: the pushes went out already, and older ones after them would be out of order.
+      if (!current() || this.held !== held) return
+      // One that was also pushed meanwhile stays the push: that copy is the one live listeners are told about.
+      const pushed = new Set(held.map(item => item.id))
+      // After a reconnect only what was sent while disconnected is added. A busy room's list also holds danmaku this
+      // connection was never pushed (the server thins what it pushes); those are older than what is already shown.
+      // The list's times are whole seconds, hence the second of slack.
+      const since = this.newestDanmaku ? this.newestDanmaku - 1000 : 0
+      const fresh = events.filter(event => event.ts >= since && !pushed.has(event.id) && !this.isDuplicate(event))
+      if (fresh.length) emitRecent(fresh)
+    }).catch(() => { /* a convenience: the room works without it */ }).finally(release)
+  }
+
   private isDuplicate(event: ChatEvent): boolean {
+    // Danmaku carry the server's id (`dm-…`): the same one may come from the recent list and as a push.
+    if (event.kind === 'danmaku') {
+      if (event.id.startsWith('dm-') && this.seenDanmaku.has(event.id)) return true
+      if (event.ts > this.newestDanmaku) this.newestDanmaku = event.ts
+      if (!event.id.startsWith('dm-')) return false
+      this.seenDanmaku.add(event.id)
+      if (this.seenDanmaku.size > DANMAKU_DEDUPE_LIMIT) this.seenDanmaku.delete(this.seenDanmaku.values().next().value as string)
+      return false
+    }
     if (event.kind === 'gift' && event.tid) {
       if (this.seenGifts.has(event.tid)) return true
       this.seenGifts.add(event.tid)
@@ -244,6 +311,8 @@ export class RoomManager {
     private readonly onEvent?: (event: ChatEvent) => void,
     private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
     private readonly blocksLotteryDanmaku: () => boolean = () => DEFAULT_SETTINGS.blockLotteryDanmaku,
+    /** The recent danmaku of a room that has a column; see `RoomConnection.readRecent`. */
+    private readonly recent?: (roomId: number) => Promise<ChatEvent[]>,
   ) {
     this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS)
   }
@@ -293,6 +362,16 @@ export class RoomManager {
         this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
       },
       lottery: (update) => { if (this.opened.has(info.roomId)) this.onLottery?.(info.roomId, update) },
+      // Only for a room with a column: a connection kept for a reservation shows nothing.
+      ...(this.recent ? { recent: async (roomId: number) => this.opened.has(roomId) ? this.recent!(roomId) : [] } : {}),
+      // Straight to the column and the archive. Not to `onEvent` or the watchers: a reservation waiting for the
+      // streamer to speak, 独轮车 and the session's rank act on what happens now, not on what was said before.
+      emitRecent: (events) => {
+        if (!this.opened.has(info.roomId)) return
+        const list = this.pending.get(info.roomId)
+        if (list) list.push(...events)
+        else this.pending.set(info.roomId, [...events])
+      },
       status: (status) => {
         conn.state = status.state
         conn.info.connectionState = status.state

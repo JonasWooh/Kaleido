@@ -27,6 +27,8 @@ export function createHighlightAlerter(preferences: DisplayPreferences, self: { 
     if ((quietUntil.get(batch.roomId) ?? 0) > at) return undefined
     for (const event of batch.events) {
       if (event.kind !== 'danmaku' && event.kind !== 'superchat') continue
+      // Read from the server's recent list on joining: sent before anyone here was listening.
+      if (event.kind === 'danmaku' && event.recent) continue
       if (self.uid && event.uid === self.uid) continue
       if (!(at - event.ts < ALERT_FRESH_MS) || !matcher.event(event) || !filter.event(event)) continue
       // Looked up last, and once: it reads the layout.

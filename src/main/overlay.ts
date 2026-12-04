@@ -235,6 +235,8 @@ export class OverlayService {
     for (const batch of batches) {
       if (batch.roomId !== this.roomId) continue
       for (const event of batch.events) {
+        // The window shows what is being said now; danmaku read back from the recent list are for the column.
+        if (event.kind === 'danmaku' && event.recent) continue
         if (overlayShowsEvent(event, this.prefs) && this.matchesDisplay(event)) events.push(event)
       }
     }

@@ -203,7 +203,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
         const received = win.performance.now()
         for (const event of batch.events.slice(-48)) {
           if (pending.length >= MAX_MEASURE) break
-          if (event.kind === 'danmaku' && (event.text || event.emoteUrl) && event.text.length <= 180 && matches.event(event))
+          if (event.kind === 'danmaku' && !event.recent && (event.text || event.emoteUrl) && event.text.length <= 180 && matches.event(event))
             pending.push({ event, received })
         }
         if (pending.length && !frame) frame = win.requestAnimationFrame(flush)

@@ -88,14 +88,31 @@ function inlineEmots(extra: unknown, text: string): Record<string, InlineEmot> |
   } catch {
     return undefined
   }
+  return pickEmots(parsed?.emots, text)
+}
+function pickEmots(emots: Raw, text: string): Record<string, InlineEmot> | undefined {
+  if (!emots || typeof emots !== 'object') return undefined
   const result: Record<string, InlineEmot> = {}
-  for (const [token, raw] of Object.entries((parsed?.emots ?? {}) as Record<string, Raw>)) {
+  for (const [token, raw] of Object.entries(emots as Record<string, Raw>)) {
     const url = https(raw?.url)
     // Only tokens that actually occur in the text; caps keep a hostile payload from bloating the UI.
     if (!url || token.length > 32 || !text.includes(token) || Object.keys(result).length >= 20) continue
     result[token] = { url, width: Number(raw?.width) || 20, height: Number(raw?.height) || 20 }
   }
   return Object.keys(result).length ? result : undefined
+}
+
+/**
+ * The server's own id of a danmaku, from `"id_str":"…"` in `info[0][15].extra` (a JSON string of half a kB that is
+ * otherwise only parsed for inline emoticons). The same id is in the list of recent danmaku, which is what lets a
+ * danmaku read from that list and the same one pushed live be told to be one (checked on a live room, 2026-12-04).
+ */
+const ID_STR = /"id_str":"([0-9a-zA-Z_-]{8,64})"/
+export const danmakuId = (idStr: unknown): string | undefined => typeof idStr === 'string' && /^[0-9a-zA-Z_-]{8,64}$/.test(idStr) ? `dm-${idStr}` : undefined
+function pushedDanmakuId(extra: unknown): string | undefined {
+  if (typeof extra !== 'string') return undefined
+  const found = ID_STR.exec(extra)
+  return found ? `dm-${found[1]}` : undefined
 }
 
 const MAX_ENCODED_DANMAKU = 65_536
@@ -138,7 +155,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
 
   return {
     kind: 'danmaku',
-    id: nextId(roomId),
+    id: pushedDanmakuId(meta[15]?.extra) ?? nextId(roomId),
     roomId,
     ts: typeof meta[4] === 'number' ? meta[4] : Date.now(),
     uid: hidden ? 0 : Number(user[0]) || 0,
@@ -156,6 +173,52 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     ...(cssColor(user[7]) ? { nameColor: cssColor(user[7]) } : {}),
     ...(bubble ? { bubble } : {}),
   }
+}
+
+/** Recent danmaku older than this are not shown: the list of a room nobody talks in can reach back a long way. */
+export const RECENT_MAX_AGE_MS = 10 * 60_000
+
+/**
+ * The room's last few danmaku as `…/dM/gethistory` lists them (`data.room`), oldest first. Each has the fields of a
+ * pushed danmaku under other names; `user` is the same object as a push's `info[0][15].user`. One without an id is
+ * left out: it could not be told from the same danmaku arriving as a push.
+ */
+export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now()): ChatEvent[] {
+  if (!Array.isArray(list)) return []
+  const events: ChatEvent[] = []
+  for (const item of list.slice(-20) as Raw[]) {
+    const id = danmakuId(item?.id_str)
+    const seconds = Number(item?.check_info?.ts)
+    if (!id || !Number.isFinite(seconds) || seconds <= 0) continue
+    const ts = seconds * 1000
+    if (now - ts > RECENT_MAX_AGE_MS) continue
+    const text = String(item.text ?? '')
+    const hidden = privateIdentity(item.user)
+    const medalRaw = Array.isArray(item.medal) ? item.medal : []
+    const medal = uinfoMedal(item.user?.medal) ?? legacyMedal(medalRaw[1], medalRaw[0], medalRaw[7], medalRaw[8], medalRaw[9], medalRaw[10], medalRaw[11])
+    const emote = item.emoticon && typeof item.emoticon === 'object' && https(item.emoticon.url) ? item.emoticon : undefined
+    const emots = emote ? undefined : pickEmots(item.emots, text)
+    const publicName = typeof item.user?.base?.name === 'string' ? item.user.base.name.trim() : ''
+    const bubbleId = Number(item.bubble_id_v2) || Number(item.bubble) || 0
+    const bubbleColor = typeof item.bubble_color === 'string' ? cssColor(item.bubble_color.split(',')[0]) : undefined
+    const bubble: DanmakuBubble | undefined = bubbleId || bubbleColor ? { ...(bubbleId ? { id: bubbleId } : {}), ...(bubbleColor ? { color: bubbleColor } : {}) } : undefined
+    events.push({
+      kind: 'danmaku', id, roomId, ts, recent: true,
+      uid: hidden ? 0 : Number(item.uid) || 0,
+      uname: publicName || (!hidden && typeof item.nickname === 'string' ? item.nickname.trim() : ''),
+      text,
+      ...(emots ? { emots } : {}),
+      medal,
+      guardLevel: guardLevel(item.guard_level),
+      isAdmin: item.isadmin === 1,
+      emoteUrl: https(emote?.url),
+      ...(typeof emote?.emoticon_unique === 'string' && emote.emoticon_unique && emote.emoticon_unique.length <= 256 ? { emoteId: emote.emoticon_unique } : {}),
+      wealthLevel: Number(item.wealth_level) || 0,
+      ...(cssColor(item.uname_color) ? { nameColor: cssColor(item.uname_color) } : {}),
+      ...(bubble ? { bubble } : {}),
+    })
+  }
+  return events.sort((a, b) => a.ts - b.ts)
 }
 
 /**

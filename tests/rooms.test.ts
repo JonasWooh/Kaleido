@@ -187,3 +187,109 @@ test('the audience count, pushed every few seconds, reaches the window only when
     expect(counts()).toEqual([700,703,710])
   } finally {Date.now=realNow;manager.dispose()}
 })
+
+const pushOf = (id: string, text = id) => { const meta: unknown[] = Array(16).fill(0); meta[4] = Date.now(); meta[15] = { extra: JSON.stringify({ send_from_me: false, id_str: id }), user: { base: { name: '观众' } } }; return { cmd: 'DANMU_MSG', info: [meta, text, [7, '观众', 0], [], [], [], 0, 0] } }
+const recentOf = (id: string): ChatEvent => ({ kind: 'danmaku', id: `dm-${id}`, roomId: 456, ts: Date.now() - 5000, uid: 7, uname: '观众', text: id, guardLevel: 0, isAdmin: false, recent: true })
+const roomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '主播', title: '', liveStatus: 1 as const }
+
+test('recent danmaku go out before what the new connection pushes, nothing is shown twice, and only pushes reach live listeners', async () => {
+  const batches: RoomEventBatch[] = [], live: ChatEvent[] = []
+  let answer!: (events: ChatEvent[]) => void, reads = 0
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any, value => batches.push(...value), () => {}, event => live.push(event), undefined, undefined,
+    () => { reads++; return new Promise<ChatEvent[]>(resolve => { answer = resolve }) })
+  const shown = () => { manager.flushPending(); return batches.flatMap(batch => batch.events).map(event => `${event.id}${event.kind === 'danmaku' && event.recent ? ' recent' : ''}`) }
+  try {
+    const next = pending.length
+    manager.join({ ...roomInfo })
+    await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'recent' })
+    await Bun.sleep(0)
+    expect(reads).toBe(1)
+    const ws = sockets.at(-1)!
+    // Pushed while the list is still on its way: held back.
+    ws.emit(pushOf('aaaaaaaa03')); ws.emit(pushOf('aaaaaaaa04'))
+    expect(shown()).toEqual([])
+    expect(live).toEqual([])
+    // The list holds two older ones and one that was pushed meanwhile.
+    answer([recentOf('aaaaaaaa01'), recentOf('aaaaaaaa02'), recentOf('aaaaaaaa03')])
+    await Bun.sleep(0)
+    expect(shown()).toEqual(['dm-aaaaaaaa01 recent', 'dm-aaaaaaaa02 recent', 'dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
+    expect(live.map(event => event.id)).toEqual(['dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
+    // From here pushes go straight out; one the server repeats is dropped.
+    ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa02'))
+    expect(shown().slice(4)).toEqual(['dm-aaaaaaaa05'])
+    // A reconnect right away does not read the list again.
+    manager.restart(456)
+    await Bun.sleep(0); pending.at(-1)!.resolve({ address: 'wss://example.invalid', key: 'again' })
+    await Bun.sleep(0)
+    expect(reads).toBe(1)
+    sockets.at(-1)!.emit(pushOf('aaaaaaaa06'))
+    expect(shown().filter(id => id.startsWith('dm-')).at(-1)).toBe('dm-aaaaaaaa06')
+  } finally { manager.dispose() }
+})
+
+test('the recent list is not waited for long, not asked for without a login, and a failed read holds nothing back', async () => {
+  const run = async (uid: number, recent: () => Promise<ChatEvent[]>) => {
+    const batches: RoomEventBatch[] = []
+    const manager = new RoomManager({ ensureChecked: async () => {}, uid } as any, { get: () => '' } as any, value => batches.push(...value), () => {}, undefined, undefined, undefined, recent)
+    const next = pending.length
+    manager.join({ ...roomInfo })
+    await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'x' })
+    await Bun.sleep(0)
+    return { manager, ws: sockets.at(-1)!, shown: () => { manager.flushPending(); return batches.flatMap(batch => batch.events).map(event => event.id) } }
+  }
+  // Without a login the server's list is empty: not asked, nothing held.
+  let reads = 0
+  const anonymous = await run(0, async () => { reads++; return [] })
+  try { anonymous.ws.emit(pushOf('bbbbbbbb01')); expect(anonymous.shown()).toEqual(['dm-bbbbbbbb01']); expect(reads).toBe(0) } finally { anonymous.manager.dispose() }
+  // A read that fails lets the pushes out at once.
+  const failing = await run(123, async () => { throw new Error('offline') })
+  try { failing.ws.emit(pushOf('bbbbbbbb02')); await Bun.sleep(0); expect(failing.shown()).toEqual(['dm-bbbbbbbb02']) } finally { failing.manager.dispose() }
+  // A read that takes too long: the pushes go out after the hold, and the late list is dropped rather than shown out of order.
+  let late!: (events: ChatEvent[]) => void
+  const slow = await run(123, () => new Promise<ChatEvent[]>(resolve => { late = resolve }))
+  try {
+    slow.ws.emit(pushOf('bbbbbbbb04'))
+    expect(slow.shown()).toEqual([])
+    await Bun.sleep(1600)
+    expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
+    late([recentOf('bbbbbbbb03')])
+    await Bun.sleep(0)
+    expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
+  } finally { slow.manager.dispose() }
+  // The room is left while the list is on its way: nothing arrives for it afterwards.
+  let gone!: (events: ChatEvent[]) => void
+  const left = await run(123, () => new Promise<ChatEvent[]>(resolve => { gone = resolve }))
+  try { left.manager.leave(456); gone([recentOf('bbbbbbbb05')]); await Bun.sleep(0); expect(left.shown()).toEqual([]) } finally { left.manager.dispose() }
+})
+
+test('after a reconnect the recent list only adds what was sent while disconnected', async () => {
+  const batches: RoomEventBatch[] = []
+  const answers: ((events: ChatEvent[]) => void)[] = []
+  const realNow = Date.now
+  let now = realNow()
+  Date.now = () => now
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any, value => batches.push(...value), () => {}, undefined, undefined, undefined,
+    () => new Promise<ChatEvent[]>(resolve => { answers.push(resolve) }))
+  const shown = () => { manager.flushPending(); return batches.flatMap(batch => batch.events).map(event => event.id).filter(id => id.startsWith('dm-')) }
+  const at = (id: string, ts: number): ChatEvent => ({ ...recentOf(id), ts })
+  try {
+    const next = pending.length
+    manager.join({ ...roomInfo })
+    await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'first' })
+    await Bun.sleep(0)
+    answers[0]([])
+    await Bun.sleep(0)
+    sockets.at(-1)!.emit(pushOf('cccccccc02'))
+    expect(shown()).toEqual(['dm-cccccccc02'])
+    // Long enough for the list to be read again.
+    now += 6000
+    manager.restart(456)
+    await Bun.sleep(0); pending.at(-1)!.resolve({ address: 'wss://example.invalid', key: 'second' })
+    await Bun.sleep(0)
+    expect(answers).toHaveLength(2)
+    // One never pushed to this connection but sent before what is already shown, the one already shown, and one sent during the gap.
+    answers[1]([at('cccccccc01', now - 9000), at('cccccccc02', now - 6000), at('cccccccc03', now - 2000)])
+    await Bun.sleep(0)
+    expect(shown()).toEqual(['dm-cccccccc02', 'dm-cccccccc03'])
+  } finally { Date.now = realNow; manager.dispose() }
+})

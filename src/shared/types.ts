@@ -186,6 +186,8 @@ export interface DanmakuEvent extends EventBase {
   onlineRank?: 1 | 2 | 3
   nameColor?: string
   bubble?: DanmakuBubble
+  /** Read from the server's list of recent danmaku when the room was joined or reconnected, not pushed as it was sent. */
+  recent?: true
 }
 
 export interface GiftEvent extends EventBase {
