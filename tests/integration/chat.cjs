@@ -212,6 +212,19 @@ exports.run = async context => {
       if (exit === 'fold') { await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`) }
     }
     assert.equal(data.sentDanmaku.length, before)
+    // 常用语: a sent line is kept from the list, shows above it, fills the field in one click, survives a reload, and
+    // is offered where nothing was sent yet. The button opens the same list.
+    await ui.fill(field, '', 'HTMLTextAreaElement')
+    await ui.click(` .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".quick-phrase").length'), 0)
+    await ui.click('.sent-history-picker li:last-child .quick-phrase-pin')
+    await ui.wait('document.querySelector(".quick-phrase-text")?.textContent==="历史弹幕 129" && document.querySelector(".sent-history-picker li:last-child .quick-phrase-pin").getAttribute("aria-pressed")==="true"')
+    assert.equal(await ui.evaluate('localStorage.getItem("quickPhrases.v1")'), JSON.stringify(['历史弹幕 129']))
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'quick-phrases')
+    await ui.click('.quick-phrase-text'); await ui.wait('!document.querySelector(".sent-history-picker")')
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '历史弹幕 129')
+    assert.equal(data.sentDanmaku.length, before, 'choosing a phrase fills the field and sends nothing')
+    await ui.fill(field, '', 'HTMLTextAreaElement')
 
     // +1 uses its own feedback and also rejects a late older echo.
     data.sendOutcome = {}

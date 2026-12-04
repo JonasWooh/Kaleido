@@ -8,6 +8,7 @@ import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/
 import { configureSentHistory } from '../src/renderer/src/sentHistory'
 import { errorMessage } from '../src/renderer/src/errorText'
 import { anchoredPosition, besidePosition } from '../src/renderer/src/panelPosition'
+import { MAX_QUICK_PHRASES, parseQuickPhrases, toggleQuickPhrase } from '../src/renderer/src/quickPhrases'
 import { normalizeLayouts } from '../src/renderer/src/layouts'
 import { normalizeDisplay } from '../src/renderer/src/displayPreferences'
 import type { ScReservation } from '../src/shared/scReservation'
@@ -153,4 +154,20 @@ test('a panel over the column it sent the user to steps beside it', () => {
   // Neither fits: the window edge away from the column, which covers the least of it.
   expect(besidePosition({ x: 250, width: 560 }, { left: 520, right: 1040 }, 1050)).toBe(8)
   expect(besidePosition({ x: 250, width: 560 }, { left: 8, right: 520 }, 1050)).toBe(482)
+})
+
+test('quick phrases: what is stored is cleaned, and the list is bounded', () => {
+  expect(parseQuickPhrases(null)).toEqual([])
+  expect(parseQuickPhrases('not json')).toEqual([])
+  expect(parseQuickPhrases('{"a":1}')).toEqual([])
+  expect(parseQuickPhrases(JSON.stringify([' 晚上好 ', '晚上好', 7, '', '   ', 'x'.repeat(201), '辛苦了']))).toEqual(['晚上好', '辛苦了'])
+  expect(parseQuickPhrases(JSON.stringify(Array.from({ length: 80 }, (_, i) => `第${i}条`)))).toHaveLength(MAX_QUICK_PHRASES)
+  expect(toggleQuickPhrase(['a'], ' b ')).toEqual(['a', 'b'])
+  expect(toggleQuickPhrase(['a', 'b'], 'a')).toEqual(['b'])
+  expect(toggleQuickPhrase([], '  ')).toBeUndefined()
+  expect(toggleQuickPhrase([], 'x'.repeat(201))).toBeUndefined()
+  const full = Array.from({ length: MAX_QUICK_PHRASES }, (_, i) => `第${i}条`)
+  expect(toggleQuickPhrase(full, '再来一条')).toBeUndefined()
+  // A full list can still give one up.
+  expect(toggleQuickPhrase(full, '第0条')).toHaveLength(MAX_QUICK_PHRASES - 1)
 })
