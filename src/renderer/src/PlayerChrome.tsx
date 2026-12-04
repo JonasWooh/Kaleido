@@ -31,9 +31,9 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
 }) {
-  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement } = state ?? {}
+  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
-  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
+  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'interpolation' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
   const [morePosition, setMorePosition] = useState<CSSProperties>()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -131,6 +131,16 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'preparing' && <span role="status">准备中</span>}
         {enhancement?.status === 'unavailable' && <span role="status">已回退原画</span>}
         {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}
+      </span>}
+      {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control interpolation-control"
+        title={interpolation?.detail ?? '补帧（实验）：在直播流每两帧之间用显卡算出一帧，30 帧的画面按 60 帧显示，运动更顺。代价是画面晚半帧出现，快速运动、字幕和切镜头处可能有拖影。可以和超分一起开：先补帧，再对每张画面做超分，显卡负担是两者相加还多。离开聚焦或退出全屏时关闭。'}>
+        <select aria-label="补帧" value={interpolation?.on ? 'on' : 'off'} disabled={phase !== 'playing' || audioOnly}
+          onChange={event => send({ action: 'interpolation', value: event.target.value === 'on' })}>
+          <option value="off">补帧：关</option><option value="on">补帧 ×2（实验）</option>
+        </select>
+        {interpolation?.status === 'preparing' && <span role="status">准备中</span>}
+        {interpolation?.status === 'unavailable' && <span role="status">已回退原画</span>}
+        {interpolation?.status === 'active' && interpolation.message && <span role="status">{interpolation.message}</span>}
       </span>}
       <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>

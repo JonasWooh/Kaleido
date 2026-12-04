@@ -170,6 +170,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }, [roomId])
   const [enhancementMode, setEnhancementMode] = useState<EnhancementMode>('off')
   const [enhancement, setEnhancement] = useState<NonNullable<PlayerUiState['enhancement']>>({ mode: 'off', status: 'off' })
+  const [interpolating, setInterpolating] = useState(false)
+  const [interpolation, setInterpolation] = useState<NonNullable<PlayerUiState['interpolation']>>({ on: false, status: 'off' })
   const [latency, setLatency] = useState(readLatency)
   const latencyRef = useRef(latency); latencyRef.current = latency
   const [buffer, setBuffer] = useState<{ ahead: number; target: number }>()
@@ -207,9 +209,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // Leaving focus or fullscreen switches it off, and it stays off until chosen again: a mode that came back by itself
   // would load a heavy model in the middle of the move into focus. Only the strength is kept, for the next time.
   const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>(savedStrength)
-  useEffect(() => { if (enhancementAllowed) setEnhancementStrength(savedStrength()); else setEnhancementMode('off') }, [enhancementAllowed])
+  useEffect(() => { if (enhancementAllowed) setEnhancementStrength(savedStrength()); else { setEnhancementMode('off'); setInterpolating(false) } }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
+    // With 补帧 on, 超分 runs inside it, on the pictures it puts out: the effect below reports for both.
+    if (interpolating && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && !audioOnly && phase === 'playing') return
     if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
       setEnhancement({ mode: enhancementMode, strength: enhancementStrength, status: 'off' }); return
     }
@@ -225,7 +229,28 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
     }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
     return () => { disposed = true; stop?.() }
-  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase])
+  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, interpolating])
+  // 补帧, like 超分, is off after leaving focus or fullscreen. With both chosen there is one chain on one canvas: first the
+  // picture in between, then 超分 on every picture that goes on screen.
+  useEffect(() => {
+    let disposed = false, stop: (() => void) | undefined
+    if (!interpolating || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') { setInterpolation({ on: interpolating, status: 'off' }); return }
+    const both = enhancementMode === 'off' ? undefined : { mode: enhancementMode, strength: enhancementStrength }
+    const set = (status: 'preparing' | 'active' | 'unavailable', detail?: string, message?: string, enhancementMessage?: string): void => {
+      if (disposed) return
+      setInterpolation({ on: true, status, detail, message })
+      if (both) setEnhancement({ ...both, status, detail, message: enhancementMessage })
+    }
+    set('preparing')
+    void import('./frameInterpolation').then(({ interpolateVideo }) => {
+      if (disposed || !video.current || !canvas.current) return
+      stop = interpolateVideo(video.current, canvas.current, {
+        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement?.steppedDown ? '已降档' : '已开启'),
+        failed: reason => set('unavailable', `${both ? '补帧和超分' : '补帧'}不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`),
+        preparing: () => set('preparing') }, both)
+    }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
+    return () => { disposed = true; stop?.() }
+  }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase])
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
@@ -547,13 +572,16 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           try { localStorage.setItem(STORAGE_KEYS.playerEnhancement, strength) } catch { /* the choice still holds for this picture */ }
         }
         break
+      case 'interpolation':
+        if (!command.value || (enhancementAllowed && visible)) setInterpolating(command.value)
+        break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, videoSize])
-  const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, videoSize])
+  const enhanced = (interpolating ? interpolation.status === 'active' : enhancement.status === 'active' && enhancementMode !== 'off') && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
   // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
   return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
     <div className={embedded ? 'live-source-stage' : 'live-player-stage'}><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>

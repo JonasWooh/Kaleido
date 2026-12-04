@@ -90,12 +90,15 @@ export interface PlayerUiState {
   stream?: Pick<StreamInfo, 'format' | 'codec'>
   /** `message`: a few words next to the control. `detail`: the hover text (what is done, the sizes, the cost of a frame). */
   enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
+  /** 补帧 (experimental): a picture between each two frames of the stream. Never on together with `enhancement`. */
+  interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
 }
 export type PlayerCommand = { roomId: number } & (
   { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
+  | { action: 'interpolation'; value: boolean }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )

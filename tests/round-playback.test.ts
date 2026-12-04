@@ -159,3 +159,31 @@ test('only the 超分 strength is kept, and only when it is one of ours', () => 
   for (const strength of ['low', 'medium', 'high'] as const) expect(parseEnhancementStrength(strength)).toBe(strength)
   for (const bad of [null, undefined, '', 'anime', 'HIGH', '{"mode":"anime","strength":"high"}', '2']) expect(parseEnhancementStrength(bad)).toBe('medium')
 })
+
+test('补帧: which frames get a picture between them, whether the display has room, and what it says it costs', async () => {
+  const policy = await import('../src/renderer/src/interpolationPolicy')
+  // The stream's frame time is the usual step between media times: one dropped frame does not change it.
+  const times = Array.from({ length: 12 }, (_, i) => i / 30 + (i > 6 ? 1 / 30 : 0))
+  expect(policy.streamInterval(times)).toBeCloseTo(33.33, 1)
+  expect(policy.streamInterval([0, 1 / 30])).toBeUndefined()
+  expect(policy.median([])).toBeUndefined()
+  expect(policy.median([3, 1, 2, 10])).toBe(2.5)
+  // No picture between frames that are not neighbours: a dropped frame, a jump back, the same frame twice.
+  expect(policy.neighbours(1, 1 + 1 / 30, 33.3)).toBe(true)
+  expect(policy.neighbours(1, 1 + 2 / 30, 33.3)).toBe(false)
+  expect(policy.neighbours(1, 0.5, 33.3)).toBe(false)
+  expect(policy.neighbours(1, 1, 33.3)).toBe(false)
+  // Twice the stream's frames have to fit on the display.
+  expect(policy.displayFastEnough(1000 / 60, 1000 / 30)).toBe(true)
+  expect(policy.displayFastEnough(1000 / 60, 1000 / 60)).toBe(false)
+  expect(policy.displayFastEnough(1000 / 144, 1000 / 60)).toBe(true)
+  expect(policy.displayFastEnough(1000 / 360, 1000 / 60)).toBe(true)
+  // The work has to fit well inside half a frame time.
+  expect(policy.overBudget(4, 33.3)).toBe(false)
+  expect(policy.overBudget(16, 33.3)).toBe(true)
+  expect(policy.overBudget(8, 16.7)).toBe(true)
+  expect(policy.addedDelay(33.3, 3.3)).toBeCloseTo(19.95, 1)
+  expect(policy.interpolationDetail(1920, 1080, {})).toBe('补帧 ×2（实验）：1920×1080。快速运动、字幕和场景切换处可能有拖影')
+  expect(policy.interpolationDetail(1920, 1080, { sourceFps: 30, outputFps: 59.94, averageMs: 3.42, intervalMs: 33.3, between: 0.98 }))
+    .toBe('补帧 ×2（实验）：1920×1080，30 → 59.9 帧/秒，其中 98% 的间隔补了帧，每对帧计算约 3.4 毫秒，画面比不补帧晚约 20 毫秒。快速运动、字幕和场景切换处可能有拖影')
+})

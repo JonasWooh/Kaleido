@@ -28,6 +28,42 @@ async function compute(device: GPUDevice, source: GPUTexture, target: GPUTexture
   return encoder => { const pass = encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.dispatchWorkgroups(Math.ceil(target.width / 8), Math.ceil(target.height / 8)); pass.end() }
 }
 
+const workTexture = (gpu: GPUDevice, textures: GPUTexture[], w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
+/**
+ * What a plan does to one picture: from `input` (the picture's own size) to `output`. Every texture made for it is
+ * added to `textures`, for whoever asked to destroy. Nothing when `alive` says the asker has gone meanwhile.
+ * 补帧 uses the same stage on its own pictures (frameInterpolation.ts).
+ */
+export async function buildEnhancementStage(gpu: GPUDevice, input: GPUTexture, chosen: EnhancementPlan, textures: GPUTexture[], alive: () => boolean): Promise<{ output: GPUTexture; run: Run } | undefined> {
+  let output: GPUTexture, built: Run
+  if (chosen.kind === 'anime') {
+    const { ClampHighlights, CNNM, CNNSoftM, CNNVL, CNNx2M } = await import('anime4k-webgpu')
+    if (!alive()) return undefined
+    const Restore = chosen.restore === 'vl' ? CNNVL : chosen.restore === 'soft' ? CNNSoftM : CNNM
+    // The upstream pipelines own their intermediate textures but expose no dispose method. Track those allocations too.
+    const create = gpu.createTexture.bind(gpu)
+    gpu.createTexture = descriptor => { const t = create(descriptor); textures.push(t); return t }
+    try {
+      const passes: { pass(encoder: GPUCommandEncoder): void; getOutputTexture(): GPUTexture }[] = []
+      let current = input
+      const add = (pipeline: typeof passes[number]): void => { passes.push(pipeline); current = pipeline.getOutputTexture() }
+      // The order of Anime4K's own presets: tame the highlights the 2x network would ring on, restore, then enlarge.
+      if (chosen.upscale) add(new ClampHighlights({ device: gpu, inputTexture: current }))
+      add(new Restore({ device: gpu, inputTexture: current }))
+      if (chosen.upscale) add(new CNNx2M({ device: gpu, inputTexture: current }))
+      output = current
+      built = encoder => { for (const pipeline of passes) pipeline.pass(encoder) }
+    } finally { gpu.createTexture = create }
+  } else {
+    output = workTexture(gpu, textures, chosen.width, chosen.height)
+    const scaled = chosen.upscale ? workTexture(gpu, textures, chosen.width, chosen.height) : undefined
+    const scale = scaled ? await compute(gpu, input, scaled, lanczosShader) : undefined
+    const sharpen = await compute(gpu, scaled ?? input, output, casShader(chosen.sharpness))
+    built = encoder => { scale?.(encoder); sharpen(encoder) }
+  }
+  return alive() ? { output, run: built } : undefined
+}
+
 export interface EnhancementEvents {
   /** The picture is being enhanced. Called again whenever what is done, or what it costs, has changed. */
   active(state: { label: string; detail: string; steppedDown: boolean; averageMs?: number }): void
@@ -87,41 +123,16 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
     lastPlan = level === ladder.length - 1
     const texture = (w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
     input = texture(width, height)
-    let output: GPUTexture, built: Run
-    if (chosen.kind === 'anime') {
-      const { ClampHighlights, CNNM, CNNSoftM, CNNVL, CNNx2M } = await import('anime4k-webgpu')
-      if (stopped || device !== gpu) return
-      const Restore = chosen.restore === 'vl' ? CNNVL : chosen.restore === 'soft' ? CNNSoftM : CNNM
-      // The upstream pipelines own their intermediate textures but expose no dispose method. Track those allocations too.
-      const create = gpu.createTexture.bind(gpu)
-      gpu.createTexture = descriptor => { const t = create(descriptor); textures.push(t); return t }
-      try {
-        const passes: { pass(encoder: GPUCommandEncoder): void; getOutputTexture(): GPUTexture }[] = []
-        let current = input
-        const add = (pipeline: typeof passes[number]): void => { passes.push(pipeline); current = pipeline.getOutputTexture() }
-        // The order of Anime4K's own presets: tame the highlights the 2x network would ring on, restore, then enlarge.
-        if (chosen.upscale) add(new ClampHighlights({ device: gpu, inputTexture: current }))
-        add(new Restore({ device: gpu, inputTexture: current }))
-        if (chosen.upscale) add(new CNNx2M({ device: gpu, inputTexture: current }))
-        output = current
-        built = encoder => { for (const pipeline of passes) pipeline.pass(encoder) }
-      } finally { gpu.createTexture = create }
-    } else {
-      output = texture(chosen.width, chosen.height)
-      const scaled = chosen.upscale ? texture(chosen.width, chosen.height) : undefined
-      const scale = scaled ? await compute(gpu, input, scaled, lanczosShader) : undefined
-      const sharpen = await compute(gpu, scaled ?? input, output, casShader(chosen.sharpness))
-      built = encoder => { scale?.(encoder); sharpen(encoder) }
-    }
-    if (stopped || device !== gpu) return
+    const stage = await buildEnhancementStage(gpu, input, chosen, textures, () => !stopped && device === gpu)
+    if (!stage) return
     canvas.width = chosen.width; canvas.height = chosen.height
     canvas.style.aspectRatio = `${width} / ${height}`
     context!.configure({ device: gpu, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'opaque' })
     const shader = gpu.createShaderModule({ code: presentShader })
     const pipeline = await gpu.createRenderPipelineAsync({ layout: 'auto', vertex: { module: shader, entryPoint: 'vs' }, fragment: { module: shader, entryPoint: 'fs', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-list' } })
-    const bind = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: output.createView() }, { binding: 1, resource: gpu.createSampler({ minFilter: 'linear', magFilter: 'linear' }) }] })
+    const bind = gpu.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: stage.output.createView() }, { binding: 1, resource: gpu.createSampler({ minFilter: 'linear', magFilter: 'linear' }) }] })
     present = encoder => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context!.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end() }
-    run = built; plan = chosen; first = true
+    run = stage.run; plan = chosen; first = true
     stats.since = 0; stats.average = undefined
   }
   const draw = async (metadata?: VideoFrameCallbackMetadata): Promise<void> => {

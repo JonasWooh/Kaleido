@@ -321,6 +321,43 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.fill('[aria-label=画面增强]', 'off', 'HTMLSelectElement')
     await until(() => enhancement()?.status === 'off' && enhancement()?.mode === 'off', 'switched off')
     await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+    // 补帧 (experimental): off until chosen, runs together with 超分 as one chain, off again after leaving focus. Whether the
+    // graphics card can do it is its own question, as with 超分.
+    const interpolation = () => views.uiState()?.interpolation
+    await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
+    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /晚半帧.*可以和超分一起开/, 'the price is in the hover text before it is switched on')
+    await ui.fill('[aria-label=画面增强]', 'clarity', 'HTMLSelectElement')
+    await until(() => enhancement()?.mode === 'clarity', '超分 on first')
+    await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
+    await until(() => interpolation()?.on && ['active', 'unavailable'].includes(interpolation()?.status) && enhancement()?.mode === 'clarity' && enhancement()?.status === interpolation()?.status, '补帧 settled with 超分 still chosen: both report the one chain')
+    await ui.wait('document.querySelector("[aria-label=画面增强]").value === "clarity" && document.querySelector("[aria-label=增强强度]")')
+    const interpolated = interpolation().status === 'active'
+    if (interpolated) {
+      assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每张画面再做超分/)
+      await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+    } else {
+      assert.match(interpolation().detail, /^补帧和超分不可用.*原因：.+。重新选择/, 'says why, for both')
+      await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
+      await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+    }
+    console.log(`PASS: 补帧 ${interpolated ? `ran on this graphics card: ${interpolation().message}` : `is not available in this session and the original picture stayed (${interpolation().detail})`}`)
+    assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with 补帧 and its status shown')
+    if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'interpolation-controls') }
+    // Either can be switched off by itself; the other goes on.
+    await ui.fill('[aria-label=画面增强]', 'off', 'HTMLSelectElement')
+    await until(() => enhancement()?.mode === 'off' && enhancement()?.status === 'off' && interpolation()?.on === true && ['active', 'unavailable'].includes(interpolation()?.status), '超分 off, 补帧 goes on alone')
+    if (!interpolated) assert.match(interpolation().detail, /^补帧不可用/)
+    await ui.fill('[aria-label=画面增强]', 'clarity', 'HTMLSelectElement'); await until(() => enhancement()?.mode === 'clarity' && interpolation()?.on === true, 'both again')
+    await ui.fill('[aria-label=补帧]', 'off', 'HTMLSelectElement')
+    await until(() => interpolation()?.on === false && interpolation()?.status === 'off' && enhancement()?.mode === 'clarity' && ['active', 'unavailable'].includes(enhancement()?.status), '补帧 off, 超分 goes on alone')
+    await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement'); await until(() => interpolation()?.on === true, 'both once more')
+    await ui.click('.focus-exit'); await until(() => views.state().variant === 'column' && interpolation()?.on === false && enhancement()?.mode === 'off', 'leaving focus stops both')
+    assert.equal(await ui.evaluate('!!document.querySelector("[aria-label=补帧]")'), false, 'no 补帧 control on a column')
+    await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus once more')
+    await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.deepEqual([interpolation()?.on, interpolation()?.status], [false, 'off'], '补帧 stays off in focus until chosen again')
+    await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
     await same('focus')
     const escapePopover = async () => {
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
