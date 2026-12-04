@@ -1,0 +1,266 @@
+import { readPlaylist } from '../hls-playlist'
+import { FlvRemuxer, durationBytes } from './flv'
+import { Fmp4Rebase, trackTimescales } from './fmp4'
+import { PartFile } from './part'
+
+/** How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. */
+export type CaptureEnd = 'ended' | 'stopped' | 'stalled' | 'failed'
+export interface CaptureResult { end: CaptureEnd; error?: string; /** Milliseconds of picture this connection saved. */ ms: number }
+
+export interface CaptureDeps {
+  fetch: (url: string, init: RequestInit) => Promise<Response>
+  userAgent: string
+  now?: () => number
+  /** Makes the path of the next file; called once per file, when its first bytes are there. */
+  nextPath: (extension: 'flv' | 'mp4' | 'ts') => string
+  /** A new file every this many milliseconds of picture; 0 never splits. */
+  splitMs: number
+  /** No data for this long ends the connection as `stalled`. */
+  stallMs?: number
+  connectTimeoutMs?: number
+  /** Called as files open and grow: the file being written, the bytes taken for it, its length. */
+  progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; closed?: PartFile }) => void
+  /** Files being closed in the background (after a split); their failures surface when the session ends. */
+  closing: (done: Promise<void>) => void
+  wait?: (ms: number, signal: AbortSignal) => Promise<void>
+}
+
+const CONNECT_TIMEOUT_MS = 10_000
+const STALL_MS = 15_000
+const headers = (userAgent: string): Record<string, string> =>
+  ({ 'User-Agent': userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*' })
+const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(resolve => {
+  if (signal.aborted) { resolve(); return }
+  const done = (): void => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+  const timer = setTimeout(done, ms)
+  signal.addEventListener('abort', done, { once: true })
+})
+
+/** The first host that answers with a body. Each host gets its own time to connect; the body is not timed here. */
+async function connect(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<{ response: Response; url: string; abort: AbortController } | undefined> {
+  for (const url of urls) {
+    if (signal.aborted) return undefined
+    const abort = new AbortController()
+    const stop = (): void => abort.abort()
+    signal.addEventListener('abort', stop, { once: true })
+    const timer = setTimeout(stop, deps.connectTimeoutMs ?? CONNECT_TIMEOUT_MS)
+    try {
+      const response = await deps.fetch(url, { signal: abort.signal, headers: headers(deps.userAgent) })
+      clearTimeout(timer)
+      if (response.ok && response.body) return { response, url: response.url || url, abort }
+      void response.body?.cancel().catch(() => {})
+    } catch { /* the next host */ }
+    clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
+  }
+  return undefined
+}
+
+/**
+ * Saves one HTTP-FLV connection until it ends, stalls or is stopped. The download is read only as fast as the disk
+ * takes it, and a watchdog (one timer, not one per read) ends a connection that has gone silent.
+ */
+export async function captureFlv(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<CaptureResult> {
+  const now = deps.now ?? Date.now
+  const link = await connect(urls, deps, signal)
+  if (!link) return { end: signal.aborted ? 'stopped' : 'failed', error: '所有线路都连接失败', ms: 0 }
+  const reader = link.response.body!.getReader()
+  let part: PartFile | undefined, saved = 0
+  const finish = (file: PartFile): void => {
+    const length = remux.ms
+    saved += length
+    deps.progress({ path: file.path, bytes: file.taken, ms: length, closed: file })
+    deps.closing(file.close(remux.durationAt === undefined ? undefined : { at: remux.durationAt, bytes: durationBytes(length) }, remux.mediaTags ? 1 : Infinity))
+  }
+  const remux: FlvRemuxer = new FlvRemuxer({
+    write: bytes => { if (!part) { part = new PartFile(deps.nextPath('flv'), now); deps.progress({ path: part.path, bytes: 0, ms: 0, opened: true }) } part.write(bytes) },
+    tag: () => part?.mark(),
+    split: ms => {
+      if (!deps.splitMs || ms < deps.splitMs || !part) return false
+      finish(part); part = undefined
+      return true
+    },
+  })
+  let lastData = now(), stalled = false
+  const watchdog = setInterval(() => { if (now() - lastData > (deps.stallMs ?? STALL_MS)) { stalled = true; link.abort.abort() } }, 1000)
+  let end: CaptureEnd = 'ended', error: string | undefined
+  try {
+    for (;;) {
+      const next = await reader.read()
+      if (next.done) break
+      lastData = now()
+      remux.push(next.value)
+      if (part?.due) { await part.flush(); deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms }) }
+    }
+  } catch (failure) {
+    if (signal.aborted) end = 'stopped'
+    else if (stalled) end = 'stalled'
+    else { end = 'failed'; error = message(failure) }
+  } finally {
+    clearInterval(watchdog)
+    void reader.cancel().catch(() => {})
+    link.abort.abort()
+    if (part) finish(part)
+  }
+  return { end, error, ms: saved }
+}
+
+export interface MediaPlaylist {
+  sequence: number
+  /** Seconds a client should wait between reloads at most. */
+  target: number
+  map?: string
+  segments: { uri: string; seconds: number; keyframe: boolean | undefined }[]
+  ended: boolean
+  /** A list of other playlists instead of segments: the first one's address. */
+  variant?: string
+  unsupported?: string
+}
+/** What a recorder needs of a live playlist. Addresses are as written; the caller resolves them. */
+export function parseMediaPlaylist(text: string): MediaPlaylist {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  const list: MediaPlaylist = { sequence: Number(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(text)?.[1] ?? 0), target: Number(/^#EXT-X-TARGETDURATION:(\d+)/m.exec(text)?.[1] ?? 1) || 1, segments: [], ended: false }
+  let seconds = 0, keyframe: boolean | undefined, stream = false
+  for (const line of lines) {
+    if (line.startsWith('#EXT-X-STREAM-INF')) stream = true
+    else if (line.startsWith('#EXT-X-MAP:')) list.map = /URI="([^"]+)"/.exec(line)?.[1]
+    else if (line.startsWith('#EXTINF:')) seconds = Number.parseFloat(line.slice(8)) || 0
+    else if (line.startsWith('#EXT-BILI-AUX:')) keyframe = /^#EXT-BILI-AUX:[^|]*\|K\|/.test(line)
+    else if (line === '#EXT-X-ENDLIST') list.ended = true
+    else if (line.startsWith('#EXT-X-KEY:') && !/METHOD=NONE/.test(line)) list.unsupported = '直播流已加密'
+    else if (line.startsWith('#EXT-X-BYTERANGE')) list.unsupported = '不支持按字节范围分段的直播流'
+    else if (!line.startsWith('#')) {
+      if (stream) { list.variant ??= line; stream = false }
+      else list.segments.push({ uri: line, seconds, keyframe })
+      seconds = 0; keyframe = undefined
+    }
+  }
+  return list
+}
+
+function resolve(uri: string, base: string): string | undefined {
+  try {
+    const url = new URL(uri, base)
+    return url.protocol === 'https:' || (url.protocol === 'http:' && new URL(base).protocol === 'http:') ? url.href : undefined
+  } catch { return undefined }
+}
+
+const PLAYLIST_FAILURES = 3
+/** The largest segment taken (a second of 4K is a few MB); a bigger answer is not one. */
+const SEGMENT_LIMIT = 64 << 20
+
+/**
+ * Saves an HLS stream: the playlist is asked for again and again, and each segment not yet seen is appended to the
+ * file (fragmented MP4 after its init segment, or MPEG-TS). Both play as they are and stay playable when cut off.
+ */
+export async function captureHls(urls: readonly string[], container: 'fmp4' | 'ts', deps: CaptureDeps, signal: AbortSignal): Promise<CaptureResult> {
+  const now = deps.now ?? Date.now, wait = deps.wait ?? sleep, extension = container === 'ts' ? 'ts' : 'mp4'
+  let bases = [...urls], part: PartFile | undefined, partMs = 0, saved = 0
+  let last: number | undefined, map: string | undefined, init: Uint8Array | undefined, failures = 0, lastNew = now(), started = false
+  let rebase: Fmp4Rebase | undefined
+  const finish = (): void => {
+    if (!part) return
+    saved += partMs
+    deps.progress({ path: part.path, bytes: part.taken, ms: partMs, closed: part })
+    // A file with only the init segment has no picture.
+    deps.closing(part.close(undefined, partMs > 0 ? 1 : Infinity))
+    part = undefined; partMs = 0
+  }
+  const begin = (): void => {
+    part = new PartFile(deps.nextPath(extension), now)
+    deps.progress({ path: part.path, bytes: 0, ms: 0, opened: true })
+    if (init) { part.write(init); part.mark() }
+    rebase?.reset()
+  }
+  const download = async (uri: string, base: string): Promise<Uint8Array | undefined> => {
+    const candidates = [...new Set([base, ...bases].flatMap(from => resolve(uri, from) ?? []))]
+    const link = await connect(candidates, deps, signal)
+    if (!link) return undefined
+    const timer = setTimeout(() => link.abort.abort(), deps.stallMs ?? STALL_MS)
+    try {
+      const reader = link.response.body!.getReader(), chunks: Uint8Array[] = []
+      let size = 0
+      for (;;) {
+        const next = await reader.read()
+        if (next.done) break
+        if ((size += next.value.length) > SEGMENT_LIMIT) { void reader.cancel().catch(() => {}); return undefined }
+        chunks.push(next.value)
+      }
+      if (chunks.length === 1) return chunks[0]
+      const whole = new Uint8Array(size)
+      let at = 0
+      for (const chunk of chunks) { whole.set(chunk, at); at += chunk.length }
+      return whole
+    } catch { return undefined } finally { clearTimeout(timer) }
+  }
+  let end: CaptureEnd = 'ended', error: string | undefined
+  try {
+    for (;;) {
+      if (signal.aborted) { end = 'stopped'; break }
+      const asked = now()
+      const link = await connect(bases, deps, signal)
+      let list: MediaPlaylist | undefined, base = ''
+      if (link) {
+        try { list = parseMediaPlaylist(await readPlaylist(link.response, link.abort.signal)); base = link.url }
+        catch { /* counted below */ }
+        // The host that answered is asked first next time.
+        const from = bases.find(candidate => { try { return new URL(candidate).host === new URL(link.url).host } catch { return false } })
+        if (list && from) bases = [from, ...bases.filter(other => other !== from)]
+      }
+      if (signal.aborted) { end = 'stopped'; break }
+      if (!list) {
+        if (++failures >= PLAYLIST_FAILURES) { end = 'failed'; error = '直播流列表读取失败'; break }
+        await wait(500, signal)
+        continue
+      }
+      failures = 0
+      if (list.unsupported) { end = 'failed'; error = list.unsupported; break }
+      if (list.variant) {
+        const variant = resolve(list.variant, base)
+        if (!variant || started) { end = 'failed'; error = '直播流列表无法识别'; break }
+        bases = [variant]; started = true
+        continue
+      }
+      started = true
+      if (list.map !== map) {
+        // Another init segment: what follows cannot go on in the same file.
+        finish()
+        map = list.map; init = undefined; rebase = undefined
+        if (map !== undefined) {
+          init = await download(map, base)
+          if (!init) { if (signal.aborted) { end = 'stopped'; break } end = 'failed'; error = '直播流初始化段读取失败'; break }
+          if (container === 'fmp4') rebase = new Fmp4Rebase(trackTimescales(init))
+        }
+      }
+      let from = last === undefined ? 0 : Math.max(0, last + 1 - list.sequence)
+      // The first file starts on a segment that begins with a keyframe, where the playlist says which do.
+      if (last === undefined) { const key = list.segments.findIndex(segment => segment.keyframe === true); if (key > 0) from = key }
+      for (let index = from; index < list.segments.length; index++) {
+        const segment = list.segments[index]
+        const bytes = await download(segment.uri, base)
+        if (signal.aborted) break
+        // A segment that cannot be had is left out: the next one still plays, with a jump.
+        last = list.sequence + index
+        if (!bytes) continue
+        if (part && deps.splitMs && partMs >= deps.splitMs && segment.keyframe !== false) finish()
+        if (!part) begin()
+        // Each file's picture starts at zero, not at the weeks the encoder has been running.
+        rebase?.apply(bytes)
+        part!.write(bytes); part!.mark()
+        partMs += Math.round(segment.seconds * 1000)
+        lastNew = now()
+        if (part!.due) { await part!.flush(); deps.progress({ path: part!.path, bytes: part!.taken, ms: partMs }) }
+      }
+      if (signal.aborted) { end = 'stopped'; break }
+      if (list.ended) break
+      if (now() - lastNew > (deps.stallMs ?? STALL_MS)) { end = 'stalled'; break }
+      // Half a segment after the last answer, as players do; never a busy loop.
+      await wait(Math.max(300, Math.min(list.target * 500, 2000) - (now() - asked)), signal)
+    }
+  } catch (failure) {
+    if (signal.aborted) end = 'stopped'
+    else { end = 'failed'; error = message(failure) }
+  } finally { finish() }
+  return { end, error, ms: saved }
+}
