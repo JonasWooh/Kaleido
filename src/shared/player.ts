@@ -14,16 +14,12 @@ export type EnhancementMode = 'off' | 'clarity' | 'anime'
 export type EnhancementStrength = 'low' | 'medium' | 'high'
 export const ENHANCEMENT_MODES: readonly EnhancementMode[] = ['off', 'clarity', 'anime']
 export const ENHANCEMENT_STRENGTHS: readonly EnhancementStrength[] = ['low', 'medium', 'high']
-export interface EnhancementChoice { mode: EnhancementMode; strength: EnhancementStrength }
-export const DEFAULT_ENHANCEMENT: EnhancementChoice = { mode: 'off', strength: 'medium' }
-/** The choice as it was saved on this computer; anything else is the default. */
-export function parseEnhancementChoice(text: string | null | undefined): EnhancementChoice {
-  try {
-    const value = JSON.parse(text ?? '') as Partial<EnhancementChoice> | null
-    if (value && ENHANCEMENT_MODES.includes(value.mode as EnhancementMode) && ENHANCEMENT_STRENGTHS.includes(value.strength as EnhancementStrength)) return { mode: value.mode!, strength: value.strength! }
-  } catch { /* not saved, or not ours */ }
-  return { ...DEFAULT_ENHANCEMENT }
-}
+/**
+ * The strength as it was saved on this computer; anything else is 中. Only the strength is kept: the mode goes back to
+ * off whenever the picture leaves focus or fullscreen, so entering focus never starts a heavy model by itself.
+ */
+export const parseEnhancementStrength = (text: string | null | undefined): EnhancementStrength =>
+  ENHANCEMENT_STRENGTHS.includes(text as EnhancementStrength) ? text as EnhancementStrength : 'medium'
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'

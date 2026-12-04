@@ -1,4 +1,4 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, parseEnhancementChoice, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, parseEnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
@@ -26,7 +26,7 @@ const QN_KEY = STORAGE_KEYS.playerQuality
  */
 const FLV_BACK_BUFFER = { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 10 }
 
-const savedEnhancement = (): ReturnType<typeof parseEnhancementChoice> => { try { return parseEnhancementChoice(localStorage.getItem(STORAGE_KEYS.playerEnhancement)) } catch { return parseEnhancementChoice(null) } }
+const savedStrength = (): EnhancementStrength => { try { return parseEnhancementStrength(localStorage.getItem(STORAGE_KEYS.playerEnhancement)) } catch { return 'medium' } }
 
 function readVolume(roomId: number): number {
   try {
@@ -204,14 +204,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
   const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
-  // The choice is kept for every room on this computer: where enhancing is allowed (focus, a fullscreen column) the
-  // last choice comes back by itself, and leaving that place only stops it.
-  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>(() => savedEnhancement().strength)
-  useEffect(() => {
-    if (!enhancementAllowed) { setEnhancementMode('off'); return }
-    const saved = savedEnhancement()
-    setEnhancementMode(saved.mode); setEnhancementStrength(saved.strength)
-  }, [enhancementAllowed])
+  // Leaving focus or fullscreen switches it off, and it stays off until chosen again: a mode that came back by itself
+  // would load a heavy model in the middle of the move into focus. Only the strength is kept, for the next time.
+  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>(savedStrength)
+  useEffect(() => { if (enhancementAllowed) setEnhancementStrength(savedStrength()); else setEnhancementMode('off') }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
     if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
@@ -548,7 +544,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         if (command.value === 'off' || (enhancementAllowed && visible)) {
           const strength = command.strength ?? enhancementStrength
           setEnhancementMode(command.value); setEnhancementStrength(strength)
-          try { localStorage.setItem(STORAGE_KEYS.playerEnhancement, JSON.stringify({ mode: command.value, strength })) } catch { /* the choice still holds for this picture */ }
+          try { localStorage.setItem(STORAGE_KEYS.playerEnhancement, strength) } catch { /* the choice still holds for this picture */ }
         }
         break
     }

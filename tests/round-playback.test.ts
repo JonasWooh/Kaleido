@@ -5,7 +5,7 @@ import { StreamProxy } from '../src/main/stream-proxy'
 import { canEnhancePlayer, streamUrl } from '../src/shared/player'
 import { playRound, roundPosition } from '../src/renderer/src/roundPlayback'
 import { CAS_SHARPNESS, enhancementDetail, enhancementLadder, enhancementSize, frameInterval, overBudget } from '../src/renderer/src/enhancementPolicy'
-import { parseEnhancementChoice } from '../src/shared/player'
+import { parseEnhancementStrength } from '../src/shared/player'
 
 test('round-play follows the current archive item, not the absent live FLV', async () => {
   const calls: string[] = []
@@ -155,7 +155,7 @@ test('the cost of a frame is held against the time between two frames of the str
   expect(enhancementDetail(plan, 1280, 720, 40, 33.3, true, true)).toContain('画面可能掉帧')
 })
 
-test('the saved 超分 choice is read back only when it is one of ours', () => {
-  expect(parseEnhancementChoice(JSON.stringify({ mode: 'anime', strength: 'high' }))).toEqual({ mode: 'anime', strength: 'high' })
-  for (const bad of [null, undefined, '', 'anime', '{}', '{"mode":"anime"}', '{"mode":"turbo","strength":"high"}', '{"mode":"anime","strength":9}', 'null', '[]']) expect(parseEnhancementChoice(bad)).toEqual({ mode: 'off', strength: 'medium' })
+test('only the 超分 strength is kept, and only when it is one of ours', () => {
+  for (const strength of ['low', 'medium', 'high'] as const) expect(parseEnhancementStrength(strength)).toBe(strength)
+  for (const bad of [null, undefined, '', 'anime', 'HIGH', '{"mode":"anime","strength":"high"}', '2']) expect(parseEnhancementStrength(bad)).toBe('medium')
 })

@@ -118,7 +118,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       </select>}
       <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
-        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大。选择会记住，对所有直播间生效。'}>
+        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大。离开聚焦或退出全屏时关闭，需要时再打开；强度会记住。'}>
         <select aria-label="画面增强" value={enhancement?.mode ?? 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'enhancement', value: event.target.value as EnhancementMode, strength: enhancement?.strength })}>
           <option value="off">超分：关</option><option value="clarity">轻量增强</option><option value="anime">动漫超分</option>
