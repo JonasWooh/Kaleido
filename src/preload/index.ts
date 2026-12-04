@@ -181,6 +181,7 @@ const api: BiliApi = {
     storage: () => invoke(IPC.storageInfo),
     storageProblem: () => invoke(IPC.storageProblem),
     clearCache: () => invoke(IPC.storageClearCache),
+    compactRecords: () => invoke(IPC.storageCompact),
     chooseRecordsFolder: () => invoke(IPC.storageChooseRecords),
     resetRecordsFolder: () => invoke(IPC.storageResetRecords),
     relaunch: () => invoke(IPC.appRelaunch),

@@ -21,6 +21,27 @@ function scheduleBackfill(delay: number): void {
 }
 scheduleBackfill(BACKFILL_DELAY_MS)
 
+const PRUNE_DELAY_MS = 30_000
+const PRUNE_INTERVAL_MS = 60 * 60_000
+const DAY_MS = 86_400_000
+let keepDays = 0
+let pruneTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * With a keep-for limit set, records older than it are removed in small steps: soon after start, then once an hour.
+ * A check that finds nothing old reads one row, so the hourly timer costs nothing to speak of.
+ */
+function schedulePrune(delay: number): void {
+  clearTimeout(pruneTimer)
+  if (keepDays <= 0) return
+  pruneTimer = setTimeout(() => {
+    let more = false
+    try { more = store.prune(Date.now() - keepDays * DAY_MS) }
+    catch (error) { console.error('[archive] removing old records failed', error) }
+    schedulePrune(more ? BACKFILL_PAUSE_MS : PRUNE_INTERVAL_MS)
+  }, delay)
+  pruneTimer.unref?.()
+}
+
 parentPort!.on('message', async ({ id, method, args }) => {
   try {
     let data: unknown
@@ -45,7 +66,10 @@ parentPort!.on('message', async ({ id, method, args }) => {
         data = await task
         break
       }
-      case 'close': clearTimeout(backfillTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
+      case 'retention': keepDays = Number.isSafeInteger(args[0]) && args[0] > 0 ? args[0] : 0; schedulePrune(args[1] ? 1000 : PRUNE_DELAY_MS); break
+      // Exports and summaries read through connections of their own; the rewrite needs the file to itself.
+      case 'compact': await Promise.all([exportsDone, statsDone]); data = store.compact(); break
+      case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

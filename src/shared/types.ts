@@ -81,6 +81,8 @@ export interface AppSettings {
    * property of this computer, so settings transfer leaves it alone.
    */
   backgroundFullSpeed?: boolean
+  /** Saved messages older than this many days are removed; absent or 0 keeps everything. */
+  historyKeepDays?: number
 }
 export interface HistoryQuery {
   before?: number
@@ -608,6 +610,8 @@ export interface BiliApi {
     storageProblem(): Promise<string | undefined>
     /** Empties what can be fetched or built again. Records, settings and the login stay. */
     clearCache(): Promise<StorageInfo>
+    /** Rewrites the records file without the space removed records left; may take seconds on a large file. */
+    compactRecords(): Promise<StorageInfo>
     /** Asks for a folder; resolves with null when the dialog was cancelled. The move happens at the next start. */
     chooseRecordsFolder(): Promise<StorageInfo | null>
     resetRecordsFolder(): Promise<StorageInfo>

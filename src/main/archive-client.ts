@@ -30,6 +30,8 @@ export class ArchiveClient implements AsyncArchive {
       }
       worker.on('error', fail)
       worker.on('exit', (code) => fail(new Error(`本地记录进程已退出 (${code})`)))
+      // A worker started again after a fault has to be told the limit again; id 0 has no one waiting for its answer.
+      if (this.keepDays > 0 && method !== 'retention') worker.postMessage({ id: 0, method: 'retention', args: [this.keepDays, false] })
     }
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
@@ -48,6 +50,18 @@ export class ArchiveClient implements AsyncArchive {
   context(roomId: number, seq: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
+  private keepDays = 0
+  /**
+   * Records older than this many days are removed in the background; 0 keeps everything. `now`: the user just changed
+   * it, so start in a second instead of half a minute after start-up. With no limit and no worker running, none is
+   * started for this: the database is not opened until something is saved or read.
+   */
+  async setRetention(days: number, now = false): Promise<void> {
+    this.keepDays = days
+    if (this.worker || days > 0) await this.rpc('retention', [days, now])
+  }
+  /** Gives the space of removed records back to the disk; resolves with the bytes freed. */
+  compact(): Promise<number> { return this.rpc('compact', []) }
   async close(): Promise<void> {
     if (!this.worker) return
     try { await this.rpc('close', []) }

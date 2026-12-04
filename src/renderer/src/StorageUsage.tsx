@@ -1,5 +1,5 @@
 import type { StorageInfo } from '@shared/types'
-import { FolderOpen, Trash2 } from '@icons'
+import { FolderOpen, Minimize2, Trash2 } from '@icons'
 import { useEffect, useState } from 'react'
 import { errorMessage, toast } from './toasts'
 
@@ -36,6 +36,9 @@ export function StorageUsage() {
     {storage?.recordsProblem && <p className="error" role="alert">{storage.recordsProblem}</p>}
     <div className="about-actions">
       <button type="button" disabled={!storage || busy} onClick={() => void act(async () => { const next = await window.api.appWindow.clearCache(); toast('缓存已清理', 'ok', { duration: 1800 }); return next })}><Trash2 size={14} aria-hidden/>清理缓存</button>
+      <button type="button" disabled={!storage || busy || !storage.recordsBytes} title="删除记录或清空房间后，文件不会自己变小。压缩会重写整个文件，记录多时要等几秒，期间需要同样大小的空闲磁盘空间。" onClick={() => void act(async () => {
+        const before = storage!.recordsBytes, next = await window.api.appWindow.compactRecords(), freed = before - next.recordsBytes
+        toast(freed > 1024 ** 2 ? `已压缩，腾出 ${size(freed)}` : '已压缩，没有可腾出的空间', 'ok', { duration: 2400 }); return next })}><Minimize2 size={14} aria-hidden/>压缩记录文件</button>
       <button type="button" disabled={!storage || busy} title="把弹幕记录放到别的文件夹，比如另一块硬盘。重启后生效。" onClick={() => void act(() => window.api.appWindow.chooseRecordsFolder())}><FolderOpen size={14} aria-hidden/>更改记录位置…</button>
       {storage && (storage.recordsCustom || storage.recordsPending) && <button type="button" disabled={busy} onClick={() => void act(() => window.api.appWindow.resetRecordsFolder())}>恢复默认位置</button>}
     </div>

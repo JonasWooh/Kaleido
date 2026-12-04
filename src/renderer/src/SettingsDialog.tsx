@@ -1,6 +1,6 @@
 import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
-import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
+import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
@@ -75,6 +75,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const canBlockLotteryDanmaku = typeof settings.blockLotteryDanmaku === 'boolean'
   const [blockLotteryDanmaku, setBlockLotteryDanmaku] = useState(settings.blockLotteryDanmaku === true)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
+  const [keepDays, setKeepDays] = useState(settings.historyKeepDays ?? 0)
   const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
   const [memorySample, setMemorySample] = useState(liveMemorySample)
   const [busy, setBusy] = useState(false)
@@ -132,6 +133,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
       if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
       if (canBlockLotteryDanmaku && blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
       if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
+      if (keepDays !== (settings.historyKeepDays ?? 0)) patch.historyKeepDays = keepDays
       if (fullSpeed !== (settings.backgroundFullSpeed === true)) patch.backgroundFullSpeed = fullSpeed
       if (Number(messageLimit) !== liveMessageLimit(settings.liveMessageLimit)) patch.liveMessageLimit = Number(messageLimit)
       const live = { ...reminders, pollSeconds: Number(pollSeconds) }
@@ -348,6 +350,12 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </label>
               <p className="hint">默认 30 秒。间隔越长，意外退出时可能丢失的消息越多。</p>
               {!validInterval && <p className="error">请输入 5–300 的整数</p>}
+              <label className="revenue-field">保留时间
+                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => setKeepDays(Number(e.target.value))}>
+                  {[...new Set([...HISTORY_KEEP_DAYS, keepDays])].sort((a, b) => a - b).map(days => <option key={days} value={days}>{days ? `最近 ${days} 天` : '全部保留'}</option>)}
+                </select>
+              </label>
+              <p className="hint">{keepDays ? `保存后，早于 ${keepDays} 天的记录会在后台分批删除，之后每小时检查一次。删除后无法恢复。` : '默认全部保留，记录文件会一直变大。'}文件本身不会自动变小，腾出的空间留给新记录；要还给磁盘，用上面的「压缩记录文件」。</p>
             </section>
             <section className="settings-group settings-memory">
               <h4>实时消息缓存</h4>

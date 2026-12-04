@@ -125,6 +125,68 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.deepEqual(listed(), counted())
     totals.close()
 
+    // Keep-for limit: the oldest records go in steps, the totals and the search index follow, and the file is given
+    // back to the disk only when asked. A store that never saved anything is not created by the check.
+    const neverFile = join(dir, 'never-saved.sqlite')
+    const never = new ArchiveStore(neverFile)
+    assert.equal(never.prune(Date.now()), false)
+    assert.equal(never.compact(), 0)
+    never.close()
+    assert.equal(existsSync(neverFile), false)
+    const keepFile = join(dir, 'keep.sqlite')
+    // Half of the old records are there before the totals exist, so some are removed uncounted.
+    const early = new Sqlite(keepFile)
+    early.exec('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room, id)); CREATE INDEX events_room_seq ON events(room, seq);')
+    const earlyInsert = early.prepare('INSERT INTO events(room, id, payload) VALUES (?, ?, ?)')
+    const aged = (id, roomId, ts, text) => ({ kind: 'danmaku', roomId, id, ts, uid: 5, uname: '观众', text, guardLevel: 0, isAdmin: false })
+    for (let i = 1; i <= 60; i++) earlyInsert.run(40 + i % 2, `a${i}`, JSON.stringify(aged(`a${i}`, 40 + i % 2, 1000 + i, `很早的弹幕${i}`)))
+    early.close()
+    let keep = new ArchiveStore(keepFile)
+    const keepCounted = () => {
+      const reader = new Sqlite(keepFile, { readOnly: true })
+      try { return reader.prepare('SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes FROM events GROUP BY room ORDER BY room').all().map(r => [Number(r.room), Number(r.count), Number(r.bytes)]) }
+      finally { reader.close() }
+    }
+    const keepListed = () => keep.rooms().map(r => [r.roomId, r.count, r.contentBytes]).sort((a, b) => a[0] - b[0])
+    assert.equal(keep.backfillTotals(25), true)
+    keep.append([{ roomId: 40, events: Array.from({ length: 40 }, (_, i) => aged(`b${i}`, 40, 2000 + i, `较早的弹幕${i}`)) },
+      { roomId: 42, events: [{ ...aged('odd', 42, 0, '没有时间的记录'), ts: undefined }] },
+      { roomId: 41, events: Array.from({ length: 30 }, (_, i) => aged(`c${i}`, 41, 9000 + i, `留下的弹幕${i}`)) }])
+    while (keep.backfill(50)) { /* index everything, so removal has index rows to take out */ }
+    assert.equal(keep.search({ text: '很早的弹幕' }).hits.length, 50)
+    await keep.sessions(40)
+    // Nothing is old enough: one row is read and nothing changes.
+    assert.equal(keep.prune(1000), false)
+    assert.equal(keepCounted().reduce((sum, r) => sum + r[1], 0), 131)
+    // In steps of 32: full steps report more to do, the last one stops at the first record that is new enough.
+    let pruned = 0
+    while (keep.prune(9000, 32)) { assert.ok(++pruned < 10, 'removing old records ends'); assert.deepEqual(keepListed(), keepCounted()) }
+    assert.equal(pruned, 3)
+    assert.deepEqual(keepCounted().map(r => [r[0], r[1]]), [[41, 30]], 'only the records inside the limit are left, the one without a time went with the old ones')
+    assert.deepEqual(keepListed(), keepCounted())
+    assert.equal(keep.search({ text: '很早的弹幕' }).hits.length, 0)
+    assert.equal(keep.search({ text: '较早的弹幕' }).hits.length, 0)
+    assert.equal(keep.search({ text: '留下的弹幕' }).hits.length, 30)
+    assert.deepEqual(await keep.sessions(40), [], 'a summary of removed records is not served from the cache')
+    assert.equal(keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100).events.length, 30)
+    while (keep.backfillTotals(25)) { /* the rest of the old stretch is empty now */ }
+    assert.deepEqual(keepListed(), keepCounted())
+    assert.equal(keep.prune(9000, 32), false)
+    // Saving goes on as before, and compacting keeps every record while the file gets smaller.
+    keep.append([{ roomId: 40, events: Array.from({ length: 400 }, (_, i) => aged(`d${i}`, 40, 9500 + i, `为了让文件变大的一长串文字${'字'.repeat(200)}${i}`)) }])
+    keep.append([{ roomId: 41, events: Array.from({ length: 30 }, (_, i) => aged(`e${i}`, 41, 20000 + i, `最后还在的弹幕${i}`)) }])
+    assert.equal(keep.prune(15000, 1000), false)
+    assert.deepEqual(keepCounted().map(r => [r[0], r[1]]), [[41, 30]], 'the long records and the ones before them were old and are gone')
+    assert.deepEqual(keepListed(), keepCounted())
+    const freed = keep.compact()
+    assert.ok(freed > 50_000, `compacting gave space back (${freed} bytes)`)
+    assert.deepEqual(keepListed(), keepCounted())
+    assert.equal(keep.search({ text: '最后还在的弹幕' }).hits.length, 30)
+    assert.equal(keep.search({ text: '留下的弹幕' }).hits.length, 0)
+    keep.append([{ roomId: 41, events: [aged('after', 41, 20100, '压缩之后还能保存')] }])
+    assert.equal(keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100).events.at(-1).id, 'after')
+    assert.ok(keep.compact() < 50_000, 'a second pass has next to nothing to give back')
+    keep.close()
     // Search, export and session statistics on real SQLite, including the FTS5 options the app relies on.
     const toolsFile = join(dir, 'tools.sqlite')
     let tools = new ArchiveStore(toolsFile)

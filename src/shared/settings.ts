@@ -6,6 +6,10 @@ export const DEFAULT_SETTINGS: AppSettings = { saveDanmaku: false, blockLotteryD
   dynamicReminders: copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS), liveMessageLimit: DEFAULT_LIVE_MESSAGE_LIMIT }
 export const MIN_SAVE_INTERVAL_SECONDS = 5
 export const MAX_SAVE_INTERVAL_SECONDS = 300
+/** Choices offered for how long saved messages are kept; 0 keeps everything. Any whole number of days up to the maximum is valid. */
+export const HISTORY_KEEP_DAYS = [0, 30, 90, 180, 365] as const
+export const MAX_HISTORY_KEEP_DAYS = 3650
+export const validHistoryKeepDays = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_HISTORY_KEEP_DAYS
 /** Rooms remembered with their own record choice. */
 export const MAX_RECORD_ROOMS = 500
 

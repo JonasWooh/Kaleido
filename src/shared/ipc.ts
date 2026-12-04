@@ -49,6 +49,7 @@ export const IPC = {
   storageInfo: 'storage:info',
   storageProblem: 'storage:problem',
   storageClearCache: 'storage:clear-cache',
+  storageCompact: 'storage:compact',
   storageChooseRecords: 'storage:choose-records',
   storageResetRecords: 'storage:reset-records',
   appRelaunch: 'app:relaunch',

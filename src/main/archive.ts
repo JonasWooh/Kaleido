@@ -341,6 +341,64 @@ export class ArchiveStore {
     this.sessionCache.delete(roomId)
   }
 
+  /**
+   * Removes one stretch of the oldest records whose time is before `cutoff`. Returns true while more may be left.
+   * Records are kept in the order they arrived, so the old ones are the start of the table: the first record that is
+   * new enough ends the work, and a check with nothing to remove reads a single row. One short transaction a step,
+   * like the backfills, so saving and paging go on in between. The file does not shrink (see `compact`); the freed
+   * pages are used again, so with a limit in force it stops growing.
+   */
+  prune(cutoff: number, limit = 2000): boolean {
+    // Nothing was ever saved: do not create a database just to find it empty.
+    if (!this.db && !existsSync(this.file)) return false
+    const db = this.database()
+    const oldest = db.prepare("SELECT json_extract(payload, '$.ts') AS ts FROM events ORDER BY seq LIMIT 1").get()
+    if (!oldest || Number(oldest.ts) >= cutoff) return false
+    const rows = db.prepare("SELECT seq, room, length(CAST(payload AS BLOB)) AS bytes, json_extract(payload, '$.ts') AS ts FROM events ORDER BY seq LIMIT ?").all(limit)
+    // A record without a readable time goes with the old ones around it.
+    let end = rows.findIndex(row => Number(row.ts) >= cutoff)
+    if (end < 0) end = rows.length
+    const upTo = Number(rows[end - 1].seq)
+    // Only records the totals already include are taken off them (`backfillTotals` counts downwards from its cursor).
+    const counted = Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0)
+    const removed = new Map<number, { count: number; bytes: number }>()
+    for (const row of rows.slice(0, end)) {
+      if (Number(row.seq) <= counted) continue
+      const room = Number(row.room), total = removed.get(room) ?? { count: 0, bytes: 0 }
+      total.count++; total.bytes += Number(row.bytes)
+      removed.set(room, total)
+    }
+    db.exec('BEGIN')
+    try {
+      db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE seq <= ?)').run(upTo)
+      db.prepare('DELETE FROM events WHERE seq <= ?').run(upTo)
+      const less = db.prepare('UPDATE room_totals SET count = count - ?, bytes = bytes - ? WHERE room = ?')
+      for (const [room, total] of removed) less.run(total.count, total.bytes, room)
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+    // The summaries are keyed by each room's newest record, which removing old ones does not change.
+    this.sessionCache.clear()
+    return end === rows.length && rows.length === limit
+  }
+
+  /**
+   * Rewrites the file without the space that removed records left behind. Asked for by the user: it reads and writes
+   * the whole database (seconds for hundreds of MB, and as much free disk space again), and nothing else is saved or
+   * read meanwhile. Returns the bytes given back.
+   */
+  compact(): number {
+    if (!this.db && !existsSync(this.file)) return 0
+    const db = this.database()
+    const size = (): number => Number(db.prepare('PRAGMA page_count').get()?.page_count ?? 0) * Number(db.prepare('PRAGMA page_size').get()?.page_size ?? 0)
+    const before = size()
+    // Prepared statements are made again afterwards; none may be in use while the file is rewritten.
+    this.appendStatements = undefined; this.pageStatements = undefined; this.latestRoomSequence = undefined
+    db.exec("INSERT INTO events_fts(events_fts) VALUES('optimize')")
+    db.exec('VACUUM')
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    return Math.max(0, before - size())
+  }
+
   close(): void {
     this.db?.close()
     this.db = undefined

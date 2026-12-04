@@ -116,6 +116,7 @@ app.whenReady().then(() => {
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
   sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
+    void archiveClient.setRetention(settings.get().historyKeepDays ?? 0).catch(error => console.error('[archive] retention', error))
     liveMonitor.configure(settings.get().liveReminders)
     dynamics.configure(settings.get().dynamicReminders)
     playerView.setMode(settings.get().playbackMode ?? DEFAULT_PLAYBACK_MODE)
@@ -439,6 +440,12 @@ app.whenReady().then(() => {
     await session.defaultSession.clearStorageData({ storages: ['shadercache'] })
     return storageInfo()
   })
+  handle(IPC.storageCompact, async () => {
+    // What is waiting to be saved goes in first, so the rewrite does not sit between a message and its place on disk.
+    await archive.sync().catch(() => {})
+    await archiveClient.compact()
+    return storageInfo()
+  })
   handle(IPC.storageChooseRecords, async () => {
     const options = { title: '选择保存弹幕记录的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -467,6 +474,7 @@ app.whenReady().then(() => {
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
     const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
     if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
+    if (patch.historyKeepDays !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true)
     if (patch.liveReminders !== undefined) liveMonitor.configure(next.liveReminders)
     if (patch.dynamicReminders !== undefined) dynamics.configure(next.dynamicReminders)
     if (patch.playbackMode !== undefined) playerView.setMode(next.playbackMode!)
