@@ -1,11 +1,11 @@
 import { join } from 'node:path'
 import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
-import { MAX_RECORDINGS, fileStamp, roomFolderName, type RecordOptions, type RecorderSettings, type RecordingState } from '../../shared/recorder'
+import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
 
 /** Recording stops when less than this is free where the files go: a full system disk does worse than end a recording. */
-export const MIN_FREE_BYTES = 1 << 30
+export const MIN_FREE_BYTES = MIN_RECORD_FREE_BYTES
 /** Waits before trying a broken stream again, by how many tries in a row brought nothing. */
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 15_000]
 /** A connection that saved this much picture counts as having worked: the next break starts the waits over. */
@@ -21,6 +21,8 @@ const TICK_MS = 10_000
 /** The automatic list is looked at every this many ticks (10 s): one request for 20 rooms, so a broadcast of a room that is not open is missed for 10 s at most. */
 const AUTO_EVERY = 1
 const BATCH = 20
+/** How many ended recordings are remembered for the pages. */
+const KEEP_FINISHED = 20
 /** The pages hear about growing files at most this often. */
 const NOTIFY_MS = 1000
 
@@ -99,6 +101,8 @@ export class Recorder {
   private readonly issued = new Set<string>()
   /** Listed rooms seen live while every place was taken: said in the settings, started when a place frees. */
   private readonly crowded = new Set<number>()
+  /** The last recording of a room that ended with picture saved, until the room is recorded again. */
+  private readonly ended = new Map<number, FinishedRecording>()
   private readonly now: () => number
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>
   private timer?: ReturnType<typeof setInterval>
@@ -125,6 +129,7 @@ export class Recorder {
   recording(roomId: number): boolean { return this.sessions.has(roomId) }
   /** Listed rooms that are live but not recorded because as many as allowed are being recorded. */
   waitingForPlace(): number[] { return [...this.crowded] }
+  finished(): FinishedRecording[] { return [...this.ended.values()].map(item => ({ ...item })) }
 
   /** By hand: also clears what kept the automatic list away from this room. `options` hold for this recording alone. */
   start(roomId: number, options: RecordOptions = {}): void {
@@ -188,7 +193,7 @@ export class Recorder {
   }
 
   private begin(roomId: number, auto: boolean, hinted: boolean, options: RecordOptions = {}): void {
-    this.errors.delete(roomId); this.crowded.delete(roomId)
+    this.errors.delete(roomId); this.crowded.delete(roomId); this.ended.delete(roomId)
     const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
       ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) },
       abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [], options }
@@ -207,7 +212,16 @@ export class Recorder {
       // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
       // "Not live" is no such failure: the broadcast that starts a moment later is still the list's to record.
       if (!session.offline && this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
-    } else if (!session.abort.signal.aborted) this.cooldown.set(roomId, this.now() + COOLDOWN_MS)
+    } else {
+      if (!session.abort.signal.aborted) this.cooldown.set(roomId, this.now() + COOLDOWN_MS)
+      // Over with picture saved: remembered, so the pages can say so and show the file. A cancelled start is nothing to say.
+      const { name, auto, bytes, ms, files, file } = session.state
+      if (ms > 0) {
+        this.ended.delete(roomId)
+        this.ended.set(roomId, { roomId, name, auto, endedAt: this.now(), bytes, ms, files, ...(file ? { file } : {}) })
+        for (const oldest of this.ended.keys()) { if (this.ended.size <= KEEP_FINISHED) break; this.ended.delete(oldest) }
+      }
+    }
     this.schedule()
     this.notify(true)
   }
@@ -224,6 +238,8 @@ export class Recorder {
       if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
         if (await this.lowSpace(this.deps.folder())) { session.failure = '磁盘剩余空间不足 1 GB，没有开始录像'; return }
         if (signal.aborted) return
+        // What the room gave, which is the quality asked for only where the room has it.
+        if (source.qn > 0) { state.actualQn = source.qn; state.actualName = source.qualities.find(quality => quality.qn === source.qn)?.name }
         const result = await this.capture(session, source)
         // Files closed in the background (splits) and the last one: a failure to write any of them ends the session.
         const closed = await Promise.allSettled(session.closings.splice(0))

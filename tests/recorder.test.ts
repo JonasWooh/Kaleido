@@ -11,7 +11,7 @@ import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorde
 import { RecorderStore, createRecorderService } from '../src/main/recorder/service'
 import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
-import { splitLabel, validRecordOptions, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings } from '../src/shared/recorder'
+import { savedQuality, splitLabel, validRecordOptions, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings } from '../src/shared/recorder'
 import type { StreamSource } from '../src/main/bili/stream'
 
 const concat = (...parts: Uint8Array[]): Uint8Array => { const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length } return out }
@@ -356,16 +356,18 @@ function world(dir: string, settings: Partial<RecorderSettings> = {}) {
   const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [], ...settings }
   let free: number | undefined = undefined, changes = 0, playInfoFails = 0, folder = dir
   const freeOf = new Map<string, number>()
-  const source = (roomId: number): StreamSource => ({ roomId, liveStatus: 1, qn: 10000, qualities: [], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`] })
+  /** The best quality a room has, where that is not 原画: asked for more, this is what it gives. */
+  const best = new Map<number, number>(), NAMES = [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }, { qn: 250, name: '超清' }]
+  const source = (roomId: number, wanted: number): StreamSource => ({ roomId, liveStatus: 1, qn: Math.min(wanted, best.get(roomId) ?? 10000), qualities: NAMES, codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`] })
   const deps: RecorderDeps = {
-    playInfo: async (roomId, qn) => { asked.playInfo++; asked.qn.push(qn); if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId) },
+    playInfo: async (roomId, qn) => { asked.playInfo++; asked.qn.push(qn); if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId, qn) },
     rooms: async ids => { asked.rooms++; return new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: (live.get(id) ?? 0) as 0 | 1 | 2 }])) },
     fetch: async (url, init) => { const roomId = Number(/(\d+)\.flv/.exec(url)![1]); const next = feed(); (feeds.get(roomId) ?? feeds.set(roomId, []).get(roomId)!).push(next); return next.fetch(url, init) },
     userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async at => freeOf.get(at) ?? free, exists: existsSync, changed: () => { changes++ },
     wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
   }
   const recorder = new Recorder(deps)
-  return { recorder, live, feeds, asked, current, deps, freeOf, get changes() { return changes }, set free(value: number | undefined) { free = value }, set playInfoFails(value: number) { playInfoFails = value }, set folder(value: string) { folder = value },
+  return { recorder, live, feeds, asked, current, deps, freeOf, best, get changes() { return changes }, set free(value: number | undefined) { free = value }, set playInfoFails(value: number) { playInfoFails = value }, set folder(value: string) { folder = value },
     feedOf: async (roomId: number, index = 0) => { await until(() => (feeds.get(roomId)?.length ?? 0) > index && feeds.get(roomId)![index].opened === 1, `room ${roomId} connected (${index})`); return feeds.get(roomId)![index] },
     files: (roomId: number) => { const at = join(dir, `主播${roomId}_${roomId}`); return existsSync(at) ? readdirSync(at).sort() : [] },
     state: (roomId: number) => recorder.list().find(item => item.roomId === roomId) }
@@ -644,6 +646,53 @@ test('starts and stops around the edges: a slow read, a room not live yet, and e
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('what a recording tells the pages: the quality the room really gave, and where it went once it is over', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-told-'))
+  try {
+    const w = world(dir)
+    // Asked for 原画 in a room whose best is 蓝光: saved at 蓝光, and said so.
+    w.live.set(1, 1); w.best.set(1, 400)
+    w.recorder.start(1)
+    expect(w.state(1)?.actualQn).toBeUndefined()
+    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('原画')
+    let stream = await w.feedOf(1)
+    stream.push(liveFlv(0, 3, BIG))
+    await until(() => w.state(1)?.phase === 'recording' && w.state(1)!.ms > 0, 'recording')
+    expect(w.state(1)).toMatchObject({ actualQn: 400, actualName: '蓝光' })
+    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('蓝光（选的是原画，这个直播间没有）')
+    // The room has what was asked for: only its name.
+    w.live.set(2, 1)
+    w.recorder.start(2, { qn: 250 })
+    ;(await w.feedOf(2)).push(liveFlv(0, 2, BIG))
+    await until(() => w.state(2)?.phase === 'recording', 'recording')
+    expect(savedQuality(w.state(2)!, w.current.qn)).toBe('超清')
+    expect(savedQuality({ actualQn: 80, qn: 150 }, 10000)).toBe('80（选的是高清，这个直播间没有）')
+    // Nothing is remembered as ended while they run.
+    expect(w.recorder.finished()).toEqual([])
+    // The broadcast ends by itself: remembered with what was saved and the last file.
+    w.live.set(1, 0); stream.end()
+    await until(() => !w.state(1), 'over')
+    expect(w.recorder.finished()).toMatchObject([{ roomId: 1, name: '主播1', auto: false, files: 1 }])
+    const [ended] = w.recorder.finished()
+    expect(ended.ms).toBeGreaterThan(0); expect(ended.bytes).toBeGreaterThan(0)
+    expect(ended.file && existsSync(ended.file)).toBe(true)
+    // Stopped by hand: the same.
+    await w.recorder.stop(2)
+    expect(w.recorder.finished().map(item => item.roomId)).toEqual([1, 2])
+    // A start that was cancelled before any picture, and one that failed, are not "saved".
+    w.live.set(3, 1)
+    w.recorder.start(3); await w.recorder.stop(3)
+    w.recorder.start(4)
+    await until(() => w.state(4)?.phase === 'error', 'not live')
+    expect(w.recorder.finished().map(item => item.roomId)).toEqual([1, 2])
+    // Recorded again: the old note is gone as the new recording begins.
+    w.live.set(1, 1)
+    w.recorder.start(1)
+    expect(w.recorder.finished().map(item => item.roomId)).toEqual([2])
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('recorder settings are validated and kept, and quick changes do not lose each other', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-store-'))
   try {
@@ -698,6 +747,11 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     expect((await call(IPC.recorderGet)).folder).toBe(join(dir, 'elsewhere', 'deep'))
     await call(IPC.recorderReveal)
     expect(revealed.at(-1)).toEqual([join(dir, 'elsewhere', 'deep'), false])
+    // Before a start: whether the room is live, and the room left where the files would go.
+    const preview = await (call(IPC.recorderPreview, 9) as unknown as Promise<{ liveStatus?: number; freeBytes?: number }>)
+    expect(preview.liveStatus).toBe(0)
+    expect(preview.freeBytes).toBeGreaterThan(0)
+    await expect(call(IPC.recorderPreview, 'x')).rejects.toThrow()
     expect((await call(IPC.recorderResetFolder)).settings.folder).toBeUndefined()
     // Started by hand while offline: the answer already shows the session, the failure follows as a push.
     expect((await call(IPC.recorderStart, 9)).recordings).toMatchObject([{ roomId: 9, phase: 'connecting' }])

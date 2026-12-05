@@ -3,7 +3,7 @@ import { access, constants, mkdir, readFile, statfs } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
-import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validSplitMinutes, type RecorderSettings, type RecorderSnapshot } from '../../shared/recorder'
+import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validSplitMinutes, type RecordPreview, type RecorderSettings, type RecorderSnapshot } from '../../shared/recorder'
 import { Recorder, type RecorderDeps } from './recorder'
 
 const validFolder = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1000 && isAbsolute(value)
@@ -62,7 +62,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
   const folder = (): string => store.get().folder ?? defaultFolder
-  const snapshot = (): RecorderSnapshot => ({ settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace() })
+  const snapshot = (): RecorderSnapshot => ({ settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished() })
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()) })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
@@ -114,8 +114,18 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     await store.change(({ folder: _folder, ...current }) => current)
     return changed()
   })
-  handle(IPC.recorderReveal, async (roomId: unknown) => {
-    const current = validRecordRoom(roomId) ? recorder.list().find(item => item.roomId === roomId)?.file : undefined
+  // Asked when the panel opens: whether there is a broadcast to record and room to save it, before the button is pressed.
+  handle(IPC.recorderPreview, async (roomId: unknown): Promise<RecordPreview> => {
+    if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
+    await loaded
+    const [liveStatus, free] = await Promise.all([
+      rooms([roomId]).then(found => found.get(roomId)?.liveStatus, () => undefined),
+      freeBytes(folder()).catch(() => undefined)])
+    return { ...(liveStatus !== undefined ? { liveStatus } : {}), ...(free !== undefined ? { freeBytes: free } : {}) }
+  })
+  handle(IPC.recorderReveal,async (roomId: unknown) => {
+    // The file being written, or the last one of a recording that is over.
+    const current = validRecordRoom(roomId) ? recorder.list().find(item => item.roomId === roomId)?.file ?? recorder.finished().find(item => item.roomId === roomId)?.file : undefined
     if (current && existsSync(current)) { await reveal(current, true); return }
     const target = folder()
     await mkdir(target, { recursive: true }).catch(() => {})

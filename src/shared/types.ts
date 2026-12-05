@@ -2,7 +2,7 @@ import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
 import type { LotteryState } from './lottery'
-import type { RecordOptions, RecorderSnapshot } from './recorder'
+import type { RecordOptions, RecordPreview, RecorderSnapshot } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
@@ -518,6 +518,8 @@ export interface BiliApi {
     resetFolder(): Promise<RecorderSnapshot>
     /** Shows the room's current file in its folder, or opens the recordings folder. */
     reveal(roomId?: number): Promise<void>
+    /** Whether the room is live and how much room the save location has: read before a recording is started. */
+    preview(roomId: number): Promise<RecordPreview>
     onChanged(listener: (snapshot: RecorderSnapshot) => void): () => void
   }
   settings: {

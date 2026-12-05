@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { RecorderSnapshot, RecordingState } from '@shared/recorder'
+import { clock, megabytes, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
 import { errorMessage, toast } from './toasts'
 
 /**
@@ -10,6 +10,9 @@ let snapshot: RecorderSnapshot | undefined
 let started = false
 const listeners = new Set<() => void>()
 const failed = new Map<number, string>()
+const announced = new Set<string>()
+const FRESH_MS = 15_000
+const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
 
 function accept(next: RecorderSnapshot): void {
   // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
@@ -18,8 +21,19 @@ function accept(next: RecorderSnapshot): void {
     const message = item.message ?? '录像失败'
     if (failed.get(item.roomId) === message) continue
     failed.set(item.roomId, message)
-    toast(`${item.name || `直播间 ${item.roomId}`} 的录像：${message}`)
+    // What was saved before it stopped is still there: one click away, like the file of a recording that ended well.
+    toast(`${item.name || `直播间 ${item.roomId}`} 的录像：${message}`, 'error', item.ms > 0 ? { action: reveal(item.roomId) } : {})
   }
+  // A recording that ended with picture saved is said once too, with the way to its file: an automatic one ends with
+  // nobody watching. Only what ended just now: a page opened later does not announce the past.
+  for (const item of next.finished ?? []) {
+    const key = `${item.roomId}:${item.endedAt}`
+    if (announced.has(key)) continue
+    announced.add(key)
+    if (Date.now() - item.endedAt > FRESH_MS) continue
+    toast(`${item.name || `直播间 ${item.roomId}`} 的录像已保存：${clock(item.ms)} · ${megabytes(item.bytes)}${item.files > 1 ? `，${item.files} 个文件` : ''}`, 'ok', { duration: 8000, action: reveal(item.roomId) })
+  }
+  for (const key of announced) if (!next.finished?.some(item => `${item.roomId}:${item.endedAt}` === key)) announced.delete(key)
   for (const roomId of [...failed.keys()]) if (!next.recordings.some(item => item.roomId === roomId)) failed.delete(roomId)
   snapshot = next
   for (const listener of listeners) listener()

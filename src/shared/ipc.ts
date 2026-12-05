@@ -71,6 +71,7 @@ export const IPC = {
   recorderChooseFolder: 'recorder:choose-folder',
   recorderResetFolder: 'recorder:reset-folder',
   recorderReveal: 'recorder:reveal',
+  recorderPreview: 'recorder:preview',
   recorderChanged: 'recorder:changed',
   preferencesExport: 'preferences:export',
   preferencesImport: 'preferences:import',

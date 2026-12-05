@@ -28,9 +28,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     storage: { cacheBytes: 341 * 1048576, recordsBytes: 174 * 1048576, otherBytes: 600000, recordsFolder: dir, recordsCustom: false }, cacheClears: 0, pickedRecords: null,
     // 录像: the page's side only. What a start, a stop or a change is answered with is this state; the scenario changes
     // it and pushes it the way the main process does while files grow.
-    recorder: { settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: 'C:\\Users\\测试\\Videos\\Kaleido', custom: false, recordings: [], calls: [], refuse: '' } }
+    recorder: { settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: 'C:\\Users\\测试\\Videos\\Kaleido', custom: false, recordings: [], finished: [], preview: { liveStatus: 1, freeBytes: 256 * 1073741824 }, calls: [], refuse: '' } }
   const recorderSnapshot = () => ({ settings: { ...data.recorder.settings, autoRooms: [...data.recorder.settings.autoRooms], ...(data.recorder.custom ? { folder: data.recorder.folder } : {}) },
-    folder: data.recorder.folder, defaultFolder: 'C:\\Users\\测试\\Videos\\Kaleido', recordings: data.recorder.recordings.map(item => ({ ...item })) })
+    folder: data.recorder.folder, defaultFolder: 'C:\\Users\\测试\\Videos\\Kaleido', recordings: data.recorder.recordings.map(item => ({ ...item })), finished: data.recorder.finished.map(item => ({ ...item })) })
   data.recorderPush = () => send('recorder:changed', recorderSnapshot())
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
@@ -93,7 +93,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'recorder:configure': patch => { data.recorder.calls.push(['configure', patch]); Object.assign(data.recorder.settings, patch); return recorderSnapshot() },
     'recorder:choose-folder': () => { data.recorder.calls.push(['choose']); data.recorder.folder = 'E:\\直播录像'; data.recorder.custom = true; return recorderSnapshot() },
     'recorder:reset-folder': () => { data.recorder.calls.push(['reset']); data.recorder.folder = 'C:\\Users\\测试\\Videos\\Kaleido'; data.recorder.custom = false; return recorderSnapshot() },
-    'recorder:reveal': roomId => { data.recorder.calls.push(['reveal', roomId]) },    'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
+    'recorder:reveal': roomId => { data.recorder.calls.push(['reveal', roomId]) },
+    'recorder:preview': () => { if (data.recorder.preview === 'fail') throw Error('读不到'); return { ...data.recorder.preview } },
+    'preferences:export': async value => { await writePreferences(preferenceExportPath, value, '0.0.0-test'); return preferenceExportPath },
     'preferences:import': () => data.importPath ? readPreferences(data.importPath) : null,
     'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),

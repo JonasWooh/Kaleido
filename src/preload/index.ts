@@ -85,6 +85,7 @@ const api: BiliApi = {
     chooseFolder: () => invoke(IPC.recorderChooseFolder),
     resetFolder: () => invoke(IPC.recorderResetFolder),
     reveal: roomId => invoke(IPC.recorderReveal, roomId),
+    preview: roomId => invoke(IPC.recorderPreview, roomId),
     onChanged: listener => subscribe<RecorderSnapshot>(IPC.recorderChanged, listener),
   },
   settings: {

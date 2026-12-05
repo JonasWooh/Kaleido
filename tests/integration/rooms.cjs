@@ -265,6 +265,10 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(started(), 0, 'opening the panel records nothing')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, document.querySelector('${panelOpen} .record-panel-folder code').textContent, document.querySelector('${panelOpen} .record-panel-check input').checked]`),
     ['10000', '0', 'C:\\Users\\测试\\Videos\\Kaleido', false], 'it starts from the settings')
+  // Before anything is pressed it says whether there is a broadcast to record and room to save it.
+  const facts = () => ui.evaluate(`[...document.querySelectorAll('${panelOpen} .record-panel-facts li')].map(li => [li.textContent, li.className])`)
+  await ui.wait(`document.querySelectorAll('${panelOpen} .record-panel-facts li').length === 2`)
+  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the whole panel is inside the window')
   if (shots) await shots(ui, 'record-video-panel')
   // 取消 closes it and nothing has happened.
@@ -272,7 +276,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`!document.querySelector('${panelOpen}')`)
   assert.deepEqual([started(), await videoChip()], [0, ['false', '录像', '', '']])
   // Chosen for this recording alone: the settings stay as they were.
-  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')`)
+  // Not live, and too little room: both are said where the button is, and read anew each time the form opens.
+  data.recorder.preview = { liveStatus: 0, freeBytes: 300 * 1048576 }
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await facts(), [['还没有开播：现在开始录不到，勾选下面的自动录可以等开播', 'is-warn'], ['保存位置只剩 300 MB，不足 1 GB 不录，请更改保存位置', 'is-warn']])
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with its warnings')
+  if (shots) await shots(ui, 'record-video-panel-warnings')
+  // A read that fails says so and blocks nothing.
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  data.recorder.preview = 'fail'
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li')?.textContent === '没有读到直播状态'`)
+  assert.equal(await ui.evaluate(`${panelButton('开始录像')}.disabled`), false)
+  data.recorder.preview = { liveStatus: 1, freeBytes: 256 * 1073741824 }
   await ui.fill(`${panelOpen} [aria-label="这次录像的画质"]`, '250', 'HTMLSelectElement')
   await ui.fill(`${panelOpen} [aria-label="这次录像的分段"]`, '60', 'HTMLSelectElement')
   await ui.click(`${panelOpen} .record-panel-check input`)
@@ -290,11 +305,12 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.deepEqual([data.recorder.settings.qn, data.recorder.settings.splitMinutes], [10000, 0], 'the settings were not changed')
   await until(() => data.recorder.settings.autoRooms.includes(456), 'the ticked box put the room on the automatic list')
   // Nothing says "started" while it is only connecting: an offline room or a full disk answers a moment later.
-  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到"))'), false)
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质"))'), false)
   // The main process reports the file growing.
-  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv' })
+  // The room has no 超清: what it gave is said, in the line that says it started and in the panel.
+  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv', actualQn: 150, actualName: '高清' })
   data.recorderPush()
-  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质高清（选的是超清，这个直播间没有），保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
   await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
   assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
   assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点开查看或停止/)
@@ -302,7 +318,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // While it runs the chip opens what is being saved; it does not stop anything by itself.
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
   assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'a click on the chip stops nothing')
-  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '超清', '每 1 小时', 'a.flv'])
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '高清（选的是超清，这个直播间没有）', '每 1 小时', 'a.flv'])
   if (shots) await shots(ui, 'record-video-panel-running')
   Object.assign(data.recorder.recordings[0], { phase: 'reconnecting', message: '直播流中断' })
   data.recorderPush()
@@ -312,15 +328,36 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.evaluate(`${panelButton('停止录像')}.click()`)
   await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='false' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // Over with picture saved: said once with the way to the file, and kept in the panel until the room is recorded again.
+  data.recorder.finished = [{ roomId: 456, name: '主播456', auto: false, endedAt: Date.now(), bytes: 88 * 1048576, ms: 754_000, files: 2, file: 'C:\\x\\a.flv' }]
+  data.recorderPush(); data.recorderPush()
+  const savedToast = `[...document.querySelectorAll('.toast')].filter(t => t.textContent.includes('主播456 的录像已保存：12:34 · 88.0 MB，2 个文件'))`
+  await ui.wait(`${savedToast}.length === 1`)
+  if (shots) await shots(ui, 'record-video-saved')
+  data.recorder.calls.length = 0
+  await ui.evaluate(`${savedToast}[0].querySelector('.toast-action').click()`)
+  await until(() => data.recorder.calls.some(call => call[0] === 'reveal' && call[1] === 456), 'the line that says it was saved shows the file')
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-last') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.match(await ui.evaluate(`document.querySelector('${panelOpen} .record-panel-last').textContent`), /^上一次录像已保存：12:34 · 88\.0 MB，2 个文件\s*在文件夹中显示$/)
+  if (shots) await shots(ui, 'record-video-panel-last')
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  // A page that hears of a recording that ended long ago does not announce it.
+  data.recorder.finished = [{ roomId: 999, name: '很久以前', auto: true, endedAt: Date.now() - 60_000, bytes: 1048576, ms: 5000, files: 1 }]
+  data.recorder.recordings = [{ roomId: 998, name: '标记', phase: 'connecting', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0 }]
+  data.recorderPush()
+  data.recorder.recordings = []; data.recorder.finished = []
+  data.recorderPush()
+  await new Promise(done => setTimeout(done, 150))
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("很久以前"))'), false)
   // A failure the user did not cause: said once, kept on the chip and in the panel until dismissed.
-  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'error', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, message: '磁盘已满，录像已停止' }]
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'error', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, qn: 250, splitMinutes: 60, message: '磁盘已满，录像已停止' }]
   data.recorderPush(); data.recorderPush()
   await ui.wait(`document.querySelector('${video}').textContent === '录像出错'`)
   assert.deepEqual((await videoChip()).slice(0, 2), ['false', '录像'])
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：磁盘已满，录像已停止")).length'), 1)
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-error')?.textContent === '上一次录像已停止：磁盘已满，录像已停止'`)
-  // Opened again it starts from the settings, not from what was chosen last time; a room on the list is not asked again.
-  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, !!document.querySelector('${panelOpen} .record-panel-check'), [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent.includes('已在自动录像列表里'))]`), ['10000', false, true])
+  // After a failure the form starts from what that recording was asked to use, and says so; a room on the list is not asked again.
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent === '画质和分段沿用了上一次选的。'), !!document.querySelector('${panelOpen} .record-panel-check'), [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent.includes('已在自动录像列表里'))]`), ['250', '60', true, false, true])
   await ui.evaluate(`${panelButton('关闭提示')}.click()`)
   await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])

@@ -438,6 +438,11 @@ button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-co
 .record-panel .hint { margin: 0; font-size: 11px; line-height: 1.5; }
 .record-panel-status { color: var(--danger); font-variant-numeric: tabular-nums; }
 .record-panel-error { margin: 0; color: var(--danger); line-height: 1.5; }
+.record-panel-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; color: var(--text-2); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.record-panel-last button { flex: none; gap: 4px; min-height: 24px; padding: 2px 8px; font-size: 11px; }
+.record-panel-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; list-style: none; border-radius: 8px; background: var(--surface-1); color: var(--text-2); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.record-panel-facts li.is-ok { color: var(--text); }
+.record-panel-facts li.is-warn { color: var(--danger); }
 .record-panel-fields { display: flex; gap: 10px; }
 .record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: 11px; }
 .record-panel-fields select { width: 100%; min-height: 30px; }

@@ -53,11 +53,38 @@ export interface RecordingState {
   /** Chosen for this recording when it was started by hand; absent where the settings are followed. */
   qn?: number
   splitMinutes?: number
+  /**
+   * The quality of the stream being saved, and the room's own name for it: what the room gave, which is the one asked
+   * for only where the room has it. Absent until a stream was found.
+   */
+  actualQn?: number
+  actualName?: string
   /** The file being written, or the last one. */
   file?: string
   files: number
   message?: string
 }
+/** A recording that ended with picture saved: kept until the room is recorded again, so the page can say where it went. */
+export interface FinishedRecording {
+  roomId: number
+  name: string
+  auto: boolean
+  endedAt: number
+  bytes: number
+  ms: number
+  files: number
+  /** The last file written. */
+  file?: string
+}
+/** What is worth knowing before a recording is started. Each is absent where it could not be told. */
+export interface RecordPreview {
+  /** 1 live, 2 replaying old videos, 0 offline. */
+  liveStatus?: number
+  /** Bytes free where the files would go. */
+  freeBytes?: number
+}
+/** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
+export const MIN_RECORD_FREE_BYTES = 1 << 30
 export interface RecorderSnapshot {
   settings: RecorderSettings
   /** The folder in use, and the one used when none is chosen. */
@@ -66,6 +93,20 @@ export interface RecorderSnapshot {
   recordings: RecordingState[]
   /** Listed rooms that are live but wait for a place: as many as allowed are being recorded. */
   crowded?: number[]
+  /** The last recording of each room that ended with picture saved, oldest first. */
+  finished?: FinishedRecording[]
+}
+/** The name of a quality as the recorder offers it; a number it does not offer is shown as it is. */
+export const recordQualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)
+/**
+ * The quality a recording is saved at, said so that a difference from what was asked for is not missed: `蓝光`, or
+ * `蓝光（选的是原画，这个直播间没有）`. Before a stream was found it is what was asked for.
+ */
+export function savedQuality(state: Pick<RecordingState, 'qn' | 'actualQn' | 'actualName'>, settingsQn: number): string {
+  const asked = state.qn ?? settingsQn
+  if (!state.actualQn) return recordQualityName(asked)
+  const got = state.actualName || recordQualityName(state.actualQn)
+  return state.actualQn === asked ? got : `${got}（选的是${recordQualityName(asked)}，这个直播间没有）`
 }
 
 const RESERVED = /[<>:"/\\|?*\u0000-\u001f]/g
