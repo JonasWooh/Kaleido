@@ -15,6 +15,7 @@ import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
 import { onlineRetryDelay, retryStep, STABLE_PLAY_MS, starved } from './streamRetry'
+import { enhancementBarText } from './enhancementPolicy'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
@@ -227,8 +228,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       if (disposed || !video.current || !canvas.current) return
       stop = enhanceVideo(video.current, canvas.current, enhancementMode, enhancementStrength, {
         active: state => { if (!disposed) setEnhancement({ ...base, status: 'active', detail: state.detail,
-          // A few characters on the bar; what is being done and at which size is the hover text.
-          message: `${state.steppedDown ? '已降档 ' : ''}${state.averageMs === undefined ? '已开启' : `${state.averageMs < 10 ? state.averageMs.toFixed(1) : Math.round(state.averageMs)} ms`}` }) },
+          // A few words on the bar: what is being done. The cost and the sizes are the hover text.
+          message: enhancementBarText(state.label, state.steppedDown) }) },
         failed: reason => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: `增强不可用，已显示原画。原因：${reason}。重新选择一次可以再试。` }) },
         preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
     }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
@@ -251,7 +252,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     void import('./frameInterpolation').then(({ interpolateVideo }) => {
       if (disposed || !video.current || !canvas.current) return
       stop = interpolateVideo(video.current, canvas.current, {
-        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement?.steppedDown ? '已降档' : '已开启', state.enhancement?.detail),
+        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement && enhancementBarText(state.enhancement.label, state.enhancement.steppedDown), state.enhancement?.detail),
         failed: reason => {
           if (disposed) return
           if (both) setChainFailure(`补帧不可用，超分继续单独运行。原因：${reason}。重新选择一次补帧可以再试。`)
@@ -261,6 +262,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
     return () => { disposed = true; stop?.() }
   }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, chainFailure])
+  /** The processed picture is there to show. */
+  const processed = (interpolating ? interpolation.status === 'active' : enhancement.status === 'active' && enhancementMode !== 'off') && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+  // Held down on the bar: the original picture shows while the processing goes on behind it, so letting go is at once
+  // and the two can be told apart. Switching off and on again loads the model anew, which is no comparison.
+  const [comparing, setComparing] = useState(false)
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
@@ -583,13 +589,16 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'interpolation':
         if (!command.value || (enhancementAllowed && visible)) { setInterpolating(command.value); setChainFailure(undefined) }
         break
+      case 'compare': setComparing(command.value); break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, videoSize])
-  const enhanced = (interpolating ? interpolation.status === 'active' : enhancement.status === 'active' && enhancementMode !== 'off') && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize])
+  // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
+  useEffect(() => { if (!processed) setComparing(false) }, [processed])
+  const enhanced = processed && !comparing
   // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
   return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
     <div className={embedded ? 'live-source-stage' : 'live-player-stage'}><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>

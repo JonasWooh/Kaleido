@@ -86,6 +86,8 @@ export interface PlayerUiState {
   enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
   /** 补帧 (experimental): a picture between each two frames of the stream. With `enhancement` on too, the two are one chain. */
   interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
+  /** The original picture is on screen for as long as the compare control is held, with 超分 or 补帧 going on behind it. */
+  comparing?: boolean
 }
 export type PlayerCommand = { roomId: number } & (
   { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
@@ -93,6 +95,7 @@ export type PlayerCommand = { roomId: number } & (
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
   | { action: 'interpolation'; value: boolean }
+  | { action: 'compare'; value: boolean }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )

@@ -185,24 +185,36 @@ test('补帧: which frames get a picture between them, whether the display has r
     .toBe('补帧 ×2（实验）：1920×1080，30 → 59.9 帧/秒，其中 98% 的间隔补了帧，每对帧计算约 3.4 毫秒，画面比不补帧晚约 20 毫秒。快速运动、字幕和场景切换处可能有拖影')
 })
 
-test('a step down is kept as the plan it came to, so a resized window never gets a heavier one or a needlessly lighter one', async () => {
-  const { ladderStep, planWithin, capKey } = await import('../src/renderer/src/enhancementPolicy')
+test('a step down is kept as the plans that failed: a resized window never gets one of them back, and gets back what did not fail', async () => {
+  const { ladderStep, asHeavy, capKey, enhancementBarText } = await import('../src/renderer/src/enhancementPolicy')
   const enlarged = enhancementLadder('anime', 'high', 1280, 720, { width: 2560, height: 1440 }) // 高质量+2x, 修复+2x, 修复, 柔和, 轻量
   const same = enhancementLadder('anime', 'high', 1280, 720, { width: 1400, height: 788 })       // 高质量, 修复, 柔和, 轻量
   expect(ladderStep(enlarged)).toBe(0); expect(ladderStep(same)).toBe(0)
-  // Stepped down to 修复 without 2x in the large window, then the window is made small: still 修复, not 柔和修复
-  // (which is what the same place in the shorter ladder holds).
-  expect(same[ladderStep(same, enlarged[2])].label).toBe('修复')
-  // Stepped down to 修复 in the small window, then enlarged: 修复 without 2x, not 修复 + 2 倍放大.
-  expect(enlarged[ladderStep(enlarged, same[1])].label).toBe('修复')
-  // Stepped down to 修复 + 2x: a small window has no 2x, and never goes back up to the largest network.
-  expect(same[ladderStep(same, enlarged[1])].label).toBe('修复')
-  // Down to 轻量增强 stays there in every ladder.
-  expect(same[ladderStep(same, enlarged.at(-1)!)].kind).toBe('light'); expect(enlarged[ladderStep(enlarged, same.at(-1)!)].kind).toBe('light')
-  // Within one ladder a step down lands exactly on the plan stepped down to.
-  for (const ladder of [enlarged, same]) ladder.forEach((plan, index) => expect(ladderStep(ladder, plan)).toBe(index))
-  expect(planWithin(enlarged[0], enlarged[1])).toBe(false)
-  expect(new Set([undefined, ...enlarged].map(plan => capKey(plan))).size).toBe(enlarged.length + 1)
+  // Within one ladder each failure lands on the next plan, down to 轻量增强, which may always run.
+  for (const ladder of [enlarged, same]) ladder.forEach((_, index) => expect(ladderStep(ladder, ladder.slice(0, index))).toBe(index))
+  expect(ladderStep(same, same)).toBe(same.length - 1)
+  // 高质量 + 2x and 修复 + 2x failed in the large window, then the window is made small: the 2x network is what was
+  // too much, so the largest network is tried again by itself (this used to stay at 修复 for good).
+  expect(same[ladderStep(same, enlarged.slice(0, 2))].label).toBe('高质量修复')
+  // That failed too. Enlarged again: nothing with the largest network, nothing with 2x on 修复 or more.
+  expect(enlarged[ladderStep(enlarged, [...enlarged.slice(0, 2), same[0]])].label).toBe('修复')
+  // 修复 without 2x failed in the large window: 修复 and anything above it stays out in the small one as well.
+  expect(same[ladderStep(same, enlarged.slice(0, 3))].label).toBe('柔和修复')
+  // 高质量 failed in the small window, then enlarged: not 高质量 + 2x, but 修复 + 2x has not been tried.
+  expect(enlarged[ladderStep(enlarged, [same[0]])].label).toBe('修复 + 2 倍放大')
+  // Everything failed in one window: 轻量增强 in every other.
+  expect(same[ladderStep(same, enlarged.slice(0, 4))].kind).toBe('light'); expect(enlarged[ladderStep(enlarged, same.slice(0, 3))].kind).toBe('light')
+  expect(asHeavy(enlarged[0], enlarged[1])).toBe(true); expect(asHeavy(enlarged[1], enlarged[0])).toBe(false)
+  expect(asHeavy(same[0], enlarged[0])).toBe(false); expect(asHeavy(enlarged[0], same[0])).toBe(true)
+  expect(asHeavy(enlarged.at(-1)!, enlarged[0])).toBe(false)
+  // The same failures in another order are the same thing to build for; one more is another.
+  expect(capKey()).toBe('')
+  expect(capKey([enlarged[0], same[0]])).toBe(capKey([same[0], enlarged[0]]))
+  expect(new Set(enlarged.slice(0, 4).map((_, index) => capKey(enlarged.slice(0, index + 1)))).size).toBe(4)
+  // On the bar: what is being done, in a few words.
+  expect(enhancementBarText('修复 + 2 倍放大', false)).toBe('修复 + 2 倍放大')
+  expect(enhancementBarText('Lanczos 放大 + 锐化', false)).toBe('放大 + 锐化')
+  expect(enhancementBarText('柔和修复', true)).toBe('已降档：柔和修复')
 })
 
 test('补帧: a card that misses every second frame does not make a 60-frame stream look like a 30-frame one', async () => {

@@ -338,10 +338,28 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await press('Escape'); await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
     const ran = enhancement().status === 'active'
     if (ran) {
-      assert.match(enhancement().message, /已开启| ms/, 'a few characters on the bar')
+      assert.match(enhancement().message, /^(已降档：)?(柔和修复|修复|高质量修复|锐化|放大 \+ 锐化)( \+ 2 倍放大)?$/, 'the bar says what is being done, not what it costs')
       assert.match(enhancement().detail, /修复.*\d+×\d+/, 'what is being done and at which size, for the hover text')
+      const shown = () => host.evaluate('[getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility, getComputedStyle(document.querySelector("video")).visibility]')
       await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
-    } else await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
+      // Held down, the original picture shows and says so; let go, the processed one is back without being set up again.
+      const compare = '.variant-focus .compare-original'
+      await ui.wait(`document.querySelector('${compare}')?.getAttribute('aria-pressed') === 'false'`)
+      const point = await ui.evaluate(`(() => { const r = document.querySelector('${compare}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+      await until(() => views.uiState()?.comparing === true, 'holding the control shows the original')
+      await ui.wait(`document.querySelector('${compare}').getAttribute('aria-pressed') === 'true' && document.querySelector('.variant-focus .compare-tag')?.textContent === '原画'`)
+      assert.deepEqual(await shown(), ['hidden', 'visible'], 'the original picture is on screen while held')
+      assert.equal(enhancement().status, 'active', 'the enhancement goes on behind it')
+      if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-compare')
+      win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+      await until(() => !views.uiState()?.comparing, 'letting go ends it')
+      await ui.wait(`document.querySelector('${compare}').getAttribute('aria-pressed') === 'false' && !document.querySelector('.variant-focus .compare-tag')`)
+      assert.deepEqual(await shown(), ['visible', 'hidden'], 'the processed picture is back')
+    } else {
+      await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
+      assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
+    }
     if (!ran) assert.match(enhancement().detail, /原因：.+。重新选择/, 'says why')
     console.log(`PASS: 超分 ${ran ? `ran on this graphics card: ${enhancement().message}` : `is not available in this session and the original picture stayed (${enhancement().detail})`}`)
     await pickEnhancement('anime:high')

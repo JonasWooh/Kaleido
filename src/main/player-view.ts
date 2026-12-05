@@ -93,7 +93,8 @@ export class PlayerViewService {
     if (this.disposed || !session || !player || player.isDestroyed()) return
     // Trusted UI windows share sound controls, including rooms currently playing in another window.
     if (!uiWindows().some(win => win.webContents === sender)) return
-    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'switch-line', 'codec'].includes(command.action)) return
+    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec'].includes(command.action)) return
+    if (command.action === 'compare' && typeof command.value !== 'boolean') return
     if (command.action === 'interpolation' && (typeof command.value !== 'boolean' || (command.value && (!canEnhancePlayer(session.value.variant, session.value.fullscreen) || !session.value.visible || session.value.effect !== 'clear')))) return
     if (command.action === 'enhancement' && (!['off', 'clarity', 'anime'].includes(command.value) || (command.strength !== undefined && !['low', 'medium', 'high'].includes(command.strength)) || (command.value !== 'off' && (!canEnhancePlayer(session.value.variant, session.value.fullscreen) || !session.value.visible || session.value.effect !== 'clear')))) return
     if (command.action === 'volume' && (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)) return

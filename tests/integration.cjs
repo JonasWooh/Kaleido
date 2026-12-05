@@ -7,7 +7,10 @@ const root = join(__dirname, '..'), built = join(root, 'test-results/integration
 const { suites, repeat } = JSON.parse(process.env.KALEIDO_TEST_OPTIONS)
 const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.KALEIDO_TEST_REPORT, JSON.stringify(report, null, 2))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
-app.disableHardwareAcceleration(); app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
+// KALEIDO_TEST_GPU=1 leaves the graphics card on, for the branches of the player suite that only run when 超分 and 补帧
+// really do (the windows stay unshown either way). Off by default: the checks must not depend on the machine's card.
+if (process.env.KALEIDO_TEST_GPU !== '1') app.disableHardwareAcceleration()
+app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
 protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 if (!suites.includes('desktop')) for (const Window of [BaseWindow, BrowserWindow]) {

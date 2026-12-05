@@ -32,12 +32,18 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
 }) {
-  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation } = state ?? {}
+  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation, comparing = false } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
-  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'interpolation' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
+  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'interpolation' | 'compare' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
   const [morePosition, setMorePosition] = useState<CSSProperties>()
   const [moreOpen, setMoreOpen] = useState(false)
+  /** 超分 or 补帧 is on the picture: there is something to hold against the original. */
+  const processed = phase === 'playing' && !audioOnly && (enhancement?.status === 'active' || interpolation?.status === 'active')
+  const held = useRef(false)
+  const compare = (value: boolean): void => { if (held.current === value) return; held.current = value; send({ action: 'compare', value }) }
+  // The control goes away with the processed picture; held at that moment, nothing would ever say it was let go.
+  useEffect(() => { if (!processed && held.current) { held.current = false; send({ action: 'compare', value: false }) } }, [processed])
   const start = () => send({action:'play'})
   const catchUp = () => send({action:'catchup'})
   const transfer = usePlayerTransfer()
@@ -100,6 +106,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
           <PictureInPicture2 size={14}/>收回到这里</button>}
       </div>}
       {liveStatus === 2 && phase === 'playing' && !starting && <span className="live-player-tag">轮播</span>}
+      {comparing && <span className="live-player-tag compare-tag" role="status">原画</span>}
       {starting && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
@@ -136,6 +143,12 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {interpolation?.status === 'unavailable' && <span role="status">已回退原画</span>}
         {interpolation?.status === 'active' && interpolation.message && <span role="status">{interpolation.message}</span>}
       </span>}
+      {canEnhancePlayer(variant, inFullscreen) && processed && <button type="button" className="compare-original" aria-label="按住对比原画" aria-pressed={comparing}
+        title="按住显示原画，松开回到处理后的画面。处理一直在后台进行，所以松开就是，不用重新加载。"
+        onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); compare(true) }}
+        onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)} onBlur={() => compare(false)}
+        onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); compare(true) } }}
+        onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') compare(false) }}>对比</button>}
       <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}

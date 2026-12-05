@@ -60,22 +60,24 @@ export function enhancementLadder(mode: Exclude<EnhancementMode, 'off'>, strengt
 }
 
 /**
- * What a step down came to, kept as the plan itself and not as its place in the ladder: the ladder has another shape
- * when the window is resized across the line where the 2x network comes in, and the same place in it would then be a
- * plan lighter than needed, or heavier than the one that just proved too much.
+ * A plan that proved too much for the graphics card. A step down is kept as these, not as a place in the ladder and
+ * not as the plan it came to: the ladder has another shape when the window is resized across the line where the 2x
+ * network comes in. What failed with the 2x network says nothing about the same restore without it, so a window made
+ * small gets the larger network back; what failed without it has failed with it too.
  */
 export type PlanCap = Pick<EnhancementPlan, 'kind' | 'restore' | 'upscale'>
 const RESTORE_WEIGHT: Record<RestoreModel, number> = { soft: 1, m: 2, vl: 3 }
-/** Whether `plan` asks no more of the graphics card than `cap` in any respect: no larger network, no 2x network the cap does without. */
-export const planWithin = (plan: PlanCap, cap: PlanCap): boolean => plan.kind === 'light' ||
-  (cap.kind === 'anime' && RESTORE_WEIGHT[plan.restore ?? 'soft'] <= RESTORE_WEIGHT[cap.restore ?? 'soft'] && (!plan.upscale || cap.upscale))
-/** The plan of `ladder` to run: its first, or after a step down the first that stays within what was stepped down to. */
-export function ladderStep(ladder: readonly EnhancementPlan[], cap?: PlanCap): number {
-  if (!cap) return 0
-  const at = ladder.findIndex(plan => planWithin(plan, cap))
+/** Whether `plan` asks at least as much of the graphics card as `failed` in every respect: no smaller network, and the 2x network if that one had it. */
+export const asHeavy = (plan: PlanCap, failed: PlanCap): boolean => plan.kind === 'anime' && failed.kind === 'anime' &&
+  RESTORE_WEIGHT[plan.restore ?? 'soft'] >= RESTORE_WEIGHT[failed.restore ?? 'soft'] && (plan.upscale || !failed.upscale)
+/** The plan of `ladder` to run: the first that is not as heavy as one that failed. 轻量增强, the last of every ladder, always may. */
+export function ladderStep(ladder: readonly EnhancementPlan[], failed: readonly PlanCap[] = []): number {
+  const at = ladder.findIndex(plan => !failed.some(one => asHeavy(plan, one)))
   return at < 0 ? ladder.length - 1 : at
 }
-export const capKey = (cap?: PlanCap): string => cap ? `${cap.kind}/${cap.restore ?? ''}/${cap.upscale ? 2 : 1}` : ''
+export const capKey = (failed: readonly PlanCap[] = []): string => failed.map(one => `${one.kind}/${one.restore ?? ''}/${one.upscale ? 2 : 1}`).sort().join(',')
+/** The few words on the player's bar: what is being done. The cost and the sizes are the hover text. */
+export const enhancementBarText = (label: string, steppedDown: boolean): string => `${steppedDown ? '已降档：' : ''}${label.replace(/^Lanczos /, '')}`
 /** A new size of the window is built for once it has stood this long: every size passed while dragging is not. */
 export const RESIZE_SETTLE_MS = 250
 
