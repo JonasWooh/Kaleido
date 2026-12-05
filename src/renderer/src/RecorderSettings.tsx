@@ -15,10 +15,11 @@ export function RecorderSettings() {
   const roomId = /^\s*(?:https?:\/\/live\.bilibili\.com\/(?:blanc\/)?)?(\d{1,16})\b/.exec(room)?.[1]
   const add = async (): Promise<void> => { if (roomId && await act(() => window.api.recorder.auto(Number(roomId), true))) setRoom('') }
   const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
-  const describe = (state: RecordingState | undefined): string => !state ? '等待开播' : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
+  const describe = (state: RecordingState | undefined, id: number): string => !state ? (recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，有空位时自动开始` : '等待开播') :
+    state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
   const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
   const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
-    <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state)}</small></div>
+    <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>
     {state && state.phase !== 'error' && <button type="button" disabled={busy} aria-label={`停止录像 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}><Square size={12} aria-hidden/>停止</button>}
     {state?.phase === 'error' && <button type="button" disabled={busy} aria-label={`关闭提示 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}>知道了</button>}
     {state?.file && <button type="button" className="icon-btn" aria-label={`在文件夹中显示 ${id} 的录像`} title="在文件夹中显示" onClick={() => void act(() => window.api.recorder.reveal(id))}><FolderOpen size={14}/></button>}
@@ -43,7 +44,7 @@ export function RecorderSettings() {
         {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
       </select></label>
     </div>
-    <p className="hint">房间没有所选画质时，取低于它的最高一档。新位置、画质和分段从下一个文件开始生效；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
+    <p className="hint">房间没有所选画质时，取低于它的最高一档。新位置和分段从下一个文件开始生效，画质从下一次连接开始；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
     <h4>开播自动录像</h4>
     <form className="recorder-add" onSubmit={event => { event.preventDefault(); void add() }}>
       <input aria-label="要自动录像的房间号" placeholder="房间号或直播间链接" value={room} disabled={busy} onChange={event => setRoom(event.target.value)}/>

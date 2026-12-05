@@ -380,7 +380,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后面/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
       await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
     } else {
-      assert.match(interpolation().detail, /^补帧和超分不可用.*原因：.+。重新选择/, 'says why, for both')
+      // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself (which here, without a graphics card, fails for its own reason).
+      assert.match(interpolation().detail, /^补帧不可用，超分继续单独运行。原因：.+。重新选择一次补帧/, 'says why, and that 超分 goes on')
+      assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
       await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
       await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
     }

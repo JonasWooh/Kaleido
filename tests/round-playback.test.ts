@@ -184,3 +184,38 @@ test('补帧: which frames get a picture between them, whether the display has r
   expect(policy.interpolationDetail(1920, 1080, { sourceFps: 30, outputFps: 59.94, averageMs: 3.42, intervalMs: 33.3, between: 0.98 }))
     .toBe('补帧 ×2（实验）：1920×1080，30 → 59.9 帧/秒，其中 98% 的间隔补了帧，每对帧计算约 3.4 毫秒，画面比不补帧晚约 20 毫秒。快速运动、字幕和场景切换处可能有拖影')
 })
+
+test('a step down is kept as the plan it came to, so a resized window never gets a heavier one or a needlessly lighter one', async () => {
+  const { ladderStep, planWithin, capKey } = await import('../src/renderer/src/enhancementPolicy')
+  const enlarged = enhancementLadder('anime', 'high', 1280, 720, { width: 2560, height: 1440 }) // 高质量+2x, 修复+2x, 修复, 柔和, 轻量
+  const same = enhancementLadder('anime', 'high', 1280, 720, { width: 1400, height: 788 })       // 高质量, 修复, 柔和, 轻量
+  expect(ladderStep(enlarged)).toBe(0); expect(ladderStep(same)).toBe(0)
+  // Stepped down to 修复 without 2x in the large window, then the window is made small: still 修复, not 柔和修复
+  // (which is what the same place in the shorter ladder holds).
+  expect(same[ladderStep(same, enlarged[2])].label).toBe('修复')
+  // Stepped down to 修复 in the small window, then enlarged: 修复 without 2x, not 修复 + 2 倍放大.
+  expect(enlarged[ladderStep(enlarged, same[1])].label).toBe('修复')
+  // Stepped down to 修复 + 2x: a small window has no 2x, and never goes back up to the largest network.
+  expect(same[ladderStep(same, enlarged[1])].label).toBe('修复')
+  // Down to 轻量增强 stays there in every ladder.
+  expect(same[ladderStep(same, enlarged.at(-1)!)].kind).toBe('light'); expect(enlarged[ladderStep(enlarged, same.at(-1)!)].kind).toBe('light')
+  // Within one ladder a step down lands exactly on the plan stepped down to.
+  for (const ladder of [enlarged, same]) ladder.forEach((plan, index) => expect(ladderStep(ladder, plan)).toBe(index))
+  expect(planWithin(enlarged[0], enlarged[1])).toBe(false)
+  expect(new Set([undefined, ...enlarged].map(plan => capKey(plan))).size).toBe(enlarged.length + 1)
+})
+
+test('补帧: a card that misses every second frame does not make a 60-frame stream look like a 30-frame one', async () => {
+  const policy = await import('../src/renderer/src/interpolationPolicy')
+  // Every frame caught: the step is the frame time.
+  expect(policy.frameStep(1, 1 + 1 / 60, 1)).toBeCloseTo(16.67, 1)
+  // Every second frame caught: the media time moved two frame times, the video put out two frames, the frame time is the same.
+  expect(policy.frameStep(1, 1 + 2 / 60, 2)).toBeCloseTo(16.67, 1)
+  const steps = Array.from({ length: 10 }, (_, i) => policy.frameStep(i * 2 / 60, (i + 1) * 2 / 60, 2)!)
+  expect(policy.intervalOf(steps)).toBeCloseTo(16.67, 1)
+  expect(policy.intervalOf(steps.slice(0, 2))).toBeUndefined()
+  // A jump of the stream, or a count that is not there, gives nothing absurd.
+  expect(policy.frameStep(1, 9, 1)).toBeUndefined()
+  expect(policy.frameStep(1, 1, 1)).toBeUndefined()
+  expect(policy.frameStep(1, 1 + 1 / 30, 0)).toBeCloseTo(33.33, 1)
+})

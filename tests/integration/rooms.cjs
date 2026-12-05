@@ -289,10 +289,12 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.deepEqual(data.recorder.calls.filter(call => call[0] === 'start').at(-1), ['start', 456, { qn: 250, splitMinutes: 60 }])
   assert.deepEqual([data.recorder.settings.qn, data.recorder.settings.splitMinutes], [10000, 0], 'the settings were not changed')
   await until(() => data.recorder.settings.autoRooms.includes(456), 'the ticked box put the room on the automatic list')
-  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
+  // Nothing says "started" while it is only connecting: an offline room or a full disk answers a moment later.
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到"))'), false)
   // The main process reports the file growing.
   Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv' })
   data.recorderPush()
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
   await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
   assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
   assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点开查看或停止/)

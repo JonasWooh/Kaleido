@@ -209,11 +209,15 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // would load a heavy model in the middle of the move into focus. Nothing is kept: the menu names the way and its
   // strength together, so there is no strength of one way to carry over to the other.
   const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>('medium')
-  useEffect(() => { if (!enhancementAllowed) { setEnhancementMode('off'); setInterpolating(false) } }, [enhancementAllowed])
+  // 补帧 with 超分 behind it is one chain. When that chain cannot run (a display too slow for the frames in between,
+  // say), 超分 is not lost with it: this holds the reason, 补帧 says it, and 超分 goes on by itself. Choosing 补帧
+  // again tries the chain again.
+  const [chainFailure, setChainFailure] = useState<string>()
+  useEffect(() => { if (!enhancementAllowed) { setEnhancementMode('off'); setInterpolating(false); setChainFailure(undefined) } }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
     // With 补帧 on, 超分 runs inside it, on the pictures it puts out: the effect below reports for both.
-    if (interpolating && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && !audioOnly && phase === 'playing') return
+    if (interpolating && chainFailure === undefined && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && !audioOnly && phase === 'playing') return
     if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
       setEnhancement({ mode: enhancementMode, strength: enhancementStrength, status: 'off' }); return
     }
@@ -229,12 +233,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
     }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
     return () => { disposed = true; stop?.() }
-  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, interpolating])
+  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, interpolating, chainFailure])
   // 补帧, like 超分, is off after leaving focus or fullscreen. With both chosen there is one chain on one canvas: first the
   // picture in between, then 超分 on every picture that goes on screen.
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
     if (!interpolating || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') { setInterpolation({ on: interpolating, status: 'off' }); return }
+    if (chainFailure !== undefined) { setInterpolation({ on: true, status: 'unavailable', detail: chainFailure }); return }
     const both = enhancementMode === 'off' ? undefined : { mode: enhancementMode, strength: enhancementStrength }
     // Each control says its own part of the one chain: 补帧 the rates and the delay, 超分 what it does to each picture.
     const set = (status: 'preparing' | 'active' | 'unavailable', detail?: string, message?: string, enhancementMessage?: string, enhancementDetail?: string): void => {
@@ -247,11 +252,15 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       if (disposed || !video.current || !canvas.current) return
       stop = interpolateVideo(video.current, canvas.current, {
         active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement?.steppedDown ? '已降档' : '已开启', state.enhancement?.detail),
-        failed: reason => set('unavailable', `${both ? '补帧和超分' : '补帧'}不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`),
+        failed: reason => {
+          if (disposed) return
+          if (both) setChainFailure(`补帧不可用，超分继续单独运行。原因：${reason}。重新选择一次补帧可以再试。`)
+          else set('unavailable', `补帧不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`)
+        },
         preparing: () => set('preparing') }, both)
     }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
     return () => { disposed = true; stop?.() }
-  }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase])
+  }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, chainFailure])
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
@@ -568,11 +577,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         break
       case 'enhancement':
         if (command.value === 'off' || (enhancementAllowed && visible)) {
-          setEnhancementMode(command.value); if (command.value !== 'off') setEnhancementStrength(command.strength ?? 'medium')
+          setEnhancementMode(command.value); if (command.value !== 'off') setEnhancementStrength(command.strength ?? 'medium'); setChainFailure(undefined)
         }
         break
       case 'interpolation':
-        if (!command.value || (enhancementAllowed && visible)) setInterpolating(command.value)
+        if (!command.value || (enhancementAllowed && visible)) { setInterpolating(command.value); setChainFailure(undefined) }
         break
     }
   }

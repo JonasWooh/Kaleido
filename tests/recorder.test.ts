@@ -355,16 +355,17 @@ function world(dir: string, settings: Partial<RecorderSettings> = {}) {
   const live = new Map<number, number>(), feeds = new Map<number, ReturnType<typeof feed>[]>(), asked = { playInfo: 0, rooms: 0, qn: [] as number[] }
   const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [], ...settings }
   let free: number | undefined = undefined, changes = 0, playInfoFails = 0, folder = dir
+  const freeOf = new Map<string, number>()
   const source = (roomId: number): StreamSource => ({ roomId, liveStatus: 1, qn: 10000, qualities: [], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`] })
   const deps: RecorderDeps = {
     playInfo: async (roomId, qn) => { asked.playInfo++; asked.qn.push(qn); if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId) },
     rooms: async ids => { asked.rooms++; return new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: (live.get(id) ?? 0) as 0 | 1 | 2 }])) },
     fetch: async (url, init) => { const roomId = Number(/(\d+)\.flv/.exec(url)![1]); const next = feed(); (feeds.get(roomId) ?? feeds.set(roomId, []).get(roomId)!).push(next); return next.fetch(url, init) },
-    userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async () => free, exists: existsSync, changed: () => { changes++ },
+    userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async at => freeOf.get(at) ?? free, exists: existsSync, changed: () => { changes++ },
     wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
   }
   const recorder = new Recorder(deps)
-  return { recorder, live, feeds, asked, current, deps, get changes() { return changes }, set free(value: number | undefined) { free = value }, set playInfoFails(value: number) { playInfoFails = value }, set folder(value: string) { folder = value },
+  return { recorder, live, feeds, asked, current, deps, freeOf, get changes() { return changes }, set free(value: number | undefined) { free = value }, set playInfoFails(value: number) { playInfoFails = value }, set folder(value: string) { folder = value },
     feedOf: async (roomId: number, index = 0) => { await until(() => (feeds.get(roomId)?.length ?? 0) > index && feeds.get(roomId)![index].opened === 1, `room ${roomId} connected (${index})`); return feeds.get(roomId)![index] },
     files: (roomId: number) => { const at = join(dir, `主播${roomId}_${roomId}`); return existsSync(at) ? readdirSync(at).sort() : [] },
     state: (roomId: number) => recorder.list().find(item => item.roomId === roomId) }
@@ -562,6 +563,83 @@ test('the disk: too little room refuses and stops, a folder that cannot be writt
     expect(w.state(4)).toBeUndefined()
     await w.recorder.tick(); await w.recorder.tick()
     await until(() => !!w.state(4), 'tried again after the settings changed')
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a running recording: its own disk is the one watched, and a new folder or splitting holds from its next file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-running-'))
+  try {
+    const first = join(dir, 'one'), second = join(dir, 'two')
+    const w = world(dir)
+    w.folder = first
+    w.live.set(1, 1)
+    w.recorder.start(1)
+    const stream = await w.feedOf(1)
+    stream.push(liveFlv(0, 5, BIG))
+    await until(() => w.state(1)?.phase === 'recording' && w.state(1)!.files === 1, 'recording')
+    // Another save location is chosen, on a disk with no room: the file being written is not there, so it goes on.
+    w.folder = second
+    w.freeOf.set(second, 5)
+    await w.recorder.tick()
+    await pause(20)
+    expect(w.state(1)?.phase).toBe('recording')
+    // Its own disk running out stops it, whatever the settings point at by now.
+    w.freeOf.set(second, MIN_FREE_BYTES * 2); w.freeOf.set(first, 5)
+    await w.recorder.tick()
+    await until(() => w.state(1)?.phase === 'error', 'stopped for its own disk')
+    await w.recorder.stop(1)
+    // Splitting switched on and the folder changed while the stream runs: both hold from the next file of the same connection.
+    w.freeOf.clear(); w.folder = first
+    w.live.set(2, 1)
+    w.recorder.start(2)
+    const long = await w.feedOf(2)
+    const whole = liveFlv(0, 135), head = liveFlv(0, 5).length
+    long.push(whole.subarray(0, head))
+    await until(() => w.state(2)?.files === 1, 'first file')
+    w.current.splitMinutes = 1; w.folder = second
+    long.push(whole.subarray(head))
+    await until(() => (w.state(2)?.files ?? 0) >= 2, 'split without a new connection')
+    expect(w.feeds.get(2)!.length).toBe(1)
+    await w.recorder.stopAll()
+    expect(readdirSync(join(first, '主播2_2')).length).toBe(1)
+    expect(readdirSync(join(second, '主播2_2')).length).toBeGreaterThanOrEqual(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('starts and stops around the edges: a slow read, a room not live yet, and every place taken', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-edges-'))
+  try {
+    const w = world(dir, { autoRooms: [3, 50] })
+    // Asked for by hand a moment before the broadcast: "not live" is said, and the list still records what follows.
+    w.recorder.start(3)
+    await until(() => w.state(3)?.phase === 'error', 'not live')
+    expect(w.state(3)?.message).toBe('主播未开播')
+    w.live.set(3, 1)
+    await w.recorder.tick()
+    await until(() => w.state(3)?.auto === true, 'the broadcast that followed is recorded by the list')
+    await w.recorder.stop(3)
+    // A stop does not wait for a read that is on its way.
+    const real = w.deps.playInfo
+    w.deps.playInfo = () => new Promise(() => {})
+    w.live.set(4, 1)
+    w.recorder.start(4)
+    await pause(10)
+    const before = Date.now()
+    await w.recorder.stop(4)
+    expect(Date.now() - before).toBeLessThan(500)
+    expect(w.state(4)).toBeUndefined()
+    w.deps.playInfo = real
+    // Every place taken: a listed room that goes live waits, is named as waiting, and starts when one frees.
+    for (let roomId = 10; roomId < 10 + MAX_RECORDINGS; roomId++) { w.live.set(roomId, 1); w.recorder.start(roomId) }
+    w.live.set(50, 1)
+    await w.recorder.tick()
+    expect(w.state(50)).toBeUndefined()
+    expect(w.recorder.waitingForPlace()).toEqual([50])
+    await w.recorder.stop(10)
+    await w.recorder.tick()
+    await until(() => !!w.state(50), 'started once a place was free')
+    expect(w.recorder.waitingForPlace()).toEqual([])
     await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

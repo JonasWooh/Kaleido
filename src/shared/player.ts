@@ -84,7 +84,7 @@ export interface PlayerUiState {
   stream?: Pick<StreamInfo, 'format' | 'codec'>
   /** `message`: a few words next to the control. `detail`: the hover text (what is done, the sizes, the cost of a frame). */
   enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
-  /** 补帧 (experimental): a picture between each two frames of the stream. Never on together with `enhancement`. */
+  /** 补帧 (experimental): a picture between each two frames of the stream. With `enhancement` on too, the two are one chain. */
   interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
 }
 export type PlayerCommand = { roomId: number } & (

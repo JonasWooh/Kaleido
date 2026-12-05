@@ -64,6 +64,8 @@ export interface RecorderSnapshot {
   folder: string
   defaultFolder: string
   recordings: RecordingState[]
+  /** Listed rooms that are live but wait for a place: as many as allowed are being recorded. */
+  crowded?: number[]
 }
 
 const RESERVED = /[<>:"/\\|?*\u0000-\u001f]/g

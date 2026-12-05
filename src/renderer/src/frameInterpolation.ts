@@ -1,6 +1,6 @@
-import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, interpolationDetail, median, neighbours, overBudget, streamInterval } from './interpolationPolicy'
+import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, frameStep, interpolationDetail, intervalOf, median, neighbours, overBudget } from './interpolationPolicy'
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
-import { enhancementLadder, enhancementSize, type EnhancementPlan } from './enhancementPolicy'
+import { RESIZE_SETTLE_MS, capKey, enhancementLadder, enhancementSize, ladderStep, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
 import { buildEnhancementStage } from './videoEnhancement'
 
 /**
@@ -105,7 +105,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   /** With 超分: what puts a real frame, and the picture in between, through it and keeps the result until it is shown. */
   let enhanceFrame: Run[] = [], enhanceBetween: Run | undefined
   let current = 0, copied = 0, first = true
-  let previousMediaTime: number | undefined
+  let previousMediaTime: number | undefined, previousPresented: number | undefined
   /**
    * Nothing goes on screen when it is worked out. Each picture is kept and shown at its time: the picture in between
    * `lag` after the later frame arrived, that frame half a frame time after it. `lag` follows what a pair takes, so the
@@ -114,32 +114,34 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
    */
   let queue: { at: number; show: Run; kind: 'between' | 'frame' }[] = [], lag = 0
   let outWidth = 0, outHeight = 0, canvasKey = ''
-  const mediaTimes: number[] = [], displaySteps: number[] = []
+  const steps: number[] = [], displaySteps: number[] = []
   let lastTick = 0, displayInterval: number | undefined, interval: number | undefined
   let slowInARow = 0, windowsOver = 0
-  /** 超分 on top: how many steps down its ladder, and what runs now. */
-  let level = 0, plan: EnhancementPlan | undefined, lastPlan = true
-  const stats = { since: 0, pairs: 0, ms: 0, frames: 0, shown: 0, betweens: 0, average: undefined as number | undefined, sourceFps: undefined as number | undefined, outputFps: undefined as number | undefined, share: undefined as number | undefined }
+  /** 超分 on top: what runs now; after a step down the plan it came to (see `PlanCap`), and the one a further step would come to. */
+  let cap: PlanCap | undefined, nextPlan: EnhancementPlan | undefined, plan: EnhancementPlan | undefined, lastPlan = true
+  /** The size of the window last asked for, and since when: built for once it stands still. */
+  let wanted = '', wantedSince = 0
+  const stats = { since: 0, pairs: 0, ms: 0, works: 0, workMs: 0, frames: 0, shown: 0, betweens: 0, average: undefined as number | undefined, sourceFps: undefined as number | undefined, outputFps: undefined as number | undefined, share: undefined as number | undefined }
   const dispose = (): void => {
     if (stopped) return
     stopped = true; video.cancelVideoFrameCallback(callback); cancelAnimationFrame(animation); clearTimeout(initializing)
     textures.forEach(t => t.destroy()); textures = []; ready?.textures.forEach(t => t.destroy()); ready = undefined; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy()
   }
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reason.message : String(reason)) } }
-  const report = (): void => events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: level > 0,
-      detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${level > 0 ? '。显卡处理不过来，已自动降了一档' : ''}` },
+  const report = (): void => events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: !!cap,
+      detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${cap ? '。显卡处理不过来，已自动降了一档' : ''}` },
     detail: interpolationDetail(video.videoWidth, video.videoHeight, { sourceFps: stats.sourceFps, outputFps: stats.outputFps, averageMs: stats.average, intervalMs: interval, between: stats.share })
-      + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${level > 0 ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') })
+      + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${cap ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') })
   /** Too slow with 超分 on top: its next cheaper plan, if there is one. */
-  const stepDown = (): boolean => { if (!plan || lastPlan) return false; level++; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  const stepDown = (): boolean => { if (!plan || lastPlan || !nextPlan) return false; cap = nextPlan; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((now, metadata) => { void draw(now, metadata).catch(fail) }) }
 
   type Size = { width: number; height: number } | undefined
-  interface Built { width: number; height: number; size: Size; level: number; textures: GPUTexture[]; frames: GPUTexture[]; prepare: Run[]; between: Run[]; showFrame: Run[]; showBetween: Run; enhanceFrame: Run[]; enhanceBetween?: Run; plan?: EnhancementPlan; lastPlan: boolean }
-  const keyOf = (width: number, height: number, size: Size, step: number): string => `${width}:${height}:${size?.width}:${size?.height}:${step}`
+  interface Built { asked: string; width: number; height: number; size: Size; next?: EnhancementPlan; textures: GPUTexture[]; frames: GPUTexture[]; prepare: Run[]; between: Run[]; showFrame: Run[]; showBetween: Run; enhanceFrame: Run[]; enhanceBetween?: Run; plan?: EnhancementPlan; lastPlan: boolean }
+  const keyOf = (width: number, height: number, size: Size, within?: PlanCap): string => `${width}:${height}:${size?.width}:${size?.height}:${capKey(within)}`
   /** Everything for one size of picture and one step of the ladder, made beside whatever is running: nothing on screen changes until it is put in place. */
-  const build = async (width: number, height: number, size: Size, step: number): Promise<Built | undefined> => {
-    const gpu = device!, textures: GPUTexture[] = []
+  const build = async (width: number, height: number, size: Size, within?: PlanCap): Promise<Built | undefined> => {
+    const gpu = device!, textures: GPUTexture[] = [], asked = keyOf(width, height, size, within)
     const gone = (): undefined => { textures.forEach(t => t.destroy()); return undefined }
     const texture = (w: number, h: number): GPUTexture => { const t = gpu.createTexture({ size: [Math.max(1, w), Math.max(1, h)], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT }); textures.push(t); return t }
     const hw = Math.ceil(width / 2), hh = Math.ceil(height / 2), ew = Math.ceil(hw / 4), eh = Math.ceil(hh / 4)
@@ -168,10 +170,10 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
         await compute(betweenShader, [frames[earlier], frames[later], forward, backward, half[earlier], half[later]], mixed, true)))
     }
     // 超分 has one way in: each picture is copied there before it is worked on.
-    let chosen: EnhancementPlan | undefined, last = true, stage: { output: GPUTexture; run: Run } | undefined, entry: GPUTexture | undefined
+    let chosen: EnhancementPlan | undefined, after: EnhancementPlan | undefined, last = true, stage: { output: GPUTexture; run: Run } | undefined, entry: GPUTexture | undefined
     if (enhance && size) {
       const ladder = enhancementLadder(enhance.mode, enhance.strength, width, height, size)
-      step = Math.min(step, ladder.length - 1); chosen = ladder[step]; last = step === ladder.length - 1
+      const step = ladderStep(ladder, within); chosen = ladder[step]; after = ladder[step + 1]; last = step === ladder.length - 1
       entry = texture(width, height)
       stage = await buildEnhancementStage(gpu, entry, chosen, textures, () => !stopped)
       if (!stage) return gone()
@@ -199,15 +201,15 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
       shownFrame = [show(kept[0]), show(kept[1])]; shownBetween = show(held)
     }
     if (stopped) return gone()
-    return { width, height, size, level: step, textures, frames, prepare: builtPrepare, between: builtBetween, showFrame: shownFrame, showBetween: shownBetween, enhanceFrame: makeFrame, enhanceBetween: makeBetween, plan: chosen, lastPlan: last }
+    return { asked, width, height, size, next: after, textures, frames, prepare: builtPrepare, between: builtBetween, showFrame: shownFrame, showBetween: shownBetween, enhanceFrame: makeFrame, enhanceBetween: makeBetween, plan: chosen, lastPlan: last }
   }
   /** Put in place between two frames. The canvas keeps its last picture, and its size, until the first picture made with this is shown. */
   const install = (built: Built): void => {
     textures.forEach(t => t.destroy()); textures = built.textures
-    ;({ frames, prepare, between, showFrame, showBetween, enhanceFrame, enhanceBetween, plan, lastPlan, level } = built)
-    liveKey = keyOf(built.width, built.height, built.size, built.level); liveSize = `${built.width}:${built.height}`
+    ;({ frames, prepare, between, showFrame, showBetween, enhanceFrame, enhanceBetween, plan, lastPlan } = built)
+    nextPlan = built.next; liveKey = built.asked; liveSize = `${built.width}:${built.height}`
     outWidth = built.plan?.width ?? built.width; outHeight = built.plan?.height ?? built.height
-    copied = 0; queue = []; previousMediaTime = undefined
+    copied = 0; queue = []; previousMediaTime = undefined; previousPresented = undefined
     first = true; stats.since = 0; stats.average = undefined
   }
   /**
@@ -220,23 +222,27 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (!width || !height || width * height > 3840 * 2160 || Math.max(width, height) > gpu.limits.maxTextureDimension2D) throw Error('画面尺寸超出了支持的范围')
     const size = enhance ? enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio) : undefined
     if (enhance && (!size || Math.max(size.width, size.height) > gpu.limits.maxTextureDimension2D)) throw Error('画面尺寸超出了支持的范围')
-    const key = keyOf(width, height, size, level)
+    const key = keyOf(width, height, size, cap)
     if (liveKey === key) return
-    if (ready && keyOf(ready.width, ready.height, ready.size, level) === key) { const built = ready; ready = undefined; install(built); return }
+    if (ready && ready.asked === key) { const built = ready; ready = undefined; install(built); return }
     if (!liveKey || liveSize !== `${width}:${height}`) {
       events.preparing(); liveKey = ''; queue = []
-      const built = await build(width, height, size, level)
+      const built = await build(width, height, size, cap)
       if (built && !stopped) install(built); else built?.textures.forEach(t => t.destroy())
       return
     }
-    if (building === key) return
+    // One at a time, and only for a size that has stood still: dragging the window passes a new size every frame, and
+    // a full set of textures and pipelines for each of them at once is how the graphics memory ran out.
+    if (wanted !== key) { wanted = key; wantedSince = performance.now() }
+    if (building || performance.now() - wantedSince < RESIZE_SETTLE_MS) return
     building = key
-    void build(width, height, size, level).then(built => {
+    ready?.textures.forEach(t => t.destroy()); ready = undefined
+    void build(width, height, size, cap).then(built => {
       if (building === key) building = undefined
       if (!built) return
       if (stopped) { built.textures.forEach(t => t.destroy()); return }
       ready?.textures.forEach(t => t.destroy()); ready = built
-    }).catch(fail)
+    }).catch(error => { if (building === key) building = undefined; fail(error) })
   }
 
   /** A new frame of the stream: the picture between it and the one before is worked out, and both get their time on screen. */
@@ -249,10 +255,14 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     current = 1 - current
     gpu.queue.copyExternalImageToTexture({ source: video }, { texture: frames[current] }, [video.videoWidth, video.videoHeight])
     copied++
-    mediaTimes.push(metadata.mediaTime); if (mediaTimes.length > INTERVAL_SAMPLES) mediaTimes.shift()
-    interval = streamInterval(mediaTimes) ?? interval
-    const paired = copied >= 2 && interval !== undefined && previousMediaTime !== undefined && neighbours(previousMediaTime, metadata.mediaTime, interval)
-    previousMediaTime = metadata.mediaTime
+    // How many frames the video put out since the last one caught here: more than one, and a frame was missed (the
+    // work took longer than a frame time), so these two are not neighbours and nothing is made between them.
+    const presented = previousPresented === undefined ? 1 : Math.max(1, metadata.presentedFrames - previousPresented)
+    const step = previousMediaTime === undefined ? undefined : frameStep(previousMediaTime, metadata.mediaTime, presented)
+    if (step !== undefined) { steps.push(step); if (steps.length > INTERVAL_SAMPLES) steps.shift() }
+    interval = intervalOf(steps) ?? interval
+    const paired = copied >= 2 && presented === 1 && interval !== undefined && previousMediaTime !== undefined && neighbours(previousMediaTime, metadata.mediaTime, interval)
+    previousMediaTime = metadata.mediaTime; previousPresented = metadata.presentedFrames
     // What has not been shown by now (the page was busy) and is about to be written over is given up: the picture in
     // between, and any real frame but the last one, which has a place of its own.
     const waiting = queue.filter(item => item.kind === 'frame').pop()
@@ -273,6 +283,9 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (first) { first = false; clearTimeout(initializing); report() }
     slowInARow = took > SLOW_PAIR_MS ? slowInARow + 1 : 0
     if (slowInARow >= SLOW_PAIRS_TO_STOP && !stepDown()) { fail('连续多帧处理过慢'); return }
+    // Every frame's work counts against the budget: a card so slow that no two frames in a row are caught makes no
+    // pairs at all, and an average of pairs alone would never say so.
+    stats.works++; stats.workMs += took
     if (paired) { stats.pairs++; stats.ms += took }
     // Up at once when a pair took longer than allowed for, down slowly: an even rhythm matters more than the last millisecond.
     const wanted = Math.min(took * LAG_MARGIN + 1, (interval ?? 1000 / 30) * LAG_LIMIT)
@@ -304,13 +317,13 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   }
   const measure = (): void => {
     const now = performance.now()
-    if (!stats.since) { stats.since = now; stats.pairs = 0; stats.ms = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0; return }
+    if (!stats.since) { stats.since = now; stats.pairs = 0; stats.ms = 0; stats.works = 0; stats.workMs = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0; return }
     if (now - stats.since < STATS_WINDOW_MS) return
     const seconds = (now - stats.since) / 1000
-    stats.average = stats.pairs ? stats.ms / stats.pairs : stats.average
+    stats.average = stats.pairs ? stats.ms / stats.pairs : stats.works ? stats.workMs / stats.works : stats.average
     stats.sourceFps = stats.frames / seconds; stats.outputFps = stats.shown / seconds; stats.share = stats.frames ? stats.betweens / stats.frames : undefined
     windowsOver = stats.average !== undefined && interval !== undefined && overBudget(stats.average, interval) ? windowsOver + 1 : 0
-    stats.since = now; stats.pairs = 0; stats.ms = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0
+    stats.since = now; stats.pairs = 0; stats.ms = 0; stats.works = 0; stats.workMs = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0
     if (windowsOver >= WINDOWS_TO_STOP) { if (stepDown()) return; fail(plan ? '显卡来不及在一帧时间内算出中间帧并做完超分' : '显卡来不及在一帧时间内算出中间帧'); return }
     report()
   }

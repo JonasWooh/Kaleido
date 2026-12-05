@@ -62,7 +62,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
   const folder = (): string => store.get().folder ?? defaultFolder
-  const snapshot = (): RecorderSnapshot => ({ settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list() })
+  const snapshot = (): RecorderSnapshot => ({ settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace() })
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()) })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }

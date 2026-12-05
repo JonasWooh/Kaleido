@@ -59,6 +59,26 @@ export function enhancementLadder(mode: Exclude<EnhancementMode, 'off'>, strengt
   return [...plans, light]
 }
 
+/**
+ * What a step down came to, kept as the plan itself and not as its place in the ladder: the ladder has another shape
+ * when the window is resized across the line where the 2x network comes in, and the same place in it would then be a
+ * plan lighter than needed, or heavier than the one that just proved too much.
+ */
+export type PlanCap = Pick<EnhancementPlan, 'kind' | 'restore' | 'upscale'>
+const RESTORE_WEIGHT: Record<RestoreModel, number> = { soft: 1, m: 2, vl: 3 }
+/** Whether `plan` asks no more of the graphics card than `cap` in any respect: no larger network, no 2x network the cap does without. */
+export const planWithin = (plan: PlanCap, cap: PlanCap): boolean => plan.kind === 'light' ||
+  (cap.kind === 'anime' && RESTORE_WEIGHT[plan.restore ?? 'soft'] <= RESTORE_WEIGHT[cap.restore ?? 'soft'] && (!plan.upscale || cap.upscale))
+/** The plan of `ladder` to run: its first, or after a step down the first that stays within what was stepped down to. */
+export function ladderStep(ladder: readonly EnhancementPlan[], cap?: PlanCap): number {
+  if (!cap) return 0
+  const at = ladder.findIndex(plan => planWithin(plan, cap))
+  return at < 0 ? ladder.length - 1 : at
+}
+export const capKey = (cap?: PlanCap): string => cap ? `${cap.kind}/${cap.restore ?? ''}/${cap.upscale ? 2 : 1}` : ''
+/** A new size of the window is built for once it has stood this long: every size passed while dragging is not. */
+export const RESIZE_SETTLE_MS = 250
+
 /** One frame's work taking longer than this is a hitch: the frame is given up, the enhancement is not. */
 export const SLOW_FRAME_MS = 200
 /** This many hitches in a row are not a hitch any more: the next cheaper plan takes over. */

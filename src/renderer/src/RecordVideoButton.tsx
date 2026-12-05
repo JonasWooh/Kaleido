@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { FolderOpen, Square, Video } from '@icons'
 import { RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, splitLabel } from '@shared/recorder'
 import { toast } from './toasts'
@@ -44,17 +44,40 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   }, [open, place])
   useLayoutEffect(() => { if (open) place() }, [open, active, state?.phase, place])
   const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
+  // "开始录像" is said when picture is being saved, not when the request was taken: an offline room or a full disk
+  // answers a moment later, and that answer must not follow a line that said it worked.
+  const announce = useRef<{ joined: boolean } | undefined>(undefined)
+  useEffect(() => {
+    const pending = announce.current
+    if (!pending || state?.phase === 'connecting') return
+    announce.current = undefined
+    if (state?.phase === 'recording' && !state.auto) toast(`开始录像，保存到 ${recorder?.folder ?? '录像文件夹'}${pending.joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
+    else if (pending.joined) toast('已加入自动录像：以后这个直播间开播时自动录', 'ok', { duration: 5000 })
+  }, [state?.phase, state?.auto, recorder?.folder])
+  // A recording that began by itself while the form was open puts "取消录像" where "开始录像" was: for a moment
+  // the buttons take no click, so one already on its way does not stop what just started.
+  const [swapped, setSwapped] = useState(false), wasActive = useRef(active), ownStart = useRef(false)
+  useEffect(() => {
+    const before = wasActive.current
+    wasActive.current = active
+    if (!open || before === active || !active || ownStart.current) { ownStart.current = false; return }
+    setSwapped(true)
+    const timer = setTimeout(() => setSwapped(false), 1200)
+    return () => clearTimeout(timer)
+  }, [active, open])
+  useEffect(() => { if (!open) setSwapped(false) }, [open])
   const run = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => { setBusy(true); try { return await recorderAct(action) } finally { setBusy(false) } }
   const start = async (): Promise<void> => {
-    if (!await run(() => window.api.recorder.start(roomId, { qn, splitMinutes }))) return
+    ownStart.current = true
+    if (!await run(() => window.api.recorder.start(roomId, { qn, splitMinutes }))) { ownStart.current = false; return }
     close()
     const joined = auto && !listed && await recorderAct(() => window.api.recorder.auto(roomId, true))
-    toast(`开始录像，保存到 ${recorder?.folder ?? '录像文件夹'}${joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
+    announce.current = { joined }
   }
   const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
   const title = !state ? '录像：选好画质和分段再开始' : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
-    : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}，点开查看或停止` : state.phase === 'reconnecting' ? '直播流中断，正在重新连接；点开查看或停止' : '正在连接直播流；点开查看或取消'
-  const status = !state ? '' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : '正在连接直播流…'
+    : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}，点开查看或停止` : state.phase === 'reconnecting' ? '直播流中断，正在重新连接；点开查看或停止' : `正在连接直播流${state.message ? `（${state.message}）` : ''}；点开查看或取消`
+  const status = !state ? '' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : state.message ? `还没有连上直播流，正在重试（${state.message}）` : '正在连接直播流…'
   return <>
     <button type="button" ref={trigger} className={`chip chip-toggle video-record-toggle${state ? ` is-${state.phase}` : ''}`} aria-pressed={active} aria-label={active ? '录像中' : '录像'} title={title}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
@@ -80,9 +103,10 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
           {state.file && <div><dt>文件</dt><dd title={state.file}>{fileName(state.file)}{state.files > 1 ? `（第 ${state.files} 个）` : ''}</dd></div>}
           {state.auto && <div><dt>来源</dt><dd>开播自动录像</dd></div>}
         </dl>
+        {swapped && <p className="hint" role="status">开播自动录像刚刚开始了这一场，用的是设置里的画质和分段。</p>}
         <div className="record-panel-actions">
           {state.file && <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={13} aria-hidden/>在文件夹中显示</button>}
-          <button type="button" className="is-danger" disabled={busy} onClick={() => void stop()}><Square size={12} aria-hidden/>{state.phase === 'connecting' ? '取消录像' : '停止录像'}</button>
+          <button type="button" className="is-danger" disabled={busy || swapped} onClick={() => void stop()}><Square size={12} aria-hidden/>{state.phase === 'connecting' ? '取消录像' : '停止录像'}</button>
         </div>
       </> : <>
         <strong>录下这个直播间</strong>

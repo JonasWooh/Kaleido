@@ -30,6 +30,17 @@ export function streamInterval(mediaTimes: readonly number[]): number | undefine
   return steps.length >= 3 ? median(steps) : undefined
 }
 
+/**
+ * The stream's frame time as one caught frame shows it: the step of the media time, over how many frames the video put
+ * out since the last one caught. Without the division a card that takes longer than a frame time catches every second
+ * frame, the steps all read double, and a 60-frame stream passes for a 30-frame one whose "neighbours" are two apart.
+ */
+export function frameStep(previousMediaTime: number, mediaTime: number, presented: number): number | undefined {
+  const step = (mediaTime - previousMediaTime) * 1000 / Math.max(1, presented)
+  return step > 1 && step < 500 ? step : undefined
+}
+export const intervalOf = (steps: readonly number[]): number | undefined => steps.length >= 3 ? median(steps) : undefined
+
 /** Whether a frame follows the one before it directly, so a picture between them means something. */
 export const neighbours = (previousMediaTime: number, mediaTime: number, intervalMs: number): boolean => {
   const step = (mediaTime - previousMediaTime) * 1000
