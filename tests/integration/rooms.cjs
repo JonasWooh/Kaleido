@@ -115,8 +115,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`document.querySelector('${column} [data-event-id=mine]')`)
   assert.equal(await ui.evaluate(`[...${lines}].some(el=>el.textContent.includes('辣条'))`), false)
   await ui.click(`${column} .gift-ticker-toggle`); await ui.wait(`!document.querySelector('${column} .gift-ticker')`)
-  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), false)
+  // The chip is this room's own switch for every gift from other viewers: the corner hints and the rows.
+  const hiddenRooms = 'JSON.stringify(JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms)'
+  assert.equal(await ui.evaluate(hiddenRooms), '[456]')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), true, 'the corner hints of the other rooms stay on')
+  assert.equal(await ui.evaluate(`document.querySelector('${column} .gift-ticker-toggle').getAttribute('aria-pressed')`), 'false')
+  assert.equal(await ui.evaluate(`[...document.querySelectorAll('.room-slot:not([data-room-id="456"]) .gift-ticker-toggle')].every(chip=>chip.getAttribute('aria-pressed')==='true')`), true, 'the other rooms keep their own switch')
+  send('room:events', [{ roomId: 456, events: [gift('hid-big', { totalCoin: 5000, paidGold: 5000 }), gift('hid-small'), gift('hid-mine', { uid: 123, uname: '测试账号' })] }])
+  await ui.wait(`document.querySelector('${column} [data-event-id=hid-mine]')`)
+  assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=hid-big]') || !!document.querySelector('${column} .gift-ticker')`), false, 'no gift of another viewer is shown while the room hides them')
   await ui.click(`${column} .gift-ticker-toggle`)
+  await ui.wait(`document.querySelector('${column} [data-event-id=hid-big]')`)
+  assert.equal(await ui.evaluate(hiddenRooms), '[]')
 
   const giftRow = id => "document.querySelector('" + column + " [data-event-id=" + id + "]')"
   const tickerHas = name => "[..." + lines + "].some(line=>line.textContent.includes(" + JSON.stringify(name) + "))"
@@ -420,12 +430,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const menu = async id => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   await menu('hl'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=hl]")')
   await ui.evaluate('window.firstUndo=document.querySelector(".toast-action");void 0')
-  const beforeTicker = await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker')
+  const giftsHiddenNow = () => ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms.includes(456)')
+  const beforeTicker = await giftsHiddenNow()
   await ui.click(`${column} .gift-ticker-toggle`)
   send('room:events', [{ roomId: 456, events: [said('block2', 901, '第二位观众')] }]); await ui.wait('document.querySelector("[data-event-id=block2]")')
   await menu('block2'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=block2]")')
   await ui.evaluate('window.firstUndo.click();void 0'); await ui.wait('document.querySelector("[data-event-id=hl]")')
-  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), !beforeTicker)
+  assert.equal(await giftsHiddenNow(), !beforeTicker)
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).blockedUsers.some(u=>u.uid===901)'), true)
 
   await ui.click(`${column} .overlay-toggle`); await until(() => picture() && !picture().isDestroyed(), 'hidden overlay')

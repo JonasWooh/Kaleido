@@ -19,6 +19,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 ::selection { background: var(--accent-soft-strong); }
 
+/* Labels, titles and controls are not text to copy: a drag or a double click across them used to leave large parts
+   of the window highlighted. Only what a viewer would copy can be selected: messages, posts and replies, a profile's
+   description, saved records, the usage guide, paths, diagnostics and error text. Text fields are unaffected. */
+body { user-select: none; }
+:is(.event-list [data-event-id], .ev-sc, .sc-body, .dynamic-title, .dynamic-text, .reply-text, .profile-description, .history-hit,
+  input, textarea, [contenteditable], .history-context, .guide-list, .about-path, .player-diagnostics-content, .toast > span, .error, [role='alert'], pre, code, .selectable) { user-select: text; }
+:is(button:not(.history-hit), .ev-time, .message-actions) { user-select: none; }
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }

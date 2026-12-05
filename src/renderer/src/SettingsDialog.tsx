@@ -257,7 +257,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                   : <p className="hint">{inlineMinGold === 0 ? '他人的礼物全部进入弹幕列表，左上角不再显示。'
                     : `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。`}</p>}
               </div>}
-              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>在弹幕区左上角短暂显示简洁提示</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂显示简洁提示，对所有直播间生效。只想收起某一个直播间的礼物，用那一栏标题区的「礼物提示」</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
             <PaymentSetting disabled={busy}/>

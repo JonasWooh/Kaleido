@@ -32,6 +32,8 @@ export interface DisplayPreferences {
   /** A gift from another viewer enters the timeline at or above this value in 金瓜子. */
   giftInlineMinGold: number
   giftTicker: boolean
+  /** Rooms where other viewers' gifts are shown nowhere, neither as a row nor at the corner. The account's own still are. */
+  giftHiddenRooms: number[]
   giftTickerFree: boolean
   /** Seconds a gift line stays before fading. */
   giftTickerSeconds: number

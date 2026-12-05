@@ -10,7 +10,7 @@ import { MessageRows } from './MessageRows'
 import { MessageActions } from './MessageActions'
 import { ThumbnailImage } from './ThumbnailImage'
 import { compactCount } from './compactCount'
-import { bubbleTextColor, displayFilter } from './displayPreferences'
+import { bubbleTextColor, displayFilter, giftsHidden } from './displayPreferences'
 import { type RoomView, markRoomSeen, unseenMessages, useRoomAudience, useRoomSnapshot } from './useRooms'
 import { errorMessage } from './toasts'
 import { openRoomMenu } from './roomMenu'
@@ -31,9 +31,9 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
 }) {
   const snapshot = useRoomSnapshot(room.info.roomId, room)
   const filter = useMemo(() => displayFilter(preferences), [preferences.blockedKeywords, preferences.blockedUsers])
-  const { giftDisplayMode, giftInlineMinGold } = preferences
+  const { giftDisplayMode, giftInlineMinGold } = preferences, hideOthers = giftsHidden(preferences, room.info.roomId)
   const events = useMemo(() => snapshot.events.slice(-100).filter(event => filter.event(event) &&
-    isGiftTimelineEvent(event, selfUid, { giftDisplayMode, giftInlineMinGold })), [snapshot.events, filter, selfUid, giftDisplayMode, giftInlineMinGold])
+    isGiftTimelineEvent(event, selfUid, { giftDisplayMode, giftInlineMinGold, hideOthers })), [snapshot.events, filter, selfUid, giftDisplayMode, giftInlineMinGold, hideOthers])
   const list = useRef<HTMLUListElement>(null)
   const shown = useRef(events)
   shown.current = events

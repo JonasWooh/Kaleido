@@ -37,6 +37,14 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await one(457, 'tip-4')
   await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
 
+  // Labels and controls cannot be selected by a drag or a double click; what a viewer would copy still can.
+  const selectable = selector => ui.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).userSelect`)
+  for (const selector of [`${slot(456)} .room-name`, `${slot(456)} .room-sub`, `${slot(456)} .room-meta .chip`, '[aria-label="打开设置"]', `${newest(457)} .ev-time`])
+    assert.equal(await selectable(selector), 'none', `${selector} is not text to select`)
+  assert.equal(await selectable(`${newest(457)} .text`), 'text', 'a message can be selected and copied')
+  assert.notEqual(await selectable(`${slot(456)} textarea`), 'none', 'a text field keeps its selection')
+  await ui.frames()
+
   // The browser draws its own bubble for any `title` under the pointer. Ours keeps the title held until the pointer
   // leaves: through a press, while the text changes, and when a scroll brings another row under a resting pointer.
   const at = selector => ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)

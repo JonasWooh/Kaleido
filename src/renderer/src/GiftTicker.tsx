@@ -1,7 +1,7 @@
 import type { DisplayPreferences } from '@shared/community'
 import { giftPlacement } from '@shared/giftDisplay'
 import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { displayFilter } from './displayPreferences'
+import { displayFilter, giftsHidden } from './displayPreferences'
 import { onRoomEvents } from './roomEvents'
 import { ageLines, enqueue, mergeIntoLines, nextAgeAt, pushLine, TICKER_PUSH_MS, tickerLine, type TickerLine } from './giftTickerLines'
 
@@ -25,7 +25,7 @@ export const GiftTicker = memo(function GiftTicker({ roomId, selfUid, preference
     if (next !== current.current) { current.current = next; setLines(next) }
   }, [])
   const { giftTickerFree, giftTickerSeconds: seconds, giftDisplayMode, giftInlineMinGold, blockedKeywords, blockedUsers } = preferences
-  const enabled = preferences.giftTicker && !inactive && (giftDisplayMode === 'compact' || giftInlineMinGold > 0)
+  const enabled = preferences.giftTicker && !giftsHidden(preferences, roomId) && !inactive && (giftDisplayMode === 'compact' || giftInlineMinGold > 0)
 
   useLayoutEffect(() => {
     if (current.current.length) commit([])

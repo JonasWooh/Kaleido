@@ -317,6 +317,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(await inside(inner), true, 'the second level is inside the window')
     assert.equal(await ui.evaluate(`(() => { const a = document.querySelector('${outer}').getBoundingClientRect(), b = document.querySelector('${inner}').getBoundingClientRect(); return b.left >= a.right - 1 || b.right <= a.left + 1 })()`), true, 'beside the first level, not over it')
     assert.equal(enhancement()?.mode ?? 'off', 'off', 'nothing is chosen by opening the levels')
+    // The control's own description stays away while its menu is open: over the control it would cover the items.
+    // The pointer on an item is inside the described element in the page, and somewhere else on screen.
+    const tipOpen = () => ui.evaluate('!!document.querySelector(".app-tooltip:popover-open")')
+    const centre = selector => ui.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    for (const selector of [`${outer} > [data-enhance-way=clarity]`, `${inner} > button`, menu]) {
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 }); await ui.frames()
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(selector) }); await new Promise(done => setTimeout(done, 500))
+      assert.equal(await tipOpen(), false, `no description over the open menu (pointer on ${selector})`)
+      assert.equal(await ui.evaluate(`document.querySelector('${menu}').closest('.enhancement-control').hasAttribute('title')`), false, 'and the browser gets no title to draw its own bubble from')
+    }
+    await ui.wait(`document.querySelector('${outer}') && document.querySelector('${inner}')`, 'moving over the items closes nothing')
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner} [data-enhance="anime:low"]')`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
     if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-menu')
     await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]')`)
     assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => b.dataset.enhance)`), ['clarity:low', 'clarity:medium', 'clarity:high'])

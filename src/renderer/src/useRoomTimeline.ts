@@ -3,7 +3,7 @@ import type { DisplayPreferences } from '@shared/community'
 import { LIVE_RENDER_LIMIT } from '@shared/messageMemory'
 import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import type { RoomView } from './useRooms'
-import { displayFilter } from './displayPreferences'
+import { displayFilter, giftsHidden } from './displayPreferences'
 import { appendHistory, bufferedPage, historyWindowIds, liveWindow, prependBuffered, prependHistory, type ReadingWindow } from './chatWindow'
 import { errorMessage } from './toasts'
 import { settleArrival } from './MessageRows'
@@ -129,7 +129,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const latestWindow = useMemo(() => liveWindow(events), [events])
   const displayed = reading?.events ?? latestWindow
   const { giftDisplayMode, giftInlineMinGold } = preferences
-  const giftRules = useMemo(() => ({ giftDisplayMode, giftInlineMinGold }), [giftDisplayMode, giftInlineMinGold])
+  const hideOthers = giftsHidden(preferences, room.info.roomId)
+  const giftRules = useMemo(() => ({ giftDisplayMode, giftInlineMinGold, hideOthers }), [giftDisplayMode, giftInlineMinGold, hideOthers])
   const visibilityRules = useMemo(() => JSON.stringify([selfUid, giftRules, preferences.blockedKeywords, preferences.blockedUsers.map(user => user.uid)]), [selfUid, giftRules, preferences])
   // Keyed by the rules themselves: other preference changes must not re-filter (and so re-render) every row.
   const filter = useMemo(() => displayFilter(preferences), [visibilityRules])

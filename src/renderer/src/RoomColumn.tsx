@@ -7,7 +7,7 @@ import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
 import { ChevronDown, Database, ExternalLink, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
-import { bubbleTextColor } from './displayPreferences'
+import { bubbleTextColor, giftsHidden, withGiftsHidden } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
@@ -224,6 +224,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const warning = useLingering(refreshError ?? status.message)
   const connection = useLingering(status.state !== 'connected' ? status.state : undefined)
   const live = status.liveStatus === 1
+  const giftsOff = giftsHidden(preferences, info.roomId)
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
   const composerLiveStatus = status.liveStatus ?? info.liveStatus
@@ -299,9 +300,9 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           {connection.value && <span className={`chip conn conn-${connection.value}`} data-leaving={connection.leaving || undefined}><span className="dot" />{CONN_TEXT[connection.value]}</span>}
           {!focused && <ListenButton roomId={info.roomId}/>}
           <AudienceChip roomId={info.roomId}/>
-          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={preferences.giftTicker} onClick={() => onDisplayChange({ ...preferences, giftTicker: !preferences.giftTicker })}
-            title={preferences.giftTicker ? '关闭左上角礼物提示（所有直播间）' : '开启左上角礼物提示（所有直播间）'}>
-            <Gift size={12} aria-hidden />{preferences.giftTicker ? '礼物提示：开' : '礼物提示：关'}
+          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
+            title={giftsOff ? '这个直播间里别人送的礼物现在都不显示，点击恢复。自己送的一直显示' : '不再显示这个直播间里别人送的礼物：左上角的提示和弹幕列表里的礼物行都收起，自己送的照常显示。只管这个直播间'}>
+            <Gift size={12} aria-hidden />{giftsOff ? '礼物提示：关' : '礼物提示：开'}
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}

@@ -3,8 +3,15 @@ import type { ChatEvent } from '@shared/types'
 import { DEFAULT_GIFT_INLINE_GOLD } from './giftDisplay'
 
 export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
-  giftDisplayMode: 'threshold', giftInlineMinGold: DEFAULT_GIFT_INLINE_GOLD, giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
+  giftDisplayMode: 'threshold', giftInlineMinGold: DEFAULT_GIFT_INLINE_GOLD, giftTicker: true, giftHiddenRooms: [], giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
   chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false, highlightMentions: true, highlightAlerts: false }
+const GIFT_HIDDEN_ROOMS_LIMIT = 500
+export const giftsHidden = (preferences: Pick<DisplayPreferences, 'giftHiddenRooms'>, roomId: number): boolean => preferences.giftHiddenRooms.includes(roomId)
+/** One room's own switch; the other rooms keep theirs. */
+export function withGiftsHidden<T extends Pick<DisplayPreferences, 'giftHiddenRooms'>>(preferences: T, roomId: number, hidden: boolean): T {
+  const others = preferences.giftHiddenRooms.filter(id => id !== roomId)
+  return { ...preferences, giftHiddenRooms: (hidden ? [...others, roomId] : others).slice(-GIFT_HIDDEN_ROOMS_LIMIT) }
+}
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -23,6 +30,8 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     giftDisplayMode: value.giftDisplayMode === 'compact' ? 'compact' : 'threshold',
     giftInlineMinGold: integer(value.giftInlineMinGold, 0, Number.MAX_SAFE_INTEGER, DEFAULT_GIFT_INLINE_GOLD),
     giftTicker: value.giftTicker !== false,
+    // The latest choices are kept when the list is full: a room hidden long ago and never opened again goes first.
+    giftHiddenRooms: [...new Set((Array.isArray(value.giftHiddenRooms) ? value.giftHiddenRooms : []).filter(id => Number.isSafeInteger(id) && id > 0))].slice(-GIFT_HIDDEN_ROOMS_LIMIT),
     giftTickerFree: value.giftTickerFree === true,
     giftTickerSeconds: integer(value.giftTickerSeconds, GIFT_TICKER_SECONDS.min, GIFT_TICKER_SECONDS.max, GIFT_TICKER_SECONDS.fallback),
     lotteryIcon: value.lotteryIcon !== false,
