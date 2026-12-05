@@ -81,7 +81,7 @@ type Run = (encoder: GPUCommandEncoder) => void
 
 export interface InterpolationEvents {
   /** Frames are being added. Called again as the measured rates and cost change. */
-  active(state: { detail: string; averageMs?: number; sourceFps?: number; outputFps?: number; enhancement?: { label: string; steppedDown: boolean } }): void
+  active(state: { detail: string; averageMs?: number; sourceFps?: number; outputFps?: number; enhancement?: { label: string; steppedDown: boolean; detail: string } }): void
   /** Being set up: the original picture shows meanwhile. */
   preparing(): void
   /** Given up: the original picture shows. `reason` is for the hover text. */
@@ -126,7 +126,8 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     textures.forEach(t => t.destroy()); textures = []; ready?.textures.forEach(t => t.destroy()); ready = undefined; try { context?.unconfigure() } catch { /* the device went first */ } device?.destroy()
   }
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reason.message : String(reason)) } }
-  const report = (): void => events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: level > 0 },
+  const report = (): void => events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: level > 0,
+      detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${level > 0 ? '。显卡处理不过来，已自动降了一档' : ''}` },
     detail: interpolationDetail(video.videoWidth, video.videoHeight, { sourceFps: stats.sourceFps, outputFps: stats.outputFps, averageMs: stats.average, intervalMs: interval, between: stats.share })
       + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${level > 0 ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') })
   /** Too slow with 超分 on top: its next cheaper plan, if there is one. */

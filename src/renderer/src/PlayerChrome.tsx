@@ -25,6 +25,13 @@ function readHeight(): number {
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
+/** 超分 as the menu lists it: a heading for each way, and under it that way's own strengths. */
+const STRENGTH_NAMES: [EnhancementStrength, string][] = [['low', '弱'], ['medium', '中'], ['high', '强']]
+const ENHANCEMENT_CHOICES: { mode: Exclude<EnhancementMode, 'off'>; name: string; title: string; strengths: [EnhancementStrength, string][] }[] = [
+  { mode: 'clarity', name: '轻量增强', title: '轻量增强（锐化的强弱）', strengths: STRENGTH_NAMES },
+  { mode: 'anime', name: '动漫超分', title: '动漫超分（模型的大小）', strengths: STRENGTH_NAMES },
+]
+
 export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, showPictureDanmaku = false }: {
   state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void
   /** Option B: receives the element, under the controls and inside the stage, that the room's picture is moved into. */
@@ -118,16 +125,15 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       </select>}
       <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
-        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大。离开聚焦或退出全屏时关闭，需要时再打开；强度会记住。'}>
-        <select aria-label="画面增强" value={enhancement?.mode ?? 'off'} disabled={phase !== 'playing' || audioOnly}
-          onChange={event => send({ action: 'enhancement', value: event.target.value as EnhancementMode, strength: enhancement?.strength })}>
-          <option value="off">超分：关</option><option value="clarity">轻量增强</option><option value="anime">动漫超分</option>
+        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化，三档是锐化的强弱；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大，三档是修复用的模型大小，越强显卡负担越重。两种方式的强度各选各的。离开聚焦或退出全屏时关闭，需要时再打开。'}>
+        {/* One menu: each way of enhancing has its own three strengths under its own heading, so choosing one says nothing about the other. */}
+        <select aria-label="画面增强" value={!enhancement || enhancement.mode === 'off' ? 'off' : `${enhancement.mode}:${enhancement.strength ?? 'medium'}`} disabled={phase !== 'playing' || audioOnly}
+          onChange={event => { const [mode, strength] = event.target.value.split(':') as [EnhancementMode, EnhancementStrength | undefined]; send({ action: 'enhancement', value: mode, strength }) }}>
+          <option value="off">超分：关</option>
+          {ENHANCEMENT_CHOICES.map(group => <optgroup key={group.mode} label={group.title}>
+            {group.strengths.map(([strength, name]) => <option key={strength} value={`${group.mode}:${strength}`}>{group.name} · {name}</option>)}
+          </optgroup>)}
         </select>
-        {enhancement && enhancement.mode !== 'off' && <select aria-label="增强强度" value={enhancement.strength ?? 'medium'} disabled={phase !== 'playing' || audioOnly}
-          title={enhancement.mode === 'anime' ? '强度越高，修复用的模型越大，显卡负担越重；处理不过来时会自动降档' : '锐化的强弱'}
-          onChange={event => send({ action: 'enhancement', value: enhancement.mode, strength: event.target.value as EnhancementStrength })}>
-          <option value="low">弱</option><option value="medium">中</option><option value="high">强</option>
-        </select>}
         {enhancement?.status === 'preparing' && <span role="status">准备中</span>}
         {enhancement?.status === 'unavailable' && <span role="status">已回退原画</span>}
         {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}

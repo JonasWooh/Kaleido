@@ -1,4 +1,4 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, parseEnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
@@ -26,7 +26,6 @@ const QN_KEY = STORAGE_KEYS.playerQuality
  */
 const FLV_BACK_BUFFER = { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 10 }
 
-const savedStrength = (): EnhancementStrength => { try { return parseEnhancementStrength(localStorage.getItem(STORAGE_KEYS.playerEnhancement)) } catch { return 'medium' } }
 
 function readVolume(roomId: number): number {
   try {
@@ -207,9 +206,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const live = liveStatus === 1 || liveStatus === 2
   const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
   // Leaving focus or fullscreen switches it off, and it stays off until chosen again: a mode that came back by itself
-  // would load a heavy model in the middle of the move into focus. Only the strength is kept, for the next time.
-  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>(savedStrength)
-  useEffect(() => { if (enhancementAllowed) setEnhancementStrength(savedStrength()); else { setEnhancementMode('off'); setInterpolating(false) } }, [enhancementAllowed])
+  // would load a heavy model in the middle of the move into focus. Nothing is kept: the menu names the way and its
+  // strength together, so there is no strength of one way to carry over to the other.
+  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>('medium')
+  useEffect(() => { if (!enhancementAllowed) { setEnhancementMode('off'); setInterpolating(false) } }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
     // With 补帧 on, 超分 runs inside it, on the pictures it puts out: the effect below reports for both.
@@ -236,16 +236,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     let disposed = false, stop: (() => void) | undefined
     if (!interpolating || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') { setInterpolation({ on: interpolating, status: 'off' }); return }
     const both = enhancementMode === 'off' ? undefined : { mode: enhancementMode, strength: enhancementStrength }
-    const set = (status: 'preparing' | 'active' | 'unavailable', detail?: string, message?: string, enhancementMessage?: string): void => {
+    // Each control says its own part of the one chain: 补帧 the rates and the delay, 超分 what it does to each picture.
+    const set = (status: 'preparing' | 'active' | 'unavailable', detail?: string, message?: string, enhancementMessage?: string, enhancementDetail?: string): void => {
       if (disposed) return
       setInterpolation({ on: true, status, detail, message })
-      if (both) setEnhancement({ ...both, status, detail, message: enhancementMessage })
+      if (both) setEnhancement({ ...both, status, detail: status === 'active' ? enhancementDetail : detail, message: enhancementMessage })
     }
     set('preparing')
     void import('./frameInterpolation').then(({ interpolateVideo }) => {
       if (disposed || !video.current || !canvas.current) return
       stop = interpolateVideo(video.current, canvas.current, {
-        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement?.steppedDown ? '已降档' : '已开启'),
+        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement?.steppedDown ? '已降档' : '已开启', state.enhancement?.detail),
         failed: reason => set('unavailable', `${both ? '补帧和超分' : '补帧'}不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`),
         preparing: () => set('preparing') }, both)
     }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
@@ -567,9 +568,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         break
       case 'enhancement':
         if (command.value === 'off' || (enhancementAllowed && visible)) {
-          const strength = command.strength ?? enhancementStrength
-          setEnhancementMode(command.value); setEnhancementStrength(strength)
-          try { localStorage.setItem(STORAGE_KEYS.playerEnhancement, strength) } catch { /* the choice still holds for this picture */ }
+          setEnhancementMode(command.value); if (command.value !== 'off') setEnhancementStrength(command.strength ?? 'medium')
         }
         break
       case 'interpolation':

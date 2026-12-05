@@ -14,12 +14,6 @@ export type EnhancementMode = 'off' | 'clarity' | 'anime'
 export type EnhancementStrength = 'low' | 'medium' | 'high'
 export const ENHANCEMENT_MODES: readonly EnhancementMode[] = ['off', 'clarity', 'anime']
 export const ENHANCEMENT_STRENGTHS: readonly EnhancementStrength[] = ['low', 'medium', 'high']
-/**
- * The strength as it was saved on this computer; anything else is 中. Only the strength is kept: the mode goes back to
- * off whenever the picture leaves focus or fullscreen, so entering focus never starts a heavy model by itself.
- */
-export const parseEnhancementStrength = (text: string | null | undefined): EnhancementStrength =>
-  ENHANCEMENT_STRENGTHS.includes(text as EnhancementStrength) ? text as EnhancementStrength : 'medium'
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'

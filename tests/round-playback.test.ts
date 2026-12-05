@@ -5,7 +5,6 @@ import { StreamProxy } from '../src/main/stream-proxy'
 import { canEnhancePlayer, streamUrl } from '../src/shared/player'
 import { playRound, roundPosition } from '../src/renderer/src/roundPlayback'
 import { CAS_SHARPNESS, enhancementDetail, enhancementLadder, enhancementSize, frameInterval, overBudget } from '../src/renderer/src/enhancementPolicy'
-import { parseEnhancementStrength } from '../src/shared/player'
 
 test('round-play follows the current archive item, not the absent live FLV', async () => {
   const calls: string[] = []
@@ -155,10 +154,6 @@ test('the cost of a frame is held against the time between two frames of the str
   expect(enhancementDetail(plan, 1280, 720, 40, 33.3, true, true)).toContain('画面可能掉帧')
 })
 
-test('only the 超分 strength is kept, and only when it is one of ours', () => {
-  for (const strength of ['low', 'medium', 'high'] as const) expect(parseEnhancementStrength(strength)).toBe(strength)
-  for (const bad of [null, undefined, '', 'anime', 'HIGH', '{"mode":"anime","strength":"high"}', '2']) expect(parseEnhancementStrength(bad)).toBe('medium')
-})
 
 test('补帧: which frames get a picture between them, whether the display has room, and what it says it costs', async () => {
   const policy = await import('../src/renderer/src/interpolationPolicy')

@@ -11,7 +11,6 @@ export const STORAGE_KEYS = {
   playerQuality: 'player.qn.v1',
   playerHeight: 'player.height.v1',
   /** 超分: the strength last chosen, for every room (never the mode: that is off until chosen again). Belongs to this computer's graphics card, so the settings transfer does not carry it. */
-  playerEnhancement: 'player.enhancementStrength.v1',
   wallLayout: 'wall.layout.v1',
   wallMain: 'wall.main.v1',
   wallLiveOnly: 'wall.liveOnly.v1',

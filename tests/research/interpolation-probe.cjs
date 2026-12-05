@@ -246,6 +246,7 @@ window.ready = true
         new Promise((_, reject) => setTimeout(() => reject(Error(`the scene did not finish; page said: ${problems.slice(-3).join(' / ')}`)), (SECONDS + 40) * 1000))])
       for (const [kind, url] of Object.entries(shots)) writeFileSync(join(out, `scene-${item.key ?? item.height}-${kind}.png`), Buffer.from(url.split(',')[1], 'base64'))
       report.scenes.push({ name: item.name, ...result })
+      if (result.enhancement?.detail) console.log('  超分的悬停说明：' + result.enhancement.detail)
       console.log(`${item.name} | ${result.ready ? `${result.canvas.join('x')} | ${result.outputFps} 帧/秒 | ${result.enhancement ? `${result.enhancement.label}${result.enhancement.steppedDown ? '（已降档）' : ''} | ` : ''}${result.averageMs} ms | 回原画准备 ${result.preparing} 次 | 路径 ${result.path}（九成以内 ${result.pathHigh}；${Object.entries(result.pathBy).map(([k, v]) => `${k} ${v}`).join('，')}）| 清晰度 ${Object.entries(result.sharp).map(([k, v]) => `${k} ${v}`).join('，')} | ${result.triples} 组` : `未运行：${result.failed}`}`)
     }
     if (process.argv.includes('--scenes')) { writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2)); if (problems.length) console.log('page problems:', problems.slice(0, 5)); server.close(); return }
