@@ -20,10 +20,9 @@
       .startup-bar { height: 68px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 20px;
         border-bottom: 1px solid var(--shell-line); background: var(--shell-surface); }
       .startup-brand { font-size: 15px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
-      /* The logo in miniature: one large pink pane, lilac and green panes stacked on the right. */
-      .startup-brand i { display: inline-block; width: 11px; height: 11px; margin-right: 9px; vertical-align: -1px; border-radius: 2px;
-        background: linear-gradient(#ff4f8e, #f1b6ff) left / 50% 100% no-repeat, linear-gradient(#b29bff, #b29bff) right top / 38% 44% no-repeat,
-          linear-gradient(#7fcc55, #7fcc55) right bottom / 38% 44% no-repeat; }
+      /* The logo in miniature (build/logo/logo.cjs, prism bloom): three white screens 60° apart on pink, solid where all three meet. */
+      .startup-brand i { display: inline-block; width: 12px; height: 12px; margin-right: 9px; vertical-align: -1px;
+        background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='26' fill='%23ea4d84'/><g fill='%23fff' fill-opacity='.5'><rect x='11' y='37' width='78' height='26' rx='7' transform='rotate(-30 50 50)'/><rect x='11' y='37' width='78' height='26' rx='7' transform='rotate(30 50 50)'/><rect x='11' y='37' width='78' height='26' rx='7' transform='rotate(90 50 50)'/></g><path d='M50 35 63 42.5V57.5L50 65 37 57.5V42.5Z' fill='%23fff'/></svg>") center / contain no-repeat; }
       .startup-input { width: min(28vw, 320px); height: 32px; border-radius: 9px; background: var(--shell-line); opacity: .55; }
       .startup-tools { margin-left: auto; display: flex; gap: 12px; }
       .startup-tools i { width: 26px; height: 26px; border-radius: 8px; background: var(--shell-line); }

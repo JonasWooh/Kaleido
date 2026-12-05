@@ -1,6 +1,7 @@
-// Kaleido logo. The shipped mark is the prism grid (`full` / `small` below): a squircle holding an uneven bento grid
-// like the monitor wall (one large pane, two small), crossed by a prism beam that displaces the panes seen through it.
-// The kaleidoscope hexagon is kept for comparison. Colours come from the app's palettes (粉白, 丁香紫, 嫩绿).
+// Kaleido logo. The shipped mark is the prism bloom (`full` / `small` below, since 2026-12-05): three screens turned
+// 60° apart on a pink squircle, all in white. Where two overlap the white is denser and where all three meet, a
+// hexagon at the centre, it is solid, so the kaleidoscope comes from the form and one colour, not from many colours.
+// The earlier prism grid (2026-11-29, pink/lilac/green panes) and the kaleidoscope hexagon are kept for comparison.
 // All geometry is computed here so the mark can be retuned in one place; run `bun run icons` afterwards.
 const C = 256
 const rad = d => d * Math.PI / 180
@@ -141,7 +142,45 @@ const gridFull = size => svg(grid({}), size)
 /** 16–24 px: wider gutters, flat panes and a plain tinted beam, so the three panes stay apart on the taskbar. */
 const gridSmall = size => svg(grid({ half: 250, pad: 44, gap: 56, outer: 60, inner: 26, beam: 44, refract: 0, glass: false }), size)
 
-const full = gridFull
-const small = gridSmall
+// ---- Prism bloom: three screens turned 60° apart on a pink squircle.
 
-module.exports = { full, small, hexFull, hexSmall, gridFull, gridSmall, PALETTE }
+/** The app's pink (#ff6699) at the top, deepening toward the bottom: one hue, no second colour. */
+const PLATE = ['#fb6699', '#d9346f']
+
+/**
+ * @param {object} o
+ * @param {number} o.half   half the squircle's width
+ * @param {number} o.length length of each screen
+ * @param {number} o.width  height of each screen; the solid hexagon in the middle is as tall as this is wide
+ * @param {number} o.corner corner radius of the screens
+ * @param {number[]} o.tones white where one and where two screens overlap; where all three overlap it is solid
+ * @param {string[]} o.plate top and bottom of the squircle
+ */
+function bloom({ half = 244, length = 336, width = 96, corner = 30, tones = [0.34, 0.67], plate = PLATE }) {
+  const bar = pane(C - length / 2, C - width / 2, length, width, [corner, corner, corner, corner])
+  // One screen upright and two at ±30°, so the figure stands on a vertical axis.
+  const turns = [-30, 30, 90].map(a => `rotate(${a} ${C} ${C})`)
+  const [one, two] = tones
+  // Two screens at `one` add up to 1 - (1 - one)²; each pairwise overlap gets a top-up to reach `two` exactly.
+  const topUp = 1 - (1 - two) / (1 - one) ** 2
+  // Where all three strips overlap: a regular hexagon whose apothem is half a screen's width, pointy at the top.
+  const centre = path([0, 1, 2, 3, 4, 5].map(k => pt(width / 2 / Math.cos(rad(30)), -90 + 60 * k)))
+  const defs = `<linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${plate[0]}"/><stop offset="1" stop-color="${plate[1]}"/></linearGradient>`
+    + turns.map((t, i) => `<clipPath id="bar${i}"><path d="${bar}" transform="${t}"/></clipPath>`).join('')
+  // The clip sits on an untransformed group, so it is read in artboard space rather than in the turned screen's.
+  const pairs = [[0, 1], [1, 2], [2, 0]].map(([i, j]) => `<g clip-path="url(#bar${j})"><path d="${bar}" transform="${turns[i]}"/></g>`).join('')
+  const body = `<path d="${squircle(half)}" fill="url(#plate)"/>`
+    + `<g fill="#fff" fill-opacity="${one}">${turns.map(t => `<path d="${bar}" transform="${t}"/>`).join('')}</g>`
+    + (topUp > 0.001 ? `<g fill="#fff" fill-opacity="${+topUp.toFixed(3)}">${pairs}</g>` : '')
+    + `<path d="${centre}" fill="#fff"/>`
+  return { defs, body }
+}
+
+const bloomFull = size => svg(bloom({}), size)
+/** 16–24 px: a fuller squircle, longer and wider screens and denser white, so the petals do not melt into the plate. */
+const bloomSmall = size => svg(bloom({ half: 250, length: 384, width: 124, corner: 30, tones: [0.5, 0.8] }), size)
+
+const full = bloomFull
+const small = bloomSmall
+
+module.exports = { full, small, bloom, svg, bloomFull, bloomSmall, hexFull, hexSmall, gridFull, gridSmall, PALETTE, PLATE }
