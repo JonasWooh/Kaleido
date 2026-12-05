@@ -37,6 +37,23 @@
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11.5px var(--font-num); font-variant-numeric: tabular-nums; }
 .live-player-bar select { flex: none; min-height: 26px; padding: 2px 2px 2px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; }
+/* 超分: a button that reads like the selects beside it, and its menu in two levels (EnhancementMenu.tsx). */
+.live-player-bar .enhancement-trigger { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 5px 2px 7px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.live-player-bar .enhancement-trigger:hover:not(:disabled) { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+.live-player-bar .enhancement-trigger[aria-expanded='true'] { border-color: rgb(255 255 255 / 70%); }
+.live-player-bar .enhancement-trigger:disabled { opacity: 0.5; }
+.enhancement-menu { position: fixed; inset: auto; display: none; flex-direction: column; gap: 1px; width: max-content; min-width: 190px; max-width: min(280px, calc(100vw - 16px)); margin: 0; padding: 5px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); overflow: visible; opacity: 0; transform: translateY(4px) scale(0.97); transition: opacity 120ms var(--ease-out), transform 150ms var(--ease-out), display 120ms allow-discrete, overlay 120ms allow-discrete; }
+.enhancement-menu:popover-open { display: flex; opacity: 1; transform: none; }
+@starting-style { .enhancement-menu:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); } }
+.enhancement-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.enhancement-submenu { min-width: 170px; }
+.enhancement-menu > button { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; }
+.enhancement-menu > button:hover, .enhancement-menu > button:focus-visible, .enhancement-menu > button[aria-expanded='true'] { background: var(--surface-hover); outline: none; }
+.enhancement-menu > button > span { flex: 1; min-width: 0; }
+.enhancement-menu > button small { display: block; color: var(--text-3); font-size: 11px; line-height: 1.4; }
+.enhancement-menu > button svg { flex: none; color: var(--text-2); }
+.enhancement-menu > button[aria-checked='true'] svg { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .enhancement-menu { transition: none; } }
 /* Focus mode: one room fills the window, picture on the left, its own column (chat) on the right. Other columns and
    the topbar are hidden, not unmounted, so their connections and state are kept. */
 .app.is-focus .topbar { display: none; }

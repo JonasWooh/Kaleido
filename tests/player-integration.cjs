@@ -285,19 +285,57 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       assert.deepEqual(win.getBounds(), columnWindowBounds, 'background fullscreen leaves OS window bounds unchanged')
     }
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus'); await same('focus')
-    // 超分: one menu. Each way of enhancing has its own three strengths under its own heading, so the strength of one
-    // says nothing about the other. Off until chosen, off again after leaving focus, and nothing is kept. Whether the
-    // graphics card can do it is its own question: either it runs and says what it does, or the original picture stays.
+    // 超分: a menu in two levels. The first names the ways of enhancing (and off); opening one shows that way's own three
+    // strengths beside it, so the strength of one says nothing about the other. Off until chosen, off again after leaving
+    // focus, and nothing is kept. Whether the graphics card can do it is its own question: either it runs and says
+    // what it does, or the original picture stays.
     const enhancement = () => views.uiState()?.enhancement
-    const menu = '[aria-label=画面增强]'
-    await ui.wait(`document.querySelector("${menu}")?.value === "off"`)
-    assert.equal(await ui.evaluate('!!document.querySelector("[aria-label=增强强度]")'), false, 'no second control for the strength')
-    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${menu} optgroup')].map(group => [group.label, ...[...group.children].map(option => option.value + '=' + option.textContent)])`), [
-      ['轻量增强（锐化的强弱）', 'clarity:low=轻量增强 · 弱', 'clarity:medium=轻量增强 · 中', 'clarity:high=轻量增强 · 强'],
-      ['动漫超分（模型的大小）', 'anime:low=动漫超分 · 弱', 'anime:medium=动漫超分 · 中', 'anime:high=动漫超分 · 强']])
-    await ui.fill(menu, 'anime:medium', 'HTMLSelectElement')
+    const menu = 'button[aria-label=画面增强]', outer = '.enhancement-menu:not(.enhancement-submenu):popover-open', inner = '.enhancement-submenu:popover-open'
+    const press = async keyCode => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); await new Promise(done => setTimeout(done, 30)) }
+    const inside = selector => ui.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight })()`)
+    const pickEnhancement = async value => {
+      if (!await ui.evaluate(`!!document.querySelector('${outer}')`)) await ui.click(menu)
+      await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+      if (value === 'off') { await ui.click(`${outer} > [data-enhance=off]`); return }
+      await ui.click(`${outer} > [data-enhance-way=${value.split(':')[0]}]`)
+      await ui.wait(`document.querySelector('${inner}')?.dataset.positioned === '' && document.querySelector('${inner} [data-enhance="${value}"]')`)
+      await ui.click(`${inner} [data-enhance="${value}"]`)
+      await ui.wait(`!document.querySelector('${outer}') && !document.querySelector('${inner}')`)
+    }
+    await ui.wait(`document.querySelector("${menu}")?.dataset.value === "off" && document.querySelector("${menu}").textContent === "超分：关"`)
+    assert.equal(await ui.evaluate('!!document.querySelector("[aria-label=增强强度]") || !!document.querySelector("select[aria-label=画面增强]")'), false, 'no second control for the strength')
+    // The first level: off, and the two ways, each saying what it is. Nothing is chosen by opening it.
+    await ui.click(menu); await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${outer} > button')].map(b => [b.getAttribute('role'), b.textContent, b.getAttribute('aria-checked'), b.getAttribute('aria-haspopup')])`), [
+      ['menuitemradio', '关', 'true', null], ['menuitem', '轻量增强放大加锐化，显卡负担小', null, 'menu'], ['menuitem', '动漫超分先修复噪点和糊边，需要时再放大', null, 'menu']])
+    assert.equal(await ui.evaluate(`!!document.querySelector('${inner}')`), false, 'the strengths are not there until a way is opened')
+    assert.equal(await inside(outer), true, 'the menu is inside the window')
+    // Opening a way shows its own three strengths beside it; opening the other replaces them with that one's.
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner}')?.dataset.positioned === ''`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => [b.dataset.enhance, b.textContent, b.getAttribute('aria-checked')])`), [
+      ['anime:low', '弱柔和修复，模型最小', 'false'], ['anime:medium', '中修复', 'false'], ['anime:high', '强高质量修复，模型最大，显卡负担最重', 'false']])
+    assert.equal(await inside(inner), true, 'the second level is inside the window')
+    assert.equal(await ui.evaluate(`(() => { const a = document.querySelector('${outer}').getBoundingClientRect(), b = document.querySelector('${inner}').getBoundingClientRect(); return b.left >= a.right - 1 || b.right <= a.left + 1 })()`), true, 'beside the first level, not over it')
+    assert.equal(enhancement()?.mode ?? 'off', 'off', 'nothing is chosen by opening the levels')
+    if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-menu')
+    await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]')`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => b.dataset.enhance)`), ['clarity:low', 'clarity:medium', 'clarity:high'])
+    // The keyboard: Esc closes the second level and leaves the first; → opens it again with the focus inside; ← goes back.
+    await press('Escape'); await ui.wait(`!document.querySelector('${inner}') && document.querySelector('${outer}')`)
+    await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
+    await press('Right'); await ui.wait(`document.querySelector('${inner}')?.contains(document.activeElement)`)
+    await press('Left'); await ui.wait(`!document.querySelector('${inner}') && document.activeElement?.dataset.enhanceWay === 'anime'`)
+    await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
+    assert.equal(enhancement()?.mode ?? 'off', 'off', 'closing it chooses nothing')
+    await pickEnhancement('anime:medium')
     await until(() => enhancement()?.mode === 'anime' && enhancement()?.strength === 'medium' && ['active', 'unavailable'].includes(enhancement()?.status), 'the enhancement settled')
-    await ui.wait(`document.querySelector("${menu}").value === "anime:medium"`)
+    await ui.wait(`document.querySelector("${menu}").dataset.value === "anime:medium" && document.querySelector("${menu}").textContent === "动漫超分 · 中"`)
+    // Opened again it says what is on: the way carries its strength, and that strength is the checked one inside.
+    await ui.click(menu); await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+    assert.equal(await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').textContent`), '动漫超分当前：中')
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner} [data-enhance="anime:medium"]')?.getAttribute('aria-checked') === 'true'`)
+    await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:medium"]')?.getAttribute('aria-checked') === 'false'`)
+    await press('Escape'); await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
     const ran = enhancement().status === 'active'
     if (ran) {
       assert.match(enhancement().message, /已开启| ms/, 'a few characters on the bar')
@@ -306,24 +344,24 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     } else await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
     if (!ran) assert.match(enhancement().detail, /原因：.+。重新选择/, 'says why')
     console.log(`PASS: 超分 ${ran ? `ran on this graphics card: ${enhancement().message}` : `is not available in this session and the original picture stayed (${enhancement().detail})`}`)
-    await ui.fill(menu, 'anime:high', 'HTMLSelectElement')
+    await pickEnhancement('anime:high')
     await until(() => enhancement()?.strength === 'high' && ['active', 'unavailable'].includes(enhancement()?.status), 'the strength applies')
     if (ran) assert.match(enhancement().detail, /高质量修复|已自动降了一档/)
     assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with the way, its strength and the status shown')
     if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'enhancement-controls') }
     // The other way is chosen with a strength of its own: 强 of the one is not carried over.
-    await ui.fill(menu, 'clarity:low', 'HTMLSelectElement')
+    await pickEnhancement('clarity:low')
     await until(() => enhancement()?.mode === 'clarity' && enhancement()?.strength === 'low', 'each way has its own strength')
     // Leaving focus switches it off, and coming back does not start it again: nothing heavy loads during the move.
     await ui.click('.focus-exit'); await until(() => views.state().variant === 'column' && enhancement()?.mode === 'off', 'leaving focus stops the enhancement')
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus again')
-    await ui.wait(`document.querySelector("${menu}")?.value === "off"`)
+    await ui.wait(`document.querySelector("${menu}")?.dataset.value === "off"`)
     await new Promise(resolve => setTimeout(resolve, 300))
     assert.deepEqual([enhancement()?.mode, enhancement()?.status], ['off', 'off'], 'still off in focus until chosen again')
     assert.equal(await ui.evaluate('localStorage.getItem("player.enhancementStrength.v1")'), null, 'nothing about it is stored')
-    await ui.fill(menu, 'clarity:medium', 'HTMLSelectElement')
+    await pickEnhancement('clarity:medium')
     await until(() => enhancement()?.mode === 'clarity' && enhancement()?.strength === 'medium', 'on again')
-    await ui.fill(menu, 'off', 'HTMLSelectElement')
+    await pickEnhancement('off')
     await until(() => enhancement()?.status === 'off' && enhancement()?.mode === 'off', 'switched off')
     await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
     // 补帧 (experimental): off until chosen, runs together with 超分 as one chain, off again after leaving focus. Whether the
@@ -331,11 +369,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const interpolation = () => views.uiState()?.interpolation
     await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
     assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /晚半帧.*可以和超分一起开/, 'the price is in the hover text before it is switched on')
-    await ui.fill('[aria-label=画面增强]', 'clarity:medium', 'HTMLSelectElement')
+    await pickEnhancement('clarity:medium')
     await until(() => enhancement()?.mode === 'clarity', '超分 on first')
     await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
     await until(() => interpolation()?.on && ['active', 'unavailable'].includes(interpolation()?.status) && enhancement()?.mode === 'clarity' && enhancement()?.status === interpolation()?.status, '补帧 settled with 超分 still chosen: both report the one chain')
-    await ui.wait('document.querySelector("[aria-label=画面增强]").value === "clarity:medium"')
+    await ui.wait('document.querySelector("button[aria-label=画面增强]").dataset.value === "clarity:medium"')
     const interpolated = interpolation().status === 'active'
     if (interpolated) {
       assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每张画面再做超分/)
@@ -350,10 +388,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with 补帧 and its status shown')
     if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'interpolation-controls') }
     // Either can be switched off by itself; the other goes on.
-    await ui.fill('[aria-label=画面增强]', 'off', 'HTMLSelectElement')
+    await pickEnhancement('off')
     await until(() => enhancement()?.mode === 'off' && enhancement()?.status === 'off' && interpolation()?.on === true && ['active', 'unavailable'].includes(interpolation()?.status), '超分 off, 补帧 goes on alone')
     if (!interpolated) assert.match(interpolation().detail, /^补帧不可用/)
-    await ui.fill('[aria-label=画面增强]', 'clarity:medium', 'HTMLSelectElement'); await until(() => enhancement()?.mode === 'clarity' && interpolation()?.on === true, 'both again')
+    await pickEnhancement('clarity:medium'); await until(() => enhancement()?.mode === 'clarity' && interpolation()?.on === true, 'both again')
     await ui.fill('[aria-label=补帧]', 'off', 'HTMLSelectElement')
     await until(() => interpolation()?.on === false && interpolation()?.status === 'off' && enhancement()?.mode === 'clarity' && ['active', 'unavailable'].includes(enhancement()?.status), '补帧 off, 超分 goes on alone')
     await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement'); await until(() => interpolation()?.on === true, 'both once more')
