@@ -11,7 +11,7 @@ import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorde
 import { RecorderStore, createRecorderService } from '../src/main/recorder/service'
 import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
-import { MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings } from '../src/shared/recorder'
+import { splitLabel, validRecordOptions, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings } from '../src/shared/recorder'
 import type { StreamSource } from '../src/main/bili/stream'
 
 const concat = (...parts: Uint8Array[]): Uint8Array => { const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length } return out }
@@ -352,12 +352,12 @@ test('an HLS stream: new segments are appended, a new init segment or the split 
 
 /** A recorder over a made-up site: each room is live or not, and its stream is whatever the test feeds. */
 function world(dir: string, settings: Partial<RecorderSettings> = {}) {
-  const live = new Map<number, number>(), feeds = new Map<number, ReturnType<typeof feed>[]>(), asked = { playInfo: 0, rooms: 0 }
+  const live = new Map<number, number>(), feeds = new Map<number, ReturnType<typeof feed>[]>(), asked = { playInfo: 0, rooms: 0, qn: [] as number[] }
   const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [], ...settings }
   let free: number | undefined = undefined, changes = 0, playInfoFails = 0, folder = dir
   const source = (roomId: number): StreamSource => ({ roomId, liveStatus: 1, qn: 10000, qualities: [], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`] })
   const deps: RecorderDeps = {
-    playInfo: async roomId => { asked.playInfo++; if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId) },
+    playInfo: async (roomId, qn) => { asked.playInfo++; asked.qn.push(qn); if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId) },
     rooms: async ids => { asked.rooms++; return new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: (live.get(id) ?? 0) as 0 | 1 | 2 }])) },
     fetch: async (url, init) => { const roomId = Number(/(\d+)\.flv/.exec(url)![1]); const next = feed(); (feeds.get(roomId) ?? feeds.set(roomId, []).get(roomId)!).push(next); return next.fetch(url, init) },
     userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async () => free, exists: existsSync, changed: () => { changes++ },
@@ -369,6 +369,32 @@ function world(dir: string, settings: Partial<RecorderSettings> = {}) {
     files: (roomId: number) => { const at = join(dir, `主播${roomId}_${roomId}`); return existsSync(at) ? readdirSync(at).sort() : [] },
     state: (roomId: number) => recorder.list().find(item => item.roomId === roomId) }
 }
+
+test('a recording started by hand with its own quality and splitting uses them, and leaves the settings alone', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-options-'))
+  try {
+    const w = world(dir, { qn: 10000, splitMinutes: 0 })
+    w.live.set(1, 1); w.live.set(2, 1)
+    w.recorder.start(1, { qn: 250, splitMinutes: 30 })
+    w.recorder.start(2)
+    await w.feedOf(1); await w.feedOf(2)
+    // The stream was asked for at the chosen quality; the other recording follows the settings.
+    expect([...w.asked.qn].sort((a, b) => a - b)).toEqual([250, 10000])
+    expect(w.state(1)).toMatchObject({ qn: 250, splitMinutes: 30, auto: false })
+    expect(w.state(2)?.qn).toBeUndefined(); expect(w.state(2)?.splitMinutes).toBeUndefined()
+    expect(w.current).toMatchObject({ qn: 10000, splitMinutes: 0 })
+    // A change of the settings reaches the one that follows them at its next connection, not the one with its own.
+    w.current.qn = 400; w.asked.qn.length = 0
+    ;(await w.feedOf(1)).end(); (await w.feedOf(2)).end()
+    await w.feedOf(1, 1); await w.feedOf(2, 1)
+    expect([...w.asked.qn].sort((a, b) => a - b)).toEqual([250, 400])
+    await w.recorder.stopAll()
+    // What is accepted as the options of one recording.
+    for (const good of [undefined, {}, { qn: 400 }, { splitMinutes: 0 }, { qn: 150, splitMinutes: 120 }]) expect(validRecordOptions(good)).toBe(true)
+    for (const bad of [null, 'x', 5, [], { qn: 1 }, { qn: '400' }, { splitMinutes: -5 }, { splitMinutes: 1.5 }, { qn: 400, folder: 'C:/x' }]) expect(validRecordOptions(bad)).toBe(false)
+    expect([splitLabel(0), splitLabel(30), splitLabel(120), splitLabel(90)]).toEqual(['不分段', '每 30 分钟', '每 2 小时', '每 90 分钟'])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
 
 test('recording by hand: one broadcast, reconnecting while the room is live, over when it is not', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-manual-'))
@@ -576,7 +602,7 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     expect(first).toMatchObject({ settings: { qn: 400, splitMinutes: 30, autoRooms: [42] }, folder: join(dir, 'Videos', 'Kaleido'), defaultFolder: join(dir, 'Videos', 'Kaleido'), recordings: [] })
     // The listed room was asked about without waiting for the first timer.
     await until(() => roomReads === 1, 'looked at the automatic list at start')
-    for (const [channel, args] of [[IPC.recorderStart, [0]], [IPC.recorderStart, ['5']], [IPC.recorderStop, [1.5]], [IPC.recorderAuto, [5, 'yes']], [IPC.recorderConfigure, [{ qn: 123 }]], [IPC.recorderConfigure, [{ splitMinutes: -1 }]], [IPC.recorderConfigure, [null]]] as const)
+    for (const [channel, args] of [[IPC.recorderStart, [0]], [IPC.recorderStart, ['5']], [IPC.recorderStop, [1.5]], [IPC.recorderAuto, [5, 'yes']], [IPC.recorderConfigure, [{ qn: 123 }]], [IPC.recorderConfigure, [{ splitMinutes: -1 }]], [IPC.recorderConfigure, [null]], [IPC.recorderStart, [5, { qn: 123 }]], [IPC.recorderStart, [5, { splitMinutes: -1 }]], [IPC.recorderStart, [5, { folder: 'C:/x' }]], [IPC.recorderStart, [5, 'best']], [IPC.recorderStart, [5, null]]] as const)
       await expect(call(channel, ...args)).rejects.toThrow()
     expect((await call(IPC.recorderConfigure, { qn: 10000 })).settings).toMatchObject({ qn: 10000, splitMinutes: 30 })
     expect((await call(IPC.recorderAuto, 7, true)).settings.autoRooms).toEqual([42, 7])

@@ -412,6 +412,32 @@ button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-co
 .video-record-time { font-variant-numeric: tabular-nums; }
 @keyframes video-record-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .video-record-toggle.is-recording .video-record-dot { animation: none; } }
+/* 录像: the panel the chip opens. In the top layer, so a narrow column cannot clip it. */
+.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; gap: 10px; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+.record-panel:popover-open { display: flex; opacity: 1; transform: none; }
+@starting-style { .record-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+.record-panel:popover-open:not([data-positioned]) { visibility: hidden; }
+.record-panel > strong { font-size: 13px; }
+.record-panel .hint { margin: 0; font-size: 11px; line-height: 1.5; }
+.record-panel-status { color: var(--danger); font-variant-numeric: tabular-nums; }
+.record-panel-error { margin: 0; color: var(--danger); line-height: 1.5; }
+.record-panel-fields { display: flex; gap: 10px; }
+.record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: 11px; }
+.record-panel-fields select { width: 100%; min-height: 30px; }
+.record-panel-folder { display: flex; align-items: center; gap: 8px; }
+.record-panel-folder > span { flex: none; color: var(--text-2); font-size: 11px; }
+.record-panel-folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font: inherit; color: var(--text); }
+.record-panel-folder button, .record-panel-actions button { flex: none; gap: 5px; min-height: 28px; padding: 4px 10px; font-size: 12px; }
+.record-panel-check { display: flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; }
+.record-panel-check input { margin: 0; accent-color: var(--accent); }
+.record-panel dl { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.record-panel dl > div { display: flex; gap: 10px; }
+.record-panel dt { flex: none; width: 34px; color: var(--text-3); }
+.record-panel dd { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.record-panel-actions button.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.record-panel-actions button.is-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .record-panel { transition: none; } }
 .settings-recorder { margin-top: 22px; }
 .settings-recorder h4:not(:first-child) { margin-top: 20px; }
 .recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }

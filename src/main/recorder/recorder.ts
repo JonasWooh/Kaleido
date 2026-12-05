@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
-import { MAX_RECORDINGS, fileStamp, roomFolderName, type RecorderSettings, type RecordingState } from '../../shared/recorder'
+import { MAX_RECORDINGS, fileStamp, roomFolderName, type RecordOptions, type RecorderSettings, type RecordingState } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
 
 /** Recording stops when less than this is free where the files go: a full system disk does worse than end a recording. */
@@ -55,6 +55,8 @@ interface Session {
   doneBytes: number
   doneMs: number
   closings: Promise<void>[]
+  /** What this recording was asked to use in place of the settings. */
+  options: RecordOptions
 }
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -110,12 +112,12 @@ export class Recorder {
   }
   recording(roomId: number): boolean { return this.sessions.has(roomId) }
 
-  /** By hand: also clears what kept the automatic list away from this room. */
-  start(roomId: number): void {
+  /** By hand: also clears what kept the automatic list away from this room. `options` hold for this recording alone. */
+  start(roomId: number, options: RecordOptions = {}): void {
     if (this.sessions.has(roomId)) return
     if (this.sessions.size >= MAX_RECORDINGS) throw new Error(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
     this.suppressed.delete(roomId); this.cooldown.delete(roomId)
-    this.begin(roomId, false, false)
+    this.begin(roomId, false, false, options)
   }
 
   /** Stops a recording, or dismisses the note about a failed one. Resolves when its file is closed. */
@@ -158,10 +160,11 @@ export class Recorder {
       this.sessions.size < MAX_RECORDINGS && (this.cooldown.get(roomId) ?? 0) <= this.now()
   }
 
-  private begin(roomId: number, auto: boolean, hinted: boolean): void {
+  private begin(roomId: number, auto: boolean, hinted: boolean, options: RecordOptions = {}): void {
     this.errors.delete(roomId)
-    const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0 },
-      abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [] }
+    const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
+      ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) },
+      abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [], options }
     this.sessions.set(roomId, session)
     session.done = this.run(session).catch(error => { session.failure ??= text(error) }).then(() => this.finish(session))
     this.schedule()
@@ -188,7 +191,7 @@ export class Recorder {
     for (;;) {
       if (signal.aborted || session.failure !== undefined) return
       let source: StreamSource | undefined, problem = ''
-      try { source = await this.deps.playInfo(roomId, this.deps.settings().qn) } catch (error) { problem = text(error) }
+      try { source = await this.deps.playInfo(roomId, session.options.qn ?? this.deps.settings().qn) } catch (error) { problem = text(error) }
       if (signal.aborted || session.failure !== undefined) return
       if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
         const folder = join(this.deps.folder(), roomFolderName(state.name, roomId))
@@ -227,7 +230,7 @@ export class Recorder {
     let current = 0, currentMs = 0
     const deps: CaptureDeps = {
       fetch: this.deps.fetch, userAgent: this.deps.userAgent, now: this.now, wait: this.wait, stallMs: this.deps.stallMs,
-      splitMs: this.deps.settings().splitMinutes * 60_000,
+      splitMs: (session.options.splitMinutes ?? this.deps.settings().splitMinutes) * 60_000,
       nextPath: extension => {
         const stamp = fileStamp(new Date(this.now()))
         for (let n = 0; ; n++) {

@@ -252,43 +252,75 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => settingsStore.get().recordRooms?.[456] === undefined, 'turning it off again drops the exception')
   await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='false' && !document.querySelector(".tools-trigger.is-recording")`)
 
-  // 录像: the chip beside it starts and stops saving the room's stream. It shows the state the main process reports,
-  // offers the automatic list once, and a failure is said in a toast and on the chip.
+  // 录像: the chip beside it starts nothing by itself. It opens a panel that asks what this recording is to be and has
+  // the button that starts it; while one runs the panel says what is being saved and has the button that stops it.
   const video = `${column} .video-record-toggle`, shots = process.env.KALEIDO_UI_SHOTS && require('../support/shots.cjs')
   const videoChip = () => ui.evaluate(`(() => { const el = document.querySelector('${video}'); return [el.getAttribute('aria-pressed'), el.getAttribute('aria-label'), el.textContent, el.className.split(' ').filter(name => name.startsWith('is-')).join(' ')] })()`)
+  const panelOpen = '.record-panel:popover-open', panelButton = text => `[...document.querySelectorAll('${panelOpen} button')].find(b => b.textContent.trim() === '${text}')`
+  const started = () => data.recorder.calls.filter(call => call[0] === 'start').length
   await ui.wait(`document.querySelector('${video}')`)
-  assert.deepEqual(await videoChip(), ['false', '开始录像', '', ''])
+  assert.deepEqual(await videoChip(), ['false', '录像', '', ''])
+  await ui.click(video)
+  await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.equal(started(), 0, 'opening the panel records nothing')
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, document.querySelector('${panelOpen} .record-panel-folder code').textContent, document.querySelector('${panelOpen} .record-panel-check input').checked]`),
+    ['10000', '0', 'C:\\Users\\测试\\Videos\\Kaleido', false], 'it starts from the settings')
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the whole panel is inside the window')
+  if (shots) await shots(ui, 'record-video-panel')
+  // 取消 closes it and nothing has happened.
+  await ui.evaluate(`${panelButton('取消')}.click()`)
+  await ui.wait(`!document.querySelector('${panelOpen}')`)
+  assert.deepEqual([started(), await videoChip()], [0, ['false', '录像', '', '']])
+  // Chosen for this recording alone: the settings stay as they were.
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')`)
+  await ui.fill(`${panelOpen} [aria-label="这次录像的画质"]`, '250', 'HTMLSelectElement')
+  await ui.fill(`${panelOpen} [aria-label="这次录像的分段"]`, '60', 'HTMLSelectElement')
+  await ui.click(`${panelOpen} .record-panel-check input`)
   data.recorder.refuse = '最多同时录 8 个直播间'
-  await ui.click(video)
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
   await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("最多同时录 8 个直播间"))')
-  assert.deepEqual(await videoChip(), ['false', '开始录像', '', ''], 'a refused start changes nothing')
+  assert.deepEqual(await videoChip(), ['false', '录像', '', ''], 'a refused start changes nothing')
+  assert.equal(await ui.evaluate(`!!document.querySelector('${panelOpen}') && document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), '250', 'the panel stays, with what was chosen')
+  assert.equal(data.recorder.settings.autoRooms.includes(456), false, 'a refused start does not put the room on the automatic list')
   data.recorder.refuse = ''
-  await ui.click(video)
-  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='true'`)
-  assert.deepEqual(await videoChip(), ['true', '停止录像', '连接中', 'is-connecting'])
-  assert.deepEqual(data.recorder.calls.at(-1), ['start', 456])
-  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido"))')
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='true' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual(await videoChip(), ['true', '录像中', '连接中', 'is-connecting'])
+  assert.deepEqual(data.recorder.calls.filter(call => call[0] === 'start').at(-1), ['start', 456, { qn: 250, splitMinutes: 60 }])
+  assert.deepEqual([data.recorder.settings.qn, data.recorder.settings.splitMinutes], [10000, 0], 'the settings were not changed')
+  await until(() => data.recorder.settings.autoRooms.includes(456), 'the ticked box put the room on the automatic list')
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
   // The main process reports the file growing.
   Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv' })
   data.recorderPush()
   await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
-  assert.deepEqual(await videoChip(), ['true', '停止录像', '12:34', 'is-recording'])
-  assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点击停止/)
+  assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
+  assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点开查看或停止/)
   if (shots) await shots(ui, 'record-video-chip')
-  // The offer in the toast puts the room on the automatic list.
-  await ui.evaluate('[...document.querySelectorAll(".toast button")].find(b=>b.textContent==="以后开播自动录").click()')
-  await until(() => data.recorder.settings.autoRooms.includes(456), 'the room joins the automatic list')
+  // While it runs the chip opens what is being saved; it does not stop anything by itself.
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'a click on the chip stops nothing')
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '超清', '每 1 小时', 'a.flv'])
+  if (shots) await shots(ui, 'record-video-panel-running')
   Object.assign(data.recorder.recordings[0], { phase: 'reconnecting', message: '直播流中断' })
   data.recorderPush()
-  await ui.wait(`document.querySelector('${video}').textContent === '重连中'`)
-  // A failure the user did not cause: said once, kept on the chip until dismissed.
-  Object.assign(data.recorder.recordings[0], { phase: 'error', message: '磁盘已满，录像已停止' })
+  await ui.wait(`document.querySelector('${video}').textContent === '重连中' && document.querySelector('${panelOpen} .record-panel-status').textContent.startsWith('直播流中断，正在重新连接')`)
+  await ui.evaluate(`${panelButton('在文件夹中显示')}.click()`)
+  await until(() => data.recorder.calls.at(-1)?.[0] === 'reveal' && data.recorder.calls.at(-1)[1] === 456, 'the file is shown in its folder')
+  await ui.evaluate(`${panelButton('停止录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='false' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // A failure the user did not cause: said once, kept on the chip and in the panel until dismissed.
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'error', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, message: '磁盘已满，录像已停止' }]
   data.recorderPush(); data.recorderPush()
   await ui.wait(`document.querySelector('${video}').textContent === '录像出错'`)
-  assert.deepEqual((await videoChip()).slice(0, 2), ['false', '开始录像'])
+  assert.deepEqual((await videoChip()).slice(0, 2), ['false', '录像'])
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：磁盘已满，录像已停止")).length'), 1)
-  await ui.click(video)
-  await ui.wait(`document.querySelector('${video}').textContent === ''`)
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-error')?.textContent === '上一次录像已停止：磁盘已满，录像已停止'`)
+  // Opened again it starts from the settings, not from what was chosen last time; a room on the list is not asked again.
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, !!document.querySelector('${panelOpen} .record-panel-check'), [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent.includes('已在自动录像列表里'))]`), ['10000', false, true])
+  await ui.evaluate(`${panelButton('关闭提示')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
   // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
   data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: true, startedAt: Date.now(), bytes: 300 * 1048576, ms: 3_725_000, files: 2, file: 'C:\\x\\b.flv' },

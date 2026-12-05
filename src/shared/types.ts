@@ -2,7 +2,7 @@ import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
 import type { LotteryState } from './lottery'
-import type { RecorderSnapshot } from './recorder'
+import type { RecordOptions, RecorderSnapshot } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
@@ -507,7 +507,8 @@ export interface BiliApi {
   /** 录像: saving a room's live stream to files on this computer. */
   recorder: {
     get(): Promise<RecorderSnapshot>
-    start(roomId: number): Promise<RecorderSnapshot>
+    /** `options`: what this one recording uses in place of the settings. */
+    start(roomId: number, options?: RecordOptions): Promise<RecorderSnapshot>
     /** Stops a recording, or dismisses the note about one that failed. */
     stop(roomId: number): Promise<RecorderSnapshot>
     auto(roomId: number, on: boolean): Promise<RecorderSnapshot>

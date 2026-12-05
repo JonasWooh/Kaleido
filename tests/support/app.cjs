@@ -82,10 +82,10 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'settings:record-room': (roomId, on) => settingsStore.recordRoom(roomId, on),
     'settings:keep-room': (roomId, days) => settingsStore.keepRoom(roomId, days),
     'recorder:get': () => recorderSnapshot(),
-    'recorder:start': roomId => {
-      data.recorder.calls.push(['start', roomId])
+    'recorder:start': (roomId, options) => {
+      data.recorder.calls.push(options === undefined ? ['start', roomId] : ['start', roomId, options])
       if (data.recorder.refuse) throw Error(data.recorder.refuse)
-      data.recorder.recordings.push({ roomId, name: '主播' + roomId, phase: 'connecting', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0 })
+      data.recorder.recordings.push({ roomId, name: '主播' + roomId, phase: 'connecting', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, ...(options ?? {}) })
       return recorderSnapshot()
     },
     'recorder:stop': roomId => { data.recorder.calls.push(['stop', roomId]); data.recorder.recordings = data.recorder.recordings.filter(item => item.roomId !== roomId); return recorderSnapshot() },

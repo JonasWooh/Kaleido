@@ -3,7 +3,7 @@ import { access, constants, mkdir, readFile, statfs } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
-import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, validAutoRooms, validRecordQn, validRecordRoom, validSplitMinutes, type RecorderSettings, type RecorderSnapshot } from '../../shared/recorder'
+import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validSplitMinutes, type RecorderSettings, type RecorderSnapshot } from '../../shared/recorder'
 import { Recorder, type RecorderDeps } from './recorder'
 
 const validFolder = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1000 && isAbsolute(value)
@@ -70,10 +70,11 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   void Promise.all([loaded, ready]).then(() => { recorder.settingsChanged(); return recorder.tick() }).catch(() => {})
 
   handle(IPC.recorderGet, async () => { await loaded; return snapshot() })
-  handle(IPC.recorderStart, async (roomId: unknown) => {
+  handle(IPC.recorderStart, async (roomId: unknown, options: unknown) => {
     if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
+    if (!validRecordOptions(options)) throw new Error('无效的录像设置')
     await loaded
-    recorder.start(roomId)
+    recorder.start(roomId, options)
     return snapshot()
   })
   handle(IPC.recorderStop, async (roomId: unknown) => {

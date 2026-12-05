@@ -1,28 +1,114 @@
-import { Video } from '@icons'
-import { clock, megabytes } from '@shared/recorder'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { FolderOpen, Square, Video } from '@icons'
+import { RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, splitLabel } from '@shared/recorder'
 import { toast } from './toasts'
 import { recorderAct, useRecorder } from './recorder'
 
+const qualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
+
 /**
- * 录像 for one room, in its header: starts saving the room's stream to a file, and stops it. While it runs the chip
- * shows a red dot and how much picture has been saved. Where the files go and which rooms record by themselves is in
- * 设置 → 直播画面.
+ * 录像 for one room, in its header. The chip never starts or stops anything by itself: it opens a small panel. With
+ * nothing being recorded the panel asks what this recording is to be (quality, splitting, where it goes, whether the
+ * room joins the automatic list) and has the button that starts it; while one runs it says what is being saved and has
+ * the button that stops it. The quality and splitting chosen here hold for this one recording; what recordings use
+ * otherwise is in 设置 → 直播画面.
  */
 export function RecordVideoButton({ roomId }: { roomId: number }) {
   const recorder = useRecorder()
+  const id = useId()
+  const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
+  const [qn, setQn] = useState<number>(RECORD_QUALITIES[0].qn), [splitMinutes, setSplitMinutes] = useState(0), [auto, setAuto] = useState(false)
+  // Pressing the chip while the panel is open light-dismisses it before `click` fires.
+  const openAtPress = useRef(false)
   const state = recorder?.recordings.find(item => item.roomId === roomId)
   const active = !!state && state.phase !== 'error'
+  const listed = !!recorder?.settings.autoRooms.includes(roomId)
+  const place = useCallback((): void => {
+    const box = panel.current, anchor = trigger.current
+    if (!box?.matches(':popover-open') || !anchor) return
+    const rect = anchor.getBoundingClientRect(), width = box.offsetWidth, height = box.scrollHeight + box.offsetHeight - box.clientHeight
+    const above = Math.max(0, rect.top - 14), below = Math.max(0, innerHeight - rect.bottom - 14), up = height > below && above > below, room = up ? above : below
+    box.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, rect.right - width))}px`
+    box.style.top = `${Math.max(8, up ? rect.top - 6 - Math.min(height, room) : Math.min(rect.bottom + 6, innerHeight - 8))}px`
+    box.style.maxHeight = `${room}px`
+    box.style.transformOrigin = up ? 'bottom right' : 'top right'
+    box.dataset.positioned = ''
+  }, [])
+  useLayoutEffect(() => {
+    if (!open) return
+    place()
+    window.addEventListener('resize', place); window.addEventListener('scroll', place, { capture: true, passive: true })
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+  }, [open, place])
+  useLayoutEffect(() => { if (open) place() }, [open, active, state?.phase, place])
+  const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
+  const run = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => { setBusy(true); try { return await recorderAct(action) } finally { setBusy(false) } }
   const start = async (): Promise<void> => {
-    if (!await recorderAct(() => window.api.recorder.start(roomId))) return
-    const listed = recorder?.settings.autoRooms.includes(roomId)
-    toast(`开始录像，保存到 ${recorder?.folder ?? '录像文件夹'}`, 'ok', { duration: 6000,
-      ...(listed ? {} : { action: { label: '以后开播自动录', run: () => void recorderAct(() => window.api.recorder.auto(roomId, true)).then(ok => { if (ok) toast('已加入自动录像：开播时自动开始，下播自动结束', 'ok', { duration: 3200 }) }) } }) })
+    if (!await run(() => window.api.recorder.start(roomId, { qn, splitMinutes }))) return
+    close()
+    const joined = auto && !listed && await recorderAct(() => window.api.recorder.auto(roomId, true))
+    toast(`开始录像，保存到 ${recorder?.folder ?? '录像文件夹'}${joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
   }
-  const label = !state ? '录下这个直播间的画面' : state.phase === 'error' ? `录像已停止：${state.message ?? ''}（点击关闭提示）`
-    : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}，点击停止` : state.phase === 'reconnecting' ? '直播流中断，正在重新连接；点击停止录像' : '正在连接直播流；点击取消'
-  return <button type="button" className={`chip chip-toggle video-record-toggle${state ? ` is-${state.phase}` : ''}`} aria-pressed={active} aria-label={active ? '停止录像' : '开始录像'} title={label}
-    onClick={() => void (state ? recorderAct(() => window.api.recorder.stop(roomId)) : start())}>
-    {active ? <span className="video-record-dot" aria-hidden/> : <Video size={12} aria-hidden/>}
-    {state?.phase === 'recording' ? <span className="video-record-time">{clock(state.ms)}</span> : state?.phase === 'connecting' ? '连接中' : state?.phase === 'reconnecting' ? '重连中' : state?.phase === 'error' ? '录像出错' : null}
-  </button>
+  const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
+  const title = !state ? '录像：选好画质和分段再开始' : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
+    : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}，点开查看或停止` : state.phase === 'reconnecting' ? '直播流中断，正在重新连接；点开查看或停止' : '正在连接直播流；点开查看或取消'
+  const status = !state ? '' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : '正在连接直播流…'
+  return <>
+    <button type="button" ref={trigger} className={`chip chip-toggle video-record-toggle${state ? ` is-${state.phase}` : ''}`} aria-pressed={active} aria-label={active ? '录像中' : '录像'} title={title}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
+      onPointerDown={() => { openAtPress.current = panel.current?.matches(':popover-open') ?? false }}
+      onClick={event => {
+        const wasOpen = event.detail > 0 && openAtPress.current
+        openAtPress.current = false
+        if (wasOpen) { close(); return }
+        // What the panel starts from each time it opens: the settings, and the room not yet on the automatic list.
+        if (!panel.current?.matches(':popover-open')) { setQn(recorder?.settings.qn ?? RECORD_QUALITIES[0].qn); setSplitMinutes(recorder?.settings.splitMinutes ?? 0); setAuto(false) }
+        panel.current?.togglePopover()
+      }}>
+      {active ? <span className="video-record-dot" aria-hidden/> : <Video size={12} aria-hidden/>}
+      {state?.phase === 'recording' ? <span className="video-record-time">{clock(state.ms)}</span> : state?.phase === 'connecting' ? '连接中' : state?.phase === 'reconnecting' ? '重连中' : state?.phase === 'error' ? '录像出错' : null}
+    </button>
+    <div id={id} ref={panel} popover="auto" role="dialog" aria-label={active ? '正在录像' : '录像'} className="record-panel"
+      onToggle={event => { if (event.newState === 'closed') delete event.currentTarget.dataset.positioned; setOpen(event.newState === 'open') }}>
+      {active && state ? <>
+        <strong className="record-panel-status" role="status">{status}</strong>
+        <dl>
+          <div><dt>画质</dt><dd>{qualityName(state.qn ?? recorder?.settings.qn ?? RECORD_QUALITIES[0].qn)}</dd></div>
+          <div><dt>分段</dt><dd>{splitLabel(state.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}</dd></div>
+          {state.file && <div><dt>文件</dt><dd title={state.file}>{fileName(state.file)}{state.files > 1 ? `（第 ${state.files} 个）` : ''}</dd></div>}
+          {state.auto && <div><dt>来源</dt><dd>开播自动录像</dd></div>}
+        </dl>
+        <div className="record-panel-actions">
+          {state.file && <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={13} aria-hidden/>在文件夹中显示</button>}
+          <button type="button" className="is-danger" disabled={busy} onClick={() => void stop()}><Square size={12} aria-hidden/>{state.phase === 'connecting' ? '取消录像' : '停止录像'}</button>
+        </div>
+      </> : <>
+        <strong>录下这个直播间</strong>
+        <p className="hint">保存的是直播流本身，不打开画面也能录。录的时候点这个按钮查看和停止。</p>
+        {state?.phase === 'error' && <p className="record-panel-error" role="alert">上一次录像已停止：{state.message ?? '出错'}</p>}
+        <div className="record-panel-fields">
+          <label>画质<select aria-label="这次录像的画质" value={qn} disabled={busy} onChange={event => setQn(Number(event.target.value))}>
+            {RECORD_QUALITIES.map(quality => <option key={quality.qn} value={quality.qn}>{quality.name}</option>)}
+          </select></label>
+          <label>分段<select aria-label="这次录像的分段" value={splitMinutes} disabled={busy} onChange={event => setSplitMinutes(Number(event.target.value))}>
+            {[...new Set([...RECORD_SPLIT_MINUTES, splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
+          </select></label>
+        </div>
+        <p className="hint">只用于这一次，默认值在 设置 → 直播画面 → 录像。房间没有所选画质时取低一档。</p>
+        <div className="record-panel-folder">
+          <span>保存到</span><code title={recorder?.folder}>{recorder?.folder ?? '…'}</code>
+          <button type="button" disabled={busy} aria-label="更改录像保存位置" title="所有录像共用这个位置" onClick={() => void run(() => window.api.recorder.chooseFolder())}>更改…</button>
+        </div>
+        {listed ? <p className="hint">这个直播间已在自动录像列表里：开播时自动开始，下播自动结束。</p>
+          : <label className="record-panel-check"><input type="checkbox" checked={auto} disabled={busy} onChange={event => setAuto(event.target.checked)}/>以后这个直播间开播时自动录</label>}
+        <div className="record-panel-actions">
+          {state?.phase === 'error' && <button type="button" disabled={busy} onClick={() => void stop()}>关闭提示</button>}
+          <button type="button" onClick={close}>取消</button>
+          <button type="button" className="primary" disabled={busy || !recorder} onClick={() => void start()}><Video size={13} aria-hidden/>开始录像</button>
+        </div>
+      </>}
+    </div>
+  </>
 }

@@ -21,6 +21,14 @@ export const DEFAULT_RECORDER_SETTINGS: RecorderSettings = { qn: DEFAULT_RECORD_
 
 export const validRecordQn = (value: unknown): value is number => RECORD_QUALITIES.some(quality => quality.qn === value)
 export const validSplitMinutes = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 720
+/** What one recording started by hand uses in place of the settings. Left out, the settings apply, also when they change. */
+export interface RecordOptions { qn?: number; splitMinutes?: number }
+export function validRecordOptions(value: unknown): value is RecordOptions | undefined {
+  if (value === undefined) return true
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { qn, splitMinutes, ...rest } = value as Record<string, unknown>
+  return !Object.keys(rest).length && (qn === undefined || validRecordQn(qn)) && (splitMinutes === undefined || validSplitMinutes(splitMinutes))
+}
 export const validRecordRoom = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 export function validAutoRooms(value: unknown): value is number[] {
   return Array.isArray(value) && value.length <= MAX_AUTO_RECORD_ROOMS && value.every(validRecordRoom) && new Set(value).size === value.length
@@ -42,6 +50,9 @@ export interface RecordingState {
   /** Bytes taken into files during this broadcast, and milliseconds of picture. */
   bytes: number
   ms: number
+  /** Chosen for this recording when it was started by hand; absent where the settings are followed. */
+  qn?: number
+  splitMinutes?: number
   /** The file being written, or the last one. */
   file?: string
   files: number
@@ -73,4 +84,6 @@ export function clock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000)), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${minutes}:${String(seconds).padStart(2, '0')}`
 }
+/** `不分段`, `每 30 分钟`, `每 2 小时`. */
+export const splitLabel = (minutes: number): string => minutes ? (minutes % 60 ? `每 ${minutes} 分钟` : `每 ${minutes / 60} 小时`) : '不分段'
 export const megabytes = (bytes: number): string => bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(2)} GB` : `${(bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1)} MB`

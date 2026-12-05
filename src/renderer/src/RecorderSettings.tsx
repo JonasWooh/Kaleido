@@ -1,6 +1,6 @@
 import { FolderOpen, Plus, Square, Trash2, Video } from '@icons'
 import { useState } from 'react'
-import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, type RecordingState } from '@shared/recorder'
+import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, splitLabel, type RecordingState } from '@shared/recorder'
 import { recorderAct, useRecorder } from './recorder'
 
 const PHASE: Record<RecordingState['phase'], string> = { connecting: '连接中', recording: '录像中', reconnecting: '重连中', error: '已停止' }
@@ -40,7 +40,7 @@ export function RecorderSettings() {
         {RECORD_QUALITIES.map(quality => <option key={quality.qn} value={quality.qn}>{quality.name}</option>)}
       </select></label>
       <label className="revenue-field">分段<select aria-label="录像分段" value={settings.splitMinutes} disabled={busy} onChange={event => void act(() => window.api.recorder.configure({ splitMinutes: Number(event.target.value) }))}>
-        {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes ? (minutes % 60 ? `每 ${minutes} 分钟` : `每 ${minutes / 60} 小时`) : '不分段'}</option>)}
+        {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
       </select></label>
     </div>
     <p className="hint">房间没有所选画质时，取低于它的最高一档。新位置、画质和分段从下一个文件开始生效；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
