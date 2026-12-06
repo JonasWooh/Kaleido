@@ -2,14 +2,16 @@ import type { ReplyGateway } from './bili/replies'
 import { validReplyText } from './bili/replies'
 import {
   DYNAMIC_ID, MAX_REPLY_LENGTH, validReplyTarget,
-  type DynamicItem, type DynamicLikeResult, type ReplyChildPage, type ReplyEmoteCatalog, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
+  type DynamicItem, type DynamicLikeResult, type ReplyChildPage, type ReplyEmoteCatalog, type ReplyEmotePack, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
 } from '../shared/dynamics'
 
 /** After a comment is posted, the next one waits this long, so a double press never posts twice. */
 const POST_GAP_MS = 3000
 /** The emote panel changes rarely (a bought pack); it is read once per account per half hour. */
 const EMOTE_TTL_MS = 30 * 60_000
-const RPID = /^[1-9]\d{0,19}$/
+/** What an account has unlocked changes when it charges: kept for a few minutes only. */
+const CHARGE_TTL_MS = 5 * 60_000
+const RPID =/^[1-9]\d{0,19}$/
 
 export interface DynamicInteractionDeps {
   uid: () => number
@@ -48,13 +50,18 @@ export class DynamicInteractions {
   private postedAt = -Infinity
   private emoteCache?: { uid: number; at: number; value: ReplyEmoteCatalog }
   private emotePending?: Promise<ReplyEmoteCatalog>
+  private chargeCache = new Map<string, { at: number; value: ReplyEmotePack | null }>()
+  private chargePending = new Map<string, Promise<ReplyEmotePack | null>>()
 
   constructor(private readonly deps: DynamicInteractionDeps) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
 
   /** Login, logout or another account: anything in flight is discarded when it returns. */
-  accountChanged(): void { this.generation++; this.emoteCache = undefined; this.emotePending = undefined }
+  accountChanged(): void {
+    this.generation++; this.emoteCache = undefined; this.emotePending = undefined
+    this.chargeCache.clear(); this.chargePending.clear()
+  }
 
   /** The comment emote panel; read-only. One request at a time, cached per account. */
   async emotes(): Promise<ReplyEmoteCatalog> {
@@ -65,6 +72,27 @@ export class DynamicInteractions {
     const value = await pending
     check()
     this.emoteCache = { uid, at: this.now(), value }
+    return value
+  }
+
+  /**
+   * The 充电表情 of the UP whose post is being commented on, or null when there are none; read-only. A failed read is
+   * not kept, so the next opening asks again.
+   */
+  async chargeEmotes(up: unknown): Promise<ReplyEmotePack | null> {
+    if (typeof up !== 'number' || !Number.isSafeInteger(up) || up < 1) throw new Error('无效的 UP')
+    const { check } = await this.session(false)
+    const uid = this.deps.uid(), key = `${uid}:${up}`, cached = this.chargeCache.get(key)
+    if (cached && this.now() - cached.at < CHARGE_TTL_MS) return cached.value
+    let pending = this.chargePending.get(key)
+    if (!pending) {
+      pending = this.deps.gateway.chargeEmotes(up).then(pack => pack ?? null).finally(() => this.chargePending.delete(key))
+      this.chargePending.set(key, pending)
+    }
+    const value = await pending
+    check()
+    if (this.chargeCache.size >= 50) this.chargeCache.delete(this.chargeCache.keys().next().value!)
+    this.chargeCache.set(key, { at: this.now(), value })
     return value
   }
 

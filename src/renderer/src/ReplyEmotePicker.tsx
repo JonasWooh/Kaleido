@@ -1,4 +1,4 @@
-import type { ReplyEmote, ReplyEmoteCatalog } from '@shared/dynamics'
+import { CHARGE_EMOTE_CODE, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack } from '@shared/dynamics'
 import { History, LockKeyhole, RefreshCw, X } from '@icons'
 import { type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -17,10 +17,22 @@ function loadCatalog(refresh = false): Promise<ReplyEmoteCatalog> {
   return pending
 }
 
+/**
+ * 充电表情 per UP, as last read in this window. The main process keeps what the account has unlocked for a few minutes;
+ * here it is only what is shown while a newer answer is on its way.
+ */
+const chargePacks = new Map<number, ReplyEmotePack | null>()
+/** A 充电表情 belongs to one UP's comment areas: anywhere else Bilibili would show its code as text. */
+const usableUnder = (emote: ReplyEmote, upUid: number | undefined): boolean => {
+  const owner = CHARGE_EMOTE_CODE.exec(emote.code)?.[1]
+  return !owner || Number(owner) === upUid
+}
+
 /** Emote code → picture for the codes in `text` the panel knows, so a comment just posted shows its emotes at once. */
 export function knownEmotes(text: string): Record<string, string> {
   const found: Record<string, string> = {}
-  for (const emote of [...(catalog?.packs.flatMap(pack => pack.emotes) ?? []), ...readRecent()])
+  const charge = [...chargePacks.values()].flatMap(pack => pack?.emotes ?? [])
+  for (const emote of [...(catalog?.packs.flatMap(pack => pack.emotes) ?? []), ...charge, ...readRecent()])
     if (emote.url && text.includes(emote.code)) found[emote.code] = emote.url
   return found
 }
@@ -31,7 +43,7 @@ function readRecent(): ReplyEmote[] {
     if (!Array.isArray(value)) return []
     return value.flatMap((entry): ReplyEmote[] => {
       const code = entry?.code, url = entry?.url
-      if (typeof code !== 'string' || !code || code.length > 60) return []
+      if (typeof code !== 'string' || !code || code.length > 80) return []
       return [{ code, ...(typeof url === 'string' && url.startsWith('https://') && new URL(url).hostname.endsWith('hdslb.com') ? { url } : {}) }]
     }).slice(0, RECENT_LIMIT)
   } catch { return [] }
@@ -45,10 +57,13 @@ function remember(emote: ReplyEmote): ReplyEmote[] {
 /**
  * The comment emote panel: the account's packs (or the default ones), plus the most recently used. Picking an emote
  * inserts its code (e.g. `[doge]`) into the comment; Bilibili turns codes into pictures. Locked emotes are shown, not
- * offered.
+ * offered. With `upUid`, the 充电表情 of the UP whose post this is come second, after the first pack: the web's panel
+ * has no such group, the phone's does.
  */
-export function ReplyEmotePicker({ open, toggle, onPick, onClose }: {
+export function ReplyEmotePicker({ open, upUid, toggle, onPick, onClose }: {
   open: boolean
+  /** Whose post is being commented on. */
+  upUid?: number
   /** The button that opens it: pressing it again is not an outside click. */
   toggle: RefObject<HTMLElement | null>
   onPick: (emote: ReplyEmote) => void
@@ -63,11 +78,26 @@ export function ReplyEmotePicker({ open, toggle, onPick, onClose }: {
   const pane = useRef<HTMLDivElement>(null)
   const scope = useId()
 
+  const [charge, setCharge] = useState(() => upUid ? chargePacks.get(upUid) ?? undefined : undefined)
+
+  /** Optional: without it the panel still shows everything the web shows. */
+  const loadCharge = (): void => {
+    if (!upUid) return
+    const up = upUid
+    window.api.replies.chargeEmotes(up).then(pack => { chargePacks.set(up, pack); if (upRef.current === up) setCharge(pack ?? undefined) })
+      .catch(e => console.warn('[replies] charge emotes unavailable', e))
+  }
+  const upRef = useRef(upUid)
+  useEffect(() => { upRef.current = upUid; setCharge(upUid ? chargePacks.get(upUid) ?? undefined : undefined) }, [upUid])
+
   const load = (refresh = false): void => {
     setLoading(true); setError(undefined)
     loadCatalog(refresh).then(next => setValue(next)).catch(e => setError(errorMessage(e))).finally(() => setLoading(false))
+    if (refresh) loadCharge()
   }
   useEffect(() => { if (open && !value && !loading) load() }, [open])
+  // Every opening asks again: what is unlocked changes when the account charges.
+  useEffect(() => { if (open) loadCharge() }, [open, upUid])
 
   // A press anywhere else closes it, like the other pop-ups.
   useEffect(() => {
@@ -80,11 +110,16 @@ export function ReplyEmotePicker({ open, toggle, onPick, onClose }: {
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [open, onClose, toggle])
 
-  const packs = value?.packs ?? []
-  const tabs = [...(recent.length ? [RECENT] : []), ...packs.map(pack => String(pack.id))]
-  const active = tab && tabs.includes(tab) ? tab : tabs[recent.length && packs.length ? 1 : 0]
+  const own = value?.packs ?? []
+  // If Bilibili's panel ever lists these itself, its entry and its lock win.
+  const listed = new Set(own.flatMap(item => item.emotes.map(emote => emote.code)))
+  const extra = charge && { ...charge, emotes: charge.emotes.filter(emote => !listed.has(emote.code)) }
+  const packs = extra?.emotes.length && own.length ? [own[0], extra, ...own.slice(1)] : own
+  const usableRecent = recent.filter(emote => usableUnder(emote, upUid))
+  const tabs = [...(usableRecent.length ? [RECENT] : []), ...packs.map(pack => String(pack.id))]
+  const active = tab && tabs.includes(tab) ? tab : tabs[usableRecent.length && packs.length ? 1 : 0]
   const pack = packs.find(item => String(item.id) === active)
-  const emotes = active === RECENT ? recent : pack?.emotes ?? []
+  const emotes = active === RECENT ? usableRecent : pack?.emotes ?? []
   const textOnly = emotes.length > 0 && emotes.every(emote => !emote.url)
   useEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [active])
 
@@ -122,14 +157,14 @@ export function ReplyEmotePicker({ open, toggle, onPick, onClose }: {
       <div className="emoticon-scroll" ref={pane} id={`${scope}-items`} role="tabpanel" aria-labelledby={`${scope}-tab-${Math.max(0, tabs.indexOf(active ?? ''))}`}>
         <div className={`emoticon-grid reply-emote-grid${textOnly ? ' is-text' : pack?.large && active !== RECENT ? ' is-large' : ' is-small'}`}>
           {emotes.map(emote => <button type="button" key={emote.code} className={`emoticon-item${emote.locked ? ' locked' : ''}${emote.url ? '' : ' is-text'}`}
-            disabled={emote.locked} aria-label={emote.name ?? emote.code} title={emote.locked ? `${emote.name ?? emote.code} · 未解锁` : emote.name ?? emote.code} onClick={() => pick(emote)}>
+            disabled={emote.locked} aria-label={emote.name ?? emote.code} title={emote.locked ? `${emote.name ?? emote.code} · ${emote.unlock ?? '未解锁'}` : emote.name ?? emote.code} onClick={() => pick(emote)}>
             {emote.url ? <img src={emote.url} alt="" loading="lazy" draggable={false}/> : <span>{emote.code}</span>}
             {emote.locked && <span className="emoticon-lock"><LockKeyhole size={10}/></span>}
           </button>)}
         </div>
         {!emotes.length && <p className="emoticon-status">这一组是空的。</p>}
       </div>
-      <footer className="emoticon-hint">{value?.fallback ? '没能读取账号的表情面板，先显示默认表情' : '点击插入到评论，可以连续选'}</footer>
+      <footer className="emoticon-hint">{pack && pack === extra ? '这位 UP 的充电表情，点击插入到评论' : value?.fallback ?'没能读取账号的表情面板，先显示默认表情' : '点击插入到评论，可以连续选'}</footer>
     </>}
   </section>
 }

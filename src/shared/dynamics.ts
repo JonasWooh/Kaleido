@@ -239,7 +239,10 @@ export interface ReplyPage {
 }
 export interface ReplyChildPage { items: ReplyItem[]; total: number; page: number; hasMore: boolean }
 /** One emote of the comment panel. Without `url` it is text inserted as is (颜文字). */
-export interface ReplyEmote { code: string; url?: string; name?: string; locked?: true }
+export interface ReplyEmote { code: string; url?: string; name?: string; locked?: true; /** How a locked emote is unlocked, when known. */ unlock?: string }
+/** The code of a 充电表情: `[UPOWER_<UP 的 UID>_<名字>]`. It works under that UP's own posts. */
+export const CHARGE_EMOTE_CODE = /^\[UPOWER_(\d{1,16})_[^[\]]+\]$/
+/** `id` is Bilibili's package id; an UP's 充电表情, which has none, uses minus the UP's UID. */
 export interface ReplyEmotePack { id: number; name: string; icon?: string; /** `meta.size === 2`: shown larger. */ large: boolean; emotes: ReplyEmote[] }
 export interface ReplyEmoteCatalog {
   packs: ReplyEmotePack[]

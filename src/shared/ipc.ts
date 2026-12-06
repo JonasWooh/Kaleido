@@ -29,6 +29,7 @@ export const IPC = {
   repliesLike: 'replies:like',
   repliesPost: 'replies:post',
   repliesEmotes: 'replies:emotes',
+  repliesChargeEmotes: 'replies:charge-emotes',
   communityRoom: 'community:room',
   historyRooms: 'history:rooms',
   historyCleared: 'history:cleared',

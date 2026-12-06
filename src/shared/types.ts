@@ -8,7 +8,7 @@ import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type {
   DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
-  ReplyChildPage, ReplyEmoteCatalog, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
+  ReplyChildPage, ReplyEmoteCatalog, ReplyEmotePack, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
 } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
@@ -488,6 +488,8 @@ export interface BiliApi {
     post(target: ReplyTarget, message: string, reply?: { root: string; parent: string }): Promise<ReplyItem | null>
     /** The account's comment emote panel (the default packs when it cannot be read). */
     emotes(): Promise<ReplyEmoteCatalog>
+    /** The 充电表情 of the UP being commented on; null when the UP has none. */
+    chargeEmotes(up: number): Promise<ReplyEmotePack | null>
   }
   community: {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>

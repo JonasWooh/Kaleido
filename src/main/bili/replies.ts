@@ -2,6 +2,7 @@ import {
   MAX_REPLY_LENGTH, REPLY_CHILD_PAGE_SIZE, REPLY_PAGE_SIZE, dynamicUrl,
   type ReplyChildPage, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
 } from '../../shared/dynamics'
+import { parseChargeEmoticonPack } from './emoticons'
 import { biliData } from './http'
 import { biliImage } from './image'
 
@@ -35,7 +36,8 @@ export function parseReply(raw: unknown, depth = 0): ReplyItem | undefined {
   const emotes: Record<string, string> = {}
   for (const [code, entry] of Object.entries(obj(content.emote)).slice(0, 60)) {
     const url = biliImage(obj(entry).url)
-    if (url && code.length <= 40 && text.includes(code)) emotes[code] = url
+    // A 充电表情 code carries the UP's UID and the emote's name: longer than any ordinary code.
+    if (url && code.length <= 80 && text.includes(code)) emotes[code] = url
   }
   const pictures = (Array.isArray(content.pictures) ? content.pictures : []).slice(0, 9).flatMap((p: unknown) => {
     const url = biliImage(obj(p).img_src)
@@ -111,6 +113,21 @@ export function parseEmotePackages(raw: unknown): ReplyEmotePack[] {
     return [{ id, name, ...(icon ? { icon } : {}), large: obj(pack.meta).size === 2, emotes }]
   })
 }
+/**
+ * An UP's 充电表情 as a comment pack. The web's comment panel leaves them out, like the live one does, so they come
+ * from the same charge rights (`x/upowerv2/gw/rights/guide`); in a comment the emote is the code `[UPOWER_<uid>_<名字>]`
+ * in the text. Locked ones are kept and say what unlocks them.
+ */
+export function parseChargeEmotePack(raw: unknown, upUid: number): ReplyEmotePack | undefined {
+  const pack = parseChargeEmoticonPack(raw, upUid)
+  if (!pack) return undefined
+  const emotes = pack.emoticons.map((emote): ReplyEmote => ({
+    code: emote.id.slice('upower_'.length), url: emote.image, name: emote.name,
+    ...(emote.allowed ? {} : { locked: true as const, ...(emote.unlockText ? { unlock: emote.unlockText.replace('为主播', '为 UP ') } : {}) }),
+  }))
+  return { id: -upUid, name: '充电表情', icon: emotes[0].url, large: true, emotes }
+}
+
 /** 小黄脸 and 颜文字: what everyone has, for when the account's own panel cannot be read. */
 const DEFAULT_PACKS = '1,4'
 
@@ -125,6 +142,8 @@ export interface ReplyGateway {
   post(target: ReplyTarget, message: string, csrf: string, reply?: { root: string; parent: string }): Promise<ReplyItem | undefined>
   /** The account's comment emote panel, or the default packs. */
   emotes(): Promise<ReplyEmoteCatalog>
+  /** The 充电表情 of one UP, with what this account has unlocked; undefined when the UP has none. */
+  chargeEmotes(upUid: number): Promise<ReplyEmotePack | undefined>
 }
 
 const REFERER = 'https://t.bilibili.com/'
@@ -163,6 +182,9 @@ export const replyGateway: ReplyGateway = {
       if (packs.length) return { packs }
     } catch { /* Fall back to the default packs. */ }
     return { packs: parseEmotePackages(await biliData(`${API}/x/emote/package?business=reply&ids=${DEFAULT_PACKS}`, { referer: REFERER })), fallback: true }
+  },
+  async chargeEmotes(upUid) {
+    return parseChargeEmotePack(await biliData(`${API}/x/upowerv2/gw/rights/guide?up_mid=${upUid}`, { referer: `https://space.bilibili.com/${upUid}` }), upUid)
   },
 }
 

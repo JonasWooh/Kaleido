@@ -327,7 +327,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         </>}
     </div>
     {uid ? <form className="reply-composer" onSubmit={event => { event.preventDefault(); void post() }}>
-      <ReplyEmotePicker open={emoteOpen} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
+      <ReplyEmotePicker open={emoteOpen} upUid={item.uid} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
       {answer && <div className="reply-answering"><span>回复 <b>@{answer.name}</b></span>
         <button type="button" className="icon-btn" aria-label="取消回复" title="取消回复（Esc）" onClick={() => setAnswer(undefined)}><X size={14}/></button></div>}
       <div className="reply-input">

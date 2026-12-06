@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
-import { parseChildPage, parseEmotePackages, parseReply, parseReplyPage, type ReplyGateway } from '../src/main/bili/replies'
+import { parseChargeEmotePack, parseChildPage, parseEmotePackages, parseReply, parseReplyPage, type ReplyGateway } from '../src/main/bili/replies'
 import { DynamicInteractions } from '../src/main/dynamic-interactions'
-import type { DynamicItem, ReplyItem, ReplyTarget } from '../src/shared/dynamics'
+import { CHARGE_EMOTE_CODE, type DynamicItem, type ReplyItem, type ReplyTarget } from '../src/shared/dynamics'
 
 /** Shaped like the anonymous probe's entries (2026-11-26): field names and types only, values made up. */
 const raw = (rpid: number, extra: Record<string, unknown> = {}) => ({
@@ -61,6 +61,30 @@ test('emote packages keep codes, pictures on hdslb, 颜文字 as text and mark l
   expect(parseEmotePackages(null)).toEqual([])
 })
 
+test('an UP\'s 充电表情 become a comment pack of codes, locked ones saying what unlocks them', () => {
+  const icon = 'https://i0.hdslb.com/bfs/garb/a.png'
+  // Shape of x/upowerv2/gw/rights/guide (see emoticons.test.ts): tiers repeat the lower tiers' emotes.
+  const rights = (lowLocked: boolean, highLocked: boolean, upMid = 789) => ({
+    up: { up_mid: upMid, tabs: [{ level_type: 20, level_name: '高档充电' }, { level_type: 10, level_name: '为TA充电' }] },
+    rights: [
+      { level_type: 10, right_list: [{ right_type: 'emote', locked: lowLocked, list: [{ name: '开心心', icon }] }] },
+      { level_type: 20, right_list: [{ right_type: 'emote', locked: highLocked, list: [{ name: '开心心', icon }, { name: '高档', icon }] }] },
+    ],
+  })
+  expect(parseChargeEmotePack(rights(false, true), 789)).toEqual({ id: -789, name: '充电表情', icon, large: true, emotes: [
+    { code: '[UPOWER_789_开心心]', url: icon, name: '开心心' },
+    { code: '[UPOWER_789_高档]', url: icon, name: '高档', locked: true, unlock: '需要开通「高档充电」' },
+  ] })
+  expect(parseChargeEmotePack(rights(true, true), 789)!.emotes[0]).toMatchObject({ locked: true, unlock: '需要为 UP 充电' })
+  expect(parseChargeEmotePack(rights(true, true), 789)!.emotes.every(emote => CHARGE_EMOTE_CODE.exec(emote.code)?.[1] === '789')).toBe(true)
+  // Another UP's answer, or an UP without any, gives no pack.
+  expect(parseChargeEmotePack(rights(false, false, 790), 789)).toBeUndefined()
+  expect(parseChargeEmotePack({ up: { up_mid: 789 }, rights: [] }, 789)).toBeUndefined()
+  // A comment carrying one shows it: the code is longer than an ordinary emote's.
+  const code = `[UPOWER_1234567890123456_${'字'.repeat(40)}]`
+  expect(parseReply(raw(20, { content: { message: `好${code}`, emote: { [code]: { url: icon } } } }))!.emotes).toEqual({ [code]: icon })
+})
+
 const TARGET: ReplyTarget = { oid: '123456', type: 11 }
 const item: DynamicItem = { id: '1000', kind: 'draw', uid: 1, name: '甲', publishedAt: 0, text: '', images: [], url: 'https://t.bilibili.com/1000', reply: TARGET }
 
@@ -74,6 +98,11 @@ function setup() {
     likeReply: async (...args) => { calls.push(['likeReply', ...args]) },
     post: async (...args) => { calls.push(['post', ...args]); await gate; return { id: '99' } as ReplyItem },
     emotes: async () => { calls.push(['emotes']); await gate; return { packs: [{ id: 1, name: '小黄脸', large: false, emotes: [{ code: '[doge]' }] }] } },
+    chargeEmotes: async up => {
+      calls.push(['charge', up]); await gate
+      if (up === 500) throw new Error('读不到')
+      return up === 404 ? undefined : { id: -up, name: '充电表情', large: true, emotes: [{ code: `[UPOWER_${up}_好]` }] }
+    },
   }
   const liked: [string, boolean][] = [], refreshed: string[] = []
   const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked: async () => {}, gateway,
@@ -142,6 +171,28 @@ test('the emote panel is read once per account and half hour, also when asked tw
   f.service.accountChanged()
   await f.service.emotes()
   expect(f.calls.filter(call => call[0] === 'emotes')).toHaveLength(3)
+})
+
+test('充电表情 are read per UP and account, kept five minutes, and a failed read is asked again', async () => {
+  const f = setup()
+  const [first, second] = await Promise.all([f.service.chargeEmotes(789), f.service.chargeEmotes(789)])
+  expect(first).toBe(second)
+  expect(first!.emotes[0].code).toBe('[UPOWER_789_好]')
+  expect(await f.service.chargeEmotes(404)).toBeNull()
+  await f.service.chargeEmotes(404); await f.service.chargeEmotes(789)
+  expect(f.calls).toEqual([['charge', 789], ['charge', 404]])
+  // Logged out it is still read: every emote then comes back locked.
+  f.clock.now += 5 * 60_000
+  await f.service.chargeEmotes(789)
+  f.service.accountChanged()
+  await f.service.chargeEmotes(789)
+  expect(f.calls.filter(call => call[1] === 789)).toHaveLength(3)
+  await expect(f.service.chargeEmotes(500)).rejects.toThrow('读不到')
+  await expect(f.service.chargeEmotes(500)).rejects.toThrow('读不到')
+  expect(f.calls.filter(call => call[1] === 500)).toHaveLength(2)
+  const before = f.calls.length
+  for (const bad of [0, -1, 1.5, '789', null, undefined, Number.MAX_SAFE_INTEGER + 1]) await expect(f.service.chargeEmotes(bad)).rejects.toThrow('无效的 UP')
+  expect(f.calls).toHaveLength(before)
 })
 
 test('an account change while a request is out discards its result', async () => {

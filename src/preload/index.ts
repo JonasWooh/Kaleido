@@ -60,6 +60,7 @@ const api: BiliApi = {
     like: (target, rpid, liked) => invoke(IPC.repliesLike, target, rpid, liked),
     post: (target, message, reply) => invoke(IPC.repliesPost, target, message, reply),
     emotes: () => invoke(IPC.repliesEmotes),
+    chargeEmotes: up => invoke(IPC.repliesChargeEmotes, up),
   },
   community: {
     discover: (scope, intent, query) => invoke(IPC.communityDiscover, scope, intent, query),
