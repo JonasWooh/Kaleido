@@ -41,6 +41,10 @@ function image(value: unknown): string | undefined {
  * Lock rules follow the web click handler: a lock icon (`special.is_use=0`) alone does not stop sending — the
  * server decides — except for 亲密之旅 (gift_tag 2004). The web send path diverts only special_type 4 (红包) and
  * 10 (dedicated page); special_type 3 (粉丝团灯牌) is sent as a normal gift, which joins the fan club.
+ *
+ * Sub-options: any entry may carry `upgrade_gift`, a list of other gift IDs (送花花 → 真好听 / 贴贴 / 摸摸头). Each is a
+ * gift of its own in `gift_config`. Choosing one on the web only swaps the gift's ID, price, counts and limit for
+ * that gift's own; the send request is the same and names no parent. They join `gifts` but no page.
  */
 export function parseGiftCatalog(value: unknown): GiftPanel {
   const data = object(value)
@@ -56,6 +60,7 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
     }),
   ]
   const gifts = new Map<number, GiftOption>()
+  const upgrades: { parentId: number; variant: ObjectData }[] = []
   const tabs = sections.map<GiftTab>((section) => {
     const giftIds: number[] = []
     for (const item of section.entries) {
@@ -67,9 +72,33 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
       // The same gift can sit on several pages with different restrictions; the strictest one wins everywhere.
       gifts.set(option.id, existing ? stricter(existing, option) : option)
       if (!giftIds.includes(option.id)) giftIds.push(option.id)
+      // An extra on top of the card: a sub-option that cannot be read is left out, the card itself stays.
+      for (const variant of Array.isArray(entry.upgrade_gift) ? entry.upgrade_gift : []) {
+        if (variant && typeof variant === 'object' && !Array.isArray(variant)) upgrades.push({ parentId: option.id, variant: variant as ObjectData })
+      }
     }
     return { id: section.id, name: section.name, giftIds }
   }).filter((tab) => tab.giftIds.length > 0)
+  // Sub-options come last, so each one sees its card as it ended up after every page was merged.
+  for (const { parentId, variant } of upgrades) {
+    const parent = gifts.get(parentId)!
+    const id = Number(variant.gift_id)
+    const gift = byId.get(id)
+    // A card that cannot be sent here offers nothing under it either.
+    if (!gift || id === parentId || parent.disabledReason || parent.variants?.some((item) => item.giftId === id)) continue
+    let option: GiftOption
+    try { option = panelGift({}, gift) } catch { continue }
+    // The web keeps showing the card's own lock and side effects while a sub-option is chosen.
+    option = { ...option, ...(parent.warning ? { warning: parent.warning } : {}), ...(parent.notice ? { notice: parent.notice } : {}) }
+    if (variant.locked === true && !option.disabledReason) {
+      const tip = typeof variant.lock_tip === 'string' && variant.lock_tip.trim() ? variant.lock_tip.trim() : 'B 站显示此选项尚未解锁'
+      option = { ...option, maxQuantity: 1, presets: undefined, disabledReason: tip }
+    }
+    const existing = gifts.get(id)
+    gifts.set(id, existing ? stricter(existing, option) : option)
+    const label = typeof variant.alias === 'string' && variant.alias.trim() ? variant.alias.trim() : option.name
+    parent.variants = [...(parent.variants ?? []), { giftId: id, label }]
+  }
   return { gifts: [...gifts.values()], tabs }
 }
 

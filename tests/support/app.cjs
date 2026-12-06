@@ -45,8 +45,12 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   const ledger = new (load('ledger').LedgerService)({ db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
   const revenue = new (load('bili/revenue').RevenueService)({ room: async () => room, wallet: async () => ({ gold: 100000 }),
-    gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
-      coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' }] }), bag: async () => [],
+    gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }, { id: 'gift', name: '礼物', giftIds: [35638] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
+      coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' },
+    // A card with sub-options: one dearer, one not unlocked yet.
+    { id: 35638, name: '送花花', image, unitGold: 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
+    { id: 35640, name: '贴贴', image, unitGold: 1500, coinType: 'gold', maxQuantity: 5000, presets: [1, 10] },
+    { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => [],
     tiers: async () => load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
       { id: 30, price: 30, limit: 40, second: 60 } ] }),

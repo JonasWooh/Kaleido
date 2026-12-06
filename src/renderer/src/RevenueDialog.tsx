@@ -38,6 +38,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const [catalogs, setCatalogs] = useState<Catalogs>(() => cache.snapshot())
   const [pending, setPending] = useState<Partial<Record<RevenueSource, boolean>>>({ [initialSource]: true })
   const [selection, setSelection] = useState('')
+  /** The gift ID of the sub-option chosen under the selected card; none means the card's own gift. */
+  const [variant, setVariant] = useState<number>()
   const [quantity, setQuantity] = useState('1')
   const [text, setText] = useState('')
   /** An SC amount typed in by hand, in 电池; it takes the place of a chosen tier while it is not empty. */
@@ -128,7 +130,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const refreshing = !!catalog && !!pending[source]
   // Balance is shared by all tabs: show the most recently read one.
   const wallet = Object.values(catalogs).reduce<CachedCatalog | undefined>((best, entry) => !best || entry.at > best.at ? entry : best, undefined)?.value.wallet
-  const gift = catalog?.gifts.find((item) => `${item.id}:${item.bagId ?? 0}` === selection)
+  const card = catalog?.gifts.find((item) => `${item.id}:${item.bagId ?? 0}` === selection)
+  // A card's sub-options are gifts of their own; the one chosen is what gets priced, counted and sent.
+  const options: GiftOption[] = card?.variants?.length && catalog
+    ? [card, ...card.variants.flatMap((item) => catalog.gifts.find((g) => g.id === item.giftId && !g.bagId) ?? [])] : []
+  const gift = options.find((item) => item.id === variant) ?? card
   const visibleGifts: GiftOption[] = (() => {
     if (!catalog) return []
     if (source !== 'gold') return catalog.gifts
@@ -143,6 +149,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     openingOfficial.current = true
     setError(undefined)
     setSelection('')
+    setVariant(undefined)
     setGuardNotice(undefined)
     try {
       await window.api.appWindow.openRoomPage(roomId)
@@ -165,6 +172,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     }
     setPage(nextPage)
     setSelection('')
+    setVariant(undefined)
     setCustomText('')
     setQuantity('1')
   }
@@ -377,12 +385,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                           disabled={busy || (!official && !!item.disabledReason)} title={official ? item.guardDescription ?? item.disabledReason ?? officialLabel : item.disabledReason ?? item.warning ?? item.name}
                           onClick={event => {
                             if (official) { if (event.detail < 2) void openOfficialPage(catalog.room.roomId, guard); return }
-                            setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setQuantity('1')
+                            setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setVariant(undefined); setQuantity('1')
                           }}>
                           {item.corner && <span className="gift-corner">{item.corner}</span>}
                           {item.image ? <GiftImage src={item.image} still pixels={96} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
                           <span className="gift-name">{item.name}</span>
                           <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
+                          {!!item.variants?.length && !item.disabledReason && <small className="gift-more">{item.variants.length + 1} 款可选</small>}
                           {official ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>{officialLabel}</small>
                             : (item.disabledReason ?? item.warning) && <small className="gift-reason">{item.disabledReason ?? item.warning}</small>}
                         </button>
@@ -390,6 +399,17 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     </div>
                     {!visibleGifts.length && <p className="hint">{source === 'bag' ? '包裹里暂无可赠送的礼物。' : '这一页暂无礼物。'}</p>}
                     {guardNotice && <p className="hint guard-notice" role="status">{guardNotice}</p>}
+                    {options.length > 1 && <div className="gift-variants" role="group" aria-label="款式">
+                      {options.map((item, index) => {
+                        const label = index ? card!.variants!.find((entry) => entry.giftId === item.id)?.label ?? item.name : item.name
+                        return <button type="button" key={item.id} data-gift-id={item.id} aria-pressed={gift?.id === item.id} disabled={busy || !!item.disabledReason}
+                          title={item.disabledReason ?? item.name} onClick={() => { setVariant(index ? item.id : undefined); setQuantity('1') }}>
+                          {item.image ? <GiftImage src={item.image} still pixels={96} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
+                          <span>{label}</span>
+                          <small>{item.disabledReason ?? (index ? `${item.unitGold / 100} 电池` : `默认 · ${item.unitGold / 100} 电池`)}</small>
+                        </button>
+                      })}
+                    </div>}
                     {gift && <div className="gift-detail">
                       {gift.image && <GiftImage src={gift.image} still pixels={96} alt="" />}
                       <span>{gift.name}{gift.expiresAt ? ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` : ''}</span>

@@ -330,6 +330,15 @@ export interface GiftOption {
   warning?: string
   /** Side effect worth knowing before paying, e.g. 粉丝团灯牌 joins the fan club. */
   notice?: string
+  /** Other gifts the web offers under this card (the entry's `upgrade_gift`), in server order. */
+  variants?: GiftVariant[]
+}
+
+/** A sub-option of a gift card. It is a gift of its own (own ID, price and limits) that sits on no page. */
+export interface GiftVariant {
+  giftId: number
+  /** The short name the web shows for it, e.g. 贴贴. */
+  label: string
 }
 
 /** One page of the web gift panel (礼物 / 粉丝团 / 航海 …), in server order. */
@@ -340,7 +349,7 @@ export interface GiftTab {
 }
 
 export interface GiftPanel {
-  /** Deduplicated by gift ID; a gift restricted on any page is restricted everywhere. */
+  /** Deduplicated by gift ID; a gift restricted on any page is restricted everywhere. Sub-options are in here too. */
   gifts: GiftOption[]
   tabs: GiftTab[]
 }

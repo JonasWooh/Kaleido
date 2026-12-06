@@ -1224,6 +1224,15 @@
 - **取舍**：预约不支持自定义金额；落在不可购买档位上的金额本机直接拒绝，比网页端保守。
 - **验证与细节**：见 [礼物与 SC](revenue.md) 文末。没有用真实账号发过。
 - **主要代码**：`shared/superChatEligibility.ts`（`customSuperChat`）、`main/bili/revenue.ts`、`main/bili/revenue-api.ts`、`RevenueDialog.tsx`、`PaymentSetting.tsx`。
+- **实测（2026-12-06）**：实验开关下发 301 电池，服务器返回 `系统繁忙 [1300001]`，没有成立。
+
+## 礼物的子选项 ✅（2026-12-06）
+
+- **目的**：网页端有些礼物点开后还有几款可选（送花花 → 真好听／贴贴／摸摸头），客户端里之前看不到也送不了。
+- **做法**：读礼物列表里每个条目的 `upgrade_gift`，不按礼物名单，所以任何带这个字段的卡片都会有「款式」一排。每一款是一条有自己 ID、价格和上限的普通礼物，发送时只换礼物 ID，与官方脚本一致。
+- **取舍**：锁定的款式不能选（网页端也只弹提示）；卡片本身不能在客户端赠送时不提供款式；按钮上显示实际价格而不是 B 站的差价写法；包裹里的礼物没有款式。
+- **验证与细节**：见 [礼物与 SC](revenue.md) 文末。没有用真实账号送出过。
+- **主要代码**：`main/bili/revenue-api.ts`（`parseGiftCatalog`）、`shared/types.ts`（`GiftVariant`）、`RevenueDialog.tsx`、`styles/revenue.css`。
 
 ## 画面增强改进 ✅（2026-12-04）
 

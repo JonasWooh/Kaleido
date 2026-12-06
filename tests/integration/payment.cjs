@@ -165,6 +165,27 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, send, payment
   await ui.click('.action-gift'); await ui.wait('document.querySelector(".gift-card.gift-guard")')
   assert.equal(await ui.evaluate('document.querySelector(".revenue-target.is-payee b").textContent'), room.anchorName)
   assert.deepEqual(await ui.evaluate('(()=>{const p=document.querySelector(".floating-panel").getBoundingClientRect(),b=document.querySelector(".action-gift").getBoundingClientRect();return {above:p.bottom<=b.top,overlaps:p.left<=b.right&&p.right>=b.left}})()'), { above: true, overlaps: true })
+  // A card with sub-options: they appear under the grid once it is chosen, the card's own gift first. The one chosen
+  // is what is priced and reviewed; one that is not unlocked cannot be chosen.
+  await ui.button('.revenue-tabs', '礼物'); await ui.wait('document.querySelector(".gift-card .gift-more")')
+  assert.equal(await ui.evaluate('document.querySelector(".gift-card .gift-more").textContent + "|" + !!document.querySelector(".gift-variants")'), '3 款可选|false')
+  await ui.click('.gift-card'); await ui.wait('document.querySelector(".gift-variants")')
+  const variants = () => ui.evaluate(`(() => ({ items: [...document.querySelectorAll('.gift-variants button')].map(b => [b.querySelector('span:not(.gift-img-placeholder)').textContent, b.querySelector('small').textContent, b.getAttribute('aria-pressed'), b.disabled].join('/')),
+    amount: document.querySelector('.revenue-amount').textContent, presets: [...document.querySelectorAll('.gift-presets button')].map(b => b.textContent).join(','), card: document.querySelector('.gift-card').getAttribute('aria-pressed') }))()`)
+  assert.deepEqual(await variants(), { items: ['送花花/默认 · 10 电池/true/false', '贴贴/15 电池/false/false', '摸摸头/粉丝团 5 级解锁/false/true'],
+    amount: '本次扣除：10 电池（¥1）', presets: '1', card: 'true' })
+  await ui.click('.gift-variants [data-gift-id="35640"]'); await ui.fill('.revenue-field input', '2')
+  assert.deepEqual(await variants(), { items: ['送花花/默认 · 10 电池/false/false', '贴贴/15 电池/true/false', '摸摸头/粉丝团 5 级解锁/false/true'],
+    amount: '本次扣除：30 电池（¥3）', presets: '1,10', card: 'true' })
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'gift-variants')
+  await ui.button('.revenue-modal .modal-actions', '下一步：核对赠送信息'); await ui.wait('document.querySelector("[data-payment=true]")')
+  assert.equal(await ui.evaluate(`(() => { const text = document.querySelector('.revenue-summary').textContent; return text.includes('贴贴 ×2') && text.includes('15 电池') && document.querySelector('[data-payment=true]').textContent.includes('¥3') })()`), true, 'the review names the sub-option and its price')
+  await ui.button('.revenue-modal', '返回修改'); await ui.wait('document.querySelector(".gift-variants [data-gift-id=\\"35640\\"][aria-pressed=true]") && !document.querySelector("[data-payment=true]")')
+  // Choosing the card again goes back to its own gift.
+  await ui.click('.gift-variants [data-gift-id="35638"]')
+  assert.equal((await variants()).amount, '本次扣除：10 电池（¥1）')
+  assert.equal(data.postCount, 2, 'looking at a sub-option never pays')
+  await ui.button('.revenue-tabs', '航海'); await ui.wait('document.querySelector(".gift-card.gift-guard") && !document.querySelector(".gift-variants")')
   await ui.click('.gift-card.gift-guard'); await until(() => data.openedPages.length === 1, 'guard opens official page')
   await ui.wait('document.querySelector(".guard-notice")')
   assert.equal(await ui.evaluate('!!document.querySelector(".gift-card[aria-pressed=true]")'), false)

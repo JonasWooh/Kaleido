@@ -450,6 +450,58 @@ describe('Bilibili revenue response contracts', () => {
     }
   })
 
+  test('sub-options of any card become gifts of their own, with their own price and limits', async () => {
+    const gift = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ id, name: `礼物${id}`, price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 5000, count_map: [{ num: 1 }], ...extra })
+    const entry = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ gift_id: id, gift_scene: { pay_type: 'send_gift', scene: 'default_gift' }, special: { is_use: 1, special_type: 0, tips: '' }, ...extra })
+    const upgrade = (id: number, extra: Record<string, unknown> = {}) => ({ gift_id: id, alias: `款${id}`, desc: '+5电池', locked: false, lock_tip: '', ...extra })
+    const { gifts, tabs } = parseGiftCatalog({
+      gift_config: { base_config: { list: [gift(1), gift(2, { price: 1500, max_send_limit: 20, count_map: [{ num: 1 }, { num: 10 }] }), gift(3), gift(4, { draw: 1 }),
+        gift(5), gift(6), gift(7, { goods_id: 7 }), gift(8), gift(9), gift(10), gift(11, { price: 'oops' })] }, room_config: [] },
+      gift_data: {
+        room_gift_list: { gold_list: [
+          // Twice the same, itself, one without a config and one whose config cannot be read: each is left out.
+          entry(1, { upgrade_gift: [upgrade(2), upgrade(3, { locked: true, lock_tip: '粉丝团 5 级解锁' }), upgrade(4), upgrade(2), upgrade(1), upgrade(99), upgrade(11), 'junk'] }),
+          entry(5, { special: { is_use: 0, special_type: 3, tips: '活动限定' }, upgrade_gift: [upgrade(6, { alias: ' ', locked: true })] }),
+          entry(7, { gift_scene: { pay_type: 'interactive_pay', scene: 'guard_gift' }, upgrade_gift: [upgrade(8)] }),
+          entry(9, { upgrade_gift: null }), entry(10, { upgrade_gift: { gift_id: 2 } }),
+        ] },
+        tab_list: [{ tab_id: 9, tab_name: '粉丝团', list: [entry(1, { upgrade_gift: [upgrade(2), upgrade(5)] })] }],
+      },
+    })
+    const byId = new Map(gifts.map((g) => [g.id, g]))
+    // No page lists a sub-option; it is reached through its card only.
+    expect(tabs).toEqual([{ id: 'gift', name: '礼物', giftIds: [1, 5, 7, 9, 10] }, { id: 'tab-9', name: '粉丝团', giftIds: [1] }])
+    expect(byId.get(1)!.variants).toEqual([{ giftId: 2, label: '款2' }, { giftId: 3, label: '款3' }, { giftId: 4, label: '款4' }, { giftId: 5, label: '款5' }])
+    expect(byId.get(2)).toMatchObject({ unitGold: 1500, maxQuantity: 20, presets: [1, 10] })
+    expect(byId.get(2)!.disabledReason).toBeUndefined()
+    expect(byId.get(3)!.disabledReason).toBe('粉丝团 5 级解锁')
+    // The same rules as any other gift: a lottery gift stays refused as a sub-option.
+    expect(byId.get(4)!.disabledReason).toContain('抽奖')
+    // The card's lock tip and side effect stay in view on its sub-option, as on the web.
+    expect(byId.get(5)!.variants).toEqual([{ giftId: 6, label: '礼物6' }])
+    expect(byId.get(6)).toMatchObject({ disabledReason: 'B 站显示此选项尚未解锁', warning: '活动限定', notice: expect.stringContaining('粉丝团') })
+    // A card that cannot be sent here offers nothing under it.
+    expect(byId.get(7)!.variants).toBeUndefined()
+    expect(byId.has(8)).toBe(false)
+    expect(byId.get(9)!.variants).toBeUndefined()
+    expect(byId.get(10)!.variants).toBeUndefined()
+    expect(byId.has(11)).toBe(false)
+
+    // Sent as the sub-option's own gift: its ID and its price, nothing about the card.
+    const f = fixture()
+    f.gifts(gifts)
+    const quote = await f.service.prepare({ source: 'gold', roomId: 456, giftId: 2, quantity: 3 })
+    expect(quote).toMatchObject({ description: '礼物2', unitGold: 1500, totalGold: 4500, quantity: 3 })
+    await f.service.confirm(quote.id)
+    expect(f.posts[0].path).toContain('sendGoldMultiUser')
+    expect(f.posts[0].form).toMatchObject({ gift_id: 2, gift_num: 3, price: 1500, coin_type: 'gold' })
+    await expect(f.service.prepare({ source: 'gold', roomId: 456, giftId: 2, quantity: 21 })).rejects.toThrow('超过上限')
+    await expect(f.service.prepare({ source: 'gold', roomId: 456, giftId: 3, quantity: 1 })).rejects.toThrow('粉丝团 5 级解锁')
+    expect(f.posts).toHaveLength(1)
+  })
+
   test('gift warnings and notices reach the confirmation quote', async () => {
     const f = fixture()
     f.gifts([{ id: 10, name: '九秋飞仙', unitGold: 100, maxQuantity: 99, coinType: 'gold', warning: '活动限定礼物', notice: '送出后会加入该主播的粉丝团' }])
