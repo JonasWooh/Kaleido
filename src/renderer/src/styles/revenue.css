@@ -37,6 +37,8 @@
 .eligibility-unknown .sc-eligibility-heading > span { color: var(--warn); }
 .revenue-field :focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .revenue-amount { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.revenue-closed { display: grid; gap: 6px; justify-items: center; margin: 0; padding: 34px 16px; text-align: center; color: var(--text-3); font-size: 13px; }
+.revenue-closed strong { color: var(--text); font-size: 14px; font-weight: 600; }
 .revenue-warning { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 13px; box-shadow: inset 3px 0 0 var(--warn); }
 .revenue-danger { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: 13px; box-shadow: inset 3px 0 0 var(--danger); }
 .revenue-summary { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; margin: 16px 0 6px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }

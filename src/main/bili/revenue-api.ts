@@ -1,5 +1,5 @@
 import type { GiftOption, GiftPanel, GiftTab, RevenueReceipt, RoomInfo, SuperChatTier, WalletInfo } from '@shared/types'
-import { biliData, biliRequest, type BiliResponse } from './http'
+import { biliData, biliRequest, type BiliApiError, type BiliResponse } from './http'
 import { resolveRoom } from './room'
 import { signWbi } from './wbi'
 import { isDailySuperChatTier } from '../../shared/superChatEligibility'
@@ -268,6 +268,14 @@ export const revenueGateway: RevenueGateway = {
       referer: `https://live.bilibili.com/${room.roomId}`, timeoutMs: 15_000,
     })
   },
+}
+
+/**
+ * The answer of the tier list in a room that has not opened 醒目留言: 「该房间未开通留言功能!」, code 100001 (seen
+ * 2026-12-06, room 21622811). The code alone is not taken as that, since only this one message has been seen with it.
+ */
+export function superChatNotOpened(error: unknown): boolean {
+  return error instanceof Error && (error as BiliApiError).code === 100001 && error.message.includes('未开通')
 }
 
 function presets(value: unknown): number[] {

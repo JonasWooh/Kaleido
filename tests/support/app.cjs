@@ -51,11 +51,12 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     { id: 35638, name: '送花花', image, unitGold: 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
     { id: 35640, name: '贴贴', image, unitGold: 1500, coinType: 'gold', maxQuantity: 5000, presets: [1, 10] },
     { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => [],
-    tiers: async () => load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
-      { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
-      { id: 30, price: 30, limit: 40, second: 60 } ] }),
+    tiers: async () => { if (data.scClosed) throw new (load('bili/http').BiliApiError)(100001, '该房间未开通留言功能! [100001]'); return tierList() },
     post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; data.lastPost = form; assert.equal(form.pay_gold, data.expectGold ?? 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
   }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), () => settingsStore.scAnyAmount)
+  function tierList() { return load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
+      { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
+      { id: 30, price: 30, limit: 40, second: 60 } ] }) }
   const paymentConsent = new (load('payment-consent').PaymentConsentStore)(join(dir, 'payment-consent.json'))
   if (payments) await paymentConsent.set(123, true)
   const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),
@@ -196,7 +197,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     await win.loadURL(url)
     // The follow card would pop out over the top-right corner of every scenario; it reads this after the guide closes.
     if (!egg) await win.webContents.executeJavaScript('localStorage.setItem("followEgg.seen.v1","1");void 0')
-    const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, settingsStore, paymentConsent, dispose,
+    const context = { ui, win, dir, url, room, data, image, sticker, catalog, send, scheduler, ledger, overlay, reservations, revenue, settingsStore, paymentConsent, dispose,
       preferenceExportPath, preferenceBackupPath, picture: () => picture, reveals: () => reveals, mountRequested: () => mountRequested,
       releaseMount: () => { releaseMount(); win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, localOnly) },
       entryFailure: value => {

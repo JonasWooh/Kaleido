@@ -17,6 +17,8 @@ export function superChatEligibilityLabel(tier: SuperChatTier): string {
 }
 
 /** The official SC page's own ceiling for an amount typed in by hand: 1,000,000 电池 (¥100,000). */
+/** What the SC page says, and what a payment is refused with, in a room that has not opened 醒目留言. */
+export const SUPER_CHAT_CLOSED = '这个直播间没有开通醒目留言 SC'
 export const SC_CUSTOM_MAX_BATTERIES = 1_000_000
 
 /**

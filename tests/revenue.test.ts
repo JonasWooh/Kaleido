@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { RevenueCatalogCache } from '../src/renderer/src/revenueCatalog'
 import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src/shared/types'
 import { RevenueService } from '../src/main/bili/revenue'
-import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
+import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, superChatNotOpened, type RevenueGateway } from '../src/main/bili/revenue-api'
+import { BiliApiError } from '../src/main/bili/http'
 import { amountMatches, yuan } from '../src/shared/money'
-import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason } from '../src/shared/superChatEligibility'
+import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
 import { PAYMENTS_LOCKED } from '../src/shared/payments'
 
 function fixture(anyAmount: () => boolean = () => false) {
@@ -50,6 +51,25 @@ function fixture(anyAmount: () => boolean = () => false) {
     payments: (id: number, on: boolean) => { if (on) unlocked.add(id); else unlocked.delete(id) },
   }
 }
+
+describe('a room that has not opened SC', () => {
+  test('is a state of the catalog, not a failed read; any other refusal of the tier list still fails', async () => {
+    const f = fixture()
+    f.api.tiers = async () => { throw new BiliApiError(100001, '该房间未开通留言功能! [100001]') }
+    const catalog = await f.service.catalog(456, 'superchat')
+    expect([catalog.superChatClosed, catalog.tiers, catalog.customAmount, catalog.wallet.gold]).toEqual([true, [], false, 100_000])
+    expect((await f.service.catalog(456, 'gold')).superChatClosed).toBeUndefined()
+    await expect(f.service.prepare(f.sc)).rejects.toThrow(SUPER_CHAT_CLOSED)
+    await expect(f.service.prepare({ source: 'superchat', roomId: 456, customBatteries: 300, text: '留言' })).rejects.toThrow(SUPER_CHAT_CLOSED)
+    expect(f.posts).toHaveLength(0)
+    // The same code with other words, other codes, and errors that are not B 站's answer are failures as before.
+    for (const error of [new BiliApiError(100001, '系统繁忙 [100001]'), new BiliApiError(-352, '该房间未开通留言功能!'), new Error('该房间未开通留言功能! [100001]')]) {
+      f.api.tiers = async () => { throw error }
+      await expect(f.service.catalog(456, 'superchat', true)).rejects.toBe(error)
+      expect(superChatNotOpened(error)).toBe(false)
+    }
+  })
+})
 
 describe('the payment lock', () => {
   test('an account that has not switched payments on can read the panel but never prepare or pay', async () => {

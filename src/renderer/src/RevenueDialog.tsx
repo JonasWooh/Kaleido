@@ -1,6 +1,6 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { amountMatches, formatGold, yuan } from '@shared/money'
-import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel } from '@shared/superChatEligibility'
+import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel, SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
 import { AlarmClock, ExternalLink } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RevenueFrame } from './RevenuePanel'
@@ -190,7 +190,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const enough = wallet !== undefined && balance >= totalGold
   const textLength = text.trim().length
   const valid = enough && (source === 'superchat' ? !!tier && !superChatBlockedReason(tier) && textLength > 0 && textLength <= tier.maxLength : validCount)
-  const scEditing = source === 'superchat' && !quote && !receipt && !reserving && !!catalog
+  const closed = source === 'superchat' && !!catalog?.superChatClosed
+  const scEditing = source === 'superchat' && !quote && !receipt && !reserving && !!catalog && !closed
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
 
@@ -341,7 +342,10 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             </div>
             {loading ? <p className="revenue-loading" role="status">加载中…</p> : catalog && (
               <>
-                {source === 'superchat' ? (
+                {source === 'superchat' && catalog.superChatClosed ? (
+                  // The room's own state, as the web shows it by having no SC entry at all: said plainly, with nothing to fill in or retry.
+                  <p className="revenue-closed" role="status"><strong>{SUPER_CHAT_CLOSED}</strong><span>主播没有开启这项功能。礼物和包裹照常可以赠送。</span></p>
+                ) : source === 'superchat' ? (
                   <>
                     {catalog.room.liveStatus !== 1 && <p className="revenue-warning">{OFFLINE_SC_WARNING}</p>}
                     <SuperChatComposer tier={tier} price={tier ? totalGold / 1000 : undefined} profile={profile} uid={uid} text={text} length={textLength} disabled={busy} onChange={setText}/>
@@ -454,7 +458,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             <button type="button" data-payment="true" className={quote.requiresAmountInput ? 'payment-danger' : 'primary'} disabled={busy || expired || quote.uid !== uid || !amountConfirmed} onClick={() => void confirm()}>
               {busy ? '处理中…' : quote.source === 'bag' ? '确认使用背包礼物' : `确认支付 ¥${yuan(quote.totalGold)}`}
             </button>
-          </> : <>
+          </> : closed ? null : <>
             {!loading && <button type="button" disabled={busy || refreshing} onClick={refresh}>重新加载</button>}
             <button type="button" className="primary" disabled={loading || busy || !valid} onClick={() => void review()}>
               {busy ? '核对中…' : '下一步：核对赠送信息'}

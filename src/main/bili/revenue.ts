@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
-import { integer, parseReceipt, type RevenueGateway } from './revenue-api'
+import { integer, parseReceipt, superChatNotOpened, type RevenueGateway } from './revenue-api'
 import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
-import { customSuperChat, superChatBlockedReason } from '../../shared/superChatEligibility'
+import { customSuperChat, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../../shared/superChatEligibility'
 import type { LedgerOrigin } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
 import { PAYMENTS_LOCKED } from '../../shared/payments'
@@ -76,9 +76,11 @@ export class RevenueService {
       source === 'gold' ? this.api.gifts(room)
         : source === 'bag' ? this.api.bag(room).then((gifts) => ({ gifts, tabs: [] }))
         : Promise.resolve({ gifts: [], tabs: [] }),
-      source === 'superchat' ? this.api.tiers(room) : Promise.resolve([]),
+      // A room that has not opened SC is a state of the room, told as one: no tiers, and nothing reported as failed.
+      source === 'superchat' ? this.api.tiers(room).catch((error) => { if (superChatNotOpened(error)) return undefined; throw error }) : Promise.resolve([]),
     ])
     integer(wallet.gold, '余额')
+    if (!tiers) return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers: [], customAmount: false, superChatClosed: true }
     return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers: [...tiers],
       ...(source === 'superchat' ? { customAmount: (tiers as { customAmount?: boolean }).customAmount !== false } : {}) }
   }
@@ -222,6 +224,7 @@ export class RevenueService {
     let form: Record<string, string | number>
     if (request.source === 'superchat') {
       let tier: RevenueCatalog['tiers'][number] | undefined
+      if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
       if ('customBatteries' in request) {
         // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
         // lowest and the highest amount, the multiple of ten (unless the experiment is on) and the tier it is sent as.

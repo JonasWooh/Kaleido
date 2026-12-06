@@ -4,7 +4,7 @@ const { until } = require('../support/ui.cjs')
 const PAYMENT_UNLOCK = { title: '您确定要启用该功能吗？', points: { length: 4 }, confirm: '启用付款功能' }
 // Starts as a new install does: the account has not switched payments on.
 exports.options = { payments: false }
-exports.run = async ({ ui, join, room, data, ledger, reservations, send, paymentConsent, settingsStore }) => {
+exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send, paymentConsent, settingsStore }) => {
   await ui.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: false }); void 0")
   await join()
   await ui.evaluate('new Promise(resolve => setTimeout(resolve, 950))')
@@ -161,6 +161,23 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, send, payment
   await ui.wait('document.querySelector(".receipt-accepted")')
   await ui.button('.revenue-modal', '关闭'); await ui.wait('!document.querySelector(".revenue-modal")')
   await settingsStore.update({ scAnyAmount: false })
+
+  // A room that has not opened SC: the panel says so as a plain state. Nothing red, nothing to fill in, retry or pay.
+  data.scClosed = true
+  await ui.click('.action-sc'); await ui.wait('document.querySelector(".revenue-closed")')
+  assert.deepEqual(await ui.evaluate(`(() => { const modal = document.querySelector('.revenue-modal'); return { text: document.querySelector('.revenue-closed strong').textContent,
+    error: !!modal.querySelector('.error,[role=alert]'), fields: modal.querySelectorAll('textarea,input,.sc-tier-grid,.sc-wallet').length,
+    actions: [...modal.querySelectorAll('.modal-actions button')].map(b => b.textContent).join(',') } })()`),
+    { text: '这个直播间没有开通醒目留言 SC', error: false, fields: 0, actions: '取消' })
+  await assert.rejects(revenue.prepare({ source: 'superchat', roomId: room.roomId, tierId: 30, text: '不该发出' }), /没有开通醒目留言/, 'and the main process refuses an order for it')
+  assert.equal(data.postCount, 2)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-closed')
+  // The other pages of the same panel are as usual, and SC is back once the room has it.
+  await ui.button('.revenue-tabs', '包裹'); await ui.wait('!document.querySelector(".revenue-closed") && [...document.querySelectorAll(".modal-actions button")].some(b => b.textContent === "重新加载")')
+  data.scClosed = false
+  await ui.button('.revenue-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".revenue-modal")')
+  await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')
+  await ui.button('.revenue-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".revenue-modal")')
 
   await ui.click('.action-gift'); await ui.wait('document.querySelector(".gift-card.gift-guard")')
   assert.equal(await ui.evaluate('document.querySelector(".revenue-target.is-payee b").textContent'), room.anchorName)

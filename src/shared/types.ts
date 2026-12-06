@@ -379,6 +379,8 @@ export interface RevenueCatalog {
   tiers: SuperChatTier[]
   /** Source 'superchat': whether the room takes an amount typed in by hand (the official page's `custom_gold`). */
   customAmount?: boolean
+  /** Source 'superchat': B 站 says this room has not opened 醒目留言. Not an error: there is nothing to send, and no tiers. */
+  superChatClosed?: boolean
 }
 
 export type RevenueRequest =
