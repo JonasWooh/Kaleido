@@ -1,4 +1,4 @@
-import { CHARGE_EMOTE_CODE, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack } from '@shared/dynamics'
+import { CHARGE_EMOTE_CODE, type DynamicEmote, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack } from '@shared/dynamics'
 import { History, LockKeyhole, RefreshCw, X } from '@icons'
 import { type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -29,11 +29,14 @@ const usableUnder = (emote: ReplyEmote, upUid: number | undefined): boolean => {
 }
 
 /** Emote code → picture for the codes in `text` the panel knows, so a comment just posted shows its emotes at once. */
-export function knownEmotes(text: string): Record<string, string> {
-  const found: Record<string, string> = {}
-  const charge = [...chargePacks.values()].flatMap(pack => pack?.emotes ?? [])
-  for (const emote of [...(catalog?.packs.flatMap(pack => pack.emotes) ?? []), ...charge, ...readRecent()])
-    if (emote.url && text.includes(emote.code)) found[emote.code] = emote.url
+export function knownEmotes(text: string): Record<string, DynamicEmote> {
+  const found: Record<string, DynamicEmote> = {}
+  const add = (emote: ReplyEmote, large: boolean): void => {
+    if (emote.url && text.includes(emote.code)) found[emote.code] = { url: emote.url, ...(large ? { large: true as const } : {}) }
+  }
+  // A recent emote does not say its size; the pack it came from, when still known, does.
+  for (const emote of readRecent()) add(emote, CHARGE_EMOTE_CODE.test(emote.code))
+  for (const pack of [...(catalog?.packs ?? []), ...chargePacks.values()]) for (const emote of pack?.emotes ?? []) add(emote, pack!.large)
   return found
 }
 

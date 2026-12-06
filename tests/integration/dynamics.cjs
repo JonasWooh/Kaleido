@@ -216,6 +216,17 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.wait(`document.querySelector(".reply-input textarea").value.includes("[UPOWER_${asked[0][1]}_开心]")`)
   await ui.fill('.reply-input textarea', '第一次[doge]来', 'HTMLTextAreaElement')
   await ui.click('.reply-emote-toggle')
+  // In a comment a large emote (a creator's pack, a 充电表情) is drawn about 2.5 times a 小黄脸, which is taller than its line of text.
+  const big = person(30, '充电的人', { text: `来了[UPOWER_${asked[0][1]}_开心]`, emotes: { [`[UPOWER_${asked[0][1]}_开心]`]: { url: pixel, large: true } } })
+  const posted = data.replyPosted
+  data.replyPosted = () => big
+  await ui.fill('.reply-input textarea', '来了', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await ui.wait('document.querySelector(".reply[data-reply-id=\\"30\\"] .reply-emote.is-large")')
+  const sizes = await ui.evaluate('(()=>{const h=s=>document.querySelector(s).getBoundingClientRect().height;return{large:h(".reply[data-reply-id=\\"30\\"] .reply-emote"),small:h(".reply[data-reply-id=\\"2\\"] .reply-emote"),line:parseFloat(getComputedStyle(document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-text")).lineHeight)}})()')
+  assert.ok(sizes.small > sizes.line && sizes.small < 28 && sizes.large >= 48 && sizes.large <= 54, `comment emote sizes ${JSON.stringify(sizes)}`)
+  data.replyPosted = posted
+  await ui.fill('.reply-input textarea', '第一次[doge]来', 'HTMLTextAreaElement')
   await ui.button('.reply-composer', '发布')
   await ui.wait('document.querySelector(".dynamic-detail .reply-list > .reply:nth-child(2)")?.dataset.replyId==="4"')
   assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '第一次[doge]来', null])

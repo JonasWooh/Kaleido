@@ -1,6 +1,6 @@
 import {
-  MAX_REPLY_LENGTH, REPLY_CHILD_PAGE_SIZE, REPLY_PAGE_SIZE, dynamicUrl,
-  type ReplyChildPage, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
+  CHARGE_EMOTE_CODE, MAX_REPLY_LENGTH, REPLY_CHILD_PAGE_SIZE, REPLY_PAGE_SIZE, dynamicUrl,
+  type DynamicEmote, type ReplyChildPage, type ReplyEmote, type ReplyEmoteCatalog, type ReplyEmotePack, type ReplyItem, type ReplyPage, type ReplySort, type ReplyTarget,
 } from '../../shared/dynamics'
 import { parseChargeEmoticonPack } from './emoticons'
 import { biliData } from './http'
@@ -33,11 +33,13 @@ export function parseReply(raw: unknown, depth = 0): ReplyItem | undefined {
   const uid = positive(v.mid) || positive(member.mid)
   if (!id || !uid || typeof content.message !== 'string') return undefined
   const text = content.message.slice(0, MAX_TEXT)
-  const emotes: Record<string, string> = {}
+  const emotes: Record<string, DynamicEmote> = {}
   for (const [code, entry] of Object.entries(obj(content.emote)).slice(0, 60)) {
     const url = biliImage(obj(entry).url)
+    // The web draws `meta.size` 2 (a creator's own packs, 充电表情) about 2.5 times the size of a 小黄脸.
+    const large = obj(obj(entry).meta).size === 2 || CHARGE_EMOTE_CODE.test(code)
     // A 充电表情 code carries the UP's UID and the emote's name: longer than any ordinary code.
-    if (url && code.length <= 80 && text.includes(code)) emotes[code] = url
+    if (url && code.length <= 80 && text.includes(code)) emotes[code] = { url, ...(large ? { large: true as const } : {}) }
   }
   const pictures = (Array.isArray(content.pictures) ? content.pictures : []).slice(0, 9).flatMap((p: unknown) => {
     const url = biliImage(obj(p).img_src)

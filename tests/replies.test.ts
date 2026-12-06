@@ -15,7 +15,9 @@ test('a comment keeps plain text, its own emotes, pictures on hdslb and the acco
   const reply = parseReply(raw(7, { action: 1, rcount: 2, content: { message: '看图[doge]', emote: { '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/doge.png' }, '[坏]': { url: 'https://evil.example/x.png' } },
     pictures: [{ img_src: 'https://i0.hdslb.com/bfs/new_dyn/p.jpg' }, { img_src: 'https://evil.example/p.jpg' }] } }))!
   expect(reply).toMatchObject({ id: '7', uid: 1007, name: '用户7', face: 'https://i2.hdslb.com/bfs/face/a.jpg', level: 5, text: '看图[doge]', likes: 3, liked: true, replies: 2, at: 1795677358000, preview: [] })
-  expect(reply.emotes).toEqual({ '[doge]': 'https://i0.hdslb.com/bfs/emote/doge.png' })
+  expect(reply.emotes).toEqual({ '[doge]': { url: 'https://i0.hdslb.com/bfs/emote/doge.png' } })
+  // A creator's own pack (`meta.size` 2) is drawn larger.
+  expect(parseReply(raw(14, { content: { message: '[大]', emote: { '[大]': { url: 'https://i0.hdslb.com/bfs/emote/big.png', meta: { size: 2 } } } } }))!.emotes).toEqual({ '[大]': { url: 'https://i0.hdslb.com/bfs/emote/big.png', large: true } })
   expect(reply.pictures).toEqual(['https://i0.hdslb.com/bfs/new_dyn/p.jpg'])
   expect(reply.root).toBeUndefined()
   // A reply under a comment knows its root; previews never nest further.
@@ -82,7 +84,7 @@ test('an UP\'s 充电表情 become a comment pack of codes, locked ones saying w
   expect(parseChargeEmotePack({ up: { up_mid: 789 }, rights: [] }, 789)).toBeUndefined()
   // A comment carrying one shows it: the code is longer than an ordinary emote's.
   const code = `[UPOWER_1234567890123456_${'字'.repeat(40)}]`
-  expect(parseReply(raw(20, { content: { message: `好${code}`, emote: { [code]: { url: icon } } } }))!.emotes).toEqual({ [code]: icon })
+  expect(parseReply(raw(20, { content: { message: `好${code}`, emote: { [code]: { url: icon } } } }))!.emotes).toEqual({ [code]: { url: icon, large: true } })
 })
 
 const TARGET: ReplyTarget = { oid: '123456', type: 11 }

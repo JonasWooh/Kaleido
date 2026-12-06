@@ -212,8 +212,8 @@ export interface ReplyItem {
   level?: number
   /** Plain text; emote codes such as `[doge]` stay in it. */
   text: string
-  /** Emote code → picture, for the codes that appear in `text`. */
-  emotes: Record<string, string>
+  /** Emote code → picture, for the codes that appear in `text`. `large`: `meta.size === 2`, or a 充电表情. */
+  emotes: Record<string, DynamicEmote>
   pictures: string[]
   likes: number
   /** `action === 1`: this account likes it. */

@@ -20,7 +20,7 @@ interface Listing { items: ReplyItem[]; pinned: ReplyItem[]; total: number; page
 interface Answer { root: string; parent: string; name: string }
 
 /** Comment text with its emote codes drawn as pictures. */
-function ReplyText({ text, emotes }: { text: string; emotes: Record<string, string> }) {
+function ReplyText({ text, emotes }: { text: string; emotes: ReplyItem['emotes'] }) {
   return <p className="reply-text"><EmoteText text={text} emotes={emotes} className="reply-emote"/></p>
 }
 
