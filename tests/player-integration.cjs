@@ -419,6 +419,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     }
     console.log(`PASS: 补帧 ${interpolated ? `ran on this graphics card: ${interpolation().message}` : `is not available in this session and the original picture stayed (${interpolation().detail})`}`)
     assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with 补帧 and its status shown')
+    // The rate beside 补帧 goes between two and three digits while it runs: nothing to its left may move with it.
+    const lefts = await ui.evaluate(`(()=>{const status=document.querySelector('.variant-focus .interpolation-control [role=status]'),was=status.textContent,bar=status.closest('.live-player-bar')
+      const read=text=>{status.textContent=text;return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).map(el=>el.getBoundingClientRect().left)}
+      const out=['8 帧','98 帧','111 帧','119 帧','240 帧'].map(read);status.textContent=was;return out})()`)
+    assert.ok(lefts[0].length > 5 && lefts.every(row => row.every((left, index) => Math.abs(left - lefts[0][index]) < 0.01)), `a rate of one, two or three digits leaves every control where it was: ${JSON.stringify(lefts.map(row => row[0]))}`)
     if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'interpolation-controls') }
     // Either can be switched off by itself; the other goes on.
     await pickEnhancement('off')

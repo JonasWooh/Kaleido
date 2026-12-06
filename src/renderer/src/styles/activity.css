@@ -29,6 +29,10 @@
 .enhanced-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .enhancement-control { display: flex; align-items: center; gap: 5px; }
 .enhancement-control > span { font-size: 11px; color: rgb(255 255 255 / 80%); white-space: nowrap; }
+/* The rate read beside 补帧 moves between two and three digits ("98 帧", "119 帧") several times a second. The bar is laid
+   out from its right edge, so a reading that changed width would push every control to its left back and forth: it has
+   the room of three digits always, and the digits are of one width. */
+.interpolation-control > span { min-width: calc(3ch + 1.5em); text-align: right; font-variant-numeric: tabular-nums; }
 .live-player.variant-focus .live-player-bar, .live-player-stage:fullscreen .live-player-bar { flex-wrap: wrap; row-gap: 4px; }
 .room-chip { flex: none; position: relative; gap: 5px; max-width: 170px; min-height: 24px; padding: 1px 9px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; animation: fade-up 200ms var(--ease-out) backwards; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .room-chip:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
