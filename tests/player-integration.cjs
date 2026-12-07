@@ -438,15 +438,16 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     } else {
       // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself. Without a graphics card that
       // fails for its own reason and the original picture stays; when it runs (a 60-frame stream on a 60 Hz display),
-      // its picture is the one on screen and 对比 is offered, by one rule.
+      // its picture is the one on screen and 对比 is offered, by one rule, and 补帧 does not claim the original is back.
       assert.match(interpolation().detail, /^补帧不可用，超分改为单独运行。原因：.+。重新选择一次补帧或超分可以再试/, 'says why, and that 超分 is handed back')
-      await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
       if (enhancement().status === 'active') {
         assert.match(enhancement().detail, /^(锐化|Lanczos)/, '超分 reports for itself again')
         await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
         await ui.wait('document.querySelector(".variant-focus .compare-original")')
+        await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "不可用"')
       } else {
         assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
+        await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
         await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
         assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
       }

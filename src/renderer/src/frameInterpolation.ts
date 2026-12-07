@@ -1,4 +1,4 @@
-import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, UNMEASURED_FRAMES_TO_STOP, WINDOWS_TO_STOP, displayFastEnough, frameStep, interpolationDetail, intervalOf, median, neighbours, overBudget } from './interpolationPolicy'
+import { LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, frameClock, frameStep, interpolationDetail, median, neighbours, overBudget } from './interpolationPolicy'
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
 import { RESIZE_SETTLE_MS, capKey, enhancementLadder, enhancementSize, ladderStep, recordFailure, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
 import { buildEnhancementStage } from './videoEnhancement'
@@ -114,9 +114,9 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
    */
   let queue: { at: number; show: Run; kind: 'between' | 'frame' }[] = [], lag = 0
   let outWidth = 0, outHeight = 0, canvasKey = ''
-  const steps: number[] = [], displaySteps: number[] = []
-  /** Frames caught while the stream's frame time was still unknown. */
-  let unmeasured = 0
+  const displaySteps: number[] = []
+  /** The stream's frame time from the frames caught, and when to give up on ever knowing it. */
+  const clock = frameClock()
   let lastTick = 0, displayInterval: number | undefined, interval: number | undefined
   let slowInARow = 0, windowsOver = 0
   /**
@@ -269,11 +269,11 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     // work took longer than a frame time), so these two are not neighbours and nothing is made between them.
     const presented = previousPresented === undefined ? 1 : Math.max(1, metadata.presentedFrames - previousPresented)
     const step = previousMediaTime === undefined ? undefined : frameStep(previousMediaTime, metadata.mediaTime, presented)
-    if (step !== undefined) { steps.push(step); if (steps.length > INTERVAL_SAMPLES) steps.shift() }
-    interval = intervalOf(steps) ?? interval
+    const measured = clock(step)
+    interval = measured.interval
     // Without the stream's frame time nothing is ever checked (about 2 frames a second or fewer, or times that jump
-    // about): said after this many frames, rather than 准备中 for ever with the card working all along.
-    if (interval === undefined && ++unmeasured >= UNMEASURED_FRAMES_TO_STOP) { fail('直播流帧率太低或不稳定，无法补帧'); return }
+    // about): said after a bounded number of frames, rather than 准备中 for ever with the card working all along.
+    if (measured.giveUp) { fail('直播流帧率太低或不稳定，无法补帧'); return }
     const paired = copied >= 2 && presented === 1 && interval !== undefined && previousMediaTime !== undefined && neighbours(previousMediaTime, metadata.mediaTime, interval)
     previousMediaTime = metadata.mediaTime; previousPresented = metadata.presentedFrames
     // What has not been shown by now (the page was busy) and is about to be written over is given up: the picture in

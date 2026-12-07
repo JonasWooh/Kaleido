@@ -141,7 +141,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
           <option value="off">补帧：关</option><option value="on">补帧 ×2（实验）</option>
         </select>
         {interpolation?.status === 'preparing' && <span role="status">准备中</span>}
-        {interpolation?.status === 'unavailable' && <span role="status">已回退原画</span>}
+        {/* Given up with 超分 handed back and running, the picture is 超分's, not the original: 补帧 only says it is out. */}
+        {interpolation?.status === 'unavailable' && <span role="status">{processed ? '不可用' : '已回退原画'}</span>}
         {interpolation?.status === 'active' && interpolation.message && <span role="status">{interpolation.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && processed && <button type="button" className="compare-original" aria-label="按住对比原画" aria-pressed={comparing}

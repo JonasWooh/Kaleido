@@ -45,6 +45,21 @@ export const intervalOf = (steps: readonly number[]): number | undefined => step
  * one; a step of half a second or more is not counted, so a stream of about 2 frames a second or fewer never has one.
  */
 export const UNMEASURED_FRAMES_TO_STOP = 12
+/**
+ * The stream's frame time, kept frame by frame as frameInterpolation.ts catches them: each call takes the step of one
+ * caught frame (`frameStep`, undefined for the first or a step not counted) and gives the frame time known so far (the
+ * last one stays when the recent steps say nothing), and whether to give up because `UNMEASURED_FRAMES_TO_STOP` frames
+ * have passed without one ever being known.
+ */
+export function frameClock(): (step: number | undefined) => { interval: number | undefined; giveUp: boolean } {
+  const steps: number[] = []
+  let interval: number | undefined, unmeasured = 0
+  return step => {
+    if (step !== undefined) { steps.push(step); if (steps.length > INTERVAL_SAMPLES) steps.shift() }
+    interval = intervalOf(steps) ?? interval
+    return { interval, giveUp: interval === undefined && ++unmeasured >= UNMEASURED_FRAMES_TO_STOP }
+  }
+}
 
 /** Whether a frame follows the one before it directly, so a picture between them means something. */
 export const neighbours = (previousMediaTime: number, mediaTime: number, intervalMs: number): boolean => {

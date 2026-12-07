@@ -233,22 +233,28 @@ test('补帧: a card that misses every second frame does not make a 60-frame str
 })
 
 test('补帧: a stream whose frame time cannot be measured is given up after a bounded number of frames, not 准备中 for ever', async () => {
-  const policy = await import('../src/renderer/src/interpolationPolicy')
-  // Frames caught until the frame time is known, the way frameInterpolation.ts counts them.
-  const caughtUnknown = (fps: number, frames = 40): number => {
-    const steps: number[] = []; let unknown = 0
+  const { frameClock, frameStep, UNMEASURED_FRAMES_TO_STOP } = await import('../src/renderer/src/interpolationPolicy')
+  // Frames fed to the clock frameInterpolation.ts uses, as it catches them: when the frame time is first known, and
+  // at which frame it gives up (undefined: never, within the frames fed).
+  const run = (fps: number, frames = 40) => {
+    const clock = frameClock(); let known: number | undefined, gaveUp: number | undefined, interval: number | undefined
     for (let i = 0; i < frames; i++) {
-      const step = i ? policy.frameStep((i - 1) / fps, i / fps, 1) : undefined
-      if (step !== undefined) steps.push(step)
-      if (policy.intervalOf(steps) !== undefined) break
-      unknown++
+      const out = clock(i ? frameStep((i - 1) / fps, i / fps, 1) : undefined)
+      if (out.interval !== undefined && known === undefined) known = i + 1
+      if (out.giveUp && gaveUp === undefined) gaveUp = i + 1
+      interval = out.interval
     }
-    return unknown
+    return { known, gaveUp, interval }
   }
-  // 30 and 3 frames a second are measured well within the bound; 2 or 1 a second never are, and stop at it.
-  expect(caughtUnknown(30)).toBe(3); expect(caughtUnknown(3)).toBe(3)
-  expect(caughtUnknown(30)).toBeLessThan(policy.UNMEASURED_FRAMES_TO_STOP)
-  for (const fps of [2, 1]) expect(caughtUnknown(fps)).toBeGreaterThanOrEqual(policy.UNMEASURED_FRAMES_TO_STOP)
+  // 30 and 3 frames a second are measured at the fourth frame and never given up.
+  expect(run(30)).toEqual({ known: 4, gaveUp: undefined, interval: expect.closeTo(33.33, 1) })
+  expect(run(3)).toMatchObject({ known: 4, gaveUp: undefined })
+  // 2 or 1 a second never are, and are given up at the bound exactly.
+  for (const fps of [2, 1]) expect(run(fps)).toEqual({ known: undefined, gaveUp: UNMEASURED_FRAMES_TO_STOP, interval: undefined })
+  // A frame time once known stays when the steps after it say nothing (a stall, a jump): no giving up later.
+  const clock = frameClock()
+  for (let i = 0; i < 4; i++) clock(i ? 1000 / 30 : undefined)
+  for (let i = 0; i < 40; i++) expect(clock(undefined)).toEqual({ interval: expect.closeTo(33.33, 1), giveUp: false })
 })
 
 test('a step down counts once for the plan that runs: slow frames before the cheaper one is in place change nothing', async () => {
