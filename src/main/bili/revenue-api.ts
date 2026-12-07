@@ -104,10 +104,10 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
 
 /**
  * A sub-option's `locked`, read so that a lock is never missed: only seen as true/false, but 1, '1', 'true' or any other
- * word counts as locked too. Only nothing, 0, false, '' and '0' / 'false' leave it open.
+ * word counts as locked too, even bare spaces. Only nothing, 0, false, '' and '0' / 'false' leave it open.
  */
 function lockedFlag(value: unknown): boolean {
-  if (typeof value === 'string') { const word = value.trim().toLowerCase(); return word !== '' && word !== '0' && word !== 'false' }
+  if (typeof value === 'string') { const word = value.trim().toLowerCase(); return value !== '' && word !== '0' && word !== 'false' }
   return !!value
 }
 

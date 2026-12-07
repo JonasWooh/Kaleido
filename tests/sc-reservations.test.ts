@@ -36,7 +36,8 @@ function fixture() {
     sendDanmaku: async (_roomId, text, beforePost) => { const result = await sending(text, () => { beforePost(); danmaku.push(text) }); available = 1500; return result },
     availableIn: () => available,
     watch: (_room, status) => { const watcher = { status, stopped: false }; watchers.push(watcher); return () => { watcher.stopped = true } },
-    pay: async (payment, beforeSubmit) => { await preparing; beforeSubmit(); payments.push(payment); return paying(payment) },
+    // Like payThroughRevenue, whose prepare reads the room again and refuses a closed SC (run for real in revenue.test.ts).
+    pay: async (payment, beforeSubmit) => { await preparing; if (scClosed) throw new Error(SUPER_CHAT_CLOSED); beforeSubmit(); payments.push(payment); return paying(payment) },
     paymentsAllowed: (id) => paymentsOn && id === uid,
     publish: (list) => published.push(list),
     now: () => now,
@@ -108,12 +109,11 @@ test('a room that has not opened SC refuses a reservation in those words; one th
   await expect(f.service.create(liveRequest())).rejects.toThrow(SUPER_CHAT_CLOSED)
   await expect(f.service.create(liveRequest({ tierId: 99 }))).rejects.toThrow(SUPER_CHAT_CLOSED)
   expect([f.service.list(), f.watchers.length, f.timers.size]).toEqual([[], 0, 0])
-  // Made while open, closed by the time it fires: the payment's own prepare refuses, and the result says why.
+  // Made while open, closed by the time it fires: the payment's own prepare refuses, and the result says why. That
+  // prepare refusing a closed room through the real payThroughRevenue is in revenue.test.ts.
   f.set({ scClosed: false })
   await f.service.create(liveRequest({ trigger: { kind: 'time', at: f.now() + HOUR, requireLive: false } }))
   f.set({ scClosed: true })
-  const refused = Promise.reject(new Error(SUPER_CHAT_CLOSED)); refused.catch(() => {})
-  f.preparing(refused)
   await f.advance(HOUR + 10_000)
   expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: `未发送：${SUPER_CHAT_CLOSED}` })
   expect(f.payments).toHaveLength(0)

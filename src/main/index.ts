@@ -46,7 +46,7 @@ import { DynamicInteractions } from './dynamic-interactions'
 import { noticeBody, noticeTitle } from '../shared/dynamics'
 import { archivesRoom } from '../shared/settings'
 import { AutoSendService } from './auto-send'
-import { ScReservationService } from './sc-reservations'
+import { payThroughRevenue, ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
 import { SqliteLedgerDb } from './ledger-db'
 import { DEFAULT_PLAYBACK_MODE, STREAM_SCHEME } from '../shared/player'
@@ -305,17 +305,7 @@ app.whenReady().then(() => {
     sendDanmaku: (roomId, text, beforePost) => sender.send(roomId, text, beforePost),
     availableIn: (roomId) => sender.availableIn(roomId),
     watch: (info, onStatus, onEvent) => rooms.watch(info, onStatus, onEvent),
-    pay: async (payment, beforeSubmit) => {
-      const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
-      if (quote.uid !== payment.uid || quote.room.anchorUid !== payment.anchorUid || quote.totalGold !== payment.totalGold) {
-        revenue.cancel(quote.id)
-        throw new Error('账号、主播或金额与预约时不一致')
-      }
-      return revenue.confirm(quote.id, payment.amountText, (fresh) => {
-        if (payment.requireLive && fresh.room.liveStatus !== 1) throw new Error('付款前主播未在直播')
-        beforeSubmit()
-      }, 'reservation')
-    },
+    pay: payThroughRevenue(revenue),
     paymentsAllowed: uid => paymentConsent.allowed(uid),
     publish: (list) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)

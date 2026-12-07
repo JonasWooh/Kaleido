@@ -7,6 +7,7 @@ import { BiliApiError } from '../src/main/bili/http'
 import { amountMatches, yuan } from '../src/shared/money'
 import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
 import { PAYMENTS_LOCKED } from '../src/shared/payments'
+import { payThroughRevenue } from '../src/main/sc-reservations'
 
 function fixture(anyAmount: () => boolean = () => false) {
   let now = 1_000_000
@@ -68,6 +69,19 @@ describe('a room that has not opened SC', () => {
       await expect(f.service.catalog(456, 'superchat', true)).rejects.toBe(error)
       expect(superChatNotOpened(error)).toBe(false)
     }
+  })
+
+  test('a reserved SC that fires after the room closed SC is refused by its own prepare, before anything is sent', async () => {
+    const f = fixture()
+    const pay = payThroughRevenue(f.service)
+    const payment = { roomId: 456, tierId: 40, text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: false }
+    let submits = 0
+    // Open: the same path pays once.
+    expect((await pay(payment, () => { submits++ })).state).toBe('accepted')
+    expect([submits, f.posts.length]).toEqual([1, 1])
+    f.api.tiers = async () => { throw new BiliApiError(100001, '该房间未开通留言功能! [100001]') }
+    await expect(pay(payment, () => { submits++ })).rejects.toThrow(SUPER_CHAT_CLOSED)
+    expect([submits, f.posts.length]).toEqual([1, 1])
   })
 })
 
@@ -523,7 +537,7 @@ describe('Bilibili revenue response contracts', () => {
   })
 
   test('a sub-option counts as locked for any lock value that is not plainly off', () => {
-    const values: unknown[] = [true, 1, '1', 'true', 'yes', ' locked ', 2, {}, false, 0, '', ' ', '0', 'false', ' FALSE ', null, undefined]
+    const values: unknown[] = [true, 1, '1', 'true', 'yes', ' locked ', 2, {}, ' ', false, 0, '', '0', 'false', ' FALSE ', null, undefined]
     const { gifts } = parseGiftCatalog({
       gift_config: { base_config: { list: [1, ...values.map((_, index) => 100 + index)].map((id) =>
         ({ id, name: `礼物${id}`, price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 50 })) }, room_config: [] },
@@ -532,10 +546,10 @@ describe('Bilibili revenue response contracts', () => {
     })
     const byId = new Map(gifts.map((g) => [g.id, g]))
     expect(values.map((_, index) => byId.get(100 + index)!.disabledReason ?? null)).toEqual([
-      '粉丝团 5 级解锁', ...Array(7).fill('B 站显示此选项尚未解锁'), ...Array(9).fill(null)])
+      '粉丝团 5 级解锁', ...Array(8).fill('B 站显示此选项尚未解锁'), ...Array(8).fill(null)])
     // A locked one is never sent in more than one, and offers no preset counts.
     expect(byId.get(101)).toMatchObject({ maxQuantity: 1, presets: undefined })
-    expect(byId.get(108)!.maxQuantity).toBe(50)
+    expect(byId.get(109)!.maxQuantity).toBe(50)
   })
 
   test('gift warnings and notices reach the confirmation quote', async () => {

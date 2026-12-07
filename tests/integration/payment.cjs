@@ -193,6 +193,18 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.click('.sc-submit'); await ui.wait('document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal .revenue-content").getAttribute("aria-busy") === "false"')
   assert.deepEqual(await ui.evaluate(closedPage), { closed: true, error: false, notice: '', actions: '取消' })
   assert.equal(data.postCount, 2)
+  // The same for a reservation: refused in those words, the setup gives way to the plain closed notice, not a red error.
+  data.scClosed = false
+  await toBag()
+  await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')
+  await ui.click('.sc-tier[data-tier-id="30"]'); await ui.fill('.revenue-modal textarea', '预约时关了', 'HTMLTextAreaElement'); await ui.click('.sc-reserve')
+  await ui.fill('[aria-label="输入金额以确认预约"]', '30'); await ui.wait('!document.querySelector(".sc-reserve-setup .primary").disabled')
+  const reservedBefore = reservations.list().length
+  data.scClosed = true
+  await ui.click('.sc-reserve-setup .primary')
+  await ui.wait('!document.querySelector(".sc-reserve-setup") && document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal .revenue-content").getAttribute("aria-busy") === "false"')
+  assert.deepEqual(await ui.evaluate(closedPage), { closed: true, error: false, notice: '', actions: '取消' })
+  assert.equal(reservations.list().length, reservedBefore, 'nothing was reserved')
   data.scClosed = false
   await ui.button('.revenue-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".revenue-modal")')
   await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')

@@ -49,7 +49,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   useEffect(() => { void window.api.settings.get().then(value => setAnyAmount(value.scAnyAmount === true)).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [refreshNotice, setRefreshNotice] = useState<string>()
+  /** Why the last quiet re-read of the visible tab failed; its old content stays on screen. */
+  const [refreshFailure, setRefreshFailure] = useState<string>()
   const [guardNotice, setGuardNotice] = useState<string>()
   const [quote, setQuote] = useState<RevenueQuote>()
   const [receipt, setReceipt] = useState<RevenueReceipt>()
@@ -90,17 +91,15 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     const id = ++requests.current[target]
     const current = () => alive.current && id === requests.current[target]
     setPending((value) => ({ ...value, [target]: true }))
-    if (sourceRef.current === target) setRefreshNotice(undefined)
+    if (sourceRef.current === target) setRefreshFailure(undefined)
     try {
       const entry = await (openingRead ?? cache.read(target, fresh))
       if (current() && entry) store(target, entry)
       return true
     } catch (err) {
       if (current() && !quiet && sourceRef.current === target) setError(message(err))
-      // The closed SC page has no 刷新: it names the ways it is asked again instead.
-      if (current() && quiet && sourceRef.current === target) setRefreshNotice(cache.snapshot()[target]?.value.superChatClosed
-        ? `没能再次确认（${message(err)}），这是上次读取的结果。切到别的页再回来，或重新打开面板，会再读一次。`
-        : `后台更新失败，正在显示上次内容：${message(err)}。请刷新后核实。`)
+      // Only the failure is kept: the words are chosen when shown, from the page actually on screen (see refreshNotice).
+      if (current() && quiet && sourceRef.current === target) setRefreshFailure(message(err))
       return false
     } finally {
       if (current()) setPending((value) => ({ ...value, [target]: false }))
@@ -169,7 +168,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       sourceRef.current = nextSource
       setError(undefined)
       // A notice belongs to the page it was about: one asking for 刷新 must not follow onto the closed SC page.
-      setRefreshNotice(undefined)
+      setRefreshFailure(undefined)
       const entry = catalogs[nextSource]
       // Cached tabs show at once; old ones re-read quietly, missing ones load (again, if a background read failed). A
       // closed SC page offers nothing to retry, so coming to it always asks again, however new the answer was.
@@ -198,6 +197,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const valid = enough && (source === 'superchat' ? !!tier && !superChatBlockedReason(tier) && textLength > 0 && textLength <= tier.maxLength : validCount)
   const closed = source === 'superchat' && !!catalog?.superChatClosed
   const scEditing = source === 'superchat' && !quote && !receipt && !reserving && !!catalog && !closed
+  // Worded for the page on screen, not for the shared cache a hover preload may have changed meanwhile: the closed SC
+  // page has no 刷新, so it names the ways it is asked again instead.
+  const refreshNotice = refreshFailure && (closed
+    ? `没能再次确认（${refreshFailure}），这是上次读取的结果。切到别的页再回来，或重新打开面板，会再读一次。`
+    : `后台更新失败，正在显示上次内容：${refreshFailure}。请刷新后核实。`)
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
 
@@ -229,6 +233,12 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       }
     }
     finally { lock.current = false; setBusy(false) }
+  }
+
+  /** A reservation refused because SC closed since the page was read: as for 下一步 above, it ends on the plain notice. */
+  const reservationClosed = (refusal: string) => {
+    setReserving(undefined)
+    void load('superchat', true, true).then((read) => { if (!read && alive.current && sourceRef.current === 'superchat') setError(refusal) })
   }
 
   const edit = () => {
@@ -290,7 +300,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
 
         {reserving && catalog ? (
           <ScReservationSetup room={catalog.room} tier={reserving.tier} text={reserving.text} profile={profile} uid={uid} balance={balance}
-            onBack={() => setReserving(undefined)} onDone={() => modal.current?.close()}/>
+            onBack={() => setReserving(undefined)} onDone={() => modal.current?.close()} onClosed={reservationClosed}/>
         ) : receipt ? (
           <div className={`revenue-receipt receipt-${receipt.state}`} role="status">
             <p>{receipt.message}</p>

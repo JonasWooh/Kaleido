@@ -8,6 +8,7 @@ import {
 } from '../shared/scReservation'
 import type { RevenueCatalog, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, ChatEvent, SendDanmakuResult } from '../shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../shared/payments'
+import type { RevenueService } from './bili/revenue'
 
 type Timer = ReturnType<typeof setTimeout>
 /** Failed fallback reads back off up to this interval so an outage never turns into a request storm. */
@@ -26,6 +27,25 @@ export interface ScReservationPayment {
   totalGold: number
   amountText: string
   requireLive: boolean
+}
+
+/**
+ * How a reserved SC is paid (the `pay` given to the service in index.ts): the manual SC's own prepare → confirm, so at
+ * trigger time the room is read again and everything decided anew. A room that has closed SC since is refused by that
+ * prepare, before anything is sent. Account, anchor and amount must still be the ones confirmed when it was reserved.
+ */
+export function payThroughRevenue(revenue: Pick<RevenueService, 'prepare' | 'cancel' | 'confirm'>) {
+  return async (payment: ScReservationPayment, beforeSubmit: () => void): Promise<RevenueReceipt> => {
+    const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
+    if (quote.uid !== payment.uid || quote.room.anchorUid !== payment.anchorUid || quote.totalGold !== payment.totalGold) {
+      revenue.cancel(quote.id)
+      throw new Error('账号、主播或金额与预约时不一致')
+    }
+    return revenue.confirm(quote.id, payment.amountText, (fresh) => {
+      if (payment.requireLive && fresh.room.liveStatus !== 1) throw new Error('付款前主播未在直播')
+      beforeSubmit()
+    }, 'reservation')
+  }
 }
 
 type RoomRead = Pick<RoomInfo, 'roomId' | 'anchorUid' | 'liveStatus'> & Partial<Pick<RoomInfo, 'title' | 'anchorName'>>

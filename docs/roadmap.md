@@ -1257,6 +1257,12 @@
 - **礼物款式**：`locked` 不只认 `true`，1、"1"、"true" 等任何不是明确「关」的值都当作锁定，宁可多锁也不把锁定的款式放出去。
 - **验证**：`tests/sc-reservations.test.ts`（未开通时拒绝预约、到点时拒绝付款）、`tests/revenue.test.ts`（各种锁定值）、新的 `tests/ipc-handler.test.ts`（哪些拒绝不打印）；`payment` 界面场景新增切回未开通页时重读、重读失败时的提示和没有红字、点「下一步」时才发现关闭的整个过程。顺带修了 `payment` 场景自己的问题：它用的 `bili/http` 不在集成构建里，未开通那一段在干净的工作区里跑不通。真实直播间里没有看过。
 - **主要代码**：`main/sc-reservations.ts`、`main/ipc-handler.ts`、`main/bili/revenue-api.ts`、`renderer/src/RevenueDialog.tsx`、`shared/superChatEligibility.ts`。
+- **复查后补的（2026-12-06）**：
+  - 「确认预约」时才发现已关闭：预约设置不再停在一行红字上，而是退回 SC 页、重读后停在普通说明上，和「下一步」一样。
+  - 重读失败那行灰字按屏幕上正显示的那一页选措辞，不再按共用缓存选；悬停预读改了缓存时，不会在有「刷新」的档位页上说切页回来，或在没有「刷新」的说明页上叫人刷新。
+  - `locked` 是只有空格的字符串时也当作锁定。
+  - 预约到点付款的那段（先核对再下单）从 `index.ts` 挪到 `sc-reservations.ts` 的 `payThroughRevenue`，内容不变；`tests/revenue.test.ts` 用真实的核对流程跑它，确认已关闭时被拒、不发请求，到点拒绝付款这件事不再只靠测试里的替身。
+  - 测试自身：`tests/ipc-handler.test.ts` 屏蔽 `console.error` 只在自己的用例里，结束后还原，不再让之后的测试文件都打印不出错误。
 
 ## 画面增强改进 ✅（2026-12-04）
 
