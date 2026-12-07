@@ -108,7 +108,9 @@
   flex-direction: column;
   gap: 3px;
   min-height: 72px;
-  padding: 14px 6px 10px;
+  /* The top 22 px belong to the colour dot and the badge (资格待确认, 今日可用): with 14 px a card that also carries a
+     reason pushed its price up under the badge. Every card keeps the band, so prices in a row stay on one line. */
+  padding: 22px 6px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--surface-2);

@@ -225,7 +225,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         显示更多（还有 {view.filtered.length - shown.length} 条）</button>}
 
       <footer className="ledger-footer">
-        <label className="ledger-toggle">
+        <label className="settings-toggle ledger-toggle">
           <input type="checkbox" checked={!!preferences?.enabled} disabled={busy}
             onChange={(e) => void run(() => act(() => window.api.ledger.preferences({ enabled: e.target.checked }), '保存失败'))}/>
           记录新的付款
