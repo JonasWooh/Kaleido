@@ -6,6 +6,14 @@ import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPref
 import { initHttp } from '../src/main/bili/http'
 import { invalidateWbiKey } from '../src/main/bili/wbi'
 import type { CookieJar } from '../src/main/bili/cookies'
+import { byLiveStatus } from '../src/shared/community'
+
+test('the directory lists 直播中, then 轮播中, then the rest, each group in its saved order', () => {
+  const rooms = [{ id: 1, liveStatus: 0 }, { id: 2, liveStatus: 2 }, { id: 3 }, { id: 4, liveStatus: 1 }, { id: 5, liveStatus: 2 }, { id: 6, liveStatus: 1 }, { id: 7, liveStatus: 0 }]
+  const saved = rooms.map(room => room.id)
+  expect(byLiveStatus(rooms).map(room => room.id)).toEqual([4, 6, 2, 5, 1, 3, 7])
+  expect(rooms.map(room => room.id)).toEqual(saved)
+})
 
 const room = { roomId:456,shortId:0,anchorUid:789,anchorName:'主播',title:'',liveStatus:1 as const }
 const rawMedals = () => ({ list:[{medal:{medal_id:10,target_id:999,medal_name:'远方',level:20,wearing_status:0,medal_color_start:0x5199ee},anchor_info:{nick_name:'另一位主播'},room_info:{room_id:123}}],special_list:[],total_number:1 })

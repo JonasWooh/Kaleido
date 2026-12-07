@@ -5,6 +5,14 @@ export interface FollowedRoom {
   liveStatus: 0 | 1 | 2; area?: string
 }
 export interface FollowingList { rooms: FollowedRoom[]; notLiveCount: number; fetchedAt: number }
+/** 直播中, then 轮播中, then the rest. A status not read yet counts as 未开播, so rows only ever move up as answers arrive. */
+const liveRank = (liveStatus?: number): number => liveStatus === 1 ? 0 : liveStatus === 2 ? 1 : 2
+/** A copy in directory order: by live status, each group keeping the order it came in. */
+export function byLiveStatus<T extends { liveStatus?: number }>(rooms: readonly T[]): T[] {
+  return rooms.map((room, index) => ({ room, index }))
+    .sort((a, b) => liveRank(a.room.liveStatus) - liveRank(b.room.liveStatus) || a.index - b.index)
+    .map(entry => entry.room)
+}
 export interface FanMedal {
   id: number; name: string; level: number; anchorUid: number; anchorName: string
   roomId?: number; wearing: boolean; color?: string

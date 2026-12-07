@@ -1,7 +1,7 @@
 import { Segmented } from './Segmented'
 import { openRoomMenu } from './roomMenu'
 import { onPageVisibility, pageHidden } from './playerMode'
-import type { FavoriteRoom, FollowingList } from '@shared/community'
+import { byLiveStatus, type FavoriteRoom, type FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
@@ -191,12 +191,13 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     const failed = new Set(failures)
     const baseItems=mode==='favorites'?favorites.map(f=>({roomId:f.roomId,name:f.name,title:statuses[f.roomId]?.title??'',face:statuses[f.roomId]?.anchorFace,
       liveStatus:statuses[f.roomId]?.liveStatus,area:failed.has(f.roomId)?'状态获取失败':statuses[f.roomId]?`房间 ${f.roomId}`:'查询中…'})):following?.rooms??[]
-    return baseItems.map(item=>{
+    // Sorted after the open rooms' own status is laid over the looked-up one, so the order matches the labels shown.
+    return byLiveStatus(baseItems.map(item=>{
       const opened=roomsById.get(item.roomId),snapshot=liveRooms[item.roomId]
       const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
       return {...item,title:opened?.title || (useSnapshot?snapshot.title:item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
         face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
-    })
+    }))
   }, [mode, favorites, statuses, failures, following, roomsById, liveRooms])
   const needle = query.toLowerCase()
   const visible=items.filter(r=>`${r.name} ${r.title} ${r.roomId}`.toLowerCase().includes(needle))
