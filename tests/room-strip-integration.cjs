@@ -88,14 +88,26 @@ module.exports = async ({ ui, win, join }) => {
       await ui.evaluate('document.getElementById("strip-test-layout").remove()')
       await ui.settled('.room-slot')
       await ui.evaluate(`(()=>{window.stripSeen=0;window.stripWatch=new MutationObserver(()=>{if(document.querySelector('.room-strip'))window.stripSeen++});window.stripWatch.observe(document.querySelector('.app'),{childList:true})})()`)
+      // The room that stays has nothing left to be reordered with: its drag grip folds away while the other column
+      // closes (it is not removed in one frame once the column is gone), and the avatar ends flush with the header.
+      const grip = `.room-slot[data-room-id="${await ui.evaluate('document.querySelector(".room-slot").dataset.roomId')}"] .drag-grip`
+      const gripBox = () => ui.evaluate(`(()=>{const grip=document.querySelector('${grip}'),row=grip.parentElement,face=row.querySelector('.room-avatar');return{width:grip.getBoundingClientRect().width,inert:grip.inert,face:Math.round((face.getBoundingClientRect().left-row.getBoundingClientRect().left)*100)/100}})()`)
+      assert.deepEqual(await gripBox(), { width: 22, inert: false, face: 28 }, 'with two rooms the grip stands before the avatar')
+      await ui.evaluate(`(()=>{window.gripMoves=[];window.gripListener=e=>{if(e.target.matches?.('${grip}')&&e.propertyName==='width')window.gripMoves.push(document.querySelectorAll('.room-slot.is-leaving').length)};document.addEventListener('transitionrun',window.gripListener,true)})()`)
       await ui.click('.room-slot:last-child [aria-label=关闭直播间]')
       await ui.wait('document.querySelectorAll(".room-slot").length===1')
       await ui.frames(); await ui.frames()
       assert.equal(await ui.evaluate('window.stripSeen'), 0, 'closing a room must not bring the strip out')
+      await ui.settled(grip)
+      assert.deepEqual(await gripBox(), { width: 0, inert: true, face: 0 }, 'alone, the grip is folded away and leaves no gap before the avatar')
+      if (!reducedMotion) assert.deepEqual(await ui.evaluate('window.gripMoves'), [1], 'the grip folds as a movement that starts with the closing column')
       await join(457)
+      await ui.wait(`!document.querySelector('${grip}').inert`); await ui.settled(grip)
+      assert.deepEqual(await gripBox(), { width: 22, inert: false, face: 28 }, 'a second room brings the grip back')
+      if (!reducedMotion) assert.equal(await ui.evaluate('window.gripMoves.length'), 2, 'and it unfolds as a movement too')
     }
   } finally {
-    await ui.evaluate('window.stripWatch?.disconnect();delete window.stripWatch;delete window.stripSeen;document.removeEventListener("transitionrun",window.stripListener,true);delete window.stripListener;delete window.stripMoves;window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
+    await ui.evaluate('document.removeEventListener("transitionrun",window.gripListener,true);delete window.gripListener;delete window.gripMoves;window.stripWatch?.disconnect();delete window.stripWatch;delete window.stripSeen;document.removeEventListener("transitionrun",window.stripListener,true);delete window.stripListener;delete window.stripMoves;window.navigationColumn?.removeEventListener("animationstart",window.navigationAnimationListener);delete window.navigationColumn;delete window.navigationAnimationListener;delete window.navigationEntryAnimations;void 0')
     win.setBounds(bounds)
     await ui.evaluate(`(()=>{const root=document.querySelector('.rooms');${original === null ? 'root.removeAttribute("style")' : `root.setAttribute('style',${JSON.stringify(original)})`};document.getElementById('strip-test-layout')?.remove();root.scrollLeft=0})()`)
     await ui.frames()

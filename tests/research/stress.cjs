@@ -314,7 +314,7 @@ app.whenReady().then(async () => {
         await ui.click(`${slot(id)} .gift-ticker-toggle`); await ui.wait(`document.querySelector('${slot(id)} .gift-ticker-toggle').getAttribute('aria-pressed')==='${before}'`)
       },
       async reorder(id) {
-        if (!await ui.evaluate(`!!document.querySelector('${slot(id)} .drag-grip')`)) throw skip('a single room has no order to change')
+        if (!await ui.evaluate(`!!document.querySelector('${slot(id)} .drag-grip:not([inert])')`)) throw skip('a single room has no order to change')
         const before = await order(), move = arrow => ui.evaluate(`document.querySelector('${slot(id)} .drag-grip').dispatchEvent(new KeyboardEvent('keydown',{key:'${arrow}',bubbles:true,cancelable:true}));void 0`)
         const first = before.split(',')[0] === String(id)
         await move(first ? 'ArrowRight' : 'ArrowLeft'); await until(async () => await order() !== before, 'column order changed'); await delay(400)

@@ -67,8 +67,15 @@
 .room-slot { position: relative; display: flex; min-width: 340px; min-height: 0; }
 
 /* Reordering: grab the grip in a column header; the lifted column swaps with neighbours as it passes them. */
-.drag-grip { flex-shrink: 0; width: 22px; margin-left: -6px; cursor: grab; color: var(--text-3); opacity: 0.6; touch-action: none; }
+.drag-grip {
+  flex-shrink: 0; width: 22px; margin-left: -6px; overflow: hidden; cursor: grab; color: var(--text-3); opacity: 0.6; touch-action: none;
+  transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast),
+    width var(--dur) var(--ease-out), margin var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out);
+}
 .room-header:hover .drag-grip, .drag-grip:focus-visible { opacity: 1; }
+/* The only room open has no order to change. The grip folds to nothing, and its negative margin takes back the gap that
+   follows it, so the avatar slides to the edge (and back out when a second room opens) in step with the closing column. */
+.room-identity .drag-grip[data-alone] { width: 0; margin-left: 0; margin-right: -12px; opacity: 0; }
 .rooms.reordering, .rooms.reordering .drag-grip { cursor: grabbing; user-select: none; }
 /* Closing: the slot folds to nothing (including its share of the row gap); the column inside keeps its width. */
 .room-slot.is-leaving { overflow: hidden; pointer-events: none; animation: column-out 200ms var(--ease-out) forwards; }

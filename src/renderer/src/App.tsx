@@ -524,6 +524,8 @@ export default function App() {
     : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
   const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
+  // A closing room no longer counts, so the last column's drag grip folds away while its neighbour does, not after it.
+  const alone = rooms.reduce((count, room) => count + (leaving.has(room.info.roomId) ? 0 : 1), 0) < 2
   const renderRoom = (room: RoomView) => {
     const width = roomWidth(room.info.roomId)
     return <Suspense key={room.info.roomId} fallback={<RoomPlaceholder label={room.info.anchorName || `直播间 ${room.info.roomId}`} width={width}/>}><RoomColumn
@@ -542,7 +544,8 @@ export default function App() {
       onClose={closeRoomById}
       onRefresh={refresh}
       dragging={reorder.draggingId === room.info.roomId}
-      canReorder={rooms.length > 1 && focused === undefined && !columnsAsleep}
+      alone={alone}
+      canReorder={!alone && focused === undefined && !columnsAsleep}
       inactive={columnsAsleep || (focused !== undefined && focused !== room.info.roomId)}
       focused={focused === room.info.roomId}
       focusNavigation={focused === room.info.roomId ? focusNavigation : undefined}

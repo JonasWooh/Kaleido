@@ -69,6 +69,9 @@ interface Props {
   /** Force a fresh connection (and re-read room info). */
   onRefresh: (roomId: number) => Promise<void>
   dragging: boolean
+  /** No other room is open (one that is closing does not count): there is no order to change, and the grip is folded away. */
+  alone: boolean
+  /** The grip answers: not alone, and the columns are what is on screen (no focus mode, no wall). */
   canReorder: boolean
   onReorderStart: (roomId: number, event: ReactPointerEvent<HTMLElement>) => void
   onReorderKey: (roomId: number, event: KeyboardEvent<HTMLElement>) => void
@@ -84,7 +87,7 @@ interface Props {
  * Callbacks therefore take the room id and must be the same function between App renders; a column renders for its own
  * room (the `room` prop and its store subscription), not for its neighbours.
  */
-export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, onRecordingChange, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, onRecordingChange, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, alone, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
   const roomId = initialRoom.info.roomId
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
@@ -259,12 +262,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         onFocusChange(roomId, !focused)
       }}>
         <div className="room-identity">
-          {canReorder && (
-            <button type="button" className="icon-btn drag-grip" aria-label="拖动调整直播间顺序"
-              title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
-              <GripVertical size={16} />
-            </button>
-          )}
+          {/* Always there, so it can fold away and back (`.drag-grip[data-alone]`) as the second room goes and comes. */}
+          <button type="button" className="icon-btn drag-grip" data-alone={alone || undefined} inert={!canReorder} aria-label="拖动调整直播间顺序"
+            title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
+            <GripVertical size={16} />
+          </button>
           <div className="room-avatar">
             {info.anchorFace && !faceFailed
               ? <ThumbnailImage src={info.anchorFace} pixels={96} alt="" draggable={false} onError={() => setFaceFailed(true)} />
