@@ -69,13 +69,16 @@ test('the panel\'s copies belong to one account: another uid starts empty and an
   // Answers still out when the account changes are refused, not kept for the new account.
   const late = f.store.loadCatalog().catch((error: Error) => error.message), lateCharge = f.store.loadCharge(789).catch((error: Error) => error.message)
   f.store.use(30)
+  // The new account's panel opening while the old read is still out reads its own, not joining the old one.
+  const emoteCalls = () => f.calls.filter(call => call[0] === 'emotes').length, before = emoteCalls()
+  const own = f.store.loadCatalog().catch((error: Error) => error.message)
+  expect(emoteCalls()).toBe(before + 1)
+  const ownName = `面板${f.calls.length}`
   await f.open()
   expect(await late).toContain('登录账号已变化')
   expect(await lateCharge).toContain('登录账号已变化')
-  expect(f.store.catalog).toBeUndefined()
   expect(f.store.charge.size).toBe(0)
-  // The new account reads its own, not joining the old account's read.
-  const own = f.store.loadCatalog(); await f.open()
-  expect((await own).packs[0].name).toBe(`面板${f.calls.length}`)
-  expect(f.store.catalog).toBe(await own)
+  const catalog = await own
+  expect(typeof catalog === 'string' ? catalog : catalog.packs[0].name).toBe(ownName)
+  expect(f.store.catalog).toBe(catalog as ReplyEmoteCatalog)
 })
