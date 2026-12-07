@@ -1,6 +1,6 @@
 # 文档导航与当前状态
 
-当前版本为 `1.1.0`（2026-12-06），Windows x64 ZIP 与 Setup 已发布到 GitHub Releases（标签 `v1.1.0`），见 [发行记录](release-1.1.0.md)。上一个打包版本是 2026-12-02 的 1.0.0（[发行记录](release-1.0.0.md)），只在本机生成，没有发布。其他历史测量和调查仍保留各自的日期与验证边界。
+当前版本为 `1.2.0`（2026-12-07），第一个可以在应用内更新的版本，见 [发行记录](release-1.2.0.md)。上一个版本是 2026-12-06 的 1.1.0，Windows x64 ZIP 与 Setup 已发布到 GitHub Releases（标签 `v1.1.0`），见 [发行记录](release-1.1.0.md)；2026-12-02 的 1.0.0（[发行记录](release-1.0.0.md)）只在本机生成，没有发布。其他历史测量和调查仍保留各自的日期与验证边界。
 
 ## 当前使用与开发
 
@@ -48,7 +48,7 @@
 - 2026-11-20 [客户端复查](client-review-2026-11-20.md)：基线 `7644f09`。实测确认 11 处交互问题和 2 处性能问题，已全部修复并加入 `interaction` 回归场景，另补做了让房间栏只为自己的房间渲染（P05）；含各功能使用方式的检查表、改前改后的数字和复现命令。这些修复在 0.2.6 的包之后，尚未打包。
 - 2026-11-17 [客户端修改建议](client-revision-plan-2026-11-17.md)：22 项功能、交互与流畅性发现，含代码位置、修改办法、验收条件和实测范围。
 
-- 发行快照：[0.2.0](release-0.2.0.md)、[0.2.1](release-0.2.1.md)、[0.2.4](release-0.2.4.md)、[0.2.5](release-0.2.5.md)、[0.2.6](release-0.2.6.md)、[1.0.0](release-1.0.0.md)、[1.1.0](release-1.1.0.md)。
+- 发行快照：[0.2.0](release-0.2.0.md)、[0.2.1](release-0.2.1.md)、[0.2.4](release-0.2.4.md)、[0.2.5](release-0.2.5.md)、[0.2.6](release-0.2.6.md)、[1.0.0](release-1.0.0.md)、[1.1.0](release-1.1.0.md)、[1.2.0](release-1.2.0.md)。
 - 早期启动和性能：[启动测量](startup.md)、[高弹幕量测量](performance.md)、[修复前审计](audit-2026-10-31.md)、[运行修复](automation-and-runtime.md)、[播放与后台优化](runtime-optimization-2026-10-31.md)。
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。
 - 昵称缺失仍是未确认调查：[样本与假设](nickname-anomaly.md)、[按需诊断开关](identity-diagnostics.md)。没有新的根因证据，不因其他修复将其标记为解决。

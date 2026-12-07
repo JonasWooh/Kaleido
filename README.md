@@ -7,7 +7,7 @@
 <p><strong>把多个哔哩哔哩直播间放进一个窗口：并排看弹幕、看画面、发弹幕，数据只留在本机。</strong></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.1.0-74bb45?style=flat-square" alt="版本 1.1.0">
+  <img src="https://img.shields.io/badge/version-1.2.0-74bb45?style=flat-square" alt="版本 1.2.0">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078d4?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/macOS-实验分支-8e8e93?style=flat-square&logo=apple&logoColor=white" alt="macOS 实验分支">
   <img src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white" alt="Electron 45">
@@ -151,7 +151,7 @@ Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React
 2. 在顶栏输入直播间号或链接，添加直播间。
 3. 需要发弹幕、送礼物或看关注列表时，再用哔哩哔哩 App 扫码登录。
 
-之后的更新在 设置 → 关于 →「检查更新」里看：只改了应用自身代码的版本可以点「下载并更新」（几 MB，下次启动生效，启动不了会自动退回）；改动了底层组件的版本会提示到这里重新下载安装。1.1.0 还没有这个功能，从它升级需要手动安装一次。
+之后的更新在 设置 → 关于 →「检查更新」里看：只改了应用自身代码的版本可以点「下载并更新」（几 MB，下次启动生效，启动不了会自动退回）；改动了底层组件的版本会提示到这里重新下载安装。这个功能从 1.2.0 开始有，从 1.1.0 或更早的版本升级需要手动安装一次。
 
 > [!NOTE]
 > `v1.1.0` 是 Releases 上第一个以 Kaleido 为名的版本。更早的 `v0.2.5` 那时还叫 Laplace Chat Nexus（文件名 `LaplaceChatNexus-…`），0.2.6 改名 LapChat Nexus，1.0.0 起叫 Kaleido（0.2.6 和 1.0.0 没有发布）。从旧版升级后，第一次启动会把旧数据自动搬到新目录；安装版会和旧版各占一个安装项，旧版需要手动卸载一次，卸载不删数据。
@@ -291,7 +291,7 @@ third-party/       随包分发的第三方资源及其许可
 
 ### 平台与发行状态
 
-- 当前版本 `1.1.0`，Windows x64 的 ZIP 和 Setup 已发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)，见 [1.1.0 发行记录](docs/release-1.1.0.md)。上一个打包版本 [1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
+- 当前版本 `1.2.0`（2026-12-07），第一个可以在应用内更新的版本，见 [1.2.0 发行记录](docs/release-1.2.0.md)。上一个版本 [1.1.0](docs/release-1.1.0.md) 的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)；[1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
 - `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支：支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（未签名、未公证），但它基于 0.2.6，还没有跟上 `main` 之后的改动。
 - 未配置代码签名（Authenticode）。设置 → 关于 可以检查是否有新版本（向 GitHub 查询，自动检查默认关闭）：只改了应用自身代码的版本可在应用内下载并更新，更新包有自己的签名校验；其余版本需要自己下载安装。应用不会自己下载或安装任何东西。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
