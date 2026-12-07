@@ -51,7 +51,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     { id: 35638, name: '送花花', image, unitGold: 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
     { id: 35640, name: '贴贴', image, unitGold: 1500, coinType: 'gold', maxQuantity: 5000, presets: [1, 10] },
     { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => [],
-    tiers: async () => { if (data.scClosed) throw new (load('bili/http').BiliApiError)(100001, '该房间未开通留言功能! [100001]'); return tierList() },
+    // B 站's answer as BiliApiError carries it (an Error with its code): bili/http is not one of the integration build's files.
+    tiers: async () => { if (data.tiersError) throw new Error(data.tiersError); if (data.scClosed) throw Object.assign(new Error('该房间未开通留言功能! [100001]'), { code: 100001 }); return tierList() },
     post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; data.lastPost = form; assert.equal(form.pay_gold, data.expectGold ?? 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
   }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), () => settingsStore.scAnyAmount)
   function tierList() { return load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [

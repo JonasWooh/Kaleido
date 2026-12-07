@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { amountMatches, yuan } from '../shared/money'
-import { superChatBlockedReason } from '../shared/superChatEligibility'
+import { superChatBlockedReason, SUPER_CHAT_CLOSED } from '../shared/superChatEligibility'
 import {
   isActiveReservation, isWatchTrigger, MAX_ACTIVE_DANMAKU_RESERVATIONS, MAX_ACTIVE_SC_RESERVATIONS, normalizeScReservationRequest,
   RESERVATION_LATE_TOLERANCE_MS, type ReservationAction, SC_RESERVATION_COUNTDOWN_MS, type ScReservation, type ScReservationPhase,
@@ -124,6 +124,9 @@ export class ScReservationService {
       const catalog = await this.deps.catalog(request.roomId)
       if (this.disposed || generation !== this.generation || this.deps.uid() !== uid) throw new Error('登录状态已变化，未设置预约')
       if (!this.deps.paymentsAllowed(uid)) throw new Error(PAYMENTS_LOCKED)
+      // A room that has not opened SC has no tiers at all: said as such, not as a tier that went away. At trigger time
+      // the payment's own prepare reads the room again and refuses the same way.
+      if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
       const tier = catalog.tiers.find(item => item.id === request.tierId)
       if (!tier) throw new Error('该 SC 档位已不可用，请刷新')
       const blocked = superChatBlockedReason(tier)

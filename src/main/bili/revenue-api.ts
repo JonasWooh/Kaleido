@@ -90,7 +90,7 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
     try { option = panelGift({}, gift) } catch { continue }
     // The web keeps showing the card's own lock and side effects while a sub-option is chosen.
     option = { ...option, ...(parent.warning ? { warning: parent.warning } : {}), ...(parent.notice ? { notice: parent.notice } : {}) }
-    if (variant.locked === true && !option.disabledReason) {
+    if (lockedFlag(variant.locked) && !option.disabledReason) {
       const tip = typeof variant.lock_tip === 'string' && variant.lock_tip.trim() ? variant.lock_tip.trim() : 'B 站显示此选项尚未解锁'
       option = { ...option, maxQuantity: 1, presets: undefined, disabledReason: tip }
     }
@@ -100,6 +100,15 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
     parent.variants = [...(parent.variants ?? []), { giftId: id, label }]
   }
   return { gifts: [...gifts.values()], tabs }
+}
+
+/**
+ * A sub-option's `locked`, read so that a lock is never missed: only seen as true/false, but 1, '1', 'true' or any other
+ * word counts as locked too. Only nothing, 0, false, '' and '0' / 'false' leave it open.
+ */
+function lockedFlag(value: unknown): boolean {
+  if (typeof value === 'string') { const word = value.trim().toLowerCase(); return word !== '' && word !== '0' && word !== 'false' }
+  return !!value
 }
 
 function panelGift(entry: ObjectData, gift: ObjectData): GiftOption {

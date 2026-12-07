@@ -522,6 +522,22 @@ describe('Bilibili revenue response contracts', () => {
     expect(f.posts).toHaveLength(1)
   })
 
+  test('a sub-option counts as locked for any lock value that is not plainly off', () => {
+    const values: unknown[] = [true, 1, '1', 'true', 'yes', ' locked ', 2, {}, false, 0, '', ' ', '0', 'false', ' FALSE ', null, undefined]
+    const { gifts } = parseGiftCatalog({
+      gift_config: { base_config: { list: [1, ...values.map((_, index) => 100 + index)].map((id) =>
+        ({ id, name: `礼物${id}`, price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 50 })) }, room_config: [] },
+      gift_data: { room_gift_list: { gold_list: [{ gift_id: 1, gift_scene: { pay_type: 'send_gift' }, special: { is_use: 1 },
+        upgrade_gift: values.map((locked, index) => ({ gift_id: 100 + index, locked, lock_tip: index === 0 ? ' 粉丝团 5 级解锁 ' : '' })) }] } },
+    })
+    const byId = new Map(gifts.map((g) => [g.id, g]))
+    expect(values.map((_, index) => byId.get(100 + index)!.disabledReason ?? null)).toEqual([
+      '粉丝团 5 级解锁', ...Array(7).fill('B 站显示此选项尚未解锁'), ...Array(9).fill(null)])
+    // A locked one is never sent in more than one, and offers no preset counts.
+    expect(byId.get(101)).toMatchObject({ maxQuantity: 1, presets: undefined })
+    expect(byId.get(108)!.maxQuantity).toBe(50)
+  })
+
   test('gift warnings and notices reach the confirmation quote', async () => {
     const f = fixture()
     f.gifts([{ id: 10, name: '九秋飞仙', unitGold: 100, maxQuantity: 99, coinType: 'gold', warning: '活动限定礼物', notice: '送出后会加入该主播的粉丝团' }])

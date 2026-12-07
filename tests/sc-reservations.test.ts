@@ -3,6 +3,7 @@ import { ScReservationService, type ScReservationPayment } from '../src/main/sc-
 import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
 import type { RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../src/shared/payments'
+import { SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
 
 const HOUR = 3600_000
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
@@ -13,6 +14,7 @@ function fixture() {
   let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0, title = '日常杂谈', available = 0
   let canSend = true
   let paymentsOn = true
+  let scClosed = false
   let sending: (text: string, beforePost: () => void) => Promise<{ warning?: string }> = async (_text, beforePost) => { beforePost(); return {} }
   const danmaku: string[] = []
   let roomError: Error | undefined
@@ -27,7 +29,8 @@ function fixture() {
   const service = new ScReservationService({
     uid: () => uid,
     catalog: async () => (await catalogHold, { room: { ...room, liveStatus, title } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
-      tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable', reason: '今日已用' } }] }),
+      ...(scClosed ? { tiers: [], customAmount: false, superChatClosed: true }
+        : { tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable' as const, reason: '今日已用' } }] }) }),
     roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0, title, anchorName: '测试主播' } },
     danmakuConfig: async () => canSend ? { canSend: true, maxLength: 20 } : { canSend: false, maxLength: 20, reason: '你已被禁言' },
     sendDanmaku: async (_roomId, text, beforePost) => { const result = await sending(text, () => { beforePost(); danmaku.push(text) }); available = 1500; return result },
@@ -43,8 +46,9 @@ function fixture() {
   return {
     service, payments, published, roomReads, watchers, timers, danmaku, now: () => now,
     sending: (fn: typeof sending) => { sending = fn },
-    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number; payments?: boolean }) => {
+    set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number; payments?: boolean; scClosed?: boolean }) => {
       if (patch.payments !== undefined) paymentsOn = patch.payments
+      if (patch.scClosed !== undefined) scClosed = patch.scClosed
       if (patch.title !== undefined) title = patch.title
       if (patch.canSend !== undefined) canSend = patch.canSend
       if (patch.available !== undefined) available = patch.available
@@ -94,6 +98,24 @@ test('creating re-reads the room and enforces amount, eligibility, balance, live
   for (let i = 0; i < 3; i++) await f.service.create(liveRequest())
   await expect(f.service.create(liveRequest())).rejects.toThrow('最多')
   expect(f.service.list().map(item => item.phase)).toEqual(['waiting', 'waiting', 'waiting'])
+  expect(f.payments).toHaveLength(0)
+})
+
+test('a room that has not opened SC refuses a reservation in those words; one that closes later is refused at payment', async () => {
+  const f = fixture()
+  f.set({ scClosed: true })
+  // Before the tier is looked up, so it is not told as a tier that went away; nothing is set up or read further.
+  await expect(f.service.create(liveRequest())).rejects.toThrow(SUPER_CHAT_CLOSED)
+  await expect(f.service.create(liveRequest({ tierId: 99 }))).rejects.toThrow(SUPER_CHAT_CLOSED)
+  expect([f.service.list(), f.watchers.length, f.timers.size]).toEqual([[], 0, 0])
+  // Made while open, closed by the time it fires: the payment's own prepare refuses, and the result says why.
+  f.set({ scClosed: false })
+  await f.service.create(liveRequest({ trigger: { kind: 'time', at: f.now() + HOUR, requireLive: false } }))
+  f.set({ scClosed: true })
+  const refused = Promise.reject(new Error(SUPER_CHAT_CLOSED)); refused.catch(() => {})
+  f.preparing(refused)
+  await f.advance(HOUR + 10_000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: `未发送：${SUPER_CHAT_CLOSED}` })
   expect(f.payments).toHaveLength(0)
 })
 

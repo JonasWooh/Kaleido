@@ -173,7 +173,26 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   assert.equal(data.postCount, 2)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-closed')
   // The other pages of the same panel are as usual, and SC is back once the room has it.
-  await ui.button('.revenue-tabs', '包裹'); await ui.wait('!document.querySelector(".revenue-closed") && [...document.querySelectorAll(".modal-actions button")].some(b => b.textContent === "重新加载")')
+  const closedPage = `(() => { const modal = document.querySelector('.revenue-modal'); return { closed: !!modal.querySelector('.revenue-closed'),
+    error: !!modal.querySelector('.error,[role=alert]'), notice: [...modal.querySelectorAll('.hint[role=status]')].map(n => n.textContent).join(' '),
+    actions: [...modal.querySelectorAll('.modal-actions button')].map(b => b.textContent).join(',') } })()`
+  const toBag = async () => { await ui.button('.revenue-tabs', '包裹'); await ui.wait('!document.querySelector(".revenue-closed") && [...document.querySelectorAll(".modal-actions button")].some(b => b.textContent === "重新加载")') }
+  await toBag()
+  // Coming back to a closed SC page asks again, however new the answer. If that read fails, the page stays plain and its
+  // note names what asks again: it has no 刷新 to point at.
+  data.tiersError = '网络不通'
+  await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal").textContent.includes("网络不通")')
+  const failedAgain = await ui.evaluate(closedPage)
+  assert.deepEqual([failedAgain.error, failedAgain.actions, /刷新后/.test(failedAgain.notice), failedAgain.notice.includes('重新打开面板')], [false, '取消', false, true], failedAgain.notice)
+  data.tiersError = undefined; data.scClosed = false
+  await toBag()
+  await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')
+  // Closed between the read and 下一步: the page ends as the plain closed notice, with no red error left over it.
+  data.scClosed = true
+  await ui.click('.sc-tier[data-tier-id="30"]'); await ui.fill('.revenue-modal textarea', '刚刚关了', 'HTMLTextAreaElement')
+  await ui.click('.sc-submit'); await ui.wait('document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal .revenue-content").getAttribute("aria-busy") === "false"')
+  assert.deepEqual(await ui.evaluate(closedPage), { closed: true, error: false, notice: '', actions: '取消' })
+  assert.equal(data.postCount, 2)
   data.scClosed = false
   await ui.button('.revenue-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".revenue-modal")')
   await ui.click('.action-sc'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')

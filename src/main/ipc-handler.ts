@@ -1,7 +1,15 @@
 import { ipcMain } from 'electron'
 import type { IpcResult } from '@shared/types'
+import { SUPER_CHAT_CLOSED } from '../shared/superChatEligibility'
 
 export type IpcHandler = <A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R> | R) => void
+
+/**
+ * Refusals that are a plain answer about the room, shown to the user as such: returned like any failure, but not printed
+ * as one. Matched by the whole sentence, which nothing else throws, so a real failure is never hidden by it. The payment
+ * lock stays printed: the page asks before it calls, so reaching it says something got past that.
+ */
+const PLAIN_ANSWERS = new Set([SUPER_CHAT_CLOSED])
 
 /** All service IPC waits for persisted session loading and uses the same result envelope. */
 export function createIpcHandler(ready: () => Promise<void>): IpcHandler {
@@ -12,8 +20,9 @@ export function createIpcHandler(ready: () => Promise<void>): IpcHandler {
         await ready()
         return { ok: true, data: await fn(...(args as A)) }
       } catch (err) {
-        console.error(`[ipc ${channel}]`, err)
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        const text = err instanceof Error ? err.message : String(err)
+        if (!PLAIN_ANSWERS.has(text)) console.error(`[ipc ${channel}]`, err)
+        return { ok: false, error: text }
       }
     })
   }

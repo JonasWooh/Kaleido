@@ -97,7 +97,10 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       return true
     } catch (err) {
       if (current() && !quiet && sourceRef.current === target) setError(message(err))
-      if (current() && quiet && sourceRef.current === target) setRefreshNotice(`后台更新失败，正在显示上次内容：${message(err)}。请刷新后核实。`)
+      // The closed SC page has no 刷新: it names the ways it is asked again instead.
+      if (current() && quiet && sourceRef.current === target) setRefreshNotice(cache.snapshot()[target]?.value.superChatClosed
+        ? `没能再次确认（${message(err)}），这是上次读取的结果。切到别的页再回来，或重新打开面板，会再读一次。`
+        : `后台更新失败，正在显示上次内容：${message(err)}。请刷新后核实。`)
       return false
     } finally {
       if (current()) setPending((value) => ({ ...value, [target]: false }))
@@ -165,10 +168,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       setSource(nextSource)
       sourceRef.current = nextSource
       setError(undefined)
+      // A notice belongs to the page it was about: one asking for 刷新 must not follow onto the closed SC page.
+      setRefreshNotice(undefined)
       const entry = catalogs[nextSource]
-      // Cached tabs show at once; old ones re-read quietly, missing ones load (again, if a background read failed).
+      // Cached tabs show at once; old ones re-read quietly, missing ones load (again, if a background read failed). A
+      // closed SC page offers nothing to retry, so coming to it always asks again, however new the answer was.
       if (!entry) void load(nextSource)
-      else if (entry.stale || Date.now() - entry.at > STALE_MS) void load(nextSource, true)
+      else if (entry.stale || entry.value.superChatClosed || Date.now() - entry.at > STALE_MS) void load(nextSource, true)
     }
     setPage(nextPage)
     setSelection('')
@@ -209,11 +215,17 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       setAmountText('')
       setQuote(value)
     } catch (err) {
-      setError(message(err))
+      const refusal = message(err)
+      // SC closed since the page was read: a state of the room, not a failure. The re-read below turns the page into the
+      // plain closed notice; only if that read fails too does the refusal stay on screen, over the old tiers.
+      const closedNow = source === 'superchat' && refusal === SUPER_CHAT_CLOSED
+      if (!closedNow) setError(refusal)
       // Reflect eligibility changes discovered while preparing; this only reads and never retries a payment.
       if (source === 'superchat' && alive.current) {
-        // Quiet: keep the original failure on screen and let the user refresh explicitly if this read fails too.
-        await load('superchat', true)
+        // Quiet: keep the original failure on screen and let the user refresh explicitly if this read fails too. Fresh, so
+        // a read already under way from before the refusal is not taken as the answer.
+        const read = await load('superchat', true, true)
+        if (closedNow && !read && alive.current && sourceRef.current === 'superchat') setError(refusal)
       }
     }
     finally { lock.current = false; setBusy(false) }
