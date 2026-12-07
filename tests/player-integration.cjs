@@ -49,7 +49,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
     playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : hlsFixture
-      ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }, { qn: 250, name: '超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
+      ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
   const handle = (channel, fn) => {
     channels.push(channel)
     ipcMain.handle(channel, async (event, ...args) => {
@@ -697,6 +697,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await host2.wait('document.querySelector("video").volume>0.6')
     const secondVolume = await host2.evaluate('document.querySelector("video").volume')
     await escapePopover()
+    // The quality's name carries the picture's height (`1080P 原画`): the bar still holds every control in the narrowest column.
+    for (let step = 0; step < 12; step++) { await resizeSecond('ArrowLeft'); await ui.frames() }
+    const narrowBar = await ui.evaluate(`(()=>{const bar=document.querySelector('${second} .live-player-bar'),bounds=bar.getBoundingClientRect(),items=[...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length&&!el.closest('[popover]')).map(el=>({name:el.getAttribute('aria-label')||el.textContent,left:Math.round(el.getBoundingClientRect().left-bounds.left),right:Math.round(el.getBoundingClientRect().right-bounds.left)})).sort((a,b)=>a.left-b.left);return {width:Math.round(bounds.width),quality:bar.querySelector('select[aria-label="清晰度"]').selectedOptions[0]?.textContent,items}})()`)
+    assert.ok(narrowBar.width <= 340, 'the column is at its narrowest'); assert.equal(narrowBar.quality, '1080P 原画')
+    assert.ok(narrowBar.items[0].left >= 0 && narrowBar.items.at(-1).right <= narrowBar.width && narrowBar.items.every((item, index) => !index || item.left >= narrowBar.items[index - 1].right), `the controls fit the bar of the narrowest column: ${JSON.stringify(narrowBar)}`)
     await resizeSecond('Home')
     await ui.click(second + ' .listen-toggle')
     await host.wait('document.querySelector("video").muted'); await host2.wait('!document.querySelector("video").muted')

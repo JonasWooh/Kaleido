@@ -26,6 +26,17 @@ describe('parsePlayInfo', () => {
     expect(source.alternatives?.map(item => item.codec)).toEqual(['avc', 'hevc'])
   })
 
+  test('a quality is named with the height of its picture where the server says it (2026-12-07: `media_base_desc`)', () => {
+    const info = data([flvStream(codec('avc', { accept_qn: [10000, 400, 250, 150] }))])
+    info.playurl_info.playurl.g_qn_desc = [
+      { qn: 10000, desc: '原画', media_base_desc: { detail_desc: { desc: '1080P 原画', tag: ['高帧率'] }, brief_desc: { desc: '1080P', badge: '原画' } } },
+      { qn: 400, desc: '蓝光', media_base_desc: { detail_desc: { desc: ' 1080P  蓝光 ' } } },
+      { qn: 250, desc: '超清', media_base_desc: { detail_desc: { desc: '' } } },
+      { qn: 150, desc: '高清', media_base_desc: null },
+    ] as never
+    expect(parsePlayInfo(5, info).qualities).toEqual([{ qn: 10000, name: '1080P 原画' }, { qn: 400, name: '1080P 蓝光' }, { qn: 250, name: '超清' }, { qn: 150, name: '高清' }])
+  })
+
   test('a room that only offers HLS plays it (room 1907445415, 2026-11-28: fMP4 H.264 and H.265, no FLV)', () => {
     const source = parsePlayInfo(5, data([hlsStream(
       codec('avc', { base_url: '/live-bvc/1/live_x_2500/index.m3u8', current_qn: 250, accept_qn: [10000, 400, 250] }),

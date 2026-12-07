@@ -17,7 +17,8 @@ interface PlayInfoData {
   playurl_info?: {
     playurl?: {
       stream?: { protocol_name?: string; format?: { format_name?: string; codec?: PlayCodec[] }[] }[]
-      g_qn_desc?: { qn?: number; desc?: string }[]
+      /** `media_base_desc.detail_desc.desc` is the name with the picture's height, `1080P 原画`; not every quality has one. */
+      g_qn_desc?: { qn?: number; desc?: string; media_base_desc?: { detail_desc?: { desc?: string } | null } | null }[]
     }
   } | null
 }
@@ -95,7 +96,7 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
     return band(qa) - band(qb) || (band(qa) === 1 ? qb - qa : qa - qb) || a.order - b.order
   })
   const best = reachable[0]
-  const names = new Map((playurl.g_qn_desc ?? []).filter((q) => Number.isSafeInteger(q.qn)).map((q) => [q.qn!, q.desc || `${q.qn}`]))
+  const names = new Map((playurl.g_qn_desc ?? []).filter((q) => Number.isSafeInteger(q.qn)).map((q) => [q.qn!, qualityName(q.media_base_desc?.detail_desc?.desc) || qualityName(q.desc) || `${q.qn}`]))
   const accepted = [...new Set(reachable.flatMap(o => (o.codec.accept_qn ?? []).filter((qn) => Number.isSafeInteger(qn))))].sort((a, b) => b - a)
   const qualities: StreamQuality[] = accepted.map((qn) => ({ qn, name: names.get(qn) ?? String(qn) }))
   const qn = qnOf(best) || (best.codec.accept_qn ?? []).find(n => Number.isSafeInteger(n)) || 0
@@ -106,6 +107,11 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
       ...(kind.protocol === 'http_hls' ? { format: 'hls' as const, container: kind.container as 'fmp4' | 'ts' } : {}) })
   }
   return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...choices.get(best.kind.codec)!, alternatives: [...choices.values()] }
+}
+
+/** A quality's name as the server words it, kept to one short line: it is shown in a narrow menu. */
+function qualityName(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 16) : ''
 }
 
 function hostUrls(codec: PlayCodec): string[] {
