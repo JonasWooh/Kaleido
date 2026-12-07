@@ -1,5 +1,5 @@
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
-import { ExternalLink, Maximize, Minimize, Minimize2, RefreshCw } from '@icons'
+import { Expand, ExternalLink, Minimize2, RefreshCw, Shrink } from '@icons'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { RevenueButtons } from './RevenueButtons'
@@ -58,7 +58,8 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
       <button type="button" className="icon-btn" aria-label="刷新直播间连接" title="重新连接（Alt+R）" disabled={refreshing} onClick={onRefresh}>
         <RefreshCw size={16} className={refreshing ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleFullscreen}>
-        {fullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>
+        {/* Four arrows: the window. The corner brackets are the picture's own full screen (PlayerChrome), on screen at the same time. */}
+        {fullscreen ? <Shrink size={16}/> : <Expand size={16}/>}</button>
       <button type="button" className="focus-exit" aria-label="退出聚焦" title="退出聚焦（Esc）" onClick={onExit}><Minimize2 size={15}/>退出聚焦</button>
     </header>
 

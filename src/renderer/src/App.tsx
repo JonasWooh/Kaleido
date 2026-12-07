@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -576,7 +576,7 @@ export default function App() {
           <div className="account">
             <PlaybackMenu/>
             <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
-              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><MonitorPlay size={16}/><span>监控室</span></button>
+              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>

@@ -570,6 +570,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const { mkdirSync, writeFileSync } = require('node:fs')
       mkdirSync(process.env.KALEIDO_NAV_SHOTS, { recursive: true }); await new Promise(resolve => setTimeout(resolve, 400))
       writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, 'nav-input-focused.png'), (await ui.capture({ x: 0, y: 0, width: 480, height: 300 })).toPNG())
+      // The whole focus view with the player's controls showing: the window's and the picture's full-screen buttons together.
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 620, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 640, y: 420 })
+      await new Promise(resolve => setTimeout(resolve, 500))
+      writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, 'focus-controls.png'), (await ui.capture()).toPNG())
     }
     await ui.evaluate('document.querySelector(".focus-navigation").focus();void 0')
     assert.equal(await ui.evaluate('document.querySelector(".room-slot.is-focused").dataset.roomId'), '201', 'preview preserves main room')
