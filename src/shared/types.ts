@@ -497,10 +497,10 @@ export interface BiliApi {
     like(target: ReplyTarget, rpid: string, liked: boolean): Promise<void>
     /** `reply` answers a comment. Resolves with the new comment when Bilibili sends it back, otherwise null. */
     post(target: ReplyTarget, message: string, reply?: { root: string; parent: string }): Promise<ReplyItem | null>
-    /** The account's comment emote panel (the default packs when it cannot be read). */
-    emotes(): Promise<ReplyEmoteCatalog>
-    /** The 充电表情 of the UP being commented on; null when the UP has none. */
-    chargeEmotes(up: number): Promise<ReplyEmotePack | null>
+    /** The account's comment emote panel (the default packs when it cannot be read). `refresh` reads past the cache. */
+    emotes(refresh?: boolean): Promise<ReplyEmoteCatalog>
+    /** The 充电表情 of the UP being commented on; null when the UP has none. `refresh` reads past the cache. */
+    chargeEmotes(up: number, refresh?: boolean): Promise<ReplyEmotePack | null>
   }
   community: {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>

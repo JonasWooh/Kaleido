@@ -197,6 +197,30 @@ test('充电表情 are read per UP and account, kept five minutes, and a failed 
   expect(f.calls).toHaveLength(before)
 })
 
+test('the panel\'s 刷新 reads past both caches, joins a read already out and refuses anything but a boolean', async () => {
+  const f = setup()
+  await f.service.emotes(); await f.service.chargeEmotes(789)
+  // Opening the panel again keeps the caches; 刷新 asks Bilibili and the cache takes the new answer.
+  await f.service.emotes(false); await f.service.chargeEmotes(789, false)
+  await f.service.emotes(true); await f.service.chargeEmotes(789, true)
+  expect(f.calls).toEqual([['emotes'], ['charge', 789], ['emotes'], ['charge', 789]])
+  await f.service.emotes(); await f.service.chargeEmotes(789)
+  expect(f.calls).toHaveLength(4)
+  // Still one read per key at a time: 刷新 during an opening's read waits for it.
+  f.clock.now += 30 * 60_000
+  const release = f.hold()
+  const reads = [f.service.emotes(), f.service.emotes(true), f.service.chargeEmotes(789), f.service.chargeEmotes(789, true)]
+  await Promise.resolve(); await Promise.resolve()
+  release()
+  await Promise.all(reads)
+  expect(f.calls).toEqual([['emotes'], ['charge', 789], ['emotes'], ['charge', 789], ['emotes'], ['charge', 789]])
+  for (const bad of [1, 'true', null, {}]) {
+    await expect(f.service.emotes(bad)).rejects.toThrow('无效的刷新请求')
+    await expect(f.service.chargeEmotes(789, bad)).rejects.toThrow('无效的刷新请求')
+  }
+  expect(f.calls).toHaveLength(6)
+})
+
 test('an account change while a request is out discards its result', async () => {
   const f = setup()
   const release = f.hold()

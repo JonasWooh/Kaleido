@@ -38,6 +38,11 @@ const rpid = (value: unknown, what = '评论'): string => {
   if (typeof value !== 'string' || !RPID.test(value)) throw new Error(`无效的${what}`)
   return value
 }
+/** The panel's 刷新: true reads past the cache. Left out means false; anything else is refused. */
+const fresh = (value: unknown): boolean => {
+  if (value !== undefined && typeof value !== 'boolean') throw new Error('无效的刷新请求')
+  return value === true
+}
 
 /**
  * Likes and comments for the 动态 tab. Reading comments works logged out (Bilibili then sends only the first three);
@@ -63,11 +68,15 @@ export class DynamicInteractions {
     this.chargeCache.clear(); this.chargePending.clear()
   }
 
-  /** The comment emote panel; read-only. One request at a time, cached per account. */
-  async emotes(): Promise<ReplyEmoteCatalog> {
+  /**
+   * The comment emote panel; read-only. One request at a time, cached per account. `refresh` (the panel's 刷新) skips
+   * the cache, but joins a read already on its way rather than sending a second.
+   */
+  async emotes(refresh?: unknown): Promise<ReplyEmoteCatalog> {
+    const again = fresh(refresh)
     const { check } = await this.session(false)
     const uid = this.deps.uid(), cached = this.emoteCache
-    if (cached && cached.uid === uid && this.now() - cached.at < EMOTE_TTL_MS) return cached.value
+    if (!again && cached && cached.uid === uid && this.now() - cached.at < EMOTE_TTL_MS) return cached.value
     const pending = this.emotePending ??= this.deps.gateway.emotes().finally(() => { if (this.emotePending === pending) this.emotePending = undefined })
     const value = await pending
     check()
@@ -77,13 +86,15 @@ export class DynamicInteractions {
 
   /**
    * The 充电表情 of the UP whose post is being commented on, or null when there are none; read-only. A failed read is
-   * not kept, so the next opening asks again.
+   * not kept, so the next opening asks again. `refresh` skips the cache like the panel's; one read per account and UP
+   * is still the most on its way.
    */
-  async chargeEmotes(up: unknown): Promise<ReplyEmotePack | null> {
+  async chargeEmotes(up: unknown, refresh?: unknown): Promise<ReplyEmotePack | null> {
     if (typeof up !== 'number' || !Number.isSafeInteger(up) || up < 1) throw new Error('无效的 UP')
+    const again = fresh(refresh)
     const { check } = await this.session(false)
     const uid = this.deps.uid(), key = `${uid}:${up}`, cached = this.chargeCache.get(key)
-    if (cached && this.now() - cached.at < CHARGE_TTL_MS) return cached.value
+    if (!again && cached && this.now() - cached.at < CHARGE_TTL_MS) return cached.value
     let pending = this.chargePending.get(key)
     if (!pending) {
       pending = this.deps.gateway.chargeEmotes(up).then(pack => pack ?? null).finally(() => this.chargePending.delete(key))

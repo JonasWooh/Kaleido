@@ -198,7 +198,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".reply-emote-picker").hidden && document.querySelector(".dynamic-detail")')
   await ui.click('.reply-emote-toggle')
   await ui.wait('document.querySelector(".reply-emote-picker [role=tab][aria-label=\\"最近使用\\"]")')
-  assert.equal(data.interactions.filter(call => call[0] === 'emotes').length, 1, 'the panel is read once per window')
+  assert.deepEqual(data.interactions.filter(call => call[0] === 'emotes'), [['emotes']], 'the panel is read once per window, from the cache')
   // 充电表情 of the UP whose post this is: second group, asked for by the author's uid; a locked one says what unlocks it.
   const author = await ui.evaluate('Number(document.querySelector(".reply-emote-picker [role=tab][aria-label=\\"充电表情\\"]") ? 0 : 1)')
   assert.equal(author, 1, 'no 充电表情 group while the UP has none')
@@ -214,6 +214,24 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"高档\\"]").disabled'), true)
   await ui.click('.reply-emote-picker .emoticon-item[aria-label="开心"]')
   await ui.wait(`document.querySelector(".reply-input textarea").value.includes("[UPOWER_${asked[0][1]}_开心]")`)
+  assert.ok(data.interactions.every(call => call.at(-1) !== 'refresh'), 'opening the panel uses the caches')
+  // 刷新 reads both past the caches. 最近使用 follows what is read: 开心 locked now (the 充电 lapsed) is locked there
+  // too, and once the UP's pack no longer lists it, it is not offered at all.
+  data.replyChargeEmotes = up => ({ id: -up, name: '充电表情', icon: pixel, large: true, emotes: [
+    { code: `[UPOWER_${up}_开心]`, url: pixel, name: '开心', locked: true, unlock: '需要为 UP 充电' }] })
+  let from = data.interactions.length
+  await ui.click('.reply-emote-picker [aria-label=刷新表情]')
+  await until(() => data.interactions.slice(from).some(call => call[0] === 'emotes' && call[1] === 'refresh')
+    && data.interactions.slice(from).some(call => call[0] === 'charge-emotes' && call[1] === asked[0][1] && call[2] === 'refresh'), '刷新 reads past the caches')
+  await ui.click('.reply-emote-picker [role=tab][aria-label="最近使用"]')
+  await ui.wait('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]")?.title==="开心 · 需要为 UP 充电"')
+  assert.equal(await ui.evaluate('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]").disabled'), true, 'a recent emote locked now is not offered')
+  assert.equal(await ui.evaluate('!!document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"doge\\"]:not(:disabled)")'), true)
+  data.replyChargeEmotes = () => null
+  from = data.interactions.length
+  await ui.click('.reply-emote-picker [aria-label=刷新表情]')
+  await until(() => data.interactions.slice(from).some(call => call[0] === 'charge-emotes'), '刷新 asks again')
+  await ui.wait('!document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]") && document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"doge\\"]")')
   await ui.fill('.reply-input textarea', '第一次[doge]来', 'HTMLTextAreaElement')
   await ui.click('.reply-emote-toggle')
   // In a comment a large emote (a creator's pack, a 充电表情) is drawn about 2.5 times a 小黄脸, which is taller than its line of text.

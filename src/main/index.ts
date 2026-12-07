@@ -415,8 +415,8 @@ app.whenReady().then(() => {
   handle(IPC.repliesChildren, (target: unknown, root: unknown, page?: unknown) => interactions.children(target, root, page))
   handle(IPC.repliesLike, (target: unknown, rpid: unknown, liked: unknown) => interactions.likeReply(target, rpid, liked))
   handle(IPC.repliesPost, (target: unknown, message: unknown, reply?: unknown) => interactions.post(target, message, reply))
-  handle(IPC.repliesEmotes, () => interactions.emotes())
-  handle(IPC.repliesChargeEmotes, (up: unknown) => interactions.chargeEmotes(up))
+  handle(IPC.repliesEmotes, (refresh?: unknown) => interactions.emotes(refresh))
+  handle(IPC.repliesChargeEmotes, (up: unknown, refresh?: unknown) => interactions.chargeEmotes(up, refresh))
   const discoveryScope = (scope: unknown, intent: unknown): scope is string =>
     typeof scope === 'string' && /^[\da-f-]{36}$/i.test(scope) && typeof intent === 'number' && Number.isSafeInteger(intent) && intent > 0
   ipcMain.handle(IPC.communityDiscover, async (event, scope: unknown, intent: number, input: unknown) => {
