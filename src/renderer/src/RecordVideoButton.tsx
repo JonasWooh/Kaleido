@@ -5,6 +5,7 @@ import { toast } from './toasts'
 import { recorderAct, retryOptions, useRecorder } from './recorder'
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
+const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
 const JOINED = '已加入自动录像：以后这个直播间开播时自动录'
 
 /**
@@ -61,7 +62,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   // "开始录像" is said when picture is being saved (the first picture or sound is in a file), not when the request was
   // taken: an offline room or a full disk answers a moment later, and that answer must not follow a line that said it
   // worked. It belongs to this one start, known by its session's start time, and is settled by that session's first
-  // answer or its end: what a later session does is never said for it, hours on.
+  // answer or its end: what a later session does is never said for it, hours on. Where it is saved is the folder its
+  // first file is in: until a new save location's room was looked at, files still go to the old one.
   const announce = useRef<{ startedAt: number; joined: boolean } | undefined>(undefined)
   const [announcing, setAnnouncing] = useState<number>()
   useEffect(() => {
@@ -70,7 +72,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     const ours = state?.startedAt === pending.startedAt ? state : undefined
     if (ours?.phase === 'connecting') return
     announce.current = undefined
-    if (ours?.phase === 'recording' && !ours.auto) toast(`开始录像，画质${savedQuality(ours, recorder?.settings.qn ?? RECORD_QUALITIES[0].qn)}，保存到 ${recorder?.folder ?? '录像文件夹'}${pending.joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
+    if (ours?.phase === 'recording' && !ours.auto) toast(`开始录像，画质${savedQuality(ours, recorder?.settings.qn ?? RECORD_QUALITIES[0].qn)}，保存到 ${ours.file ? folderOf(ours.file) : recorder?.folder ?? '录像文件夹'}${pending.joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
     else if (pending.joined) toast(JOINED, 'ok', { duration: 5000 })
   }, [announcing, state?.phase, state?.startedAt, state?.auto, recorder?.folder])
   // A recording that began by itself while the form was open puts "取消录像" where "开始录像" was: for a moment

@@ -45,7 +45,7 @@ export function RecorderSettings() {
         {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
       </select></label>
     </div>
-    <p className="hint">房间没有所选画质时，取低于它的最高一档。新位置和分段从下一个文件开始生效，画质从下一次连接开始；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
+    <p className="hint">房间没有所选画质时，取低于它的最高一档。分段改了对正在写的文件立即生效；新位置查过剩余空间后从下一个文件开始用，查过之前或不足 1 GB 时继续写原来的位置；画质从下一次连接开始；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。</p>
     <h4>开播自动录像</h4>
     <form className="recorder-add" onSubmit={event => { event.preventDefault(); void add() }}>
       <input aria-label="要自动录像的房间号" placeholder="房间号或直播间链接" value={room} disabled={busy} onChange={event => setRoom(event.target.value)}/>

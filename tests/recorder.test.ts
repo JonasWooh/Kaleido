@@ -679,6 +679,64 @@ test('a new save location takes files only once its room was looked at, and one 
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('a reconnect after a move to a disk without room goes on where it was, and stops only when that is short too', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-reconnect-'))
+  try {
+    const first = join(dir, 'one'), second = join(dir, 'two')
+    const w = world(dir)
+    const count = (folder: string, roomId: number): number => existsSync(join(folder, `主播${roomId}_${roomId}`)) ? readdirSync(join(folder, `主播${roomId}_${roomId}`)).length : 0
+    w.folder = first
+    w.live.set(1, 1)
+    w.recorder.start(1)
+    let stream = await w.feedOf(1)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(1)?.files === 1, 'first file')
+    // Moved to a disk without room, then the stream breaks: the next connection writes to the old folder, which has room.
+    w.folder = second; w.freeOf.set(second, 5)
+    stream.end()
+    stream = await w.feedOf(1, 1)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(1)?.files === 2, 'second file')
+    expect(w.state(1)?.phase).toBe('recording')
+    // The old folder runs short too: the next reconnect stops, and says that something was saved.
+    w.freeOf.set(first, 5)
+    stream.end()
+    await until(() => w.state(1)?.phase === 'error', 'stopped at the reconnect')
+    expect(w.state(1)?.message).toBe('磁盘剩余空间不足 1 GB，录像已停止')
+    expect(w.feeds.get(1)!.length).toBe(2)
+    expect([count(first, 1), count(second, 1)]).toEqual([2, 0])
+    expect(w.recorder.finished()).toEqual([])
+    await w.recorder.stop(1)
+    // Nothing saved yet when both are short at the reconnect: it says it did not begin.
+    w.freeOf.clear(); w.folder = first
+    w.live.set(2, 1)
+    w.recorder.start(2)
+    stream = await w.feedOf(2)
+    stream.push(concat(FLV_HEADER, SCRIPT, VIDEO_CONFIG, AUDIO_CONFIG))
+    await pause(20)
+    w.folder = second; w.freeOf.set(second, 5); w.freeOf.set(first, 5)
+    stream.end()
+    await until(() => w.state(2)?.phase === 'error', 'refused at the reconnect')
+    expect(w.state(2)?.message).toBe('磁盘剩余空间不足 1 GB，没有开始录像')
+    expect([count(first, 2), count(second, 2)]).toEqual([0, 0])
+    await w.recorder.stop(2)
+    // Moved to a disk with room: the reconnect takes it.
+    w.freeOf.clear(); w.folder = first
+    w.live.set(3, 1)
+    w.recorder.start(3)
+    stream = await w.feedOf(3)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(3)?.files === 1, 'first file')
+    w.folder = second
+    stream.end()
+    stream = await w.feedOf(3, 1)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(3)?.files === 2, 'second file')
+    await w.recorder.stopAll()
+    expect([count(first, 3), count(second, 3)]).toEqual([1, 1])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('a file counts once picture is in it, and the quality is weighed against what its connection asked for', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-count-'))
   try {

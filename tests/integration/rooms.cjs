@@ -318,9 +318,10 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质"))'), false)
   // The main process reports the file growing.
   // The room has no 超清: what it gave is said, in the line that says it started and in the panel.
-  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'C:\\x\\a.flv', actualQn: 150, actualName: '高清' })
+  // Where it is saved is the folder its file is in, not the save location of the settings (a new one not yet looked at).
+  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'D:\\旧位置\\主播456_456\\a.flv', actualQn: 150, actualName: '高清' })
   data.recorderPush()
-  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质高清（选的是超清，这个直播间没有），保存到 C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido；以后这个直播间开播时自动录"))')
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质高清（选的是超清，这个直播间没有），保存到 D:\\\\旧位置\\\\主播456_456；以后这个直播间开播时自动录"))')
   await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
   assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
   assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点开查看或停止/)
