@@ -642,7 +642,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.directory-modes [aria-pressed=true]'); await ui.wait(`${drawer}.scrollTop===0`)
   assert.equal(await ui.evaluate('document.querySelector(".directory-modes [aria-pressed=true]").textContent.includes("我的收藏")'), true, 'pressing the current page does not leave it')
   // Switching pages while pinned keeps the row pinned and starts the other list from its first card.
-  ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 0,
+  ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 22,
     rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: i === 1 ? 0 : i === 2 ? 2 : 1, area: '分区' })) } }))
   try {
     await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
@@ -650,6 +650,22 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     assert.deepEqual(await pinnedRow(), [0, true], 'the row stays pinned across the switch')
     assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".following-name")].map(e=>e.textContent).filter((_,i)=>i<2||i>27)'), ['关注0', '关注3', '关注2', '关注1'],
       '直播中 first in the order given, then 轮播中, then 未开播')
+    // 显示未开播 reads the pages of every followed room: the first repeats the live list, so it reads on until 18 new rooms are in.
+    const pages = []
+    ipcMain.handle('community:following-page', async (_event, page) => { pages.push(page); return { ok: true, data: { page, hasMore: page < 4,
+      rooms: Array.from({ length: page === 4 ? 3 : 9 }, (_, i) => page === 1 ? { roomId: 97000 + i, uid: 1, name: '关注' + i, title: '', liveStatus: 1 }
+        : { roomId: 96000 + page * 10 + i, uid: 1, name: `没播${page}-${i}`, title: '', liveStatus: 0 }) } } })
+    try {
+      const names = '[...document.querySelectorAll(".following-name")].map(e=>e.textContent)', press = selector => ui.evaluate(`document.querySelector('${selector}').click();void 0`)
+      assert.match(await ui.evaluate('document.querySelector(".directory-caption small").textContent'), /28 个直播中，22 个未开播/)
+      await press('.directory-offline-toggle'); await ui.wait('document.querySelectorAll(".following-card").length===48')
+      assert.deepEqual(pages, [1, 2, 3])
+      assert.deepEqual((await ui.evaluate(names)).slice(28, 32), ['关注2', '关注1', '没播2-0', '没播2-1'], 'the rooms that are not live follow the live list')
+      assert.equal(await ui.evaluate('document.querySelector(".directory-offline-toggle").getAttribute("aria-pressed")'), 'true')
+      await press('.directory-more'); await ui.wait('document.querySelectorAll(".following-card").length===51 && !document.querySelector(".directory-more")')
+      assert.deepEqual(pages, [1, 2, 3, 4])
+      await press('.directory-offline-toggle'); await ui.wait('document.querySelectorAll(".following-card").length===30 && !document.querySelector(".directory-more")')
+    } finally { ipcMain.removeHandler('community:following-page') }
     assert.equal(await ui.evaluate(`(()=>{const row=document.querySelector('.directory-modes').getBoundingClientRect(),search=document.querySelector('.community-search').getBoundingClientRect();return Math.round(search.top-row.bottom)})()`), 6,
       'the other list starts right under the pinned row')
     await ui.click('.directory-close'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { biliThumbnail } from '../src/renderer/src/ThumbnailImage'
-import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseMedals, type CommunityGateway } from '../src/main/bili/community'
+import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseFollowingPage, parseMedals, type CommunityGateway } from '../src/main/bili/community'
 import { parseInteraction } from '../src/main/bili/interactions'
 import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPreferences'
 import { initHttp } from '../src/main/bili/http'
@@ -37,6 +37,26 @@ test('following and medals parse the actual web structures, deduplicate and reje
   expect(parseMedals(rawMedals(),1)).toMatchObject({page:1,hasMore:false,items:[{id:10,anchorUid:999,roomId:123,wearing:false,level:20}]})
   expect(()=>parseFollowing({list:[]})).toThrow()
   expect(()=>parseMedals({},1)).toThrow()
+})
+test('a page of every followed room reads the site\'s field names and says whether more follow',async()=>{
+  const raw={totalPage:3,list:[{roomid:11,uid:21,uname:'在播',title:'标题',live_status:1,area_name_v2:'虚拟主播',face:'https://i0.hdslb.com/a.jpg'},
+    {roomid:12,uid:22,uname:'没播',live_status:0},{roomid:13,uid:23,live_status:2},{roomid:12,uid:22},{roomid:'bad',uid:9},{roomid:14}]}
+  expect(parseFollowingPage(raw,2)).toEqual({page:2,hasMore:true,rooms:[
+    {roomId:11,uid:21,name:'在播',title:'标题',face:'https://i0.hdslb.com/a.jpg',liveStatus:1,area:'虚拟主播'},
+    {roomId:12,uid:22,name:'没播',title:'',face:undefined,liveStatus:0,area:''},
+    {roomId:13,uid:23,name:'主播 23',title:'',face:undefined,liveStatus:2,area:''}]})
+  expect(parseFollowingPage(raw,3).hasMore).toBe(false)
+  expect(parseFollowingPage({list:[],totalPage:9},1).hasMore).toBe(false)
+  expect(()=>parseFollowingPage({rooms:[]},1)).toThrow()
+  const gets:{path:string;params:Record<string,string|number>}[]=[]
+  let uid=123
+  const service=new CommunityService({uid:()=>uid,csrf:()=>'csrf',ensureChecked:async()=>{},room:()=>undefined,now:()=>0,
+    gateway:{async get(path,params){gets.push({path,params});return raw},async post(){return{}}}})
+  await Promise.all([service.followingPage(2),service.followingPage(2)]);await service.followingPage(3)
+  expect(gets.map(g=>[g.path,g.params.page,g.params.page_size])).toEqual([['/xlive/web-ucenter/user/following',2,9],['/xlive/web-ucenter/user/following',3,9]])
+  await expect(service.followingPage(0)).rejects.toThrow('页码')
+  uid=0;await expect(service.followingPage(1)).rejects.toThrow('登录')
+  expect(gets).toHaveLength(2)
 })
 test('cards mask mystery users and validate the returned identity',()=>{
   expect(parseCommunityUser({uid:501,uname:'private',is_mystery:true,face:'https://i0.hdslb.com/a.jpg'},501)).toEqual({uid:0,name:'神秘观众',mystery:true,description:'该用户隐藏了身份'})

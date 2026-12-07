@@ -199,6 +199,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
 .directory-caption small { color: var(--text-3); font-size: 11px; }
 .directory-caption button { gap: 4px; min-height: 26px; padding: 3px 8px; color: var(--accent); font-size: 11px; }
+.directory-caption small { font-variant-numeric: tabular-nums; }
+.directory-more { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: 34px; margin-top: 10px; color: var(--accent); font-size: 12px; }
 .directory-row { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
 .directory-row .following-card { flex: 1; min-width: 0; border: 0; background: transparent; gap: 9px; padding: 12px 8px 12px 12px; }
 .directory-row .following-card:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--surface-hover); }

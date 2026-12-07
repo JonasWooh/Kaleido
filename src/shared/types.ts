@@ -1,6 +1,6 @@
 import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
-import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
+import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
 import type { LotteryState } from './lottery'
 import type { RecordOptions, RecordPreview, RecorderSnapshot } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
@@ -507,6 +507,7 @@ export interface BiliApi {
     cancelDiscovery(scope: string, intent: number): Promise<void>
     room(input: string, refresh?: boolean): Promise<RoomInfo>
     following(refresh?: boolean): Promise<FollowingList>
+    followingPage(page: number): Promise<FollowingPage>
     user(roomId: number, uid: number): Promise<CommunityUser>
     medals(roomId: number, page?: number, refresh?: boolean): Promise<MedalPage>
     wear(roomId: number, medalId: number | null): Promise<MedalPage>

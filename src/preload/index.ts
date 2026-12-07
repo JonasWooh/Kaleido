@@ -67,6 +67,7 @@ const api: BiliApi = {
     cancelDiscovery: (scope, intent) => invoke(IPC.communityCancelDiscovery, scope, intent),
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),
     following: (refresh) => invoke(IPC.communityFollowing, refresh),
+    followingPage: (page) => invoke(IPC.communityFollowingPage, page),
     user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
     medals: (roomId, page, refresh) => invoke(IPC.communityMedals, roomId, page, refresh),
     wear: (roomId, medalId) => invoke(IPC.communityWear, roomId, medalId),

@@ -34,6 +34,7 @@ export const IPC = {
   historyRooms: 'history:rooms',
   historyCleared: 'history:cleared',
   communityFollowing: 'community:following',
+  communityFollowingPage: 'community:following-page',
   communityDiscover: 'community:discover',
   communityCancelDiscovery: 'community:cancel-discovery',
   openLiveSearch: 'community:open-live-search',

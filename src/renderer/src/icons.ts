@@ -25,6 +25,7 @@ export {
   Ellipsis,
   ExternalLink,
   Eye,
+  EyeOff,
   FastForward,
   FlaskConical,
   FolderOpen,

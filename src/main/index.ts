@@ -422,6 +422,7 @@ app.whenReady().then(() => {
   })
   handle(IPC.openLiveSearch, (keyword: unknown) => shell.openExternal(liveSearchUrl(keyword)))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
+  handle(IPC.communityFollowingPage, (page?: number) => community.followingPage(page))
   handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
