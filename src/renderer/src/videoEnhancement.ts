@@ -1,5 +1,5 @@
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
-import { capKey, enhancementDetail, enhancementLadder, enhancementSize, frameInterval, ladderStep, overBudget, HUNG_FRAME_MS, RESIZE_SETTLE_MS, SLOW_FRAME_MS, SLOW_FRAMES_TO_STEP_DOWN, STATS_WINDOW_MS, WINDOWS_TO_STEP_DOWN, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
+import { capKey, enhancementDetail, enhancementLadder, enhancementSize, frameInterval, ladderStep, overBudget, recordFailure, HUNG_FRAME_MS, RESIZE_SETTLE_MS, SLOW_FRAME_MS, SLOW_FRAMES_TO_STEP_DOWN, STATS_WINDOW_MS, WINDOWS_TO_STEP_DOWN, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
 
 // Lanczos-2 over the 4x4 texels around each output pixel, held between the lowest and the highest of the four nearest
 // so an edge does not ring. Bilinear, which this replaces, softens the picture before the sharpening pass has seen it.
@@ -101,9 +101,12 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reasons[reason.message] ?? reason.message : String(reason)) } }
   const report = (): void => { if (plan) events.active({ label: plan.label, steppedDown: stepped, averageMs: stats.average,
     detail: enhancementDetail(plan, video.videoWidth, video.videoHeight, stats.average, stats.interval, stepped, lastPlan && windowsOver >= WINDOWS_TO_STEP_DOWN) }) }
-  /** The next cheaper plan; false when there is none. */
-  /** `broken`: the running plan cannot go on meanwhile (an error), so the original picture stands in until the next one is there. */
-  const stepDown = (broken = false): boolean => { if (lastPlan || !plan) return false; failed.push(plan); if (broken) signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  /**
+   * The next cheaper plan; false when there is none. Counted once for the running plan: slow frames that pass before
+   * the cheaper one is in place are the same step (see `recordFailure`).
+   * `broken`: the running plan cannot go on meanwhile (an error), so the original picture stands in until the next one is there.
+   */
+  const stepDown = (broken = false): boolean => { if (lastPlan || !plan) return false; recordFailure(failed, plan); if (broken) signature = ''; slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   /** The graphics device is gone or stuck: once or twice that is worth setting up again, more often it is not. */
   const restart = (): void => {
     if (stopped) return

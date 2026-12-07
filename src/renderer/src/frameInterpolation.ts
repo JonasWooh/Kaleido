@@ -1,6 +1,6 @@
-import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, WINDOWS_TO_STOP, displayFastEnough, frameStep, interpolationDetail, intervalOf, median, neighbours, overBudget } from './interpolationPolicy'
+import { INTERVAL_SAMPLES, LAG_LIMIT, LAG_MARGIN, SLOW_PAIR_MS, SLOW_PAIRS_TO_STOP, STATS_WINDOW_MS, UNMEASURED_FRAMES_TO_STOP, WINDOWS_TO_STOP, displayFastEnough, frameStep, interpolationDetail, intervalOf, median, neighbours, overBudget } from './interpolationPolicy'
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
-import { RESIZE_SETTLE_MS, capKey, enhancementLadder, enhancementSize, ladderStep, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
+import { RESIZE_SETTLE_MS, capKey, enhancementLadder, enhancementSize, ladderStep, recordFailure, type EnhancementPlan, type PlanCap } from './enhancementPolicy'
 import { buildEnhancementStage } from './videoEnhancement'
 
 /**
@@ -115,6 +115,8 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   let queue: { at: number; show: Run; kind: 'between' | 'frame' }[] = [], lag = 0
   let outWidth = 0, outHeight = 0, canvasKey = ''
   const steps: number[] = [], displaySteps: number[] = []
+  /** Frames caught while the stream's frame time was still unknown. */
+  let unmeasured = 0
   let lastTick = 0, displayInterval: number | undefined, interval: number | undefined
   let slowInARow = 0, windowsOver = 0
   /**
@@ -139,8 +141,8 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
       detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${stepped ? '。显卡处理不过来，已自动降了一档' : ''}` },
     detail: interpolationDetail(video.videoWidth, video.videoHeight, { sourceFps: stats.sourceFps, outputFps: stats.outputFps, averageMs: stats.average, intervalMs: interval, between: stats.share })
       + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${stepped ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') }) }
-  /** Too slow with 超分 on top: its next cheaper plan, if there is one. */
-  const stepDown = (): boolean => { if (!plan || lastPlan) return false; failed.push(plan); slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
+  /** Too slow with 超分 on top: its next cheaper plan, if there is one. Counted once until that plan is in place (see `recordFailure`). */
+  const stepDown = (): boolean => { if (!plan || lastPlan) return false; recordFailure(failed, plan); slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((now, metadata) => { void draw(now, metadata).catch(fail) }) }
 
   type Size = { width: number; height: number } | undefined
@@ -269,6 +271,9 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     const step = previousMediaTime === undefined ? undefined : frameStep(previousMediaTime, metadata.mediaTime, presented)
     if (step !== undefined) { steps.push(step); if (steps.length > INTERVAL_SAMPLES) steps.shift() }
     interval = intervalOf(steps) ?? interval
+    // Without the stream's frame time nothing is ever checked (about 2 frames a second or fewer, or times that jump
+    // about): said after this many frames, rather than 准备中 for ever with the card working all along.
+    if (interval === undefined && ++unmeasured >= UNMEASURED_FRAMES_TO_STOP) { fail('直播流帧率太低或不稳定，无法补帧'); return }
     const paired = copied >= 2 && presented === 1 && interval !== undefined && previousMediaTime !== undefined && neighbours(previousMediaTime, metadata.mediaTime, interval)
     previousMediaTime = metadata.mediaTime; previousPresented = metadata.presentedFrames
     // What has not been shown by now (the page was busy) and is about to be written over is given up: the picture in

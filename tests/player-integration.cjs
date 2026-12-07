@@ -333,6 +333,29 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-menu')
     await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]')`)
     assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => b.dataset.enhance)`), ['clarity:low', 'clarity:medium', 'clarity:high'])
+    // With a real mouse: pointing at a way opens its strengths, and clicking it then leaves them open with the focus
+    // inside, however often. The press light-dismisses the inner level (the item's nearest open popover is the outer
+    // one), which el.click() above never does: each click used to close or open the strengths in turn.
+    const mouseClick = async selector => {
+      const point = await centre(selector)
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); await ui.frames()
+      win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+      win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+      await ui.frames(); await ui.frames()
+    }
+    await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${outer} > [data-enhance-way=anime]`) })
+    await ui.wait(`document.querySelector('${inner} [data-enhance="anime:low"]')`, 'pointing at a way opens its strengths')
+    assert.equal(await ui.evaluate(`document.activeElement?.dataset.enhanceWay`), 'anime', 'pointing does not take the focus')
+    for (const round of [1, 2]) {
+      await mouseClick(`${outer} > [data-enhance-way=anime]`)
+      assert.equal(await ui.evaluate(`!!document.querySelector('${inner} [data-enhance="anime:low"]') && document.querySelector('${inner}').contains(document.activeElement)`), true,
+        `a real click on a way leaves its strengths open with the focus inside (click ${round})`)
+    }
+    // Pointing at the other way afterwards shows its strengths; the menu stays open.
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${outer} > [data-enhance-way=clarity]`) })
+    await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]') && document.querySelector('${outer}')`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
     // The keyboard: Esc closes the second level and leaves the first; → opens it again with the focus inside; ← goes back.
     await press('Escape'); await ui.wait(`!document.querySelector('${inner}') && document.querySelector('${outer}')`)
     await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
@@ -403,7 +426,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await pickEnhancement('clarity:medium')
     await until(() => enhancement()?.mode === 'clarity', '超分 on first')
     await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
-    await until(() => interpolation()?.on && ['active', 'unavailable'].includes(interpolation()?.status) && enhancement()?.mode === 'clarity' && enhancement()?.status === interpolation()?.status, '补帧 settled with 超分 still chosen: both report the one chain')
+    // Running, both report the one chain; once it has failed, 超分 reports for itself.
+    await until(() => interpolation()?.on && enhancement()?.mode === 'clarity' && (interpolation()?.status === 'active' ? enhancement()?.status === 'active'
+      : interpolation()?.status === 'unavailable' && ['active', 'unavailable'].includes(enhancement()?.status)), '补帧 settled with 超分 still chosen')
     await ui.wait('document.querySelector("button[aria-label=画面增强]").dataset.value === "clarity:medium"')
     const interpolated = interpolation().status === 'active'
     if (interpolated) {
@@ -411,11 +436,20 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后面/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
       await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
     } else {
-      // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself (which here, without a graphics card, fails for its own reason).
-      assert.match(interpolation().detail, /^补帧不可用，超分继续单独运行。原因：.+。重新选择一次补帧/, 'says why, and that 超分 goes on')
-      assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
+      // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself. Without a graphics card that
+      // fails for its own reason and the original picture stays; when it runs (a 60-frame stream on a 60 Hz display),
+      // its picture is the one on screen and 对比 is offered, by one rule.
+      assert.match(interpolation().detail, /^补帧不可用，超分改为单独运行。原因：.+。重新选择一次补帧或超分可以再试/, 'says why, and that 超分 is handed back')
       await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
-      await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+      if (enhancement().status === 'active') {
+        assert.match(enhancement().detail, /^(锐化|Lanczos)/, '超分 reports for itself again')
+        await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+        await ui.wait('document.querySelector(".variant-focus .compare-original")')
+      } else {
+        assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
+        await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+        assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
+      }
     }
     console.log(`PASS: 补帧 ${interpolated ? `ran on this graphics card: ${interpolation().message}` : `is not available in this session and the original picture stayed (${interpolation().detail})`}`)
     assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with 补帧 and its status shown')

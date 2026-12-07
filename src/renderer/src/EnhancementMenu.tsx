@@ -29,8 +29,16 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [way, setWay] = useState<Way>()
-  /** Set when the inner level was opened from the keyboard: its first move is to take the focus. */
+  /** Set when the inner level was opened from the keyboard or a click: its first move is to take the focus. */
   const focusInner = useRef(false)
+  /**
+   * Counts the times a way was opened on purpose (a click, →), so the inner level is shown and takes the focus even
+   * when that way is already the one shown. A real press on the way's item light-dismisses the inner level first (the
+   * item's nearest open popover is the outer one): with `way` unchanged nothing showed it again, and each click
+   * closed or opened the strengths in turn, leaving `focusInner` set for a later hover to jump the focus.
+   */
+  const [opened, setOpened] = useState(0)
+  const openWay = (next: Way): void => { focusInner.current = true; setWay(next); setOpened(n => n + 1) }
   const shown = WAYS.find(item => item.way === way)
   useLayoutEffect(() => {
     const box = menu.current, anchor = trigger.current
@@ -63,7 +71,7 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
     box.style.top = `${Math.max(8, Math.min(view.innerHeight - height - 8, rect.bottom + 5 - height))}px`
     box.dataset.positioned = ''
     if (focusInner.current) { focusInner.current = false; (box.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? box.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }) }
-  }, [way, open])
+  }, [way, open, opened])
   const close = (): void => { if (menu.current?.matches(':popover-open')) menu.current.hidePopover() }
   const choose = (next: EnhancementMode, level?: EnhancementStrength): void => { close(); onChoose(next, level) }
   const move = (event: KeyboardEvent<HTMLDivElement>, level: 'outer' | 'inner'): void => {
@@ -73,7 +81,7 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
       event.preventDefault(); event.stopPropagation()
       buttons[at < 0 ? 0 : (at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus()
     } else if (level === 'outer' && event.key === 'ArrowRight' && buttons[at]?.dataset.enhanceWay) {
-      event.preventDefault(); focusInner.current = true; setWay(buttons[at].dataset.enhanceWay as Way)
+      event.preventDefault(); openWay(buttons[at].dataset.enhanceWay as Way)
     } else if (level === 'inner' && event.key === 'ArrowLeft') {
       event.preventDefault(); event.stopPropagation()
       const back = way; setWay(undefined)
@@ -90,7 +98,7 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
         // The inner level is a popover inside this one: its toggles pass through here too.
         if (event.target !== event.currentTarget) return
         const now = event.newState === 'open'
-        if (!now) { delete event.currentTarget.dataset.positioned; setWay(undefined) }
+        if (!now) { delete event.currentTarget.dataset.positioned; setWay(undefined); focusInner.current = false }
         setOpen(now)
         if (now) requestAnimationFrame(() => (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"], [data-current]') ?? menu.current?.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }))
       }}>
@@ -98,7 +106,7 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
         <span>关</span>{mode === 'off' && <Check size={14} aria-hidden/>}
       </button>
       {WAYS.map(item => <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={way === item.way} key={item.way} data-enhance-way={item.way} data-current={mode === item.way ? '' : undefined}
-        onPointerEnter={() => setWay(item.way)} onClick={() => { focusInner.current = true; setWay(item.way) }}>
+        onPointerEnter={() => setWay(item.way)} onClick={() => openWay(item.way)}>
         <span>{item.name}<small>{mode === item.way ? `当前：${item.strengths.find(level => level.strength === (strength ?? 'medium'))?.name}` : item.about}</small></span><ChevronRight size={14} aria-hidden/>
       </button>)}
       <div ref={inner} popover="auto" role="menu" aria-label={shown ? `${shown.name}的强度` : '强度'} className="enhancement-menu enhancement-submenu" onKeyDown={event => move(event, 'inner')}

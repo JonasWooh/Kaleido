@@ -40,6 +40,11 @@ export function frameStep(previousMediaTime: number, mediaTime: number, presente
   return step > 1 && step < 500 ? step : undefined
 }
 export const intervalOf = (steps: readonly number[]): number | undefined => steps.length >= 3 ? median(steps) : undefined
+/**
+ * Frames caught without a frame time of the stream (`intervalOf`) before 补帧 gives up. Four frames are enough for
+ * one; a step of half a second or more is not counted, so a stream of about 2 frames a second or fewer never has one.
+ */
+export const UNMEASURED_FRAMES_TO_STOP = 12
 
 /** Whether a frame follows the one before it directly, so a picture between them means something. */
 export const neighbours = (previousMediaTime: number, mediaTime: number, intervalMs: number): boolean => {

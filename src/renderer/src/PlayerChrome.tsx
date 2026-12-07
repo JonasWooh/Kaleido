@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import { EnhancementMenu } from './EnhancementMenu'
+import { showsProcessed } from './enhancementPolicy'
 import type { LiveStatus } from '@shared/types'
 import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
@@ -38,8 +39,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
   const [morePosition, setMorePosition] = useState<CSSProperties>()
   const [moreOpen, setMoreOpen] = useState(false)
-  /** 超分 or 补帧 is on the picture: there is something to hold against the original. */
-  const processed = phase === 'playing' && !audioOnly && (enhancement?.status === 'active' || interpolation?.status === 'active')
+  /** 超分 or 补帧 is on the picture: there is something to hold against the original. The player shows it by the same rule. */
+  const processed = phase === 'playing' && !audioOnly && showsProcessed(enhancement, interpolation)
   const held = useRef(false)
   const compare = (value: boolean): void => { if (held.current === value) return; held.current = value; send({ action: 'compare', value }) }
   // The control goes away with the processed picture; held at that moment, nothing would ever say it was let go.

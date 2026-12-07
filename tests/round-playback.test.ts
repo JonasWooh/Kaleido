@@ -231,3 +231,61 @@ test('补帧: a card that misses every second frame does not make a 60-frame str
   expect(policy.frameStep(1, 1, 1)).toBeUndefined()
   expect(policy.frameStep(1, 1 + 1 / 30, 0)).toBeCloseTo(33.33, 1)
 })
+
+test('补帧: a stream whose frame time cannot be measured is given up after a bounded number of frames, not 准备中 for ever', async () => {
+  const policy = await import('../src/renderer/src/interpolationPolicy')
+  // Frames caught until the frame time is known, the way frameInterpolation.ts counts them.
+  const caughtUnknown = (fps: number, frames = 40): number => {
+    const steps: number[] = []; let unknown = 0
+    for (let i = 0; i < frames; i++) {
+      const step = i ? policy.frameStep((i - 1) / fps, i / fps, 1) : undefined
+      if (step !== undefined) steps.push(step)
+      if (policy.intervalOf(steps) !== undefined) break
+      unknown++
+    }
+    return unknown
+  }
+  // 30 and 3 frames a second are measured well within the bound; 2 or 1 a second never are, and stop at it.
+  expect(caughtUnknown(30)).toBe(3); expect(caughtUnknown(3)).toBe(3)
+  expect(caughtUnknown(30)).toBeLessThan(policy.UNMEASURED_FRAMES_TO_STOP)
+  for (const fps of [2, 1]) expect(caughtUnknown(fps)).toBeGreaterThanOrEqual(policy.UNMEASURED_FRAMES_TO_STOP)
+})
+
+test('a step down counts once for the plan that runs: slow frames before the cheaper one is in place change nothing', async () => {
+  const { recordFailure, capKey, ladderStep } = await import('../src/renderer/src/enhancementPolicy')
+  const ladder = enhancementLadder('anime', 'high', 1280, 720, { width: 2560, height: 1440 }) // 高质量+2x, 修复+2x, 修复, 柔和, 轻量
+  const failed: Parameters<typeof recordFailure>[0] = []
+  expect(recordFailure(failed, ladder[0])).toBe(true)
+  const asked = capKey(failed)
+  // The same plan is still running (its replacement is being made): counted again, the replacement would no longer
+  // match what is asked for, and be thrown away and made again.
+  expect(recordFailure(failed, ladder[0])).toBe(false); expect(recordFailure(failed, ladder[0])).toBe(false)
+  expect(capKey(failed)).toBe(asked); expect(ladderStep(ladder, failed)).toBe(1)
+  // Once the next plan runs and is too much as well, that is a new step.
+  expect(recordFailure(failed, ladder[1])).toBe(true); expect(ladderStep(ladder, failed)).toBe(2)
+  // A plan at least as heavy as one that failed is no news either.
+  expect(recordFailure(failed, ladder[0])).toBe(false); expect(failed).toHaveLength(2)
+})
+
+test('the processed picture is on screen, and 对比 offered, by one rule: after a failed chain 超分 by itself', async () => {
+  const { showsProcessed } = await import('../src/renderer/src/enhancementPolicy')
+  type Status = 'off' | 'preparing' | 'active' | 'unavailable'
+  const anime = (status: Status) => ({ mode: 'anime' as const, status }), off = { mode: 'off' as const, status: 'off' as const }
+  const chain = (status: Status) => ({ on: true, status })
+  // Both on and the chain runs: the chain decides (超分 inside it reports the same).
+  expect(showsProcessed(anime('active'), chain('active'))).toBe(true)
+  expect(showsProcessed(anime('preparing'), chain('preparing'))).toBe(false)
+  // The chain failed (a 60-frame stream on a 60 Hz display, say): 超分 runs alone and is shown once it runs.
+  expect(showsProcessed(anime('preparing'), chain('unavailable'))).toBe(false)
+  expect(showsProcessed(anime('active'), chain('unavailable'))).toBe(true)
+  // …and fails as well (no graphics card): the original picture.
+  expect(showsProcessed(anime('unavailable'), chain('unavailable'))).toBe(false)
+  // 补帧 alone: shown when it runs, the original picture when it failed.
+  expect(showsProcessed(off, chain('active'))).toBe(true)
+  expect(showsProcessed(off, chain('unavailable'))).toBe(false)
+  // 超分 alone.
+  expect(showsProcessed(anime('active'), { on: false, status: 'off' })).toBe(true)
+  expect(showsProcessed(anime('active'), undefined)).toBe(true)
+  expect(showsProcessed(off, { on: false, status: 'off' })).toBe(false)
+  expect(showsProcessed(undefined, undefined)).toBe(false)
+})

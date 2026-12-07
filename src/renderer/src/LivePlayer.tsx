@@ -15,7 +15,7 @@ import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
 import { onlineRetryDelay, retryStep, STABLE_PLAY_MS, starved } from './streamRetry'
-import { enhancementBarText } from './enhancementPolicy'
+import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
@@ -212,7 +212,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>('medium')
   // 补帧 with 超分 behind it is one chain. When that chain cannot run (a display too slow for the frames in between,
   // say), 超分 is not lost with it: this holds the reason, 补帧 says it, and 超分 goes on by itself. Choosing 补帧
-  // again tries the chain again.
+  // again, or any choice in the 超分 menu (off included, which leaves 补帧 to try alone), tries again.
   const [chainFailure, setChainFailure] = useState<string>()
   useEffect(() => { if (!enhancementAllowed) { setEnhancementMode('off'); setInterpolating(false); setChainFailure(undefined) } }, [enhancementAllowed])
   useEffect(() => {
@@ -255,15 +255,20 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement && enhancementBarText(state.enhancement.label, state.enhancement.steppedDown), state.enhancement?.detail),
         failed: reason => {
           if (disposed) return
-          if (both) setChainFailure(`补帧不可用，超分继续单独运行。原因：${reason}。重新选择一次补帧可以再试。`)
+          // 超分 is handed back to run by itself; whether it then runs is for its own control to say (no graphics card at
+          // all fails it too), so this says what was done, not that it is running.
+          if (both) setChainFailure(`补帧不可用，超分改为单独运行。原因：${reason}。重新选择一次补帧或超分可以再试。`)
           else set('unavailable', `补帧不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`)
         },
         preparing: () => set('preparing') }, both)
     }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
     return () => { disposed = true; stop?.() }
   }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, chainFailure])
-  /** The processed picture is there to show. */
-  const processed = (interpolating ? interpolation.status === 'active' : enhancement.status === 'active' && enhancementMode !== 'off') && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+  /**
+   * The processed picture is there to show: by the same rule as the bar's 对比 (after a failed chain, 超分 by itself).
+   * What is chosen counts at once; the reports catch up only after the effects above, a render later.
+   */
+  const processed = showsProcessed({ ...enhancement, mode: enhancementMode }, { ...interpolation, on: interpolating }) && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
   // Held down on the bar: the original picture shows while the processing goes on behind it, so letting go is at once
   // and the two can be told apart. Switching off and on again loads the model anew, which is no comparison.
   const [comparing, setComparing] = useState(false)

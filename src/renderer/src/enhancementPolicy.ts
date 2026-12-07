@@ -76,8 +76,29 @@ export function ladderStep(ladder: readonly EnhancementPlan[], failed: readonly 
   return at < 0 ? ladder.length - 1 : at
 }
 export const capKey = (failed: readonly PlanCap[] = []): string => failed.map(one => `${one.kind}/${one.restore ?? ''}/${one.upscale ? 2 : 1}`).sort().join(',')
+/**
+ * Records that the running plan proved too much; false when that is known already. Until the cheaper plan is put in
+ * place the old one keeps running and keeps being slow: counted again, the list (and its `capKey`) changed under the
+ * plan being made ready, which was then thrown away and made again the same, for as long as the card stayed busy.
+ */
+export function recordFailure(failed: PlanCap[], plan: PlanCap): boolean {
+  if (failed.some(one => asHeavy(plan, one))) return false
+  failed.push({ kind: plan.kind, restore: plan.restore, upscale: plan.upscale })
+  return true
+}
 /** The few words on the player's bar: what is being done. The cost and the sizes are the hover text. */
 export const enhancementBarText = (label: string, steppedDown: boolean): string => `${steppedDown ? '已降档：' : ''}${label.replace(/^Lanczos /, '')}`
+type Report = { status: 'off' | 'preparing' | 'active' | 'unavailable' }
+/**
+ * Whether the processed picture is the one on screen, from what 超分 and 补帧 report: the player shows its canvas by
+ * it, the bar offers 对比 by it. With 补帧 on, the chain says, and 超分 inside it reports the same. Once the chain has
+ * given up, 超分 runs by itself when it was chosen too, and its own state decides; 补帧 alone that failed shows the
+ * original picture.
+ */
+export function showsProcessed(enhancement: Report & { mode: EnhancementMode } | undefined, interpolation: Report & { on: boolean } | undefined): boolean {
+  if (interpolation?.on && interpolation.status !== 'unavailable') return interpolation.status === 'active'
+  return !!enhancement && enhancement.mode !== 'off' && enhancement.status === 'active'
+}
 /** A new size of the window is built for once it has stood this long: every size passed while dragging is not. */
 export const RESIZE_SETTLE_MS = 250
 
