@@ -18,7 +18,11 @@ export interface CaptureDeps {
   /** No data for this long ends the connection as `stalled`. */
   stallMs?: number
   connectTimeoutMs?: number
-  /** Called as files open and grow: the file being written, the bytes taken for it, its length. */
+  /**
+   * Called as files open and grow: the file being written, the bytes taken for it, its length. A file is told of
+   * (`opened`) once its first picture or sound is in it, never before: one that gets only the stream's header is removed
+   * on closing, and nothing is said about it at all.
+   */
   progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; closed?: PartFile }) => void
   /** Files being closed in the background (after a split); their failures surface when the session ends. */
   closing: (done: Promise<void>) => void
@@ -69,16 +73,22 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
   const link = await connect(urls, deps, signal)
   if (!link) return { end: signal.aborted ? 'stopped' : 'failed', error: '所有线路都连接失败', ms: 0 }
   const reader = link.response.body!.getReader()
-  let part: PartFile | undefined, saved = 0
+  // `shown`: the file whose first picture or sound tag is complete. It is the one told of and the one kept; a file
+  // that got only the header and the description before the connection ended is neither.
+  let part: PartFile | undefined, shown: PartFile | undefined, saved = 0
   const finish = (file: PartFile): void => {
-    const length = remux.ms
+    const kept = file === shown, length = kept ? remux.ms : 0
     saved += length
-    deps.progress({ path: file.path, bytes: file.taken, ms: length, closed: file })
-    deps.closing(file.close(remux.patches(), remux.mediaTags ? 1 : Infinity))
+    if (kept) deps.progress({ path: file.path, bytes: file.taken, ms: length, closed: file })
+    deps.closing(file.close(remux.patches(), kept ? 1 : Infinity))
   }
   const remux: FlvRemuxer = new FlvRemuxer({
-    write: bytes => { if (!part) { part = new PartFile(deps.nextPath('flv'), now); deps.progress({ path: part.path, bytes: 0, ms: 0, opened: true }) } part.write(bytes) },
-    tag: () => part?.mark(),
+    write: bytes => { part ??= new PartFile(deps.nextPath('flv'), now); part.write(bytes) },
+    tag: () => {
+      if (!part) return
+      part.mark()
+      if (shown !== part && remux.mediaTags > 0) { shown = part; deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms, opened: true }) }
+    },
     split: ms => {
       if (!deps.splitMs || ms < deps.splitMs || !part) return false
       finish(part); part = undefined
@@ -98,7 +108,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
         await part.flush()
         // The length and the keyframes so far, written over the description: a file cut short by a crash still has them.
         if (patched !== part || now() - patchedAt >= PATCH_MS) { patched = part; patchedAt = now(); part.patch(remux.patches()) }
-        deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms })
+        if (part === shown) deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms })
       }
     }
   } catch (failure) {
@@ -172,15 +182,18 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     if (!part) return
     saved += partMs
     deps.progress({ path: part.path, bytes: part.taken, ms: partMs, closed: part })
-    // A file with only the init segment has no picture.
-    deps.closing(part.close([], partMs > 0 ? 1 : Infinity))
+    // A file is begun only for a segment that is there to go in it, so every file holds picture and is kept.
+    deps.closing(part.close([], 1))
     part = undefined; partMs = 0
   }
-  const begin = (): void => {
-    part = new PartFile(deps.nextPath(extension), now)
-    deps.progress({ path: part.path, bytes: 0, ms: 0, opened: true })
-    if (init) { part.write(init); part.mark() }
+  /** A new file, its init segment and `first`, the segment it is begun for; told of once that segment is in it. */
+  const begin = (first: Uint8Array): void => {
+    const file = part = new PartFile(deps.nextPath(extension), now)
+    if (init) { file.write(init); file.mark() }
     rebase?.reset()
+    rebase?.apply(first)
+    file.write(first); file.mark()
+    deps.progress({ path: file.path, bytes: file.taken, ms: 0, opened: true })
   }
   const download = async (uri: string, base: string): Promise<Uint8Array | undefined> => {
     const candidates = [...new Set([base, ...bases].flatMap(from => resolve(uri, from) ?? []))]
@@ -253,10 +266,9 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
         last = list.sequence + index
         if (!bytes) continue
         if (part && deps.splitMs && partMs >= deps.splitMs && segment.keyframe !== false) finish()
-        if (!part) begin()
         // Each file's picture starts at zero, not at the weeks the encoder has been running.
-        rebase?.apply(bytes)
-        part!.write(bytes); part!.mark()
+        if (!part) begin(bytes)
+        else { rebase?.apply(bytes); part.write(bytes); part.mark() }
         partMs += Math.round(segment.seconds * 1000)
         lastNew = now()
         if (part!.due) { await part!.flush(); deps.progress({ path: part!.path, bytes: part!.taken, ms: partMs }) }

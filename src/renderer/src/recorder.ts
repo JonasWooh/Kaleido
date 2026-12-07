@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { clock, megabytes, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
+import { clock, megabytes, type RecordOptions, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
 import { errorMessage, toast } from './toasts'
 
 /**
@@ -11,13 +11,21 @@ let started = false
 const listeners = new Set<() => void>()
 const failed = new Map<number, string>()
 const announced = new Set<string>()
+/**
+ * What a recording that stopped with an error was asked to use, by room, so trying again is one click. Kept until a
+ * recording of that room starts, not with the error note: any change of the 录像 settings clears those notes, and a new
+ * save location is the usual answer to a full disk.
+ */
+const retry = new Map<number, RecordOptions>()
 const FRESH_MS = 15_000
 const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
 
 function accept(next: RecorderSnapshot): void {
   // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
   for (const item of next.recordings) {
-    if (item.phase !== 'error') { failed.delete(item.roomId); continue }
+    if (item.phase !== 'error') { failed.delete(item.roomId); retry.delete(item.roomId); continue }
+    if (item.qn !== undefined || item.splitMinutes !== undefined) retry.set(item.roomId, { ...(item.qn !== undefined ? { qn: item.qn } : {}), ...(item.splitMinutes !== undefined ? { splitMinutes: item.splitMinutes } : {}) })
+    else retry.delete(item.roomId)
     const message = item.message ?? '录像失败'
     if (failed.get(item.roomId) === message) continue
     failed.set(item.roomId, message)
@@ -51,6 +59,8 @@ function subscribe(listener: () => void): () => void {
 
 export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
 export function useRecording(roomId: number): RecordingState | undefined { return useRecorder()?.recordings.find(item => item.roomId === roomId) }
+/** The quality and splitting the last recording of this room was asked to use, if it stopped with an error (see `retry`). */
+export const retryOptions = (roomId: number): RecordOptions | undefined => retry.get(roomId)
 
 /** Runs a recorder request and takes its answer as the new state; a failure is shown. */
 export async function recorderAct(action: () => Promise<RecorderSnapshot | null | void>): Promise<boolean> {

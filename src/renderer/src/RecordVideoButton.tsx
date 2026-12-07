@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { FolderOpen, Square, Video } from '@icons'
-import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, savedQuality, splitLabel, type RecordPreview } from '@shared/recorder'
+import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, savedQuality, splitLabel, type RecordPreview, type RecorderSnapshot } from '@shared/recorder'
 import { toast } from './toasts'
-import { recorderAct, useRecorder } from './recorder'
+import { recorderAct, retryOptions, useRecorder } from './recorder'
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
+const JOINED = '已加入自动录像：以后这个直播间开播时自动录'
 
 /**
  * 录像 for one room, in its header. The chip never starts or stops anything by itself: it opens a small panel. With
@@ -20,6 +21,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
   const [qn, setQn] = useState<number>(RECORD_QUALITIES[0].qn), [splitMinutes, setSplitMinutes] = useState(0), [auto, setAuto] = useState(false)
+  // The panel opened with what a failed recording was asked to use (see `retryOptions`), and says so.
+  const [kept, setKept] = useState(false)
   // Pressing the chip while the panel is open light-dismisses it before `click` fires.
   const openAtPress = useRef(false)
   const state = recorder?.recordings.find(item => item.roomId === roomId)
@@ -55,16 +58,21 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   }, [open, place])
   useLayoutEffect(() => { if (open) place() }, [open, active, state?.phase, preview, place])
   const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
-  // "开始录像" is said when picture is being saved, not when the request was taken: an offline room or a full disk
-  // answers a moment later, and that answer must not follow a line that said it worked.
-  const announce = useRef<{ joined: boolean } | undefined>(undefined)
+  // "开始录像" is said when picture is being saved (the first picture or sound is in a file), not when the request was
+  // taken: an offline room or a full disk answers a moment later, and that answer must not follow a line that said it
+  // worked. It belongs to this one start, known by its session's start time, and is settled by that session's first
+  // answer or its end: what a later session does is never said for it, hours on.
+  const announce = useRef<{ startedAt: number; joined: boolean } | undefined>(undefined)
+  const [announcing, setAnnouncing] = useState<number>()
   useEffect(() => {
     const pending = announce.current
-    if (!pending || state?.phase === 'connecting') return
+    if (!pending) return
+    const ours = state?.startedAt === pending.startedAt ? state : undefined
+    if (ours?.phase === 'connecting') return
     announce.current = undefined
-    if (state?.phase === 'recording' && !state.auto) toast(`开始录像，画质${savedQuality(state, recorder?.settings.qn ?? RECORD_QUALITIES[0].qn)}，保存到 ${recorder?.folder ?? '录像文件夹'}${pending.joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
-    else if (pending.joined) toast('已加入自动录像：以后这个直播间开播时自动录', 'ok', { duration: 5000 })
-  }, [state?.phase, state?.auto, recorder?.folder])
+    if (ours?.phase === 'recording' && !ours.auto) toast(`开始录像，画质${savedQuality(ours, recorder?.settings.qn ?? RECORD_QUALITIES[0].qn)}，保存到 ${recorder?.folder ?? '录像文件夹'}${pending.joined ? '；以后这个直播间开播时自动录' : ''}`, 'ok', { duration: 5000 })
+    else if (pending.joined) toast(JOINED, 'ok', { duration: 5000 })
+  }, [announcing, state?.phase, state?.startedAt, state?.auto, recorder?.folder])
   // A recording that began by itself while the form was open puts "取消录像" where "开始录像" was: for a moment
   // the buttons take no click, so one already on its way does not stop what just started.
   const [swapped, setSwapped] = useState(false), wasActive = useRef(active), ownStart = useRef(false)
@@ -80,10 +88,17 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const run = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => { setBusy(true); try { return await recorderAct(action) } finally { setBusy(false) } }
   const start = async (): Promise<void> => {
     ownStart.current = true
-    if (!await run(() => window.api.recorder.start(roomId, { qn, splitMinutes }))) { ownStart.current = false; return }
+    let begun: number | undefined
+    const asked = async (): Promise<RecorderSnapshot> => { const next = await window.api.recorder.start(roomId, { qn, splitMinutes }); begun = next.recordings.find(item => item.roomId === roomId)?.startedAt; return next }
+    if (!await run(asked)) { ownStart.current = false; return }
     close()
-    const joined = auto && !listed && await recorderAct(() => window.api.recorder.auto(roomId, true))
-    announce.current = { joined }
+    // Before anything else is awaited: the session may already have answered, and is looked at again now.
+    const pending = begun === undefined ? undefined : { startedAt: begun, joined: false }
+    announce.current = pending; setAnnouncing(begun)
+    if (!auto || listed || !await recorderAct(() => window.api.recorder.auto(roomId, true))) return
+    // Said with the outcome while that is still to come; on its own when it was said already.
+    if (pending && announce.current === pending) pending.joined = true
+    else toast(JOINED, 'ok', { duration: 5000 })
   }
   const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
   const title = !state ? '录像：选好画质和分段再开始' : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
@@ -98,9 +113,10 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         openAtPress.current = false
         if (wasOpen) { close(); return }
         // What the panel starts from each time it opens: the settings, and the room not yet on the automatic list.
-        // After a recording that stopped with an error it is what that one was asked to use: trying again is one click.
-        const again = state?.phase === 'error' ? state : undefined
-        if (!panel.current?.matches(':popover-open')) { setQn(again?.qn ?? recorder?.settings.qn ?? RECORD_QUALITIES[0].qn); setSplitMinutes(again?.splitMinutes ?? recorder?.settings.splitMinutes ?? 0); setAuto(false) }
+        // After a recording that stopped with an error it is what that one was asked to use, also once its note is
+        // gone (dismissed, or cleared by a change of the settings), until the room is recorded again: trying again is one click.
+        const again = active ? undefined : retryOptions(roomId)
+        if (!panel.current?.matches(':popover-open')) { setQn(again?.qn ?? recorder?.settings.qn ?? RECORD_QUALITIES[0].qn); setSplitMinutes(again?.splitMinutes ?? recorder?.settings.splitMinutes ?? 0); setAuto(false); setKept(!!again) }
         panel.current?.togglePopover()
       }}>
       {active ? <span className="video-record-dot" aria-hidden/> : <Video size={12} aria-hidden/>}
@@ -125,7 +141,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         <strong>录下这个直播间</strong>
         <p className="hint">保存的是直播流本身，不打开画面也能录。录的时候点这个按钮查看和停止。</p>
         {state?.phase === 'error' && <p className="record-panel-error" role="alert">上一次录像已停止：{state.message ?? '出错'}</p>}
-        {state?.phase === 'error' && (state.qn !== undefined || state.splitMinutes !== undefined) && <p className="hint">画质和分段沿用了上一次选的。</p>}
+        {kept && <p className="hint">画质和分段沿用了上一次选的。</p>}
         {state?.phase !== 'error' && last && <p className="record-panel-last">上一次录像已保存：{clock(last.ms)} · {megabytes(last.bytes)}{last.files > 1 ? `，${last.files} 个文件` : ''}
           <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={12} aria-hidden/>在文件夹中显示</button></p>}
         <ul className="record-panel-facts" aria-label="开始前">

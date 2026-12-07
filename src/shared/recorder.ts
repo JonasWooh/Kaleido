@@ -59,7 +59,12 @@ export interface RecordingState {
    */
   actualQn?: number
   actualName?: string
-  /** The file being written, or the last one. */
+  /**
+   * The quality that connection was asked for. Not `qn ?? settings`: a recording that follows the settings takes a new
+   * default only at its next connection, so until then what it got is to be weighed against what it asked for then.
+   */
+  askedQn?: number
+  /** The file being written, or the last one; only files that hold picture or sound, which are the ones kept. */
   file?: string
   files: number
   message?: string
@@ -72,8 +77,9 @@ export interface FinishedRecording {
   endedAt: number
   bytes: number
   ms: number
+  /** Files kept: one that never got picture or sound is removed and not counted. */
   files: number
-  /** The last file written. */
+  /** The last file kept. */
   file?: string
 }
 /** What is worth knowing before a recording is started. Each is absent where it could not be told. */
@@ -100,11 +106,12 @@ export interface RecorderSnapshot {
 export const recordQualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)
 /**
  * The quality a recording is saved at, said so that a difference from what was asked for is not missed: `蓝光`, or
- * `蓝光（选的是原画，这个直播间没有）`. Before a stream was found it is what was asked for.
+ * `蓝光（选的是原画，这个直播间没有）`. Before a stream was found it is what would be asked for now; after, it is weighed
+ * against what its connection asked for (`askedQn`), not against a default changed since.
  */
-export function savedQuality(state: Pick<RecordingState, 'qn' | 'actualQn' | 'actualName'>, settingsQn: number): string {
-  const asked = state.qn ?? settingsQn
-  if (!state.actualQn) return recordQualityName(asked)
+export function savedQuality(state: Pick<RecordingState, 'qn' | 'actualQn' | 'actualName' | 'askedQn'>, settingsQn: number): string {
+  if (!state.actualQn) return recordQualityName(state.qn ?? settingsQn)
+  const asked = state.askedQn ?? state.qn ?? settingsQn
   const got = state.actualName || recordQualityName(state.actualQn)
   return state.actualQn === asked ? got : `${got}（选的是${recordQualityName(asked)}，这个直播间没有）`
 }

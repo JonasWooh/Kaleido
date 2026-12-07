@@ -270,6 +270,31 @@ test('one FLV connection: saved as it arrives, ended by the stream, a stop, or s
     expect(await result).toMatchObject({ end: 'ended', ms: 0 })
     await Promise.all(run.closings)
     expect(existsSync(run.paths[0])).toBe(false)
+    // …and it was never told of: a file counts, and the recording has begun, once picture or sound is in it.
+    expect(run.updates).toEqual([])
+    // A picture tag cut off before its end does not count either.
+    source = feed(); run = captureDeps(dir, source.fetch)
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(concat(FLV_HEADER, SCRIPT, VIDEO_CONFIG, frame(0, true).subarray(0, 20))); source.end()
+    expect(await result).toMatchObject({ end: 'ended', ms: 0 })
+    await Promise.all(run.closings)
+    expect([existsSync(run.paths[0]), run.updates]).toEqual([false, []])
+    // The first whole one is told of at once, with what the file holds so far.
+    source = feed(); run = captureDeps(dir, source.fetch)
+    const halt = new AbortController()
+    result = captureFlv(['https://a.example/live.flv'], run.deps, halt.signal)
+    await until(() => source.opened === 1, 'connected')
+    source.push(concat(FLV_HEADER, SCRIPT, VIDEO_CONFIG, AUDIO_CONFIG))
+    await pause(20)
+    expect(run.updates).toEqual([])
+    source.push(frame(0, true))
+    await until(() => run.updates.length === 1, 'told of')
+    expect(run.updates[0]).toMatchObject({ opened: true, ms: 0 })
+    expect(run.updates[0].bytes).toBeGreaterThan(0)
+    halt.abort()
+    await result; await Promise.all(run.closings)
+    expect(inspectFlv(readFileSync(run.paths[0]))).toMatchObject({ complete: true, media: 1 })
     // No host answers: a failure, and no file was ever named.
     run = captureDeps(dir, async () => new Response('gone', { status: 404 }))
     expect(await captureFlv(['https://a.example/x.flv', 'https://b.example/x.flv'], run.deps, new AbortController().signal)).toMatchObject({ end: 'failed', ms: 0 })
@@ -343,6 +368,10 @@ test('an HLS stream: new segments are appended, a new init segment or the split 
     expect(run.paths.every(path => path.endsWith('.mp4'))).toBe(true)
     // Every file begins with the init segment it belongs to.
     for (const path of run.paths) expect([...trackTimescales(readFileSync(path))].length).toBe(2)
+    // Each file is told of once, with its first segment already in it behind the init segment.
+    const opened = run.updates.filter(update => update.opened)
+    expect(opened.length).toBe(3)
+    expect(opened.every(update => update.bytes > INIT.length)).toBe(true)
     // Three playlist reads that all fail end the connection.
     const failing = captureDeps(dir, async () => new Response('no', { status: 500 }), { wait: async () => {} })
     expect(await captureHls(['https://a.example/live/index.m3u8'], 'fmp4', failing.deps, new AbortController().signal)).toMatchObject({ end: 'failed', ms: 0 })
@@ -600,12 +629,95 @@ test('a running recording: its own disk is the one watched, and a new folder or 
     long.push(whole.subarray(0, head))
     await until(() => w.state(2)?.files === 1, 'first file')
     w.current.splitMinutes = 1; w.folder = second
+    // The new folder's room is looked at before a file goes there: by each tick, and as the settings change.
+    await w.recorder.tick()
     long.push(whole.subarray(head))
     await until(() => (w.state(2)?.files ?? 0) >= 2, 'split without a new connection')
     expect(w.feeds.get(2)!.length).toBe(1)
     await w.recorder.stopAll()
     expect(readdirSync(join(first, '主播2_2')).length).toBe(1)
     expect(readdirSync(join(second, '主播2_2')).length).toBeGreaterThanOrEqual(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a new save location takes files only once its room was looked at, and one without room is not used', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-move-'))
+  try {
+    const [first, between, second, third] = ['one', 'between', 'two', 'three'].map(name => join(dir, name))
+    const w = world(dir)
+    const count = (folder: string): number => existsSync(join(folder, '主播1_1')) ? readdirSync(join(folder, '主播1_1')).length : 0
+    w.folder = first
+    w.live.set(1, 1)
+    w.recorder.start(1, { splitMinutes: 1 })
+    const stream = await w.feedOf(1)
+    // Changed between the look at the start and the first file: the first file goes where was looked at.
+    w.folder = between
+    const whole = liveFlv(0, 255), upTo = (seconds: number): number => liveFlv(0, seconds).length
+    stream.push(whole.subarray(0, upTo(5)))
+    await until(() => w.state(1)?.files === 1, 'first file')
+    // Moved to a disk without room: the next file of the split still goes to the old folder, and nothing stops.
+    w.folder = second; w.freeOf.set(second, 5)
+    w.recorder.settingsChanged()
+    await w.recorder.tick()
+    stream.push(whole.subarray(upTo(5), upTo(70)))
+    await until(() => w.state(1)?.files === 2, 'split at a minute')
+    expect(w.state(1)?.phase).toBe('recording')
+    // Room there now: the next file goes there.
+    w.freeOf.set(second, MIN_FREE_BYTES * 2)
+    await w.recorder.tick()
+    stream.push(whole.subarray(upTo(70), upTo(130)))
+    await until(() => w.state(1)?.files === 3, 'split at two minutes')
+    // Moved again, and a split comes before the new folder could be looked at: it waits one file.
+    w.folder = third
+    stream.push(whole.subarray(upTo(130), upTo(190)))
+    await until(() => w.state(1)?.files === 4, 'split at three minutes')
+    await pause(20)
+    stream.push(whole.subarray(upTo(190)))
+    await until(() => w.state(1)?.files === 5, 'split at four minutes')
+    await w.recorder.stopAll()
+    expect([count(first), count(between), count(second), count(third)]).toEqual([2, 0, 2, 1])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a file counts once picture is in it, and the quality is weighed against what its connection asked for', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-count-'))
+  try {
+    const w = world(dir)
+    w.live.set(1, 1)
+    w.recorder.start(1)
+    // The first connection brings the header and the configuration, then breaks: not begun, nothing counted or kept.
+    let stream = await w.feedOf(1)
+    stream.push(concat(FLV_HEADER, SCRIPT, VIDEO_CONFIG, AUDIO_CONFIG))
+    await pause(30)
+    expect(w.state(1)).toMatchObject({ phase: 'connecting', files: 0, bytes: 0 })
+    expect(w.state(1)?.file).toBeUndefined()
+    stream.end()
+    stream = await w.feedOf(1, 1)
+    expect(w.state(1)).toMatchObject({ phase: 'connecting', files: 0 })
+    // The next one has picture: begun, one file.
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(1)?.phase === 'recording', 'recording')
+    expect(w.state(1)?.files).toBe(1)
+    // A default changed while it records reaches it at its next connection; until then what it got is weighed against
+    // what that connection asked for (原画, which the room has), not against the new default.
+    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('原画')
+    w.current.qn = 150
+    expect(w.state(1)).toMatchObject({ actualQn: 10000, askedQn: 10000 })
+    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('原画')
+    await w.recorder.stop(1)
+    const [ended] = w.recorder.finished()
+    expect(ended).toMatchObject({ files: 1 })
+    expect(existsSync(ended.file!)).toBe(true)
+    expect(w.files(1).length).toBe(1)
+    // The next connection asks for the new default and is weighed against it.
+    w.best.set(2, 400); w.live.set(2, 1)
+    w.recorder.start(2)
+    ;(await w.feedOf(2)).push(liveFlv(0, 2, BIG))
+    await until(() => w.state(2)?.phase === 'recording', 'recording')
+    expect(w.state(2)).toMatchObject({ actualQn: 150, askedQn: 150 })
+    expect(savedQuality(w.state(2)!, w.current.qn)).toBe('高清')
+    expect(savedQuality({ actualQn: 400, askedQn: 10000 }, 150)).toBe('蓝光（选的是原画，这个直播间没有）')
+    await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

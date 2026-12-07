@@ -18,6 +18,8 @@ const LIVE_HINT_MS = 60_000
 /** After a broadcast ended, the automatic list leaves the room alone this long: the status read lags behind the stream. */
 const COOLDOWN_MS = 30_000
 const TICK_MS = 10_000
+/** A folder seen to have room this recently may take a new file without being looked at again (each tick looks). */
+const FRESH_MS = 2 * TICK_MS
 /** The automatic list is looked at every this many ticks (10 s): one request for 20 rooms, so a broadcast of a room that is not open is missed for 10 s at most. */
 const AUTO_EVERY = 1
 const BATCH = 20
@@ -103,6 +105,9 @@ export class Recorder {
   private readonly crowded = new Set<number>()
   /** The last recording of a room that ended with picture saved, until the room is recorded again. */
   private readonly ended = new Map<number, FinishedRecording>()
+  /** Save locations last seen with enough room, and when; and those being looked at (see `roomFor`). */
+  private readonly roomy = new Map<string, number>()
+  private readonly looking = new Set<string>()
   private readonly now: () => number
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>
   private timer?: ReturnType<typeof setInterval>
@@ -164,6 +169,8 @@ export class Recorder {
     const listed = new Set(this.deps.settings().autoRooms)
     for (const roomId of this.suppressed) if (!listed.has(roomId)) this.suppressed.delete(roomId)
     for (const roomId of this.crowded) if (!listed.has(roomId)) this.crowded.delete(roomId)
+    // Perhaps another save location: its room is looked at now, so the recordings' next files can go there.
+    if (this.sessions.size) this.roomFor(this.deps.folder())
     this.schedule()
     this.notify(true)
   }
@@ -233,13 +240,19 @@ export class Recorder {
     for (;;) {
       if (signal.aborted || session.failure !== undefined) return
       let source: StreamSource | undefined, problem = ''
-      try { source = await unlessStopped(this.deps.playInfo(roomId, session.options.qn ?? this.deps.settings().qn), signal) } catch (error) { problem = text(error) }
+      const asked = session.options.qn ?? this.deps.settings().qn
+      try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal) } catch (error) { problem = text(error) }
       if (signal.aborted || session.failure !== undefined) return
       if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
-        if (await this.lowSpace(this.deps.folder())) { session.failure = '磁盘剩余空间不足 1 GB，没有开始录像'; return }
+        // The folder whose room was looked at is the one the files go to (see `nextPath`), not whatever the settings say
+        // a moment later. Moved since the last connection to a disk without room: it goes on where it was, if that has room.
+        const wanted = this.deps.folder()
+        if (!await this.lowSpace(wanted)) session.folder = wanted
+        else if (!session.folder || session.folder === wanted || await this.lowSpace(session.folder)) { session.failure = `磁盘剩余空间不足 1 GB，${saved ? '录像已停止' : '没有开始录像'}`; return }
         if (signal.aborted) return
-        // What the room gave, which is the quality asked for only where the room has it.
-        if (source.qn > 0) { state.actualQn = source.qn; state.actualName = source.qualities.find(quality => quality.qn === source.qn)?.name }
+        // What the room gave, which is the quality asked for only where the room has it; kept with what was asked, so a
+        // default changed since is not taken for what this connection wanted.
+        if (source.qn > 0) { state.actualQn = source.qn; state.actualName = source.qualities.find(quality => quality.qn === source.qn)?.name; state.askedQn = asked }
         const result = await this.capture(session, source)
         // Files closed in the background (splits) and the last one: a failure to write any of them ends the session.
         const closed = await Promise.allSettled(session.closings.splice(0))
@@ -273,12 +286,15 @@ export class Recorder {
     let current = 0, currentMs = 0
     const deps: CaptureDeps = {
       fetch: this.deps.fetch, userAgent: this.deps.userAgent, now: this.now, wait: this.wait, stallMs: this.deps.stallMs,
-      // Both are asked anew for every file, so a new save location or splitting holds from the next file on, not
-      // from the next time the stream happens to break.
+      // Asked at every keyframe, so a change of splitting holds for the file being written too: lowered, that file is
+      // cut at the next keyframe once it is as long; raised, it goes on to the new length. Not only from the next break.
       get splitMs() { return (session.options.splitMinutes ?? settings().splitMinutes) * 60_000 },
       nextPath: extension => {
-        const root = this.deps.folder(), folder = join(root, roomFolderName(state.name, state.roomId))
-        session.folder = root
+        // A new save location is taken by the next file once its free space was seen to be enough (`roomFor`); until
+        // then the files go where the last one went, which is a folder that was looked at too.
+        const wanted = this.deps.folder()
+        if (wanted !== session.folder && (session.folder === undefined || this.roomFor(wanted))) session.folder = wanted
+        const root = session.folder ?? wanted, folder = join(root, roomFolderName(state.name, state.roomId))
         const stamp = fileStamp(new Date(this.now()))
         for (let n = 0; ; n++) {
           const path = join(folder, `${stamp}${n ? `-${n + 1}` : ''}.${extension}`)
@@ -288,10 +304,11 @@ export class Recorder {
       },
       // Looked at when the connection ends; until then a failed close must not count as unhandled.
       closing: done => { done.catch(() => {}); session.closings.push(done) },
+      // A file is told of once picture or sound is in it (see `CaptureDeps.progress`): that is when it counts, when
+      // its name is shown, and when the recording is said to have begun. One that never gets there is removed unseen.
       progress: update => {
-        if (update.opened) { state.files++; state.file = update.path; current = 0; currentMs = 0 }
-        else if (update.closed) { session.doneBytes += update.bytes; session.doneMs += update.ms; current = 0; currentMs = 0 }
-        else { current = update.bytes; currentMs = update.ms }
+        if (update.closed) { session.doneBytes += update.bytes; session.doneMs += update.ms; current = 0; currentMs = 0 }
+        else { if (update.opened) { state.files++; state.file = update.path } current = update.bytes; currentMs = update.ms }
         state.bytes = session.doneBytes + current; state.ms = session.doneMs + currentMs
         const first = state.phase !== 'recording' && !update.closed
         if (first) { state.phase = 'recording'; state.message = undefined }
@@ -301,9 +318,23 @@ export class Recorder {
     return source.format === 'hls' ? captureHls(source.urls, source.container ?? 'fmp4', deps, signal) : captureFlv(source.urls, deps, signal)
   }
 
+  /** Too little room where `folder` is. Each answer is noted for `roomFor`; one that cannot be had is not held against it. */
   private async lowSpace(folder: string): Promise<boolean> {
-    if (!this.deps.freeBytes) return false
-    try { const free = await this.deps.freeBytes(folder); return free !== undefined && free < MIN_FREE_BYTES } catch { return false }
+    let low = false
+    if (this.deps.freeBytes) { try { const free = await this.deps.freeBytes(folder); low = free !== undefined && free < MIN_FREE_BYTES } catch { /* unknown */ } }
+    if (low) this.roomy.delete(folder); else this.roomy.set(folder, this.now())
+    return low
+  }
+
+  /**
+   * Whether a file may be opened in `folder` now. `nextPath` cannot wait, so it asks this: yes once the folder was seen
+   * a moment ago to have room. Otherwise the folder is looked at now (also done when the settings change, and by every
+   * tick while something records), and the file goes where the last one went.
+   */
+  private roomFor(folder: string): boolean {
+    if (!this.deps.freeBytes || this.now() - (this.roomy.get(folder) ?? -Infinity) < FRESH_MS) return true
+    if (!this.looking.has(folder)) { this.looking.add(folder); void this.lowSpace(folder).finally(() => this.looking.delete(folder)) }
+    return false
   }
 
   /** Every ten seconds while anything is recording or listed: the disk, and every second time the automatic list. */
@@ -312,10 +343,14 @@ export class Recorder {
     this.ticking = true
     try {
       // Each recording answers for the disk its own file is on: a save location chosen since then is not where it writes.
-      for (const folder of new Set([...this.sessions.values()].flatMap(session => session.folder ?? []))) {
+      const folders = new Set([...this.sessions.values()].flatMap(session => session.folder ?? []))
+      for (const folder of folders) {
         if (!await this.lowSpace(folder)) continue
         for (const session of this.sessions.values()) if (session.folder === folder) { session.failure ??= '磁盘剩余空间不足 1 GB，录像已停止'; session.abort.abort() }
       }
+      // A save location the recordings have not moved to yet is looked at ahead, so their next file can (`roomFor`).
+      const wanted = this.deps.folder()
+      if (this.sessions.size && !folders.has(wanted)) await this.lowSpace(wanted)
       if (this.ticks++ % AUTO_EVERY === 0) await this.checkAuto()
     } finally { this.ticking = false }
   }

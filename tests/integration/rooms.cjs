@@ -371,6 +371,23 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.evaluate(`${panelButton('关闭提示')}.click()`)
   await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // The note is gone (dismissed here; a change of the settings, a new save location say, clears it too): the next try
+  // still starts from what the failed one was asked to use, until the room is recorded again.
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent === '画质和分段沿用了上一次选的。'), !!document.querySelector('${panelOpen} .record-panel-error')]`), ['250', '60', true, false])
+  // A start whose answer is already a failure says only the failure, and nothing is left over to be said for a later
+  // recording of the room.
+  data.recorder.startAs = { phase: 'error', message: '主播未开播' }
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("主播456 的录像：主播未开播"))')
+  delete data.recorder.startAs
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: false, startedAt: Date.now() + 1, bytes: 1048576, ms: 5000, files: 1, file: 'C:\\x\\d.flv', actualQn: 400, actualName: '蓝光' }]
+  data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '0:05'`)
+  await new Promise(done => setTimeout(done, 150))
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质蓝光") || t.textContent.includes("已加入自动录像"))'), false, 'no late announcement')
+  data.recorder.recordings = []; data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === ''`)
   // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
   data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: true, startedAt: Date.now(), bytes: 300 * 1048576, ms: 3_725_000, files: 2, file: 'C:\\x\\b.flv' },
     { roomId: 999, name: '另一个主播', phase: 'recording', auto: false, startedAt: Date.now(), bytes: 5 * 1048576, ms: 65_000, files: 1, file: 'C:\\x\\c.flv' }]
