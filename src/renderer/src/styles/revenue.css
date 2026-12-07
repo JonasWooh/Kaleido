@@ -175,9 +175,12 @@
 
 /* SC reservations: setup view in the SC panel, a topbar entry and the last-chance countdown banner. */
 .sc-actions .sc-reserve { flex: none; gap: 5px; min-width: 76px; border-radius: 999px; }
-.sc-trigger-tabs { margin-top: 14px; }
-.sc-trigger-tabs button { flex: 1; }
+/* Each choice is as wide as its words need, then they share what is left: four equal parts broke 主播发弹幕时 over two lines. */
+.sc-trigger-tabs { flex-wrap: nowrap; margin-top: 14px; }
+.sc-trigger-tabs button { flex: 1 1 auto; padding-right: 8px; padding-left: 8px; white-space: nowrap; }
 .sc-reserve-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0 10px; }
+/* A switch beside a field lines up with the field's box, not with the middle of its label and box together. */
+.sc-reserve-fields > .settings-toggle { align-self: end; min-height: 42px; margin: 0; }
 .sc-reserve-rules { margin: 12px 0 0; padding: 10px 12px 10px 28px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 12px; line-height: 1.7; }
 .sc-reserve-problem { color: var(--warn); }
 

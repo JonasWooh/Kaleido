@@ -60,7 +60,9 @@ app.whenReady().then(async () => {
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
       active = { name, iteration }; report.cases.push(active); save()
-      const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (45s)`)), 45000)
+      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s.
+      const limit = name === 'tour' ? 240000 : 45000
+      const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })
         session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (request, done) => done({ cancel: !request.url.startsWith(url) }))

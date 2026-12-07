@@ -26,7 +26,12 @@ exports.run = async context => {
   const originalSlotStyle = await ui.evaluate('document.querySelector(".room-slot").getAttribute("style")')
   for (const width of [340, 500]) {
     await ui.evaluate(`document.querySelector('.room-slot').style.flex='0 0 ${width}px';void 0`); await ui.frames()
-    assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...root.querySelectorAll('.auto-send-toolbar button')].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
+    assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...[...root.querySelectorAll('.auto-send-toolbar button')].filter(el=>el.getClientRects().length)].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
+    // 常用语 is in this row too: with its words where there is room, and out of the way of pause and stop in the narrowest column.
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('.composer .auto-send-toolbar'),button=row.querySelector('.sent-history-toggle'),label=button.querySelector('span'),right=row.querySelector('.auto-send-actions')
+      return{button:button.getClientRects().length>0,label:label.getClientRects().length>0,fits:right.scrollWidth<=right.clientWidth+1,stop:Boolean(row.querySelector('[aria-label=停止独轮车]'))}})()`),
+      { button: width > 340, label: width > 340, fits: true, stop: true }, `${width}px: 常用语 beside the running controls`)
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, `tool-row-running-${width}`)
   }
   // An empty field stays one line at any width (its placeholder used to wrap and size it several lines tall). A narrow
   // row hides 0/20 until the first character, a narrower one the send button's label. 260 px is below the narrowest
@@ -217,6 +222,11 @@ exports.run = async context => {
     await ui.fill(field, '', 'HTMLTextAreaElement')
     await ui.click(` .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
     assert.equal(await ui.evaluate('document.querySelectorAll(".quick-phrase").length'), 0)
+    // The button sits in the row above the field (独轮车 / 预约), not in the field, and the list opens above that row:
+    // the button that closes it stays in view.
+    assert.deepEqual(await ui.evaluate(`(()=>{const button=document.querySelector('.sent-history-toggle'),row=button.closest('.auto-send-toolbar'),list=document.querySelector('.sent-history-picker').getBoundingClientRect()
+      return{inRow:Boolean(row),inField:Boolean(button.closest('.danmaku-input, form')),clear:list.bottom<=row.getBoundingClientRect().top,label:button.textContent.trim()}})()`),
+      { inRow: true, inField: false, clear: true, label: '常用语' })
     await ui.click('.sent-history-picker li:last-child .quick-phrase-pin')
     await ui.wait('document.querySelector(".quick-phrase-text")?.textContent==="历史弹幕 129" && document.querySelector(".sent-history-picker li:last-child .quick-phrase-pin").getAttribute("aria-pressed")==="true"')
     assert.equal(await ui.evaluate('localStorage.getItem("quickPhrases.v1")'), JSON.stringify(['历史弹幕 129']))

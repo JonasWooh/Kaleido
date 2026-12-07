@@ -55,7 +55,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
       writeFileSync(report.integrationReport, JSON.stringify({ ...options, cases: [] }, null, 2))
       await run('integration', process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs')],
         { ...process.env, KALEIDO_TEST_DIR: dir, KALEIDO_TEST_OPTIONS: JSON.stringify(options), KALEIDO_TEST_REPORT: join(output, 'integration.json') },
-        (options.suites.length * 45000 + 30000) * options.repeat)
+        (options.suites.length * 45000 + 30000 + (options.suites.includes('tour') ? 200000 : 0)) * options.repeat)
     } finally {
       report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8'))
       rmSync(dir, { recursive: true, force: true })

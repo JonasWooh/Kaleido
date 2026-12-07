@@ -1,6 +1,7 @@
 import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
 import { History, LoaderCircle, SendHorizontal, Smile, Star, X } from '@icons'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
 import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
@@ -20,6 +21,8 @@ interface Props {
   onStateChange?: (state: ComposerInputState) => void
   /** The result of a +1 sent from the message list; shown in the same places as this input's own results. */
   notice?: Feedback
+  /** An element in the row above the input (beside 独轮车 and 预约) that the 常用语 button is drawn into. */
+  historySlot?: HTMLElement | null
 }
 
 export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
@@ -29,7 +32,7 @@ const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发�
 const PLACEHOLDER_PX = 158
 const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [configError, setConfigError] = useState<string>()
@@ -54,6 +57,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const upStreak = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const pickerButton = useRef<HTMLButtonElement>(null)
+  const historyButton = useRef<HTMLButtonElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const sendLock = useRef(false)
   const alive = useRef(true)
@@ -119,16 +123,19 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (!historyOpen || !panel || !anchor) return
     // Top-layer popovers stay above the native video and escape the column's overflow clipping.
     panel.showPopover()
+    // The list opens above the row its own button sits in (独轮车 / 常用语 / 预约), so the button that closes it stays in view.
+    const tools = historySlot?.closest<HTMLElement>('.auto-send-toolbar')
     const position = (): void => {
       const r = anchor.getBoundingClientRect(), width = Math.min(r.width, innerWidth - 16)
-      const next = { left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - r.top + 8, width, maxHeight: Math.max(60, Math.min(320, innerHeight * 0.4, r.top - 16)) }
+      const top = Math.min(r.top, tools?.getBoundingClientRect().top ?? r.top)
+      const next = { left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - top + 6, width, maxHeight: Math.max(60, Math.min(320, innerHeight * 0.4, top - 16)) }
       setHistoryPosition(old => Object.keys(next).every(key => old[key as keyof typeof old] === next[key as keyof typeof next]) ? old : next)
     }
     position()
     const observer = new ResizeObserver(position); observer.observe(anchor)
     window.addEventListener('resize', position); window.addEventListener('scroll', position, true)
     return () => { observer.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); if (panel.matches(':popover-open')) panel.hidePopover() }
-  }, [historyOpen])
+  }, [historyOpen, historySlot])
   useLayoutEffect(() => {
     const field = input.current
     if (!field || CSS.supports('field-sizing', 'content')) return
@@ -148,7 +155,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   useEffect(() => { alive.current = true; return () => { alive.current = false; sendSeq.current++ } }, [])
   useEffect(() => {
     if (!pickerOpen && !historyOpen) return
-    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node)) { setPickerOpen(false); closeHistory() } }
+    // The 常用语 button is drawn outside the form: a press on it is its own toggle, not a press elsewhere.
+    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node) && !historyButton.current?.contains(event.target as Node)) { setPickerOpen(false); closeHistory() } }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [pickerOpen, historyOpen])
@@ -312,8 +320,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
       <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
-        <button type="button" className="icon-btn sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送" disabled={disabled}
-          onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={16} aria-hidden/></button>
+        {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（输入框里按 ↑ 也可以）" disabled={disabled}
+          onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={13} aria-hidden/><span>常用语</span></button>, historySlot)}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}

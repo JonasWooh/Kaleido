@@ -229,14 +229,16 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
   const composerLiveStatus = status.liveStatus ?? info.liveStatus
   const historyLimit = preferences.sentHistoryLimit
+  /** Where the input's 常用语 button is drawn: in the row above it, beside 独轮车 and 预约, so the input row keeps to typing. */
+  const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null)
   const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
     <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
-      extra={<DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/>} />
-    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
+      extra={<><span className="composer-history-slot" ref={setHistorySlot}/><DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/></>} />
+    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot}/>
     <div className="revenue-actions">
       <RevenueButtons uid={selfUid} locked={paymentsLocked} active={activeRevenue} onIntent={warmRevenue} onOpen={openRevenue}/>
     </div>
-  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, paymentsLocked, warmRevenue, openRevenue])
+  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, paymentsLocked, warmRevenue, openRevenue, historySlot])
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.

@@ -20,7 +20,7 @@
 .community-heading.has-tabs .community-tabs { flex: 1; margin: 0; }
 .community-toolbar { display: flex; align-items: flex-end; gap: 8px; }
 .community-toolbar .community-room-select { flex: 1; min-width: 0; }
-.community-toolbar > .icon-btn { flex-shrink: 0; margin-bottom: 3px; }
+.community-toolbar > .icon-btn { flex-shrink: 0; margin-bottom: 5px; }
 .community-tabs { position: relative; display: flex; gap: 3px; margin: 0 20px 8px; padding: 4px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2); }
 .community-tabs button { position: relative; z-index: 1; flex: 1; min-width: 0; gap: 6px; padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; transition: color var(--dur-fast); }
 .community-tabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
@@ -104,7 +104,8 @@
 .medal-action { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--accent); white-space: nowrap; }
 .community-more { width: 100%; margin-top: 12px; border-radius: 11px; font-size: 11px; }
 .display-setting-section { margin-top: 22px; }
-.display-setting-section > label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
+/* Not the switches: stacked and centred, a switch sat above its own words in the middle of the page. */
+.display-setting-section > label:not(.settings-toggle) { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
 .display-setting-section label small { color: var(--text-3); font-size: 11px; font-weight: 400; }
 .display-setting-section textarea { width: 100%; resize: vertical; min-height: 72px; max-height: 180px; margin-top: 10px; padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); font-size: 12px; line-height: 1.8; }
 .display-setting-section textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -135,8 +136,9 @@
 .profile-stats strong { font: 650 19px var(--font-num); }
 .profile-stats span { font-size: 11px; color: var(--text-3); }
 .profile-description { margin: 18px 0; max-height: 140px; overflow-y: auto; color: var(--text-2); font-size: 12px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
-.profile-actions { display: flex; gap: 10px; }
-.profile-actions > * { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
+/* Equal columns: as flex items the link and the button each kept their own padding out of the split and came out 12 px apart. */
+.profile-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.profile-actions > * { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
 .profile-actions a { padding: 9px; border-radius: 999px; color: var(--accent-fg); background: linear-gradient(135deg, var(--brand), var(--brand-tint)); text-decoration: none; }
 .profile-actions .is-blocked { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .entry-hint-anchor { position: relative; z-index: 4; flex: none; height: 0; pointer-events: none; }

@@ -138,9 +138,9 @@
 .reminder-options:disabled { opacity: .5; }
 .reminder-options .settings-toggle { flex-wrap: wrap; }
 .reminder-options small { color: var(--text-3); font-size: 11px; }
-.shortcut-list { display: grid; gap: 6px; margin: 0; font-size: 12px; }
-.shortcut-list > div { display: flex; align-items: center; gap: 12px; }
-.shortcut-list dt { flex: 0 0 96px; }
+/* One column as wide as the longest key, so every description starts on the same line (a fixed 96 px let the 监控室 keys push theirs aside). */
+.shortcut-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 14px; margin: 0; font-size: 12px; }
+.shortcut-list > div { display: contents; }
 .shortcut-list dd { margin: 0; color: var(--text-2); }
 kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--text); font: 600 11px/1.5 var(--font-num); white-space: nowrap; }
 .merge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
@@ -188,7 +188,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .archive-confirm button { flex: none; font-size: 11px; }
 /* Pinned to the top of whatever scrolls the directory, as a solid bar across its full width. It sticks one pixel past
    the edge: being above the edge is how the script knows it is pinned. Its size never changes, so pinning shifts nothing. */
-.directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; gap: 6px; margin: -14px -22px 6px; padding: 11px 22px 8px; background: var(--surface-1); }
+.directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; align-items: center; gap: 6px; margin: -14px -22px 6px; padding: 11px 22px 8px; background: var(--surface-1); }
 .directory-modes.is-pinned { box-shadow: 0 1px 0 var(--border), 0 10px 14px -12px rgb(0 0 0 / 45%); }
 .directory-close { animation: fade-in 160ms; }
 /* This box scrolls itself and has padding, which sticky offsets do not include. */
