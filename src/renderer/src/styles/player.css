@@ -175,7 +175,11 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 /* Second row: the one input that filters the open rooms and opens new ones. */
 .focus-navigation-join { display: flex; flex: none; align-items: center; gap: 8px; min-height: 36px; margin: 10px 10px 8px; padding: 0 5px 0 11px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); color: var(--text-3); transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
 .focus-navigation-join:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; font-size: 13px; }
+/* The box around the input shows the focus; the input's own outline would be a second, square frame inside it. */
+.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; outline: none; font-size: 13px; }
+.focus-navigation-join input::placeholder { color: var(--text-3); }
+/* The panel holds the keyboard when it opens, so its keys work at once; that is not something to draw a frame for. */
+.focus-navigation:focus-visible { outline: none; }
 .focus-navigation-join button { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 26px; padding: 2px 5px 2px 10px; border: 0; background: var(--accent-soft); color: var(--accent); font-size: 12px; animation: fade-in 140ms var(--ease-out); }
 .focus-navigation-join kbd { font-size: 10px; }
 .focus-navigation > .community-error { flex: none; margin: 0 10px 8px; }

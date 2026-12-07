@@ -467,10 +467,11 @@ app.whenReady().then(() => {
   // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
   let relaunch: (() => Promise<boolean>) | undefined
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
-  // The one request to anything but Bilibili (update-check.ts). Switched off, not even the remembered answer is read.
+  // The one request to anything but Bilibili (update-check.ts). Off unless switched on: GitHub is slow or unreachable
+  // for some users, and nothing here needs it. While off, not even the remembered answer is read.
   const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: app.getVersion() })
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
-    if (force !== true && settings.get().checkUpdates === false) return { current: app.getVersion(), checkedAt: 0 }
+    if (force !== true && settings.get().checkUpdates !== true) return { current: app.getVersion(), checkedAt: 0 }
     return updates.check(repository, force === true)
   })
   handle(IPC.sessionRank, (roomId: number) => sessionRank.state(roomId))

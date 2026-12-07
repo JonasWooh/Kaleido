@@ -64,12 +64,14 @@ exports.run = async ({ ui, win, reload, data }) => {
   await ui.button('.settings-disk', '恢复默认位置'); await ui.wait(`!${disk}.querySelector(".about-pending")`)
   if (process.env.KALEIDO_UI_SHOTS) { data.pickedRecords = 'D:\\Kaleido 记录'; await ui.button('.settings-disk', '更改记录位置…'); await ui.wait(`${disk}.querySelector(".about-pending")`); await require('../support/shots.cjs')(ui, 'storage') }
 
-  // 设置 → 关于 → 版本更新: opening the page asks for the remembered answer only; the button asks GitHub now, says what it
-  // found or why it failed, and the switch is saved at once.
+  // 设置 → 关于 → 版本更新: the daily check is off until switched on, and opening the page then asks for nothing at all;
+  // the button asks GitHub now, says what it found or why it failed, and the switch is saved at once.
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
-  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过")`)
-  assert.deepEqual(data.updateChecks.at(-1), ['https://github.com/JonasWooh/Kaleido', null])
+  const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
+  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过") && ${auto}.disabled===false`)
+  assert.equal(await ui.evaluate(`${auto}.checked`), false, 'the daily check is off by default')
+  assert.deepEqual(data.updateChecks ?? [], [], 'nothing is asked while it is off')
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -78,9 +80,7 @@ exports.run = async ({ ui, win, reload, data }) => {
   assert.deepEqual(data.updateChecks.at(-1), ['https://github.com/JonasWooh/Kaleido', true])
   assert.equal(await ui.evaluate(`!${about}.querySelector("[role=alert]")`), true)
   assert.deepEqual(await ui.evaluate(`(()=>{const a=${about}.querySelector("a");return [a.href,a.target]})()`), ['https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0', '_blank'])
-  const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
-  assert.equal(await ui.evaluate(`${auto}.checked`), true)
-  await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===false)")
+  await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===true)")
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about')
 
   // Never again by itself.

@@ -34,8 +34,8 @@ function UpdateSection({ repository }: { repository: string }) {
     // What the daily check last found; no request is made for opening this page.
     void window.api.settings.get().then(settings => {
       if (!alive) return
-      setAuto(settings.checkUpdates !== false)
-      if (settings.checkUpdates !== false) void window.api.appWindow.checkUpdate(repository).then(value => { if (alive && value.checkedAt) setUpdate(value) }).catch(() => {})
+      setAuto(settings.checkUpdates === true)
+      if (settings.checkUpdates === true) void window.api.appWindow.checkUpdate(repository).then(value => { if (alive && value.checkedAt) setUpdate(value) }).catch(() => {})
     }).catch(() => {})
     return () => { alive = false }
   }, [repository])
@@ -56,8 +56,8 @@ function UpdateSection({ repository }: { repository: string }) {
     <div className="about-actions">
       <button type="button" disabled={busy} onClick={() => void check()}><RefreshCw size={14} aria-hidden className={busy ? 'spin' : undefined}/>{busy ? '正在检查…' : '检查更新'}</button>
     </div>
-    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto ?? true} disabled={auto === undefined} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
-    <p className="hint">检查时向 GitHub 查询这个项目最新发布的版本号，不带登录信息，也不带任何能认出你或这台电脑的内容。只提示，不会自动下载或安装。</p>
+    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto ?? false} disabled={auto === undefined} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
+    <p className="hint">默认关闭，关闭时只在你点「检查更新」时查询。检查时向 GitHub 查询这个项目最新发布的版本号，不带登录信息，也不带任何能认出你或这台电脑的内容。只提示，不会自动下载或安装。</p>
   </section>
 }
 

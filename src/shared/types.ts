@@ -89,7 +89,7 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Ask GitHub once a day whether a newer version is published; absent means on. */
+  /** Ask GitHub once a day whether a newer version is published; absent means off (on by default until 2026-12-06). */
   checkUpdates?: boolean
   /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
   scAnyAmount?: boolean

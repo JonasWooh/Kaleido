@@ -4,7 +4,7 @@ import { onPageVisibility, pageHidden } from './playerMode'
 import { byLiveStatus, type FavoriteRoom, type FollowedRoom, type FollowingList } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
-import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, EyeOff, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
+import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
 import { ThumbnailImage } from './ThumbnailImage'
@@ -168,6 +168,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     for(const room of rooms)known.add(room.roomId)
     let page=start?.page??0,hasMore=true,added=0
     setOfflineBusy(true);setError('')
+    // The switch answers at once; the rooms follow, with 读取中… at the end of the list until they do.
+    if(!start)setOffline({rooms:[],page:0,hasMore:true})
     try{
       for(let read=0;hasMore&&read<6&&added<18;read++){
         const value=await window.api.community.followingPage(page+1)
@@ -250,8 +252,9 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       <button type="submit" className="primary" disabled={busy||!input.trim()}>{busy?'查询中…':'保存'}</button></form>}
     {mode==='following' && !uid?<div className="community-empty"><span><Heart size={26}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <div className="directory-caption"><small>{items.filter(r=>r.liveStatus===1).length} 个直播中，{notLive} 个未开播</small>
-        {(notLive>0||offline) && <button type="button" className="directory-offline-toggle" aria-pressed={!!offline} disabled={offlineBusy&&!offline} title={offline?'只显示正在直播的关注':'B 站默认只给出正在直播的关注，点这里把没在播的也读出来'}
-          onClick={()=>{if(offline){offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}else void loadOffline()}}>{offlineBusy&&!offline?<LoaderCircle size={13} className="spin"/>:offline?<EyeOff size={13}/>:<Eye size={13}/>}{offline?'隐藏未开播':'显示未开播'}</button>}</div>}
+        {/* A switch with one fixed label: on means they are listed. (It was a button whose label named the next action.) */}
+        {(notLive>0||offline) && <label className="settings-toggle directory-offline" title="B 站默认只给出正在直播的关注。打开后把没在播的也读出来，接在列表后面。">显示未开播<input type="checkbox" aria-label="显示未开播的关注" checked={!!offline}
+          onChange={event=>{if(event.target.checked)void loadOffline();else{offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}}}/></label>}</div>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
         const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)
         // Opened rooms toggle closed. The second half of a double click never does: it would undo the open it just caused.
@@ -278,7 +281,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
             title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={13}/>:<Bell size={13}/>}</button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={13}/>:<Trash2 size={13}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={15}/></button>}</div></article>
       })}</div>}
       {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'还没有收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
-        {!query && mode==='following' && notLive>0 && !offline && <p>点上面的「显示未开播」查看他们的直播间。</p>}</div>}
+        {!query && mode==='following' && notLive>0 && !offline && <p>打开上面的「显示未开播」查看他们的直播间。</p>}</div>}
       {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={13} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
     </>}
     {removeId && <p className="community-caption" role="status">再点一次 ✓ 移除收藏（不影响 B 站关注）</p>}

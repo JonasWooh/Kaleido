@@ -102,11 +102,14 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   </li>
 }
 
-export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, leaving, onJoin, onFocus, onClose, onLogin, onUserCard }: {
+export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, wantsInput, leaving, onJoin, onFocus, onClose, onLogin, onUserCard }: {
   rooms: RoomView[]; focused: number; uid: number; preferences: DisplayPreferences; liveRooms: Record<number, LiveRoomSnapshot>
   /** Closed, and sliding out before it unmounts. */
   leaving?: boolean
-  inputRef: RefObject<HTMLInputElement | null>; onJoin: (input: string) => Promise<RoomInfo>
+  inputRef: RefObject<HTMLInputElement | null>
+  /** Set by whoever opened the panel in order to type (Ctrl+L); taken once the panel is up. Otherwise the input is left alone. */
+  wantsInput: RefObject<boolean>
+  onJoin: (input: string) => Promise<RoomInfo>
   onFocus: (roomId: number) => void; onClose: () => void; onLogin: () => void; onUserCard: (roomId: number, uid: number) => void
 }) {
   const [tab, setTab] = useState<'opened' | 'directory'>('opened')
@@ -165,14 +168,31 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     setSelected(choices[at < 0 ? (by > 0 ? 0 : choices.length - 1) : (at + by + choices.length) % choices.length].info.roomId)
   }
 
-  return <aside id="focus-navigation" className="focus-navigation" aria-label="聚焦模式直播导航" data-leaving={leaving || undefined} inert={leaving}>
+  // Opening the panel puts the keyboard on the panel, not in the input: the arrow keys, Enter and Esc work at once and
+  // nothing is drawn as if the user had gone to type. Ctrl+L, which is pressed in order to type, does go to the input.
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (leaving) return
+    if (wantsInput.current) { wantsInput.current = false; inputRef.current?.focus(); inputRef.current?.select() }
+    else if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
+  }, [leaving, wantsInput, inputRef])
+
+  return <aside id="focus-navigation" ref={panel} tabIndex={-1} className="focus-navigation" aria-label="聚焦模式直播导航" data-leaving={leaving || undefined} inert={leaving}
+    onKeyDown={e => {
+      // Only with the keyboard on the panel itself: a row, a button or an input inside it keeps its own keys.
+      if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Enter') { e.preventDefault(); submit() }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1) }
+      // Starting to type is asking for the input: the character lands in it. `Process` is an input method's first key.
+      else if ((e.key.length === 1 && e.key !== ' ') || e.key === 'Process') inputRef.current?.focus()
+    }}>
     <header className="focus-navigation-header">
       <Segmented className="focus-navigation-tabs" label="直播导航页面" value={tab} onChange={setTab}
         options={[{ value: 'opened', label: <>已打开 <small>{rooms.length}</small></> }, { value: 'directory', label: '直播列表' }]}/>
       <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={17}/></button>
     </header>
     <form className="focus-navigation-join" onSubmit={e => { e.preventDefault(); submit() }}>
-        <Search size={15}/><input ref={inputRef} autoFocus aria-label="筛选已打开的直播间，或输入房间号、链接打开" placeholder="房间号、链接，或筛选主播名" value={input} maxLength={2048}
+        <Search size={15}/><input ref={inputRef} aria-label="筛选已打开的直播间，或输入房间号、链接打开" placeholder="房间号、链接，或筛选主播名" value={input} maxLength={2048}
           onChange={e => { setInput(e.target.value); setError('') }}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return

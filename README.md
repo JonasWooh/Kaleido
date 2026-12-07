@@ -186,7 +186,7 @@ bun run dev
 ## 隐私与本机数据
 
 - 登录 Cookie 用 Electron `safeStorage` 加密后保存在本机，不会上传给开发者或第三方。
-- 应用没有遥测；主进程和界面都不向 B 站以外的业务地址发送数据。「设置 → 关于」里的检查更新只向 GitHub 查询版本号，可以关闭。
+- 应用没有遥测；主进程和界面都不向 B 站以外的业务地址发送数据。「设置 → 关于」里的检查更新只向 GitHub 查询版本号；每天自动检查默认关闭，打开后才会自己去查。
 - 本地历史记录默认关闭，由你决定是否保存，可按房间清空。
 - 直播画面由主进程通过自定义协议 `kaleido-stream://` 转发，画面增强和补帧在本机完成，不上传画面。
 
@@ -286,9 +286,9 @@ third-party/       随包分发的第三方资源及其许可
 
 ### 平台与发行状态
 
-- 当前版本 `1.1.0`，Windows x64 的 ZIP 和 Setup 已发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)，见 [1.1.0 发行记录](docs/release-1.1.0.md)。上一个打包版本 [1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。应用每天检查一次 Releases，有新版本时在 设置 → 关于 里提示。
+- 当前版本 `1.1.0`，Windows x64 的 ZIP 和 Setup 已发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)，见 [1.1.0 发行记录](docs/release-1.1.0.md)。上一个打包版本 [1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
 - `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支：支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（未签名、未公证），但它基于 0.2.6，还没有跟上 `main` 之后的改动。
-- 未配置代码签名和自动更新。设置 → 关于 可以检查是否有新版本（向 GitHub 查询版本号，可关闭），新版本需要自己下载安装。
+- 未配置代码签名和自动更新。设置 → 关于 可以检查是否有新版本（向 GitHub 查询版本号，自动检查默认关闭），新版本需要自己下载安装。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 
 ## 文档

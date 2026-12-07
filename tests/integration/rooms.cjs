@@ -658,16 +658,21 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     try {
       const names = '[...document.querySelectorAll(".following-name")].map(e=>e.textContent)', press = selector => ui.evaluate(`document.querySelector('${selector}').click();void 0`)
       assert.match(await ui.evaluate('document.querySelector(".directory-caption small").textContent'), /28 个直播中，22 个未开播/)
-      await press('.directory-offline-toggle'); await ui.wait('document.querySelectorAll(".following-card").length===48')
+      const shows = 'document.querySelector(".directory-offline input").checked'
+      assert.deepEqual(await ui.evaluate(`[${shows},document.querySelector(".directory-offline").textContent]`), [false, '显示未开播'], 'off until asked for')
+      if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate('document.querySelector(".directory-offline").scrollIntoView({block:"center"});void 0'); await require('../support/shots.cjs')(ui, 'following-offline-off') }
+      await press('.directory-offline input'); await ui.wait('document.querySelectorAll(".following-card").length===48')
       assert.deepEqual(pages, [1, 2, 3])
       assert.deepEqual((await ui.evaluate(names)).slice(28, 32), ['关注2', '关注1', '没播2-0', '没播2-1'], 'the rooms that are not live follow the live list')
-      assert.equal(await ui.evaluate('document.querySelector(".directory-offline-toggle").getAttribute("aria-pressed")'), 'true')
+      assert.deepEqual(await ui.evaluate(`[${shows},document.querySelector(".directory-offline").textContent]`), [true, '显示未开播'], 'the same label, switched on')
+      if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'following-offline-on')
       await press('.directory-more'); await ui.wait('document.querySelectorAll(".following-card").length===51 && !document.querySelector(".directory-more")')
       assert.deepEqual(pages, [1, 2, 3, 4])
-      await press('.directory-offline-toggle'); await ui.wait('document.querySelectorAll(".following-card").length===30 && !document.querySelector(".directory-more")')
+      await press('.directory-offline input'); await ui.wait(`document.querySelectorAll(".following-card").length===30 && !document.querySelector(".directory-more") && !${shows}`)
     } finally { ipcMain.removeHandler('community:following-page') }
     assert.equal(await ui.evaluate(`(()=>{const row=document.querySelector('.directory-modes').getBoundingClientRect(),search=document.querySelector('.community-search').getBoundingClientRect();return Math.round(search.top-row.bottom)})()`), 6,
       'the other list starts right under the pinned row')
+    await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned .directory-close")')
     await ui.click('.directory-close'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
   } finally { ipcMain.removeHandler('community:following') }
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')

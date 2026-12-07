@@ -131,6 +131,8 @@ export default function App() {
   viewNow.current = view
   const [navigationOpen, setNavigationOpen] = useState(false)
   const navigationInput = useRef<HTMLInputElement>(null)
+  /** Ctrl+L opened the panel to type: its input takes the keyboard once it is up. Opened any other way, it does not. */
+  const navigationWantsInput = useRef(false)
   const navigationTrigger = useRef<HTMLButtonElement>(null)
   const closeNavigation = useCallback(() => {
     setNavigationOpen(false)
@@ -265,8 +267,9 @@ export default function App() {
     if ((wallHeading() ?? viewNow.current) === 'wall' && focusedNow.current === undefined) leaveWall()
     await openRoom(roomId, true)
   }, [openRoom, leaveWall])
-  // A newer version is mentioned once, half a minute after the app is up (update-check.ts: at most one request a day).
-  const checksUpdates = settings ? settings.checkUpdates !== false : undefined
+  // Only when switched on in 设置 → 关于: a newer version is mentioned once, half a minute after the app is up
+  // (update-check.ts: at most one request a day).
+  const checksUpdates = settings ? settings.checkUpdates === true : undefined
   useEffect(() => {
     if (!REPOSITORY || !checksUpdates) return
     const repository = REPOSITORY
@@ -445,8 +448,9 @@ export default function App() {
     toggleDynamics,
     focusJoin: () => {
       if (focused !== undefined) {
-        setNavigationOpen(true)
-        navigationInput.current?.focus(); navigationInput.current?.select()
+        // Already up: go straight to its input. Otherwise the panel takes the request when it appears.
+        if (navigationOpen && navigationInput.current) { navigationInput.current.focus(); navigationInput.current.select() }
+        else { navigationWantsInput.current = true; setNavigationOpen(true) }
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
     toggleFocus: (roomId) => {
@@ -667,7 +671,7 @@ export default function App() {
             <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
           </div>
           {navigation.mounted && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
-            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} leaving={navigation.closing}
+            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} wantsInput={navigationWantsInput} leaving={navigation.closing}
             onJoin={join} onFocus={id => { switchFocus(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
           /></Suspense>}
         </>}
