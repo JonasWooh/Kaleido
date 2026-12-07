@@ -20,7 +20,16 @@ import type { OverlayPreferences, OverlayState } from './overlay'
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
 /** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
 /** latest and url are set only when a newer version than current is published. */
-export interface UpdateInfo { current: string; latest?: string; url?: string; checkedAt: number }
+export interface UpdateInfo {
+  current: string; latest?: string; url?: string; checkedAt: number
+  /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
+  code?: { size: number; tag: string }
+  /** A version that is downloaded and takes over at the next start. */
+  staged?: string
+  /** A downloaded version that could not start; the app went back to `current`. */
+  failed?: string
+}
+export interface UpdateProgress { received: number; total: number }
 
 export interface StorageInfo {
   cacheBytes: number; recordsBytes: number; otherBytes: number
@@ -673,8 +682,15 @@ export interface BiliApi {
     chooseRecordsFolder(): Promise<StorageInfo | null>
     resetRecordsFolder(): Promise<StorageInfo>
     relaunch(): Promise<void>
-    /** The newest published version, from GitHub. Asked at most once a day unless orce; only orce reports a failure. */
+    /** The newest published version, from GitHub. Asked at most once a day unless `force`; only `force` reports a failure. */
     checkUpdate(repository: string, force?: boolean): Promise<UpdateInfo>
+    /**
+     * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
+     * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.
+     */
+    downloadUpdate(repository: string, tag: string): Promise<Pick<UpdateInfo, 'staged' | 'failed'>>
+    cancelUpdate(): Promise<void>
+    onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void
   }
   popout: {
     state(): Promise<PopoutState>

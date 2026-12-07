@@ -3,8 +3,9 @@ const assert = require('node:assert/strict')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
+const { until } = require('../support/ui.cjs')
 exports.options = { egg: true }
-exports.run = async ({ ui, win, reload, data }) => {
+exports.run = async ({ ui, win, reload, data, send }) => {
   const egg = 'document.querySelector(".follow-egg")'
   await ui.wait(egg)
   assert.equal(await ui.evaluate('localStorage.getItem("followEgg.seen.v1")'), '1')
@@ -64,14 +65,16 @@ exports.run = async ({ ui, win, reload, data }) => {
   await ui.button('.settings-disk', '恢复默认位置'); await ui.wait(`!${disk}.querySelector(".about-pending")`)
   if (process.env.KALEIDO_UI_SHOTS) { data.pickedRecords = 'D:\\Kaleido 记录'; await ui.button('.settings-disk', '更改记录位置…'); await ui.wait(`${disk}.querySelector(".about-pending")`); await require('../support/shots.cjs')(ui, 'storage') }
 
-  // 设置 → 关于 → 版本更新: the daily check is off until switched on, and opening the page then asks for nothing at all;
-  // the button asks GitHub now, says what it found or why it failed, and the switch is saved at once.
+  // 设置 → 关于 → 版本更新: the daily check is off until switched on, and opening the page then only reads what this
+  // machine already knows (the main process answers that without a request); the button asks GitHub now, says what it
+  // found or why it failed, and the switch is saved at once.
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
   const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
   await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过") && ${auto}.disabled===false`)
   assert.equal(await ui.evaluate(`${auto}.checked`), false, 'the daily check is off by default')
-  assert.deepEqual(data.updateChecks ?? [], [], 'nothing is asked while it is off')
+  // (The development page mounts twice, so the read may be there twice.)
+  assert.equal(data.updateChecks.length > 0 && data.updateChecks.every(([repository, force]) => repository === 'https://github.com/JonasWooh/Kaleido' && force === null), true, 'opening the page never forces a check')
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -80,6 +83,39 @@ exports.run = async ({ ui, win, reload, data }) => {
   assert.deepEqual(data.updateChecks.at(-1), ['https://github.com/JonasWooh/Kaleido', true])
   assert.equal(await ui.evaluate(`!${about}.querySelector("[role=alert]")`), true)
   assert.deepEqual(await ui.evaluate(`(()=>{const a=${about}.querySelector("a");return [a.href,a.target]})()`), ['https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0', '_blank'])
+  assert.equal(await ui.evaluate(`${about}.querySelector("[role=status]").textContent.includes("需要重新下载安装") && ![...${about}.querySelectorAll("button")].some(b=>b.textContent.includes("下载并更新"))`), true, 'a release that is not a code bundle for this installation is only a link')
+
+  // A release that only changed the app's own code: offered here with its size, downloaded only on the click, with
+  // progress and a way out; then it waits for a restart.
+  const status = `${about}.querySelector("[role=status]").textContent`, buttons = `[...${about}.querySelectorAll(".about-actions button")].map(b=>b.textContent).join()`
+  data.update = { current: '1.0.0', latest: '1.2.1', url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.1', checkedAt: Date.now(), code: { size: 2411724, tag: 'v1.2.1' } }
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.1（当前 1.0.0）。可以直接在这里更新，下载约 2.3 MB。")`)
+  assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
+  assert.equal(data.updateDownloads, undefined, 'nothing is downloaded by a check')
+  let releaseDownload; data.downloadGate = new Promise(resolve => { releaseDownload = resolve })
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.1：0.0 MB / 2.3 MB")`)
+  assert.deepEqual(data.updateDownloads, [['https://github.com/JonasWooh/Kaleido', 'v1.2.1']])
+  send('app:update-progress', { received: 1258292, total: 2411724 })
+  await ui.wait(`${status}.includes("正在下载 1.2.1：1.2 MB / 2.3 MB") && ${about}.querySelector("progress").value===1258292`)
+  assert.equal(await ui.evaluate(`${buttons}+'|'+${about}.querySelector(".about-actions button:nth-of-type(2)").disabled`), '取消下载,检查更新|true', 'no second check while it downloads')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-downloading')
+  await ui.button('.about-update', '取消下载'); await until(() => data.updateCancels === 1, 'the page asks the main process to cancel')
+  // The main process ends a cancelled download with this refusal; it is not shown as a failure.
+  data.downloadFailure = '已取消下载'; releaseDownload()
+  await ui.wait(`${status}.includes("可以直接在这里更新") && !${about}.querySelector("[role=alert]") && !${about}.querySelector("progress")`)
+  // A refused download says why and leaves the offer in place.
+  data.downloadGate = undefined; data.downloadFailure = '下载的文件和发布的不一致，已丢弃。请重试。'
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("和发布的不一致") && ${buttons}==='下载并更新,检查更新'`)
+  data.downloadFailure = undefined
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("1.2.1 已下载，重启后生效（当前 1.0.0）。") && !${about}.querySelector("[role=alert]")`)
+  assert.equal(await ui.evaluate(buttons), '立即重启,检查更新')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-staged')
+  await ui.button('.about-update', '立即重启'); await until(() => data.relaunches === 1, 'restart is asked of the main process')
+  // An update that could not start: said here, with the version the app went back to, and it can be tried again.
+  data.update = { ...data.update, failed: '1.2.1' }
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 没能启动，已自动回到 1.0.0")`)
+  assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-failed')
   await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===true)")
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about')
 

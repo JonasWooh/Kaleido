@@ -2,6 +2,7 @@ import { app, dialog } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { IPC } from '../shared/ipc'
+import { appVersion } from './version'
 import type { HistoryQuery } from '@shared/types'
 import { validExportOptions, type HistoryExportOptions, type HistorySearchQuery } from '../shared/history'
 import { dayKey, filterLedger, ledgerCsv, normalizeLedgerFilter } from '../shared/ledger'
@@ -23,7 +24,7 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
     const mainWindow = getMainWindow()
     const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return null
-    await writePreferences(picked.filePath, file, app.getVersion())
+    await writePreferences(picked.filePath, file, appVersion())
     return picked.filePath
   })
   handle(IPC.preferencesImport, async () => {
@@ -33,7 +34,7 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
     if (picked.canceled || !picked.filePaths[0]) return null
     return readPreferences(picked.filePaths[0])
   })
-  handle(IPC.preferencesBackup, (value: unknown) => writePreferences(preferenceBackup, value, app.getVersion()))
+  handle(IPC.preferencesBackup, (value: unknown) => writePreferences(preferenceBackup, value, appVersion()))
   handle(IPC.preferencesReadBackup, async () => {
     try { return await readPreferences(preferenceBackup) }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('还没有导入前的设置备份'); throw error }

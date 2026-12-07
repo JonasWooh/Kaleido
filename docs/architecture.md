@@ -29,6 +29,7 @@
 
 | 分区 | 文件 | 职责与工作方式 |
 | --- | --- | --- |
+| 启动入口与应用内更新 | [boot.ts](../src/main/boot.ts)、[code-bundle.ts](../src/main/code-bundle.ts)、[update-check.ts](../src/main/update-check.ts)、[update-install.ts](../src/main/update-install.ts)、[version.ts](../src/main/version.ts) | 应用从 `boot.ts` 启动（不是 `index.ts`）：选数据目录、拿单实例锁，然后决定运行哪份 `index.js`：数据目录 `updates/` 里校验通过的代码包，或安装包自带的。新代码包启动后没等到主界面就绪，下次启动自动回退。检查和下载在后两个文件里，属于可以被更新的代码。**`boot.ts` 和它引用的文件（列在 [runtime-id.mts](../scripts/runtime-id.mts) 的 `BOOT_SOURCES`）留在安装包里，改动它们会让下一次发布变成「必须重新下载安装」**，所以不要顺手往里加东西。读版本号用 `appVersion()`，不用 `app.getVersion()`（那是安装包的版本）。取舍见 [roadmap](roadmap.md) 文末「应用内增量更新」。 |
 | 启动与窗口 | [startup.ts](../src/main/startup.ts)、[app-window.ts](../src/main/app-window.ts)、[layered-window.ts](../src/main/layered-window.ts)、[window-state.ts](../src/main/window-state.ts) | 创建“分层窗口”：一个原生窗口里放界面视图，视频视图插在它下面。记住窗口位置和最大化状态；`Ctrl+R` 刷新和 `F12` 也在这里拦截。 |
 | 不在前台时保持全速 | [full-speed.ts](../src/main/full-speed.ts) | 只在 Windows 上起作用。应用既不是前台窗口又没有声音时，Windows 会把它的线程调到能效核、降低频率；每个进程可以声明不受此限制（`SetProcessInformation` 的 `ProcessPowerThrottling`），但 Electron 没有这个接口。启动 5 秒后以及有新进程出现后，用系统自带的 PowerShell 给还没处理过的进程设置一次，设置完即退出，不常驻。由设置 `backgroundFullSpeed` 控制（**默认关**，设置 → 直播画面 → 不在前台时保持全速）：2026-12-01 在本机没有复现降速，所以不默认启用，见 [低帧调查](low-frames-2026-12-01.md)。失败只记日志。 |
 | 退出与刷新 | [app-lifecycle.ts](../src/main/app-lifecycle.ts)、[exit-guard.ts](../src/main/exit-guard.ts) | 有预约或付款在进行时用系统对话框确认；关闭、刷新、崩溃和退出按固定顺序停止任务，最后等本地记录落盘（最多 15 秒）。 |

@@ -116,6 +116,11 @@
 .about-actions button, .about-link { font-size: 12.5px; }
 .about-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); text-decoration: none; }
 .about-link:hover { background: var(--surface-3); border-color: var(--text-3); }
+/* The download of an update: a thin bar under the line that says how far it is. */
+.about-progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-3); appearance: none; }
+.about-progress::-webkit-progress-bar { background: var(--surface-3); }
+.about-progress::-webkit-progress-value { border-radius: 999px; background: var(--brand-strong); transition: width 120ms linear; }
+.about-update .about-pending { margin-bottom: 0; }
 .about-notes { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.7; }
 .about-licenses { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin: 0; padding: 0; font-size: 12.5px; list-style: none; }
 .about-licenses li { display: flex; justify-content: space-between; gap: 8px; }

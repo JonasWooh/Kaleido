@@ -1,0 +1,40 @@
+import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { dirname, join, posix, resolve } from 'node:path'
+import { RUNTIME_ID } from '../src/main/code-bundle'
+import { BOOT_SOURCES, runtimeId, runtimeParts } from '../scripts/runtime-id.mts'
+
+const root = resolve(import.meta.dir, '..')
+
+test('the runtime id covers every file the start-up entry is made of', () => {
+  // The id decides whether an installed copy may run a release's code. A file the entry imports but the id does not
+  // cover could change the entry's behaviour without changing the id.
+  for (const file of BOOT_SOURCES) {
+    const source = readFileSync(join(root, file), 'utf8')
+    const imports = [...source.matchAll(/(?:from|import|require\()\s*['"]([^'"]+)['"]/g)].map(match => match[1])
+    for (const name of imports) {
+      if (name === 'electron' || name === 'original-fs' || name.startsWith('node:')) continue
+      expect(name.startsWith('./'), `${file} imports ${name}: only Node, Electron and listed files`).toBe(true)
+      expect(BOOT_SOURCES, `${file} imports ${name}, which BOOT_SOURCES does not list`).toContain(`${posix.join(dirname(file), name)}.ts`)
+    }
+  }
+  expect(BOOT_SOURCES).toContain('src/main/boot.ts')
+})
+
+test('the id is stable for the same inputs and has the shape manifests are checked for', () => {
+  expect(runtimeId(root)).toMatch(RUNTIME_ID)
+  expect(runtimeId(root)).toBe(runtimeId(root))
+  const parts = runtimeParts(root)
+  expect(parts.electron).toMatch(/^\d+\.\d+\.\d+/)
+  expect(Object.keys(parts.boot)).toEqual(BOOT_SOURCES)
+  // The list of bundled files is the code bundle's business, not the runtime's.
+  expect(parts.build).not.toHaveProperty('files')
+})
+
+test('the start-up entry is what the package starts, and the release script signs with the key the app trusts', () => {
+  expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).main).toBe('./out/main/boot.js')
+  const key = readFileSync(join(root, 'src/main/update-key.ts'), 'utf8').match(/UPDATE_PUBLIC_KEY = '([^']+)'/)?.[1]
+  // An Ed25519 public key in SPKI DER is 44 bytes; nothing private is in the repository.
+  expect(Buffer.from(key ?? '', 'base64')).toHaveLength(44)
+  for (const file of ['src/main/update-key.ts', 'scripts/update-key.mjs', 'scripts/release-code.mjs']) expect(readFileSync(join(root, file), 'utf8')).not.toContain('PRIVATE KEY-----')
+})

@@ -1,6 +1,6 @@
 import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
-import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
+import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
 import type { AutoSendState } from '@shared/autoSend'
@@ -202,6 +202,9 @@ const api: BiliApi = {
     resetRecordsFolder: () => invoke(IPC.storageResetRecords),
     relaunch: () => invoke(IPC.appRelaunch),
     checkUpdate: (repository, force) => invoke(IPC.appCheckUpdate, repository, force),
+    downloadUpdate: (repository, tag) => invoke(IPC.appDownloadUpdate, repository, tag),
+    cancelUpdate: () => invoke(IPC.appCancelUpdate),
+    onUpdateProgress: listener => subscribe<UpdateProgress>(IPC.appUpdateProgress, listener),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

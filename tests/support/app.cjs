@@ -152,6 +152,10 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'overlay:video-preview': position => overlay.previewVideoPosition(position),
     'app:info': () => ({ version: '0.0.0-test', electron: '1', chrome: '2', node: '3', system: 'test', dataPath: dir }),
     'storage:problem': () => undefined, 'storage:info': () => data.storage, 'app:check-update': (repository, force) => { data.updateChecks = [...(data.updateChecks ?? []), [repository, force ?? null]]; if (data.updateFailure && force) throw new Error(data.updateFailure); return data.update ?? { current: '1.0.0', checkedAt: 0 } },
+    // 设置 → 关于 → 下载并更新: the page's side only. The scenario holds the download open, pushes progress and decides how it ends.
+    'app:download-update': async (repository, tag) => { data.updateDownloads = [...(data.updateDownloads ?? []), [repository, tag]]; await data.downloadGate; if (data.downloadFailure) throw new Error(data.downloadFailure); return { staged: String(tag).replace(/^v/, '') } },
+    'app:cancel-update': () => { data.updateCancels = (data.updateCancels ?? 0) + 1 },
+    'app:relaunch': () => { data.relaunches = (data.relaunches ?? 0) + 1 },
     'storage:compact': () => (data.storage = { ...data.storage, recordsBytes: data.storage.recordsBytes - 60 * 1048576 }),
     'storage:clear-cache': () => { data.cacheClears++; return (data.storage = { ...data.storage, cacheBytes: 0 }) },
     'storage:choose-records': () => data.pickedRecords ? (data.storage = { ...data.storage, recordsPending: data.pickedRecords }) : null,

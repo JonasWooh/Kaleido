@@ -1,20 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
+import { type CodeManifest, manifestFileName, newerVersion, readSigned } from './code-bundle'
 
 import type { UpdateInfo } from '@shared/types'
 
+export { newerVersion }
+
 /** A check made by itself asks GitHub at most this often; in between, the last answer is used. */
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60_000
-const REPOSITORY = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)$/
-const VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/
+export const REPOSITORY = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)$/
+export const TAG = /^v?\d+\.\d+\.\d+$/
+/** A manifest is a few hundred bytes. */
+const MAX_MANIFEST_BYTES = 16 * 1024
+/** Fixed, like the check's: nothing in a request says who is asking. */
+export const UPDATE_HEADERS = { 'User-Agent': 'Kaleido-update-check' }
 
-/** Plain `1.2.3` versions (a leading `v` allowed). Anything else, a pre-release tag for one, is never "newer". */
-export function newerVersion(latest: string, current: string): boolean {
-  const a = VERSION.exec(latest.trim()), b = VERSION.exec(current.trim())
-  if (!a || !b) return false
-  for (let i = 1; i <= 3; i++) if (Number(a[i]) !== Number(b[i])) return Number(a[i]) > Number(b[i])
-  return false
-}
+/** What can run a code bundle here. Absent (a development run, a build without the start-up entry): only the link is offered. */
+export interface BundleTarget { runtime: string; publicKey: string }
 
 interface Deps {
   /** Remembers the last answer between runs. */
@@ -22,13 +24,30 @@ interface Deps {
   current: string
   fetch?: typeof fetch
   now?: () => number
+  bundles?: BundleTarget
+}
+
+/** A release's file, by the address GitHub serves it at. Built here from checked parts, never taken from a response. */
+export const releaseFile = (repository: string, tag: string, name: string): string => `${repository}/releases/download/${tag}/${name}`
+
+/** The release's signed manifest; `undefined` when what is there is not one of ours. A failed request throws. */
+export async function fetchManifest(repository: string, tag: string, version: string, publicKey: string, request: typeof fetch = fetch): Promise<{ text: string; manifest: CodeManifest } | undefined> {
+  const response = await request(releaseFile(repository, tag, manifestFileName(version)), { headers: UPDATE_HEADERS, signal: AbortSignal.timeout(15_000), credentials: 'omit' })
+  if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(`读取更新清单失败（${response.status}）`) }
+  const text = await response.text()
+  if (text.length > MAX_MANIFEST_BYTES) return undefined
+  const manifest = readSigned(text, publicKey)
+  return manifest && manifest.version === version ? { text, manifest } : undefined
 }
 
 /**
- * Asks GitHub for the repository's latest release: the only request the app makes to anything but Bilibili. It carries
- * no cookie and nothing that identifies the user or the installation (a fixed client name and the public address of the
- * project itself), and goes out at most once a day unless the user presses 检查更新. The app never downloads or
- * installs anything: it shows the version and links to the release page.
+ * Asks GitHub for the repository's latest release: the only request the app makes to anything but Bilibili, together
+ * with the download the user may then ask for (update-install.ts). It carries no cookie and nothing that identifies
+ * the user or the installation (a fixed client name and the public address of the project itself), and goes out at
+ * most once a day unless the user presses 检查更新.
+ *
+ * A release that lists a code bundle built for this installation's runtime can be installed from inside the app
+ * (`code` in the answer, with its size); any other is a link to the release page. Nothing is downloaded by a check.
  */
 export class UpdateChecker {
   private inFlight?: Promise<UpdateInfo>
@@ -38,8 +57,10 @@ export class UpdateChecker {
     try {
       const value = JSON.parse(await readFile(this.deps.file, 'utf8')) as Partial<UpdateInfo>
       if (typeof value.checkedAt !== 'number' || value.current !== this.deps.current) return undefined
-      const latest = typeof value.latest === 'string' && typeof value.url === 'string' && newerVersion(value.latest, this.deps.current) ? { latest: value.latest, url: value.url } : {}
-      return { current: this.deps.current, checkedAt: value.checkedAt, ...latest }
+      const found = typeof value.latest === 'string' && typeof value.url === 'string' && newerVersion(value.latest, this.deps.current)
+      const code = found && this.deps.bundles && typeof value.code?.size === 'number' && value.code.size > 0 && typeof value.code.tag === 'string' && TAG.test(value.code.tag) && value.code.tag.replace(/^v/, '') === value.latest
+        ? { code: { size: value.code.size, tag: value.code.tag } } : {}
+      return { current: this.deps.current, checkedAt: value.checkedAt, ...(found ? { latest: value.latest, url: value.url, ...code } : {}) }
     } catch { return undefined }
   }
 
@@ -56,23 +77,30 @@ export class UpdateChecker {
   private async run(repository: unknown, force: boolean): Promise<UpdateInfo> {
     const match = typeof repository === 'string' ? REPOSITORY.exec(repository) : null
     if (!match) throw new Error('无效的项目地址')
-    const now = this.deps.now?.() ?? Date.now(), current = this.deps.current
+    const now = this.deps.now?.() ?? Date.now(), current = this.deps.current, request = this.deps.fetch ?? fetch
     if (!force) {
       const last = await this.saved()
       if (last && now - last.checkedAt < UPDATE_CHECK_INTERVAL_MS && now >= last.checkedAt) return last
     }
     try {
-      const response = await (this.deps.fetch ?? fetch)(`https://api.github.com/repos/${match[1]}/${match[2]}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Kaleido-update-check' }, signal: AbortSignal.timeout(10_000), credentials: 'omit' })
+      const response = await request(`https://api.github.com/repos/${match[1]}/${match[2]}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json', ...UPDATE_HEADERS }, signal: AbortSignal.timeout(10_000), credentials: 'omit' })
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
         throw new Error(response.status === 404 ? '还没有发布的版本' : `GitHub 返回 ${response.status}`)
       }
-      const release = await response.json() as { tag_name?: unknown; html_url?: unknown }
-      const tag = typeof release.tag_name === 'string' ? release.tag_name.trim().replace(/^v/, '') : ''
+      const release = await response.json() as { tag_name?: unknown; html_url?: unknown; assets?: unknown }
+      const tagName = typeof release.tag_name === 'string' && TAG.test(release.tag_name.trim()) ? release.tag_name.trim() : ''
+      const tag = tagName.replace(/^v/, '')
       // Only a page of this repository's own releases is ever offered as a link.
       const url = typeof release.html_url === 'string' && release.html_url.startsWith(`${repository}/releases/`) ? release.html_url : `${repository}/releases`
       const info: UpdateInfo = { current, checkedAt: now, ...(newerVersion(tag, current) ? { latest: tag, url } : {}) }
+      // The manifest is read only when the release lists one: an older or hand-made release costs no second request.
+      const listed = Array.isArray(release.assets) && release.assets.some(asset => (asset as { name?: unknown } | null)?.name === manifestFileName(tag))
+      if (info.latest && this.deps.bundles && listed) {
+        const signed = await fetchManifest(repository as string, tagName, tag, this.deps.bundles.publicKey, request)
+        if (signed && signed.manifest.runtime === this.deps.bundles.runtime) info.code = { size: signed.manifest.size, tag: tagName }
+      }
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})
       return info
     } catch (error) {

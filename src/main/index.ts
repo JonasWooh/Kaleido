@@ -58,18 +58,27 @@ import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } 
 import { createFullSpeed } from './full-speed'
 import { installDiagnostics } from './diagnostics'
 import { UpdateChecker } from './update-check'
+import { UpdateInstaller } from './update-install'
+import { bootInfo, plainFs } from './code-bundle'
+import { UPDATE_PUBLIC_KEY } from './update-key'
+import { appVersion } from './version'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
 
-// Data lives in %APPDATA%\Kaleido; the first start after the rename moves the old folder there (see user-data.ts).
-// Explicit test / --user-data-dir overrides are left alone.
-const originalUserData = app.getPath('userData')
-const originalSessionData = app.getPath('sessionData')
-if (originalUserData === join(app.getPath('appData'), app.getName()) && !app.commandLine.hasSwitch('user-data-dir')) {
-  const { path: userData } = chooseUserData(app.getPath('appData'))
-  mkdirSync(userData, { recursive: true })
-  app.setPath('userData', userData)
-  if (originalSessionData === originalUserData) app.setPath('sessionData', userData)
+// The start-up entry (boot.ts) ran first: it picked the data folder and decided that this code is the one to run, from
+// the installed package or from a downloaded bundle. Absent only when this file is started on its own.
+const boot = bootInfo()
+if (!boot) {
+  // Data lives in %APPDATA%\Kaleido; the first start after the rename moves the old folder there (see user-data.ts).
+  // Explicit test / --user-data-dir overrides are left alone.
+  const originalUserData = app.getPath('userData')
+  const originalSessionData = app.getPath('sessionData')
+  if (originalUserData === join(app.getPath('appData'), app.getName()) && !app.commandLine.hasSwitch('user-data-dir')) {
+    const { path: userData } = chooseUserData(app.getPath('appData'))
+    mkdirSync(userData, { recursive: true })
+    app.setPath('userData', userData)
+    if (originalSessionData === originalUserData) app.setPath('sessionData', userData)
+  }
 }
 app.setName('Kaleido')
 // Before `ready`. Without a size the HTTP cache only grows (341 MB on one machine after five weeks).
@@ -78,7 +87,9 @@ app.commandLine.appendSwitch('disk-cache-size', String(DISK_CACHE_BYTES))
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
 // From here on warnings and errors are also kept in <data folder>/logs, and an uncaught fault no longer ends the app.
-installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
+installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${appVersion()}${boot && boot.baseVersion !== appVersion() ? `（安装包 ${boot.baseVersion}）` : ''} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
+// Said once, at the start that went back (the state keeps it for 设置 → 关于 until that version is tried again).
+if (boot?.failed && Date.now() - boot.failed.at < 60_000) console.warn(`[update] ${boot.failed.version} 没能启动，已回到 ${appVersion()}`)
 app.on('second-instance', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -429,7 +440,7 @@ app.whenReady().then(() => {
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
   handle(IPC.communityWear, (roomId: number, medalId: number | null) => community.wear(roomId, medalId))
   handle(IPC.communityRank, (roomId: number, kind: RankKind, refresh?: boolean) => community.rank(roomId, kind, refresh))
-  handle(IPC.appInfo, () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
+  handle(IPC.appInfo, () => ({ version: appVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
     system: `${release()} ${process.arch}`, dataPath: app.getPath('userData') }))
   handle(IPC.openDataFolder, async () => {
     const failure = await shell.openPath(app.getPath('userData'))
@@ -469,11 +480,26 @@ app.whenReady().then(() => {
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
   // The one request to anything but Bilibili (update-check.ts). Off unless switched on: GitHub is slow or unreachable
   // for some users, and nothing here needs it. While off, not even the remembered answer is read.
-  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: app.getVersion() })
+  // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
+  // new version is only ever a link.
+  const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
+  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: appVersion(), bundles })
+  const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, dir: boot.updates, current: appVersion(), fs: plainFs(),
+    onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
-    if (force !== true && settings.get().checkUpdates !== true) return { current: app.getVersion(), checkedAt: 0 }
-    return updates.check(repository, force === true)
+    // What is already on this machine (downloaded, or failed to start) is said without asking anyone.
+    if (force !== true && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
+    return { ...await updates.check(repository, force === true), ...installer?.status() }
   })
+  // Only ever on the user's own click in 设置 → 关于 (update-install.ts). It takes effect at the next start.
+  handle(IPC.appDownloadUpdate, async (repository: unknown, tag: unknown) => {
+    if (!installer) throw new Error('这个版本不能在应用内更新，请到发布页下载')
+    await installer.download(repository, tag)
+    return installer.status()
+  })
+  handle(IPC.appCancelUpdate, () => { installer?.cancel() })
+  // The page is up: a bundle that was on trial since this start is kept (code-bundle.ts).
+  ipcMain.on(IPC.startup, (event, stage: unknown) => { if (stage === 'ready' && mainWindow && event.sender === mainWindow.webContents) boot?.confirm() })
   handle(IPC.sessionRank, (roomId: number) => sessionRank.state(roomId))
   handle(IPC.lotteryState, (roomId: number) => lottery.state(roomId))
   handle(IPC.openRoomPage, async (roomId: unknown) => {

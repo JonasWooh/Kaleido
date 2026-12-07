@@ -1,16 +1,21 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 import { rendererIcons } from './scripts/renderer-icons.mjs'
+import { runtimeId } from './scripts/runtime-id.mjs'
 
 export default defineConfig({
   main: {
     build: {
-      rollupOptions: { input: { index: resolve('src/main/index.ts'), 'archive-worker': resolve('src/main/archive-worker.ts'), 'risk-worker': resolve('src/main/risk-worker.ts') } },
+      // `boot` is the package's entry (package.json `main`); it loads `index`, from here or from a downloaded code bundle.
+      rollupOptions: { input: { boot: resolve('src/main/boot.ts'), index: resolve('src/main/index.ts'), 'archive-worker': resolve('src/main/archive-worker.ts'), 'risk-worker': resolve('src/main/risk-worker.ts') } },
       minify: true,
       // @laplace.live/ws is ESM-only; bundle it into the CJS main output instead of requiring it at runtime.
       externalizeDeps: { exclude: ['@laplace.live/ws', '@laplace.live/internal'] },
     },
+    // What a code bundle cannot replace, as one id (scripts/runtime-id.mts). Only boot.ts reads it. And the version of this code, for version.ts.
+    define: { __RUNTIME_ID__: JSON.stringify(runtimeId(resolve('.'))), __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version) },
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   preload: {

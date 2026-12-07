@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newerVersion, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
+import { publisher, release } from './support/bundles'
 
 const REPO = 'https://github.com/example/app'
 
@@ -62,5 +63,58 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     for (const bad of ['http://github.com/example/app', 'https://github.com/example', 'https://example.com/a/b', `${REPO}/../x`, undefined]) {
       await expect(again.check(bad, true)).rejects.toThrow('无效的项目地址')
     }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a release is installable in the app only with our signed manifest for this runtime; anything else is a link', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
+  try {
+    const RUNTIME = '0123456789abcdef', ours = publisher(), stranger = publisher()
+    const manifestAt = `${REPO}/releases/download/v1.2.1/Kaleido-1.2.1-update.json`
+    let assets: unknown = [{ name: 'Kaleido-1.2.1-update.json' }, { name: 'Kaleido-1.2.1-code.asar.gz' }], manifest: string | number = ''
+    const requests: string[] = []
+    const request = (async (url: string) => {
+      requests.push(url)
+      if (url === manifestAt) return typeof manifest === 'number' ? new Response('', { status: manifest }) : new Response(manifest)
+      return Response.json({ tag_name: 'v1.2.1', html_url: `${REPO}/releases/tag/v1.2.1`, assets })
+    }) as unknown as typeof fetch
+    let n = 0
+    const checker = (bundles: { runtime: string; publicKey: string } | null = { runtime: RUNTIME, publicKey: ours.publicKey }, file = `check-${n++}.json`) =>
+      new UpdateChecker({ file: join(dir, file), current: '1.2.0', now: () => 1_000_000, fetch: request, bundles: bundles ?? undefined })
+    const link = { current: '1.2.0', latest: '1.2.1', url: `${REPO}/releases/tag/v1.2.1`, checkedAt: 1_000_000 }
+
+    const good = release(ours.privateKey, '1.2.1', RUNTIME)
+    manifest = good.text
+    expect(await checker(null, 'kept.json').check(REPO, true)).toEqual(link)
+    expect(requests).toHaveLength(1) // an installation that cannot run bundles does not read the manifest
+    const installable = { ...link, code: { size: good.packed.length, tag: 'v1.2.1' } }
+    expect(await checker(null, 'kept.json').check(REPO)).toEqual(link)
+    expect(await checker(null, 'saved.json').check(REPO, true)).toEqual(link)
+    expect(await checker({ runtime: RUNTIME, publicKey: ours.publicKey }, 'saved.json').check(REPO, true)).toEqual(installable)
+    expect(requests.at(-1)).toBe(manifestAt)
+    // Remembered with the answer: no request within the day, also after a restart.
+    const before = requests.length
+    expect(await checker({ runtime: RUNTIME, publicKey: ours.publicKey }, 'saved.json').check(REPO)).toEqual(installable)
+    expect(requests).toHaveLength(before)
+
+    // Built for another runtime (a newer Electron, a changed start-up entry): the whole package has to be installed.
+    manifest = release(ours.privateKey, '1.2.1', 'fedcba9876543210').text
+    expect(await checker().check(REPO, true)).toEqual(link)
+    // Not signed by us, or a manifest of another version under this release's name.
+    manifest = release(stranger.privateKey, '1.2.1', RUNTIME).text
+    expect(await checker().check(REPO, true)).toEqual(link)
+    manifest = release(ours.privateKey, '1.2.2', RUNTIME).text
+    expect(await checker().check(REPO, true)).toEqual(link)
+    // A release without a manifest among its files costs no second request.
+    for (const without of [[], [{ name: 'Kaleido-1.2.1-win-x64.zip' }], undefined, 'nonsense', [null]]) {
+      assets = without
+      const count = requests.length
+      expect(await checker().check(REPO, true)).toEqual(link)
+      expect(requests).toHaveLength(count + 1)
+    }
+    // The manifest is listed but cannot be read: said when the user asked, quiet otherwise.
+    assets = [{ name: 'Kaleido-1.2.1-update.json' }]; manifest = 503
+    await expect(checker().check(REPO, true)).rejects.toThrow('检查更新失败：读取更新清单失败（503）')
+    expect(await checker().check(REPO)).toEqual({ current: '1.2.0', checkedAt: 1_000_000 })
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
