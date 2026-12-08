@@ -331,6 +331,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'a click on the chip stops nothing')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '高清（选的是超清，这个直播间没有）', '每 1 小时', 'a.flv'])
   if (shots) await shots(ui, 'record-video-panel-running')
+  // The stream being saved turned out to be sound alone, with nothing else at that quality: the panel says so.
+  Object.assign(data.recorder.recordings[0], { soundOnly: true }); data.recorderPush()
+  await ui.wait(`document.querySelector('${panelOpen} .record-sound-only')?.textContent.includes('只有声音，没有画面')`)
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with the note')
+  if (shots) await shots(ui, 'record-video-panel-sound-only')
+  delete data.recorder.recordings[0].soundOnly; data.recorderPush()
+  await ui.wait(`!document.querySelector('${panelOpen} .record-sound-only')`)
   Object.assign(data.recorder.recordings[0], { phase: 'reconnecting', message: '直播流中断' })
   data.recorderPush()
   await ui.wait(`document.querySelector('${video}').textContent === '重连中' && document.querySelector('${panelOpen} .record-panel-status').textContent.startsWith('直播流中断，正在重新连接')`)
@@ -391,13 +398,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`document.querySelector('${video}').textContent === ''`)
   // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
   data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: true, startedAt: Date.now(), bytes: 300 * 1048576, ms: 3_725_000, files: 2, file: 'C:\\x\\b.flv' },
-    { roomId: 999, name: '另一个主播', phase: 'recording', auto: false, startedAt: Date.now(), bytes: 5 * 1048576, ms: 65_000, files: 1, file: 'C:\\x\\c.flv' }]
+    { roomId: 999, name: '另一个主播', phase: 'recording', auto: false, startedAt: Date.now(), bytes: 5 * 1048576, ms: 65_000, files: 1, file: 'C:\\x\\c.flv', soundOnly: true }]
   await ui.click('[aria-label=打开设置]')
   await ui.click('[data-settings-tab=player]')
   await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido（默认）"')
   data.recorderPush()
   await ui.wait('document.querySelector(\'[data-recorder-room="456"] small\')?.textContent === "房间 456 · 录像中 1:02:05 · 300 MB"')
-  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="手动开始的录像"] small\').textContent'), '房间 999 · 录像中 1:05 · 5.0 MB')
+  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="手动开始的录像"] small\').textContent'), '房间 999 · 录像中 1:05 · 5.0 MB · 这条直播流只有声音')
   await ui.evaluate('[...document.querySelectorAll(".settings-recorder .about-actions button")].find(b=>b.textContent.includes("更改保存位置")).click()')
   await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "E:\\\\直播录像"')
   if (shots) { await ui.evaluate('document.querySelector(".settings-recorder").scrollIntoView({block:"start"})'); await shots(ui, 'record-video-settings') }

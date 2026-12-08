@@ -1,10 +1,15 @@
 import { readPlaylist } from '../hls-playlist'
+import { flvHasPicture, withFlvPrefix } from '../stream-readiness'
 import { FlvRemuxer } from './flv'
 import { Fmp4Rebase, trackTimescales } from './fmp4'
 import { DiskError, PartFile } from './part'
 
-/** How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. `disk`: the file could not be written. */
-export type CaptureEnd = 'ended' | 'stopped' | 'stalled' | 'failed' | 'disk'
+/**
+ * How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. `disk`: the
+ * file could not be written. `no-picture`: the stream holds sound alone and the caller did not want that; nothing was
+ * saved.
+ */
+export type CaptureEnd = 'ended' | 'stopped' | 'stalled' | 'failed' | 'disk' | 'no-picture'
 export interface CaptureResult { end: CaptureEnd; error?: string; /** Milliseconds of picture this connection saved. */ ms: number }
 
 export interface CaptureDeps {
@@ -67,12 +72,35 @@ const PATCH_MS = 10_000
 /**
  * Saves one HTTP-FLV connection until it ends, stalls or is stopped. The download is read only as fast as the disk
  * takes it, and a watchdog (one timer, not one per read) ends a connection that has gone silent.
+ *
+ * With `soundAlone` the stream's start is looked at before any file is begun (`flvHasPicture`: a stream with a picture
+ * is not held back by it). One that holds sound alone is asked about: true saves it as it is, false ends the connection
+ * as `no-picture` with nothing written, for the caller to save another stream in its place.
  */
-export async function captureFlv(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<CaptureResult> {
+export async function captureFlv(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal, soundAlone?: () => boolean): Promise<CaptureResult> {
   const now = deps.now ?? Date.now
   const link = await connect(urls, deps, signal)
   if (!link) return { end: signal.aborted ? 'stopped' : 'failed', error: '所有线路都连接失败', ms: 0 }
-  const reader = link.response.body!.getReader()
+  let stream = link.response
+  if (soundAlone) {
+    let quiet = false
+    const timer = setTimeout(() => { quiet = true; link.abort.abort() }, deps.stallMs ?? STALL_MS)
+    try { stream = await withFlvPrefix(link.response, link.abort.signal, true) }
+    catch (failure) {
+      link.abort.abort()
+      // As the same streams end without the look: stopped, silent, over before it began, or not FLV.
+      if (signal.aborted) return { end: 'stopped', ms: 0 }
+      if (quiet) return { end: 'stalled', ms: 0 }
+      if (message(failure).startsWith('Truncated')) return { end: 'ended', ms: 0 }
+      return { end: 'failed', error: '不是 FLV 直播流', ms: 0 }
+    } finally { clearTimeout(timer) }
+    if (flvHasPicture(stream) === false && !soundAlone()) {
+      void stream.body?.cancel().catch(() => {})
+      link.abort.abort()
+      return { end: 'no-picture', ms: 0 }
+    }
+  }
+  const reader = stream.body!.getReader()
   // `shown`: the file whose first picture or sound tag is complete. It is the one told of and the one kept; a file
   // that got only the header and the description before the connection ended is neither.
   let part: PartFile | undefined, shown: PartFile | undefined, saved = 0

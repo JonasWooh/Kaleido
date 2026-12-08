@@ -68,6 +68,8 @@ export interface RecordingState {
   file?: string
   files: number
   message?: string
+  /** The stream being saved holds sound alone, and the room has no other at this quality: the file will have no picture. */
+  soundOnly?: boolean
 }
 /** A recording that ended with picture saved: kept until the room is recorded again, so the page can say where it went. */
 export interface FinishedRecording {

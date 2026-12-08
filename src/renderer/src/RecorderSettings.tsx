@@ -17,7 +17,7 @@ export function RecorderSettings() {
   const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
   const lastOf = (id: number) => recorder.finished?.find(item => item.roomId === id)
   const describe = (state: RecordingState | undefined, id: number): string => !state ? (recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，有空位时自动开始` : `等待开播${lastOf(id) ? ` · 上一场已保存 ${clock(lastOf(id)!.ms)} · ${megabytes(lastOf(id)!.bytes)}` : ''}`) :
-    state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}${state.actualQn ? ` · ${savedQuality(state, settings.qn)}` : ''}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
+    state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}${state.actualQn ? ` · ${savedQuality(state, settings.qn)}` : ''}${state.soundOnly ? ' · 这条直播流只有声音' : ''}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
   const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
   const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
     <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>

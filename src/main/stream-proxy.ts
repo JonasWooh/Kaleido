@@ -2,7 +2,7 @@ import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, St
 import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import type { StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
-import { flvHasPicture, withFlvPrefix } from './stream-readiness'
+import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
@@ -20,11 +20,7 @@ const MEDIA_IDS = 256
  * stagger would ask both hosts for nearly every request (seen 2026-11-28).
  */
 const HLS_STAGGER_MS = 1000
-/**
- * How long an FLV stream found to hold no picture is passed over for the same quality over HLS. The sender may fix it
- * (a restarted broadcast), so it is not for ever; trying it again costs one short connection.
- */
-const PICTURELESS_MS = 10 * 60_000
+
 const PLAYLIST_HEADERS = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
 const SINGLE_RANGE = /^bytes=(?:\d+-\d*|-\d+)$/
 

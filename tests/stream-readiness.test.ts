@@ -39,15 +39,46 @@ const tag = (type: number, size: number) => { const bytes = new Uint8Array(11 + 
 const start = (flags: number) => new Uint8Array([70, 76, 86, 1, flags, 0, 0, 0, 9, 0, 0, 0, 0])
 const join = (...parts: Uint8Array[]) => { const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { all.set(part, at); at += part.length }; return all }
 
-test('a header that announces a picture is taken at its word, without reading on', async () => {
-  // The stream stays open and sends nothing more: a wait for more bytes would show as a wait here.
-  const response = new Response(new ReadableStream({ start(c) { c.enqueue(join(start(5), tag(8, 20))) } }))
-  const began = performance.now()
-  const ready = await withFlvPrefix(response, signal(), true)
+test('a stream with a picture is not held back: its first video tag settles it, and a caller that does not ask is not held at all', async () => {
+  // The streams stay open and send nothing more: a wait for more bytes would show as a wait here.
+  const pictured = new Response(new ReadableStream({ start(c) { c.enqueue(join(start(5), tag(18, 300), tag(9, 46), tag(8, 7))) } }))
+  let began = performance.now()
+  const ready = await withFlvPrefix(pictured, signal(), true)
   expect(performance.now() - began).toBeLessThan(500)
   expect(flvHasPicture(ready)).toBe(true)
   expect(flvHasPicture(new Response('other'))).toBeUndefined()
   await ready.body!.cancel()
+  // 仅听声音 does not ask: sound alone passes at once, and nothing is said about it.
+  const sound = new Response(new ReadableStream({ start(c) { c.enqueue(join(start(4), tag(8, 20))) } }))
+  began = performance.now()
+  const unasked = await withFlvPrefix(sound, signal())
+  expect(performance.now() - began).toBeLessThan(500)
+  expect(flvHasPicture(unasked)).toBeUndefined()
+  await unasked.body!.cancel()
+})
+
+test('a header that announces a picture is not believed against 64 KB of sound and nothing else', async () => {
+  const bytes = join(start(5), tag(18, 600), tag(8, 7), ...Array.from({ length: 200 }, () => tag(8, 420)))
+  const ready = await withFlvPrefix(new Response(bytes), signal(), true)
+  expect(flvHasPicture(ready)).toBe(false)
+  expect(new Uint8Array(await ready.arrayBuffer())).toEqual(bytes)
+})
+
+test('a header that announces a picture is believed when the time runs out first: the picture is taken to be on its way', async () => {
+  const first = join(start(5), tag(18, 300), tag(8, 7)), later = join(tag(9, 46), tag(8, 400))
+  let send!: (bytes: Uint8Array) => void, close!: () => void
+  const response = new Response(new ReadableStream({ start(c) { c.enqueue(first); send = bytes => c.enqueue(bytes); close = () => c.close() } }))
+  const began = performance.now()
+  const ready = await withFlvPrefix(response, signal(), true)
+  expect(performance.now() - began).toBeGreaterThan(1200)
+  expect(flvHasPicture(ready)).toBe(true)
+  send(later); close()
+  expect(new Uint8Array(await ready.arrayBuffer())).toEqual(join(first, later))
+  // …and so is one that ends before anything can be told.
+  const short = join(start(5), tag(8, 7))
+  const ended = await withFlvPrefix(new Response(short), signal(), true)
+  expect(flvHasPicture(ended)).toBe(true)
+  expect(new Uint8Array(await ended.arrayBuffer())).toEqual(short)
 })
 
 test('sound alone (room 24904525, 2026-12-08): no video flag and no video tag means no picture, every byte still replayed', async () => {

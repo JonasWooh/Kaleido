@@ -3,6 +3,7 @@ import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
 import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
+import { PICTURELESS_MS } from '../stream-readiness'
 
 /** Recording stops when less than this is free where the files go: a full system disk does worse than end a recording. */
 export const MIN_FREE_BYTES = MIN_RECORD_FREE_BYTES
@@ -65,6 +66,8 @@ interface Session {
   folder?: string
   /** It ended because there was no broadcast to record: nothing the automatic list has to stay away from. */
   offline?: boolean
+  /** The FLV stream (quality and codec) last found to hold sound alone, and when: see `capture`. */
+  pictureless?: { stream: string; at: number }
 }
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -315,7 +318,22 @@ export class Recorder {
         this.notify(first || update.opened === true)
       },
     }
-    return source.format === 'hls' ? captureHls(source.urls, source.container ?? 'fmp4', deps, signal) : captureFlv(source.urls, deps, signal)
+    if (source.format === 'hls') { delete state.soundOnly; return captureHls(source.urls, source.container ?? 'fmp4', deps, signal) }
+    // An FLV stream can hold sound alone where the same quality over HLS has the picture (room 24904525's 原画,
+    // 2026-12-08). A recording is for the picture: the HLS stream is saved in its place, and for a while the next
+    // connections go straight to it. With no HLS at that quality the sound is saved, and the pages say that it is sound.
+    const standIn = source.segmented?.find(item => item.codec === source.codec) ?? source.segmented?.[0]
+    const stream = `${source.qn}:${source.codec ?? ''}`
+    const known = session.pictureless?.stream === stream && this.now() - session.pictureless.at < PICTURELESS_MS
+    const segmented = (): Promise<CaptureResult> => { delete state.soundOnly; return captureHls(standIn!.urls, standIn!.container ?? 'fmp4', deps, signal) }
+    if (known && standIn) return segmented()
+    if (known) state.soundOnly = true; else delete state.soundOnly
+    return captureFlv(source.urls, deps, signal, known ? undefined : () => {
+      session.pictureless = { stream, at: this.now() }
+      if (standIn) return false
+      state.soundOnly = true
+      return true
+    }).then(result => result.end === 'no-picture' && standIn ? segmented() : result)
   }
 
   /** Too little room where `folder` is. Each answer is noted for `roomFor`; one that cannot be had is not held against it. */

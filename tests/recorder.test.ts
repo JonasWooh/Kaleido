@@ -959,3 +959,118 @@ test('a growing FLV file already holds its length and keyframes, so one cut shor
     expect(inspectFlv(readFileSync(run.paths[0]))).toMatchObject({ complete: true, descriptions: 1, index: { sound: true } })
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
+
+// Room 24904525, 2026-12-08: the 原画 FLV is sound alone (header flags 4, no video tag) while the 原画 HLS has the picture.
+const SOUND_HEADER = Uint8Array.of(0x46, 0x4c, 0x56, 1, 4, 0, 0, 0, 9, 0, 0, 0, 0)
+const soundOnlyFlv = (seconds: number): Uint8Array => concat(SOUND_HEADER, SCRIPT, AUDIO_CONFIG, ...Array.from({ length: seconds * 50 }, (_, index) => sound(3_000_000 + index * 20)))
+
+test('one FLV connection that is asked about a stream of sound alone: refused before any file, or saved as it is; a picture is never asked about', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-sound-'))
+  try {
+    // Refused: nothing written, nothing told, the connection closed.
+    let source = feed(), run = captureDeps(dir, source.fetch), asked = 0
+    let result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal, () => { asked++; return false })
+    await until(() => source.opened === 1, 'connected')
+    // 70 KB of sound and the connection still open: enough to tell without waiting for more.
+    source.push(soundOnlyFlv(70))
+    expect(await result).toEqual({ end: 'no-picture', ms: 0 })
+    expect([asked, run.paths, run.updates, source.cancelled]).toEqual([1, [], [], 1])
+    // Accepted: the sound is saved, every tag of it.
+    source = feed(); run = captureDeps(dir, source.fetch); asked = 0
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal, () => { asked++; return true })
+    await until(() => source.opened === 1, 'connected')
+    source.push(soundOnlyFlv(2)); source.end()
+    expect(await result).toMatchObject({ end: 'ended', ms: 1980 })
+    await Promise.all(run.closings)
+    expect(asked).toBe(1)
+    expect(inspectFlv(readFileSync(run.paths[0]))).toMatchObject({ complete: true, media: 100, keyframes: 0, hasAudioConfig: true, hasVideoConfig: false })
+    // A stream with a picture is saved exactly as without the look, in pieces as it comes.
+    source = feed(); run = captureDeps(dir, source.fetch); asked = 0
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal, () => { asked++; return false })
+    await until(() => source.opened === 1, 'connected')
+    const stream = liveFlv(1_000_000, 4)
+    source.push(stream.subarray(0, 10)); await pause(5); source.push(stream.subarray(10, 5000)); source.push(stream.subarray(5000)); source.end()
+    expect(await result).toEqual({ end: 'ended', error: undefined, ms: 3980 })
+    await Promise.all(run.closings)
+    expect(asked).toBe(0)
+    expect(inspectFlv(readFileSync(run.paths[0]))).toMatchObject({ complete: true, firstMs: 0, lastMs: 3980, media: 200, duration: 3.98, descriptions: 1 })
+    // Stopped, silent or not FLV while being looked at: as the same connection ends without the look.
+    source = feed(); run = captureDeps(dir, source.fetch)
+    const stop = new AbortController()
+    result = captureFlv(['https://a.example/live.flv'], run.deps, stop.signal, () => false)
+    await until(() => source.opened === 1, 'connected')
+    source.push(concat(SOUND_HEADER, AUDIO_CONFIG)); await pause(10); stop.abort()
+    expect(await result).toMatchObject({ end: 'stopped', ms: 0 })
+    source = feed(); run = captureDeps(dir, source.fetch, { stallMs: 20 })
+    result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal, () => false)
+    await until(() => source.opened === 1, 'connected')
+    source.push(SOUND_HEADER.subarray(0, 6))
+    expect(await result).toMatchObject({ end: 'stalled', ms: 0 })
+    run = captureDeps(dir, async () => new Response('<html>blocked</html>', { status: 200 }))
+    expect(await captureFlv(['https://a.example/x.flv'], run.deps, new AbortController().signal, () => false)).toMatchObject({ end: 'failed', error: '不是 FLV 直播流' })
+    expect(run.paths).toEqual([])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a room whose FLV is sound alone is recorded from the same quality over HLS, and straight from it for ten minutes; with no HLS the sound is saved and said to be sound', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-nopicture-'))
+  try {
+    let skew = 0, changes = 0, hls = true, ended = false, first = 100
+    const open = feed()
+    const asked = { flv: 0, playlist: 0 }
+    const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [] }
+    const start = 9_000_000n
+    const deps: RecorderDeps = {
+      playInfo: async (roomId, qn) => ({ roomId, liveStatus: 1, qn, qualities: [{ qn: 10000, name: '原画' }], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`],
+        ...(hls ? { segmented: [{ codec: 'hevc' as const, format: 'hls' as const, container: 'fmp4' as const, urls: ['https://cdn.example/hevc/index.m3u8'] },
+          { codec: 'avc' as const, format: 'hls' as const, container: 'fmp4' as const, urls: ['https://cdn.example/avc/index.m3u8'] }] } : {}) }),
+      rooms: async ids => new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: 1 as const }])),
+      fetch: async (url, init) => {
+        // With HLS to go to, the FLV is a short answer; without, it is a connection that stays open.
+        if (url.endsWith('.flv')) { asked.flv++; if (hls) return new Response(soundOnlyFlv(2), { status: 200 }); const response = await open.fetch(url, init); open.push(soundOnlyFlv(70)); return response }
+        if (url.endsWith('avc/index.m3u8')) {
+          asked.playlist++
+          const lines = ['#EXTM3U', `#EXT-X-MEDIA-SEQUENCE:${first}`, '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="init.m4s"', '#EXTINF:1.0,', `${first}.m4s`, '#EXTINF:1.0,', `${first + 1}.m4s`]
+          if (ended) lines.push('#EXT-X-ENDLIST')
+          return new Response(lines.join('\n'), { status: 200 })
+        }
+        if (url.endsWith('avc/init.m4s')) return new Response(INIT.slice(), { status: 200 })
+        const n = /avc\/(\d+)\.m4s$/.exec(url)?.[1]
+        return n ? new Response(fragment((start + BigInt(n)) * 90_000n, (start + BigInt(n)) * 48_000n), { status: 200 }) : new Response('no', { status: 404 })
+      },
+      userAgent: 'test', settings: () => current, folder: () => dir, exists: existsSync, changed: () => { changes++ }, now: () => Date.now() + skew,
+      wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
+    }
+    const recorder = new Recorder(deps)
+    const state = () => recorder.list().find(item => item.roomId === 5)
+    const files = () => { const at = join(dir, '主播5_5'); return existsSync(at) ? readdirSync(at).sort() : [] }
+    recorder.start(5)
+    await until(() => state()?.phase === 'recording', 'recording')
+    // The FLV was asked once, nothing of it was kept, and the picture comes from the HLS stream of the same codec.
+    expect(asked.flv).toBe(1)
+    expect(state()).toMatchObject({ actualQn: 10000, files: 1 })
+    expect(state()?.soundOnly).toBeUndefined()
+    expect(state()?.file?.endsWith('.mp4')).toBe(true)
+    // The connection ends (the playlist says so): the next one goes straight to HLS.
+    ended = true
+    await until(() => (state()?.files ?? 0) >= 2, 'a second connection saved')
+    expect(asked.flv).toBe(1)
+    // Ten minutes on the FLV is looked at again (and is still sound alone).
+    skew = 11 * 60_000
+    await until(() => asked.flv === 2, 'the FLV was looked at again')
+    await until(() => (state()?.files ?? 0) >= 3, 'recording goes on over HLS')
+    await recorder.stopAll()
+    expect(files().every(name => name.endsWith('.mp4'))).toBe(true)
+    for (const name of files()) expect([...trackTimescales(readFileSync(join(dir, '主播5_5', name)))].length).toBe(2)
+
+    // No HLS at that quality: the sound is what there is. Saved as it is, from the same connection, and said so.
+    hls = false; skew = 0; asked.flv = 0
+    recorder.start(5)
+    await until(() => state()?.phase === 'recording' && state()?.soundOnly === true, 'recording the sound, and saying so')
+    expect(asked.flv).toBe(1)
+    expect(state()?.file?.endsWith('.flv')).toBe(true)
+    const file = state()!.file!
+    await recorder.stopAll()
+    expect(inspectFlv(readFileSync(file))).toMatchObject({ complete: true, media: 3500, keyframes: 0, hasVideoConfig: false })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})

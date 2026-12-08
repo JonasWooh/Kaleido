@@ -686,6 +686,18 @@ describe('an FLV stream that holds no picture (room 24904525, 2026-12-08: 原画
     } finally { p.service.dispose() }
   })
 
+  test('a header that announces a picture and sends 64 KB of sound without one is treated the same', async () => {
+    const parts = [new Uint8Array([70, 76, 86, 1, 5, 0, 0, 0, 9, 0, 0, 0, 0]), tag(18, 600), tag(8, 7), ...Array.from({ length: 160 }, () => tag(8, 420))]
+    const claimed = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0
+    for (const part of parts) { claimed.set(part, at); at += part.length }
+    const p = room({ body: () => claimed })
+    try {
+      await p.service.info(5, 10000, allDecoders, { owner: 'first' })
+      expect((await p.service.handle(new Request(streamUrl(5, 10000, 1, 'first')))).status).toBe(415)
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'second' })).toMatchObject({ format: 'hls', qn: 10000 })
+    } finally { p.service.dispose() }
+  })
+
   test('仅听声音 is served the sound-only stream as ever: not looked at, not held back, nothing concluded from it', async () => {
     const p = room()
     try {

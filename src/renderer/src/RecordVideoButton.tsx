@@ -134,6 +134,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
           {state.file && <div><dt>文件</dt><dd title={state.file}>{fileName(state.file)}{state.files > 1 ? `（第 ${state.files} 个）` : ''}</dd></div>}
           {state.auto && <div><dt>来源</dt><dd>开播自动录像</dd></div>}
         </dl>
+        {state.soundOnly && state.phase === 'recording' && <p className="hint record-sound-only" role="status">这个画质的直播流只有声音，没有画面，录下来的也只有声音。停止后换一个画质重新录，可能有画面。</p>}
         {swapped && <p className="hint" role="status">开播自动录像刚刚开始了这一场，用的是设置里的画质和分段。</p>}
         <div className="record-panel-actions">
           {state.file && <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={13} aria-hidden/>在文件夹中显示</button>}
