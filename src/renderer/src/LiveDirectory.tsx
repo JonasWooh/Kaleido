@@ -11,6 +11,7 @@ import { ThumbnailImage } from './ThumbnailImage'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { LiveDiscovery } from './LiveDiscovery'
+import { useOpeningRooms } from './useOpeningRooms'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -86,9 +87,19 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const [editing,setEditing]=useState<number|null|undefined>(),[input,setInput]=useState(''),[name,setName]=useState('')
   const [removeId,setRemoveId]=useState<number>()
   // The card that was clicked answers in place: a spinner while its room opens, then one short pulse when it has.
-  const [opening,setOpening]=useState<number>(),[landed,setLanded]=useState<number>()
-  useEffect(()=>{if(landed===undefined)return;const timer=setTimeout(()=>setLanded(undefined),700);return()=>clearTimeout(timer)},[landed])
+  // Each card on its own: the rest of the list stays usable meanwhile, so several rooms can be opened in a row.
+  const {opening,track}=useOpeningRooms(),[landed,setLanded]=useState<ReadonlySet<number>>(()=>new Set())
   const generation=useRef(0),alive=useRef(true),lock=useRef(false),force=useRef(false)
+  const openCard=(roomId:number,name:string,fresh:boolean):void=>{
+    const work=track(roomId,()=>onAddRoom(roomId))
+    if(!work)return
+    setError('')
+    work.then(()=>{
+      if(!fresh||!alive.current)return
+      setLanded(current=>new Set(current).add(roomId))
+      setTimeout(()=>{if(alive.current)setLanded(current=>{const next=new Set(current);next.delete(roomId);return next})},700)
+    },e=>{if(alive.current)setError(`${name} 打开失败：${errorText(e)}`)})
+  }
   const fetchedAt=useRef<Record<number,number>>({}),loadingRef=useRef(false)
   useEffect(()=>{
     if (mode === 'discover') return
@@ -261,21 +272,20 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         const closable=opened&&!preview&&onCloseRoom!==undefined
         // In the focus navigation an open room's card leads to its preview instead; nothing is closed from there.
         const previewable=opened&&preview
-        return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable||previewable?' is-opened':''}${landed===room.roomId?' just-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
-          aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭这个直播间':undefined}
+        const isOpening=!opened&&opening.has(room.roomId)
+        return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable||previewable?' is-opened':''}${landed.has(room.roomId)?' just-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
+          aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭这个直播间':undefined} aria-busy={isOpening||undefined}
           onContextMenu={opened?event=>openRoomMenu(room.roomId,event):undefined}
           onClick={event=>{
             if(closable){if(event.detail<2)onCloseRoom?.(room.roomId);return}
             if(lock.current)return
-            const fresh=!opened
-            if(fresh)setOpening(room.roomId)
-            void run(async()=>{await onAddRoom(room.roomId);if(fresh&&alive.current)setLanded(room.roomId)}).then(()=>{if(alive.current)setOpening(undefined)})
+            openCard(room.roomId,room.name,!opened)
           }}>
           <span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
           <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><X size={15}/><small>关闭</small></span></span>
             :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><Eye size={15}/><small>预览</small></span></span>
-            :opening===room.roomId?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={15} className="spin"/></span><small>打开中</small></span>
+            :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={15} className="spin"/></span><small>打开中</small></span>
             :<span className="following-enter">{opened?<Check size={15}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
         </button><div className="favorite-tools">{mode==='favorites'?<><button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={13}/></button><button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
             title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={13}/>:<Bell size={13}/>}</button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={13}/>:<Trash2 size={13}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={15}/></button>}</div></article>

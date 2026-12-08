@@ -678,6 +678,76 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
   await ui.click('.following-card'); await ui.wait('document.querySelector(".following-card.is-opened")')
   await ui.click('.following-card.is-opened'); await ui.wait('!document.querySelector(".room-slot[data-room-id=\\"98000\\"]")')
+  // Opening a room does not hold the list back: the next card is pressed while the first is still opening, each card
+  // shows its own progress, and the columns come in the order they were pressed although the rooms answer the other way round.
+  const gates = new Map(), card = name => `[...document.querySelectorAll(".following-card")].find(card=>card.querySelector(".following-name").textContent==="${name}")`
+  const pressCard = name => ui.evaluate(`${card(name)}.click();void 0`)
+  const row = () => ui.evaluate('[...document.querySelectorAll(".room-slot,.room-placeholder")].map(e=>e.dataset.roomId??e.getAttribute("aria-label"))')
+  const savedRooms = () => ui.evaluate('localStorage.getItem("openRooms")')
+  data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
+  const shown = await row(), kept = JSON.parse(await savedRooms()), saved = (...ids) => JSON.stringify([...kept, ...ids])
+  try {
+    await pressCard('收藏1'); await ui.wait(`${card('收藏1')}.textContent.includes("打开中")`)
+    assert.equal(await ui.evaluate('[...document.querySelectorAll(".following-card,.directory-modes button,.favorite-tools button")].some(button=>button.disabled)'), false,
+      'nothing in the list waits for the room that is opening')
+    await pressCard('收藏2'); await ui.wait(`${card('收藏2')}.textContent.includes("打开中")`)
+    await pressCard('收藏1')
+    await until(() => gates.has(98001) && gates.has(98002), 'both rooms are being opened at once')
+    assert.deepEqual(data.joins.slice(-2), [98001, 98002], 'a second press on a room that is still opening asks for nothing')
+    assert.deepEqual(await row(), [...shown, '正在打开98001', '正在打开98002'])
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory-opening-two')
+    gates.get(98002).resolve(); await ui.wait(`${card('收藏2')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '正在打开98001', '98002'], 'the room that answered first does not move ahead of the one pressed first')
+    assert.equal(await ui.evaluate(`${card('收藏1')}.textContent.includes("打开中")`), true)
+    gates.get(98001).resolve(); await ui.wait(`${card('收藏1')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '98001', '98002'])
+    assert.equal(await savedRooms(), saved(98001, 98002))
+    // A room that cannot be opened says so by name and gives its place in the row back.
+    await pressCard('收藏3'); await until(() => gates.has(98003), 'the third room is asked for')
+    assert.equal(await savedRooms(), saved(98001, 98002, 98003), 'its place is kept from the press on')
+    gates.get(98003).reject(Error('房间不存在'))
+    await ui.wait('document.querySelector(".community-panel .community-error")?.textContent.includes("收藏3 打开失败：房间不存在")')
+    await ui.wait('!document.querySelector(".room-placeholder")')
+    assert.equal(await savedRooms(), saved(98001, 98002))
+    assert.equal(await ui.evaluate(`${card('收藏3')}.textContent.includes("打开中")`), false)
+  } finally { data.joinGate = undefined }
+  await pressCard('收藏1'); await pressCard('收藏2')
+  await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
+  // A room asked for again before it has answered (pressed in the list, then typed in the top bar) is opened once.
+  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinLabel = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-label")'
+  data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
+  try {
+    await pressCard('收藏4'); await until(() => gates.has(98004), 'the fourth room is asked for')
+    await ui.click('.community-heading .icon-btn'); await ui.wait(drawerClosed)
+    const asked = data.joins.length
+    await ui.fill('[aria-label=直播间号或链接]', 'https://live.bilibili.com/98004'); await ui.evaluate('document.querySelector(".join-form").requestSubmit();void 0')
+    await ui.wait(`${joinLabel}==="正在添加直播间"`)
+    assert.equal(data.joins.length, asked, 'the room that is already opening is not asked for again')
+    assert.deepEqual(await row(), [...shown, '正在打开98004'], 'and gets no second placeholder')
+    gates.get(98004).resolve(); await ui.wait(`${joinLabel}==="添加直播间"`)
+    assert.deepEqual(await row(), [...shown, '98004'])
+    assert.equal(data.joins.length, asked)
+    // A room that failed to open with a layout keeps its place; pressing its card tries again there, not in a second column.
+    await ui.evaluate(`(() => {
+      const layouts = JSON.parse(localStorage.getItem('layouts.v1'))
+      layouts.push({ ...layouts[0], id: 'with-failure', name: '有一间打不开', widths: {}, players: [],
+        rooms: [...${JSON.stringify(shown)}.map(id => ({ roomId: Number(id), label: id })), { roomId: 98005, label: '收藏5' }, { roomId: 98004, label: '收藏4' }] })
+      localStorage.setItem('layouts.v1', JSON.stringify(layouts))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'layouts.v1' }))
+    })()`)
+    data.joinGate = () => Promise.reject(Error('房间不存在'))
+    await switchLayout(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1")).length'))
+    await ui.wait('document.querySelector(".room-placeholder.is-error")')
+    assert.deepEqual(await row(), [...shown, '打开失败：收藏5', '98004'])
+    data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject })); gates.clear()
+    await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+    await pressCard('收藏5'); await until(() => gates.has(98005), 'the failed room is asked for again')
+    assert.deepEqual(await row(), [...shown, '正在打开收藏5', '98004'], 'in the place it already has')
+    gates.get(98005).resolve(); await ui.wait(`${card('收藏5')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '98005', '98004'])
+  } finally { data.joinGate = undefined }
+  await pressCard('收藏4'); await pressCard('收藏5')
+  await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
   await ui.click('.community-heading .icon-btn')
   await ui.click(`${column} [aria-label=关闭直播间]`); await until(() => !overlay.state().open, 'closing its room closes the overlay')
 }

@@ -7,6 +7,7 @@ import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage } from './toasts'
+import { useOpeningRooms } from './useOpeningRooms'
 
 const statusNames = { 0: '未开播', 1: '直播中', 2: '轮播中' }
 const searchModes = [{ value: 'all', name: '全部' }, { value: 'anchor', name: '主播' }, { value: 'room', name: '直播间' }] as const
@@ -18,18 +19,23 @@ interface DiscoveryRowProps {
   status: LiveDiscoveryCard['liveStatus']
   entry: '预览' | '定位' | '打开'
   saved: boolean
+  /** A favorite is being looked up: the stars wait for it. Opening rooms does not. */
   acting: boolean
-  openRoom: (id: number) => void
+  /** This room is being opened; the other cards stay usable meanwhile. */
+  opening: boolean
+  openRoom: (id: number, name: string) => void
   addFavorite: (card: LiveDiscoveryCard) => void
 }
 
-const DiscoveryRow = memo(function DiscoveryRow({ card, id, title, status, entry, saved, acting, openRoom, addFavorite }: DiscoveryRowProps) {
+const DiscoveryRow = memo(function DiscoveryRow({ card, id, title, status, entry, saved, acting, opening, openRoom, addFavorite }: DiscoveryRowProps) {
   return <article className="directory-row">
-    <button type="button" className="following-card" data-live-status={status} disabled={acting} onClick={() => openRoom(id)}>
+    <button type="button" className="following-card" data-live-status={status} aria-busy={opening || undefined} onClick={() => openRoom(id, card.name)}>
       <span className="following-avatar">{card.picture ? <ThumbnailImage src={card.picture} pixels={96} alt="" loading="lazy"/> : card.name.slice(0, 1)}<i aria-hidden/></span>
       <span className="following-copy"><strong><span className="following-name">{card.name}</span><small>{status === undefined ? '状态未知' : statusNames[status]}</small></strong>
         <span>{title}</span><small>{card.area || '房间 ' + card.roomId}</small></span>
-      <span className="following-enter"><ArrowUpRight size={15}/><small>{entry}</small></span>
+      {opening
+        ? <span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={15}/><LoaderCircle size={15} className="spin"/></span><small>打开中</small></span>
+        : <span className="following-enter"><ArrowUpRight size={15}/><small>{entry}</small></span>}
     </button>
     <div className="favorite-tools"><button type="button" className="icon-btn favorite-star" aria-label={(saved ? '已收藏 ' : '收藏 ') + card.name}
       aria-pressed={saved} disabled={acting || saved} onClick={() => addFavorite(card)}><Star size={15}/></button></div>
@@ -137,7 +143,15 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     catch (err) { if (alive.current) setError(errorMessage(err)) }
     finally { actionLock.current = false; if (alive.current) setActing(false) }
   }, [])
-  const openRoom = useCallback((id: number) => void act(() => onOpenRef.current(id)), [act])
+  // Not through `act`: a room that is opening holds back neither the next card nor the stars.
+  const { opening, track } = useOpeningRooms()
+  const openRoom = useCallback((id: number, name: string) => {
+    const work = track(id, () => onOpenRef.current(id))
+    if (!work) return
+    setError('')
+    setNotice('')
+    work.catch(err => { if (alive.current) setError(`${name} 打开失败：${errorMessage(err)}`) })
+  }, [track])
   const addFavorite = useCallback((card: LiveDiscoveryCard) => act(async () => {
     const info = await window.api.community.room(String(card.roomId))
     if (!alive.current) return
@@ -159,7 +173,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       const status = opened?.liveStatus ?? live?.liveStatus ?? card.liveStatus
       const isSaved = saved.has(id) || !!(card.shortId && saved.has(card.shortId))
       return <DiscoveryRow key={card.roomId} card={card} id={id} title={opened?.title || live?.title || card.title} status={status}
-        entry={opened ? preview ? '预览' : '定位' : '打开'} saved={isSaved} acting={acting} openRoom={openRoom} addFavorite={addFavorite}/>
+        entry={opened ? preview ? '预览' : '定位' : '打开'} saved={isSaved} acting={acting} opening={!opened && opening.has(id)} openRoom={openRoom} addFavorite={addFavorite}/>
     })}
   </div>
   const page = result?.kind === 'page' ? result.page : undefined

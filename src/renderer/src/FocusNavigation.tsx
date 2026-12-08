@@ -144,16 +144,25 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
   const unseenCounts = unseen.split(',')
   const unseenOf = (roomId: number): number => roomId === watching ? 0 : Number(unseenCounts[others.findIndex(r => r.info.roomId === roomId)]) || 0
 
-  const visit = async (value: string, stay = false): Promise<void> => {
+  const visit = async (value: string): Promise<void> => {
     setBusy(true); setError('')
     try {
       // An open room comes straight back: no second connection.
       const info = await onJoin(value)
       if (info.roomId !== focused) setSelected(info.roomId)
-      if (!stay) setTab('opened')
+      setTab('opened')
       setInput('')
     } catch (err) { setError(errorMessage(err)) }
     finally { setBusy(false) }
+  }
+  // From the live list: several rooms can be opening at once, so nothing of the panel waits on one of them. The card
+  // shows its own progress, and a failure goes back to the list, which names the room. An open room goes to its preview;
+  // a new one leaves the list showing, so the next can be opened right away.
+  const openFromDirectory = async (roomId: number): Promise<void> => {
+    const opened = rooms.some(r => r.info.roomId === roomId)
+    const info = await onJoin(String(roomId))
+    if (info.roomId !== focused) setSelected(info.roomId)
+    if (opened) { setTab('opened'); setInput(''); setError('') }
   }
   const submit = (): void => {
     if (busy) return
@@ -206,7 +215,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     {error && <p className="community-error" role="alert">{error}</p>}
     {tab === 'directory'
       // Opening a room from here stays here, so several can be opened in a row; a room already open goes to its preview.
-      ? <div className="focus-navigation-directory"><LiveDirectory uid={uid} rooms={contexts} liveRooms={liveRooms} preview onAddRoom={id => visit(String(id), !rooms.some(r => r.info.roomId === id))} onLogin={onLogin}/></div>
+      ? <div className="focus-navigation-directory"><LiveDirectory uid={uid} rooms={contexts} liveRooms={liveRooms} preview onAddRoom={openFromDirectory} onLogin={onLogin}/></div>
       : <>
         <ul className="focus-navigation-rooms" aria-label="已打开的直播间">
           {shown.map(r => <RoomRow key={r.info.roomId} room={r} face={r.info.anchorFace || liveRooms[r.info.roomId]?.anchorFace} current={r.info.roomId === focused}
