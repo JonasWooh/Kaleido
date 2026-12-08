@@ -633,3 +633,123 @@ describe('StreamProxy HLS', () => {
     p.service.dispose()
   })
 })
+
+describe('an FLV stream that holds no picture (room 24904525, 2026-12-08: 原画 FLV is sound alone, 原画 HLS has the picture)', () => {
+  const tag = (type: number, size: number) => { const bytes = new Uint8Array(11 + size + 4); bytes[0] = type; bytes[1] = size >> 16; bytes[2] = (size >> 8) & 255; bytes[3] = size & 255; return bytes }
+  const soundOnly = (() => {
+    const parts = [new Uint8Array([70, 76, 86, 1, 4, 0, 0, 0, 9, 0, 0, 0, 0]), tag(18, 600), tag(8, 7), ...Array.from({ length: 12 }, () => tag(8, 420))]
+    const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0
+    for (const part of parts) { all.set(part, at); at += part.length }
+    return all
+  })()
+  const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-MEDIA-SEQUENCE:7', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"', '#EXTINF:1.00,', '7.m4s'].join('\n')
+  /** As that room answers 原画: FLV and HLS fMP4 in H.264, and 原画 in no other codec. */
+  const offers = (hls = true) => data([flvStream(codec('avc')), ...(hls ? [hlsStream(codec('avc', { base_url: '/live/abc/index.m3u8' }))] : [])])
+  function room(options: { hls?: boolean; body?: () => Uint8Array } = {}) {
+    let now = 1_000_000
+    const cdns: string[] = []
+    const service = new StreamProxy({ userAgent: 'UA', requirePrepared: true, now: () => now,
+      playInfo: async (id, qn, decoders) => parsePlayInfo(id, offers(options.hls), decoders, qn),
+      fetch: async url => {
+        cdns.push(new URL(url).pathname)
+        return url.includes('.m3u8') ? new Response(playlist, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }) : new Response((options.body ?? (() => soundOnly))())
+      } })
+    return { service, cdns, later: (ms: number) => { now += ms } }
+  }
+
+  test('parsePlayInfo keeps the HLS streams of the chosen quality next to the FLV one', () => {
+    const source = parsePlayInfo(5, data([flvStream(codec('avc'), codec('hevc', { base_url: '/hevc.flv' })),
+      hlsStream(codec('avc', { base_url: '/a.m3u8' }), codec('hevc', { base_url: '/h.m3u8', current_qn: 400 }))]), allDecoders)
+    expect(source).not.toHaveProperty('format')
+    expect(source.segmented).toEqual([{ codec: 'avc', format: 'hls', container: 'fmp4', urls: ['https://cn-a.bilivideo.com/a.m3u8?sig=1', 'https://cn-b.bilivideo.com/a.m3u8?sig=2'] }])
+    // Nothing to stand in for an HLS stream, and nothing kept when no HLS is offered.
+    expect(parsePlayInfo(5, data([hlsStream(codec('avc', { base_url: '/a.m3u8' }))]))).not.toHaveProperty('segmented')
+    expect(parsePlayInfo(5, data([flvStream(codec('avc'))]))).not.toHaveProperty('segmented')
+  })
+
+  test('a player that wants the picture is refused once, then given the same quality over HLS', async () => {
+    const p = room()
+    try {
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'first' })).not.toHaveProperty('format')
+      const refused = await p.service.handle(new Request(streamUrl(5, 10000, 1, 'first')))
+      expect(refused.status).toBe(415)
+      expect(p.service.streams).toBe(0)
+      expect(p.service.diagnostics(5)?.events.at(-1)?.kind).toBe('no-picture')
+      const info = await p.service.info(5, 10000, allDecoders, { owner: 'second' })
+      expect(info).toMatchObject({ format: 'hls', container: 'fmp4', codec: 'avc', qn: 10000 })
+      expect(info).not.toHaveProperty('soundOnly')
+      expect(info).not.toHaveProperty('segmented')
+      const served = await p.service.handle(new Request(streamUrl(5, 10000, 2, 'second')))
+      expect(served.status).toBe(200)
+      expect(served.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
+      expect(p.cdns).toEqual(['/live/abc.flv', '/live/abc/index.m3u8'])
+    } finally { p.service.dispose() }
+  })
+
+  test('仅听声音 is served the sound-only stream as ever: not looked at, not held back, nothing concluded from it', async () => {
+    const p = room()
+    try {
+      await p.service.info(5, 10000, allDecoders, { owner: 'listener', audioOnly: true })
+      const served = await p.service.handle(new Request(streamUrl(5, 10000, 1, 'listener')))
+      expect(served.status).toBe(200)
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(soundOnly)
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'viewer' })).not.toHaveProperty('format')
+      expect((await p.service.handle(new Request(streamUrl(5, 10000, 2, 'viewer')))).status).toBe(415)
+      // Once known, 仅听声音 still gets the FLV while a picture gets HLS.
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'listener-2', audioOnly: true })).not.toHaveProperty('format')
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'viewer-2' })).toMatchObject({ format: 'hls' })
+    } finally { p.service.dispose() }
+  })
+
+  test('with no HLS at that quality the player is told to play the sound, and is then served it', async () => {
+    const p = room({ hls: false })
+    try {
+      await p.service.info(5, 10000, allDecoders, { owner: 'first' })
+      expect((await p.service.handle(new Request(streamUrl(5, 10000, 1, 'first')))).status).toBe(415)
+      const info = await p.service.info(5, 10000, allDecoders, { owner: 'second' })
+      expect(info).toMatchObject({ soundOnly: true, codec: 'avc' })
+      expect(info).not.toHaveProperty('format')
+      const served = await p.service.handle(new Request(streamUrl(5, 10000, 2, 'second')))
+      expect(served.status).toBe(200)
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(soundOnly)
+    } finally { p.service.dispose() }
+  })
+
+  test('it is tried again after ten minutes, when the room is refreshed, and never for a stream with a picture', async () => {
+    let body = soundOnly
+    const p = room({ body: () => body })
+    try {
+      await p.service.info(5, 10000, allDecoders, { owner: 'a' })
+      expect((await p.service.handle(new Request(streamUrl(5, 10000, 1, 'a')))).status).toBe(415)
+      p.later(9 * 60_000)
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'b' })).toMatchObject({ format: 'hls' })
+      p.later(2 * 60_000)
+      // The sender has put the picture back meanwhile.
+      body = flv
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'c' })).not.toHaveProperty('format')
+      const served = await p.service.handle(new Request(streamUrl(5, 10000, 2, 'c')))
+      expect(served.status).toBe(200)
+      await served.arrayBuffer()
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'd' })).not.toHaveProperty('format')
+      // Found again, then the room is refreshed: what was known about it goes with the rest.
+      body = soundOnly
+      expect((await p.service.handle(new Request(streamUrl(5, 10000, 3, 'd')))).status).toBe(415)
+      p.service.stop(5)
+      expect(await p.service.info(5, 10000, allDecoders, { owner: 'e' })).not.toHaveProperty('format')
+    } finally { p.service.dispose() }
+  })
+
+  test('a codec picked by hand is kept: its own HLS stream stands in, never another codec', async () => {
+    const service = new StreamProxy({ userAgent: 'UA', requirePrepared: true,
+      playInfo: async (id, qn, decoders) => parsePlayInfo(id, data([flvStream(codec('avc'), codec('hevc', { base_url: '/hevc.flv' })), hlsStream(codec('avc', { base_url: '/a.m3u8' }))]), decoders, qn),
+      fetch: async () => new Response(soundOnly) })
+    try {
+      await service.info(5, 10000, allDecoders, { owner: 'a', codec: 'hevc' })
+      expect((await service.handle(new Request(streamUrl(5, 10000, 1, 'a')))).status).toBe(415)
+      // No H.265 over HLS here: the sound of the H.265 stream, not the H.264 picture nobody asked for.
+      expect(await service.info(5, 10000, allDecoders, { owner: 'b', codec: 'hevc' })).toMatchObject({ codec: 'hevc', soundOnly: true })
+      // What was found about H.265 says nothing about the H.264 stream.
+      expect(await service.info(5, 10000, allDecoders, { owner: 'c' })).not.toHaveProperty('soundOnly')
+    } finally { service.dispose() }
+  })
+})

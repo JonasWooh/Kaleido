@@ -1,8 +1,8 @@
 import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfo, VideoDecoders } from '../shared/player'
-import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, STREAM_SCHEME, validDecoders } from '../shared/player'
+import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import type { StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
-import { withFlvPrefix } from './stream-readiness'
+import { flvHasPicture, withFlvPrefix } from './stream-readiness'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
@@ -20,6 +20,11 @@ const MEDIA_IDS = 256
  * stagger would ask both hosts for nearly every request (seen 2026-11-28).
  */
 const HLS_STAGGER_MS = 1000
+/**
+ * How long an FLV stream found to hold no picture is passed over for the same quality over HLS. The sender may fix it
+ * (a restarted broadcast), so it is not for ever; trying it again costs one short connection.
+ */
+const PICTURELESS_MS = 10 * 60_000
 const PLAYLIST_HEADERS = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
 const SINGLE_RANGE = /^bytes=(?:\d+-\d*|-\d+)$/
 
@@ -49,6 +54,12 @@ interface Prepared {
   source: StreamSource
   cacheSource: StreamSource
   deferLast: boolean
+  /** The player decodes a picture (not 仅听声音). */
+  picture: boolean
+  /** The player was told this stream is sound alone, and plays it as that. */
+  soundOnly: boolean
+  /** Names the stream in `pictureless`. */
+  pictureKey: string
 }
 interface Diagnostic extends StreamDiagnostics { requestedHost?: string; avoidHost?: string; previousHost?: string }
 const hostname = (value: string): string => new URL(value).hostname
@@ -108,6 +119,8 @@ export class StreamProxy {
   private diagnosticRevision = 0
   private readonly unboundDecoders = new Map<number, VideoDecoders>()
   private readonly lookups = new Map<string, { epoch: object; promise: Promise<StreamSource> }>()
+  /** FLV streams found to hold sound alone (`flvHasPicture`), by room, quality asked for and codec, with when. */
+  private readonly pictureless = new Map<string, number>()
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now
@@ -140,6 +153,15 @@ export class StreamProxy {
         if (!candidate) throw new Error('当前画质没有选定编码，请使用自动选择')
         source = { ...base, ...candidate, format: candidate.format, container: candidate.container }
       }
+      // A picture is wanted and this quality's FLV is known to hold none: the same quality over HLS stands in for it
+      // (the codec asked for, or any when none was). With no such stream the sound plays alone, and the player is told.
+      const pictureKey = `${key}:${source.codec ?? ''}`
+      let soundOnly = false
+      if (owner && !options?.audioOnly && source.liveStatus === 1 && source.format === undefined && this.knownPictureless(pictureKey)) {
+        const standIn = base.segmented?.find(item => item.codec === source.codec) ?? (codec === 'auto' ? base.segmented?.[0] : undefined)
+        if (standIn) source = { ...source, ...standIn }
+        else soundOnly = true
+      }
       if (owner) {
         if (this.sourceEpochs.get(room) !== epoch || this.diagnosticsByRoom.get(room)?.source !== owner ||
           this.deps.canPlay && !this.deps.canPlay(room, owner)) throw new Error('直播流已刷新或停止')
@@ -147,15 +169,15 @@ export class StreamProxy {
         const avoid = options?.avoidHost
         const deferLast = source.liveStatus === 1 && hosts.size > 1 && !!avoid && hosts.has(avoid)
         if (deferLast) source = { ...source, urls: [...source.urls.filter(url => hostname(url) !== avoid), ...source.urls.filter(url => hostname(url) === avoid).slice(0, 1)] }
-        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast })
+        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey })
         const state = this.diagnosticsByRoom.get(room)!
         state.codecs = base.alternatives?.map(item => item.codec) ?? (base.codec ? [base.codec] : [])
         state.canSwitchLine = base.liveStatus === 1 && hosts.size > 1
         state.revision = ++this.diagnosticRevision
         if (deferLast) state.avoidHost = avoid
       }
-      const { urls: _urls, alternatives: _alternatives, ...info } = source
-      return info
+      const { urls: _urls, alternatives: _alternatives, segmented: _segmented, ...info } = source
+      return soundOnly ? { ...info, soundOnly: true } : info
     } catch (error) {
       if (owner) this.record(room, owner, 'unavailable')
       throw error
@@ -210,6 +232,14 @@ export class StreamProxy {
       if (previous === host) state.revision = ++this.diagnosticRevision
     }
     if (previous !== host) this.record(entry.roomId, entry.owner, 'connected')
+  }
+
+  private knownPictureless(pictureKey: string): boolean {
+    const at = this.pictureless.get(pictureKey)
+    if (at === undefined) return false
+    if (this.now() - at < PICTURELESS_MS) return true
+    this.pictureless.delete(pictureKey)
+    return false
   }
 
   private forgetSource(key: string, source: StreamSource): void {
@@ -270,9 +300,23 @@ export class StreamProxy {
 
     const range = source.format === 'mp4' ? request.headers.get('range') : null
     if (range && !SINGLE_RANGE.test(range)) { release(); return failure(416, '无效的视频范围') }
-    const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal)
+    // Only a live FLV on its way to a player that decodes a picture is looked at; 仅听声音 and a stream already known
+    // to be sound alone start as ever.
+    const picky = source.format === undefined && source.liveStatus === 1 && prepared?.picture && !prepared.soundOnly ? prepared : undefined
+    const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky !== undefined)
     const won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs, prepared?.deferLast)
     const res = won?.response
+    if (res?.body && picky && flvHasPicture(res) === false) {
+      // Sound alone, where a picture belongs. A player that waits for a picture would wait for good: it is refused with
+      // a status of its own, asks again at once, and `info` then gives it the same quality over HLS, or tells it to
+      // play the sound.
+      this.pictureless.set(picky.pictureKey, this.now())
+      void res.body.cancel().catch(() => {})
+      release()
+      entry.abort.abort()
+      this.record(roomId, owner, 'no-picture')
+      return failure(NO_PICTURE_STATUS, '这条直播流只有声音，没有画面')
+    }
     if (res?.body) {
       this.noteRoute(entry, won!)
       const headers: Record<string, string> = { 'Content-Type': source.format === 'mp4' ? 'video/mp4' : 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
@@ -408,6 +452,7 @@ export class StreamProxy {
       else entry.abort.abort()
     }
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${roomId}:`)) this.cache.delete(key)
+    for (const key of [...this.pictureless.keys()]) if (key.startsWith(`${roomId}:`)) this.pictureless.delete(key)
     this.sourceEpochs.delete(roomId)
   }
 
@@ -419,6 +464,7 @@ export class StreamProxy {
     this.unboundDecoders.clear()
     this.diagnosticsByRoom.clear()
     this.lookups.clear()
+    this.pictureless.clear()
   }
 
   dispose(): void {

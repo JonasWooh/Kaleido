@@ -30,7 +30,16 @@ interface StreamVariant {
   format?: 'hls'
   container?: 'fmp4' | 'ts'
 }
-export interface StreamSource extends StreamInfo { urls: string[]; alternatives?: StreamVariant[] }
+export interface StreamSource extends StreamInfo {
+  urls: string[]
+  /** The stream of each codec at this quality, the chosen one included. */
+  alternatives?: StreamVariant[]
+  /**
+   * The HLS streams at this quality when an FLV one was chosen, best first. An FLV stream can turn out to hold no picture
+   * (see `flvHasPicture`); the same quality over HLS then stands in for it.
+   */
+  segmented?: StreamVariant[]
+}
 
 export interface RoundVideo { cid?: number; aid?: number; play_time?: number }
 interface ArchivePlayInfo { quality?: number; format?: string; durl?: { url?: string; backup_url?: string[]; length?: number }[] }
@@ -101,12 +110,17 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   const qualities: StreamQuality[] = accepted.map((qn) => ({ qn, name: names.get(qn) ?? String(qn) }))
   const qn = qnOf(best) || (best.codec.accept_qn ?? []).find(n => Number.isSafeInteger(n)) || 0
   const choices = new Map<StreamCodec, StreamVariant>()
+  const segmented: StreamVariant[] = []
   for (const { kind, codec, urls } of reachable) {
-    if (qnOf({ codec }) !== qnOf(best) || choices.has(kind.codec)) continue
-    choices.set(kind.codec, { urls, codec: kind.codec,
-      ...(kind.protocol === 'http_hls' ? { format: 'hls' as const, container: kind.container as 'fmp4' | 'ts' } : {}) })
+    if (qnOf({ codec }) !== qnOf(best)) continue
+    const variant: StreamVariant = { urls, codec: kind.codec,
+      ...(kind.protocol === 'http_hls' ? { format: 'hls' as const, container: kind.container as 'fmp4' | 'ts' } : {}) }
+    if (variant.format === 'hls') segmented.push(variant)
+    if (!choices.has(kind.codec)) choices.set(kind.codec, variant)
   }
-  return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...choices.get(best.kind.codec)!, alternatives: [...choices.values()] }
+  const chosen = choices.get(best.kind.codec)!
+  return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...chosen, alternatives: [...choices.values()],
+    ...(chosen.format !== 'hls' && segmented.length ? { segmented } : {}) }
 }
 
 /** A quality's name as the server words it, kept to one short line: it is shown in a narrow menu. */

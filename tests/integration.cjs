@@ -42,6 +42,9 @@ async function run(name, context) {
   // A keyframe every 4 s against 1 s segments, as Bilibili's (~4.2 s): three segments in four cannot start a picture.
   if (name === 'hls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/hls.cjs') })
+  // Room 201's FLV holds sound alone and the same quality is there over HLS; room 202 has the sound-only FLV and nothing else.
+  if (name === 'nopicture') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, roomIds: [201, 202], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    soundOnlyFlv: id => id === 201 ? 'hls' : 'alone', research: require('./integration/nopicture.cjs') })
   if (['stall', 'retry'].includes(name)) {
     const recovery = require('./integration/recovery.cjs')(name)
     return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })

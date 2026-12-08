@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit','rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'round', 'hls', 'stall', 'retry']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit','rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'round', 'hls', 'nopicture', 'stall', 'retry']
 // Not part of a normal run: the design review (integration/tour.cjs), asked for by name.
 exports.onRequest = ['tour']
 exports.options = (args, mode) => {

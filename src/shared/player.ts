@@ -82,6 +82,8 @@ export interface PlayerUiState {
   round?: boolean
   /** The stream being played, for tooltips (HLS rooms run a little further behind). */
   stream?: Pick<StreamInfo, 'format' | 'codec'>
+  /** The stream at this quality holds no picture and nothing else stands in for it: the sound plays, and the player says so. */
+  soundOnly?: boolean
   /** `message`: a few words next to the control. `detail`: the hover text (what is done, the sizes, the cost of a frame). */
   enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
   /** 补帧 (experimental): a picture between each two frames of the stream. With `enhancement` on too, the two are one chain. */
@@ -141,17 +143,29 @@ export interface StreamInfo {
   container?: 'fmp4' | 'ts'
   /** Seconds on the server's current round-play item. */
   round?: { id?: number; position: number; syncedAt: number; duration: number }
+  /**
+   * The stream was found to hold sound alone (see `flvHasPicture` in stream-readiness.ts) and the room offers nothing
+   * with a picture at this quality. The player then asks for the sound only, instead of waiting for a video track.
+   */
+  soundOnly?: boolean
 }
+/**
+ * What the proxy answers a player that wants a picture when the stream turns out to have none. The player asks again
+ * at once, and is then given the same quality over HLS, or told `soundOnly`. Not a failure of the connection.
+ */
+export const NO_PICTURE_STATUS = 415
 export type StreamCodec = 'avc' | 'hevc' | 'av1'
 export type StreamCodecPreference = 'auto' | StreamCodec
 export interface StreamAttemptOptions {
   owner: string
   codec?: StreamCodecPreference
   avoidHost?: string
+  /** The player decodes no picture (仅听声音): a stream of sound alone is all it needs. */
+  audioOnly?: boolean
 }
 export interface StreamDiagnosticEvent {
   at: number
-  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error'
+  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
 }
 export interface StreamDiagnostics {
   revision: number

@@ -9,7 +9,7 @@ const phaseNames: Record<PlayerUiState['phase'], string> = {
   loading: '连接中', playing: '播放中', paused: '已暂停', offline: '未开播', error: '播放错误', yielded: '已让出画面', popped: '小窗播放',
 }
 const eventNames: Record<StreamDiagnosticEvent['kind'], string> = {
-  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败',
+  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '这条流没有画面，换用另一种',
 }
 interface Counts { total: number; dropped: number }
 

@@ -33,7 +33,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
 }) {
-  const { phase = 'loading', message, qualities = [], current, audioOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation, comparing = false } = state ?? {}
+  const { phase = 'loading', message, qualities = [], current, audioOnly = false, soundOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation, comparing = false } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
   const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'interpolation' | 'compare' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
@@ -75,14 +75,14 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     applyHeight(heightRef.current)
   }
 
-  const showVideo = phase === 'playing' && !audioOnly
+  const showVideo = phase === 'playing' && !audioOnly && !soundOnly
   const overlay = phase === 'loading' ? (message ? `${message}，正在重新连接…` : round ? '正在加载轮播视频与当前进度…' : '正在连接直播流…')
     : phase === 'offline' ? (message && !message.includes('未开播') ? message : '主播未开播，开播后会自动开始')
     : phase === 'popped' ? '正在小窗播放'
     : phase === 'yielded' ? '播放已暂停'
     : phase === 'paused' ? '已暂停'
     : phase === 'error' ? message ?? '播放失败'
-    : audioOnly ? '仅播放声音' : undefined
+    : audioOnly ? '仅播放声音' : soundOnly ? '这个清晰度的直播流只有声音，没有画面。换一个清晰度可能有画面' : undefined
 
   const fullscreen = (): void => {
     // The stage's own document: in the picture window of option B that is not this page's.

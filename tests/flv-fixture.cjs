@@ -121,12 +121,16 @@ function tag(type, ts, body) {
   return Buffer.concat([head, body, previous])
 }
 
-/** Builds an endless live source from the generated media; returns `serve(res)`. */
-function liveFlv(fixture) {
-  const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, 0x05, 0, 0, 0, 9, 0, 0, 0, 0])
+/**
+ * Builds an endless live source from the generated media; returns `serve(res)`.
+ * `picture: false` leaves the picture out, header flag included: sound alone, as the 原画 FLV of room 24904525 was on
+ * 2026-12-08 (flags 4, no video tag in half a minute).
+ */
+function liveFlv(fixture, { picture = true } = {}) {
+  const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, picture ? 0x05 : 0x04, 0, 0, 0, 9, 0, 0, 0, 0])
   const vdesc = Buffer.from(fixture.vdesc, 'base64'), adesc = Buffer.from(fixture.adesc, 'base64')
   const media = [
-    ...fixture.video.map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
+    ...(picture ? fixture.video : []).map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
     ...fixture.audio.map((a) => ({ type: 8, ts: a.ts, key: false, body: Buffer.concat([Buffer.from([0xaf, 1]), Buffer.from(a.d, 'base64')]) })),
   ].sort((a, b) => a.ts - b.ts || b.type - a.type)
   const D = fixture.duration
@@ -139,7 +143,7 @@ function liveFlv(fixture) {
     let i = 0
     media.forEach((m, index) => { if (m.type === 9 && m.key && m.ts <= pos) i = index })
     res.write(header)
-    res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
+    if (picture) res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
     res.write(tag(8, 0, Buffer.concat([Buffer.from([0xaf, 0]), adesc])))
     const pump = () => {
       const live = Date.now() - t0

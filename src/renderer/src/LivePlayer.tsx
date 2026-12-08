@@ -1,4 +1,4 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
@@ -184,6 +184,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [audioOnly, setAudioOnly] = useState(false)
   const [round, setRound] = useState(false)
   const [stream, setStream] = useState<PlayerUiState['stream']>()
+  /** The stream at this quality is sound alone and the room offers nothing else with a picture (see `StreamInfo.soundOnly`). */
+  const [soundOnly, setSoundOnly] = useState(false)
+  /**
+   * The attempt before this one was refused because its stream holds no picture (`NO_PICTURE_STATUS`), and this one
+   * was started at once to get what stands in for it. A second refusal in a row is an ordinary failure.
+   */
+  const afterNoPicture = useRef(false)
   const hls = stream?.format === 'hls'
   /** Target segment length of the HLS stream playing, from its playlist. */
   const segment = useRef(0)
@@ -293,6 +300,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     const owner = crypto.randomUUID()
     const avoidHost = nextAlternate.current
     nextAlternate.current = undefined
+    const refusedBefore = afterNoPicture.current
+    afterNoPicture.current = false
     let ownsLease = false
     let cancelFirstFrame: (() => void) | undefined
     let stableTimer: ReturnType<typeof setTimeout> | undefined
@@ -353,12 +362,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       try {
         await window.api.player.claim(owner, roomId)
         if (disposed) { await window.api.player.release(owner); return }
-        const info = await window.api.player.info(roomId, qn, videoDecoders(), { owner, codec, avoidHost })
+        const info = await window.api.player.info(roomId, qn, videoDecoders(), { owner, codec, avoidHost, audioOnly })
         if (disposed) return
         setQualities(info.qualities)
         setCurrent(info.qn)
         setRound(info.format === 'mp4')
         setStream(info.format === 'mp4' ? { format: 'mp4' } : { format: info.format, codec: info.codec })
+        setSoundOnly(info.soundOnly === true)
         const el = video.current!
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         if (info.format === 'mp4' && info.round) {
@@ -416,16 +426,25 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         if (!mpegts.getFeatureList().mseLivePlayback) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
         const useWorker = workerEnabled()
         player = mpegts.createPlayer(
-          { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly },
+          { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly && !info.soundOnly },
           // Demuxing runs in a worker; keeping MSE here orders its shutdown with video detach. MSE in the worker too was
           // tried for pictures in the page (2026-11-27): no clear gain, and the worker then logs errors on every shutdown.
           { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true, ...FLV_BACK_BUFFER,
             // Catching up is done by the adaptive controller below (warm-up cushion, stall-aware target), not mpegts.js.
             liveSync: false, liveBufferLatencyChasing: false })
-        player.on(mpegts.Events.ERROR, (type: string, detail: string) => {
+        player.on(mpegts.Events.ERROR, (type: string, detail: string, more?: { code?: number }) => {
           if (player) teardown(player)
           player = undefined
-          fail(type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
+          // The stream holds sound alone (the main process looked): asking again at once gets the same quality over HLS,
+          // or the word to play the sound. Not a failed connection, so nothing is counted and nothing is said.
+          const noPicture = type === mpegts.ErrorTypes.NETWORK_ERROR && more?.code === NO_PICTURE_STATUS
+          if (noPicture && !refusedBefore && !disposed && !failed) {
+            failed = true
+            afterNoPicture.current = true
+            retry()
+            return
+          }
+          fail(noPicture ? '这条直播流只有声音，没有画面' : type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
         })
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         attachLive(player, el)
@@ -599,8 +618,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, qn, audioOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize])
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize])
   // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
   useEffect(() => { if (!processed) setComparing(false) }, [processed])
   const enhanced = processed && !comparing

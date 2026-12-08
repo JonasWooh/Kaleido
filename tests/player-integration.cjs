@@ -8,7 +8,9 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
 // `research` once the first room plays; the scenario below is the native mode's.
 // `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+// `soundOnlyFlv(roomId)`: that room's FLV holds sound alone; 'hls' also offers the same quality over HLS (needs
+// `hlsFixture`), 'alone' offers nothing else. Other rooms are untouched.
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -35,10 +37,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
       response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
     }
-    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
+    liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
+    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
   })
-  let win, views, popout, overlay, overlayWindow, serve, mp4, hls, port, connections = 0, active = 0
-  const hlsHosts = [], hlsLog = []
+  let win, views, popout, overlay, overlayWindow, serve, serveSound, mp4, hls, port, connections = 0, active = 0
+  const hlsHosts = [], hlsLog = [], liveReads = new Map()
   let popoutOpenFails = false, popoutCloseFails = false
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
@@ -48,7 +51,9 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
-    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : hlsFixture
+    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
+      ? { roomId, qn: 10000, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], codec: 'avc', urls: [`http://127.0.0.1:${port}/live/${roomId}`],
+        ...(soundOnlyFlv(roomId) === 'hls' ? { segmented: [{ format: 'hls', container: 'fmp4', codec: 'avc', urls: [`http://127.0.0.1:${port}/hls/${roomId}/index.m3u8`] }] } : {}) } : hlsFixture
       ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
   const handle = (channel, fn) => {
     channels.push(channel)
@@ -197,7 +202,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')
     await ui.evaluate('window.api.player.setMode("multi-single").then(()=>true)')
     const encoded=await ui.evaluate(generate(fixture))
-    serve = liveFlv(encoded)
+    serve = liveFlv(encoded); serveSound = liveFlv(encoded, { picture: false })
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
     if (hlsFixture) hls = liveHls(encoded, require(join(built, 'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -205,7 +210,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     if (inDom) {
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
-        hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
+        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)
