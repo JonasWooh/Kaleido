@@ -1,6 +1,6 @@
-import { ArrowDown } from '@icons'
+import { ArrowDown, History } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
-import { memo, type Dispatch, type ReactNode, type SetStateAction, useCallback, useRef } from 'react'
+import { memo, type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RepeatMessage } from './ChatItem'
 import type { MessageMenuState } from './MessageMenu'
 import { MessageRows } from './MessageRows'
@@ -8,10 +8,14 @@ import { MessageActions } from './MessageActions'
 import { SuperChatBoard } from './SuperChatBoard'
 import { usePresence } from './usePresence'
 import { type RoomView, useRoomSnapshot } from './useRooms'
-import { useRoomTimeline } from './useRoomTimeline'
+import { firstRowBelow, useRoomTimeline } from './useRoomTimeline'
+import { momentLabel } from './historyMarks'
 
 /** Matches the jump-out animation of `.jump-latest.is-leaving`. */
 const JUMP_EXIT_MS = 120
+const NO_SAVED: ReadonlyMap<string, number> = new Map()
+/** The list is this close to its top: the 「加载更早记录」 row is on screen, and the note of what is being read steps below it. */
+const HISTORY_MORE_PX = 34
 
 interface Props {
   roomId: number
@@ -51,9 +55,32 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
   shown.current = { visible, visibleHistory }
   const findEvent = useCallback((id: string) => shown.current.visible.find(item => item.id === id) ?? shown.current.visibleHistory.find(item => item.id === id), [])
   const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
+  // While the row at the top of the list is a saved record, a note pinned there says so and from when it is: saved
+  // rows look like live ones, and the line where they end is soon scrolled out of sight. It lies over the list and
+  // takes no room, so showing and hiding it moves nothing. Looked at once a frame while scrolling, to the minute.
+  const savedTimes = useMemo(() => visibleHistory.length ? new Map(visibleHistory.map(item => [item.id, item.ts])) : NO_SAVED, [visibleHistory])
+  const [readingSaved, setReadingSaved] = useState<{ minute: number; low: boolean }>()
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || !savedTimes.size) { setReadingSaved(undefined); return }
+    let frame = 0
+    const look = (): void => {
+      frame = 0
+      const id = firstRowBelow(list, list.getBoundingClientRect().top + 1)?.dataset.eventId, ts = id === undefined ? undefined : savedTimes.get(id)
+      const next = ts === undefined ? undefined : { minute: Math.floor(ts / 60_000), low: list.scrollTop < HISTORY_MORE_PX && list.firstElementChild?.classList.contains('history-more') === true }
+      setReadingSaved(current => current?.minute === next?.minute && current?.low === next?.low ? current : next)
+    }
+    const onScroll = (): void => { frame ||= requestAnimationFrame(look) }
+    look()
+    list.addEventListener('scroll', onScroll, { passive: true })
+    return () => { list.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame) }
+  }, [listRef, savedTimes, historyMore, historyLoading])
   return <>
     <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
     {children}
+    <div className={`history-reading${readingSaved?.low ? ' is-low' : ''}`}>
+      {readingSaved && !stuck && <span role="note"><History size={12} aria-hidden/>正在看本地记录 · {momentLabel(readingSaved.minute * 60_000, Date.now())}</span>}
+    </div>
     <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')

@@ -126,8 +126,32 @@
 .new-divider { display: flex; align-items: center; gap: 10px; padding: 6px 8px; color: var(--accent); font-size: 11px; animation: new-divider 4s linear forwards; }
 .new-divider::before, .new-divider::after { content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 @keyframes new-divider { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
-.history-boundary { display: flex; align-items: center; gap: 10px; padding: 12px 8px; color: var(--text-3); font-size: 11px; }
-.history-boundary::before, .history-boundary::after { content: ''; flex: 1; border-top: 1px dashed var(--border); }
+/* Saved records read back from disk look like the live rows below them, and may be from another day. Three things tell
+   them apart: a rule down their left edge, a line wherever one sitting ends and the next begins, and a labelled line
+   where they end. (A fourth, the note pinned to the top of the list while they are being read, is below.) */
+.event-chunk.is-saved { position: relative; }
+.event-chunk.is-saved::before { content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--text-3) 45%, transparent); pointer-events: none; }
+.history-gap { display: flex; align-items: center; gap: 10px; padding: 12px 8px 6px 12px; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: center; list-style: none; }
+.history-gap::before, .history-gap::after { content: ''; flex: 1; min-width: 10px; border-top: 1px solid var(--border-strong); }
+.history-boundary { display: flex; align-items: center; gap: 10px; padding: 14px 8px; list-style: none; }
+.history-boundary::before, .history-boundary::after { content: ''; flex: 1; min-width: 8px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.history-boundary-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; background: var(--accent-soft); color: var(--text); }
+.history-boundary-label > svg { flex: none; color: var(--accent); }
+.history-boundary-label > span { display: flex; flex-direction: column; min-width: 0; }
+.history-boundary strong { font-size: 12px; font-weight: 600; }
+.history-boundary small { color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+/* Its two facts wrap as wholes in a narrow column. */
+.history-boundary small > span { display: inline-block; white-space: pre; }
+/* Pinned over the top of the list while its first row on screen is a saved record (RoomMessages). It has no height of
+   its own, so the list never moves for it; below the 「加载更早记录」 row when that is on screen. At the right, where it
+   lies over the first row's time (which it says itself) and not over who said what. */
+.history-reading { position: relative; z-index: 2; flex: none; height: 0; pointer-events: none; }
+.history-reading > span { position: absolute; top: 8px; right: 14px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding: 4px 12px;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--text); font-size: 11.5px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; transition: top var(--dur-fast); animation: fade-in 160ms var(--ease-out); }
+.history-reading.is-low > span { top: 40px; }
+.history-reading svg { flex: none; color: var(--accent); }
 .history-setting { white-space: nowrap; }
 .settings-modal h3 { margin: 12px 0; font-size: 14px; }
 .settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }

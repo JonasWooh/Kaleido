@@ -47,7 +47,7 @@ function readAnchor(list: HTMLUListElement): Anchor {
   return { id: row?.dataset.eventId, top: row?.getBoundingClientRect().top ?? top, height: list.scrollHeight, scroll: list.scrollTop }
 }
 /** The first message row whose bottom is below `top`, inside chunks of rows (MessageRows) as well. */
-function firstRowBelow(container: Element, top: number): HTMLElement | undefined {
+export function firstRowBelow(container: Element, top: number): HTMLElement | undefined {
   const rows = container.children
   // Rows, chunks and separators flow in vertical order. The loading skeleton is positioned over the list.
   let low = rows[0]?.classList.contains('history-skeleton') ? 1 : 0, high = rows.length

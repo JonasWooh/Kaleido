@@ -1,11 +1,12 @@
 import type { ChatEvent } from '@shared/types'
-import { MessageSquareDashed } from '@icons'
+import { History, MessageSquareDashed } from '@icons'
 import { memo, type ReactElement, useMemo } from 'react'
 import { ChatItem } from './ChatItem'
 import type { DisplayPreferences } from '@shared/community'
 import { highlightMatcher } from './displayPreferences'
 import { useSelfName } from './selfName'
 import { foldRepeated, type MessageRow } from './foldRepeated'
+import { breakLabel, momentLabel } from './historyMarks'
 
 const ARRIVAL = '.ev-new, .ev-new .gift-thumb, .gift-count.bump'
 /**
@@ -21,9 +22,13 @@ export const settleArrival = (event: Event): void => {
 /** Rows per chunk; see `ordinals` below. */
 export const CHUNK_ROWS = 25
 
-/** A run of rows the browser can skip as a whole. Re-renders only when one of its rows is a different element. */
-const EventChunk = memo(function EventChunk({ rows }: { rows: ReactElement[] }) {
-  return <li className="event-chunk"><ul className="event-chunk-rows">{rows}</ul></li>
+/**
+ * A run of rows the browser can skip as a whole. Re-renders only when one of its rows is a different element.
+ * `saved`: records read back from disk, drawn with a rule down their left edge (a chunk is one or the other for good:
+ * its key says which).
+ */
+const EventChunk = memo(function EventChunk({ rows, saved }: { rows: ReactElement[]; saved: boolean }) {
+  return <li className={saved ? 'event-chunk is-saved' : 'event-chunk'}><ul className="event-chunk-rows">{rows}</ul></li>
 }, (a, b) => a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
@@ -89,6 +94,23 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     return element
   }
   const dividerElement = <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>
+  // Saved records are whatever was on disk: last night's broadcast, or last month's. A line goes above each one that
+  // does not follow straight on from the one before (historyMarks.ts), kept as the same element while its words stand.
+  // Worked out when the saved rows change, not in every render: a window of them can be two thousand long.
+  const now = Date.now()
+  const breaks = useMemo(() => oldRows.map((item, index) => index ? breakLabel(oldRows[index - 1].endTs, item.event.ts, Date.now()) : undefined), [oldRows])
+  const gaps = useMemo(() => new Map<string, { label: string; element: ReactElement }>(), [])
+  const gapsKept = new Set<string>()
+  const gapBefore = (index: number): ReactElement | undefined => {
+    const item = oldRows[index], label = breaks[index]
+    if (!label) return undefined
+    gapsKept.add(item.event.id)
+    const cached = gaps.get(item.event.id)
+    if (cached?.label === label) return cached.element
+    const element = <li className="history-gap" key={`gap-${item.event.id}`} role="separator"><span>{label}</span></li>
+    gaps.set(item.event.id, { label, element })
+    return element
+  }
   let olderElements: ReactElement[], liveElements: ReactElement[]
   if (ordinals) {
     // Saved history and live rows chunk apart (a chunk of places can straddle the 以上是本地记录 line).
@@ -97,33 +119,40 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
       return chunked(items.flatMap((item, index) => {
         const ordinal = ordinals.get(item.event.id)
         if (ordinal !== undefined) chunk = `${prefix}${Math.floor(ordinal / CHUNK_ROWS)}`
-        const element = row(item, live)
-        return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : [{ element, chunk }]
-      }))
+        const element = row(item, live), gap = live ? undefined : gapBefore(index)
+        return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : gap ? [{ element: gap, chunk }, { element, chunk }] : [{ element, chunk }]
+      }), !live)
     }
     olderElements = inChunks(oldRows, false, 'h')
     liveElements = inChunks(liveRows, true, 'c')
   } else {
-    olderElements = oldRows.map(item => row(item, false))
+    olderElements = oldRows.flatMap((item, index) => { const gap = gapBefore(index); return gap ? [gap, row(item, false)] : [row(item, false)] })
     liveElements = liveRows.map(item => row(item, true))
     if (divider >= 0) liveElements.splice(divider, 0, dividerElement)
   }
   for(const id of cache.keys())if(!retained.has(id))cache.delete(id)
+  for (const id of gaps.keys()) if (!gapsKept.has(id)) gaps.delete(id)
+  const lastSaved = older.at(-1)
   return <>
     {olderElements}
-    {older.length > 0 && <li className="history-boundary">以上是本地记录</li>}
+    {/* Where the saved records end. Said in full, with when the last one is from: the rows above look like the ones below. */}
+    {lastSaved && <li className="history-boundary" role="separator">
+      <span className="history-boundary-label"><History size={14} aria-hidden/>
+        <span><strong>以上是之前保存的本地记录</strong>
+          <small><span>最后一条：{momentLabel(lastSaved.ts, now)}</span>{live.length > 0 && <span> · 以下是这次打开后的消息</span>}</small></span></span>
+    </li>}
     {!older.length && !live.length && <li className="ev-empty"><MessageSquareDashed size={28} aria-hidden /><span>等待弹幕<span className="dots" /></span></li>}
     {liveElements}
   </>
 })
 
 /** Consecutive rows with the same chunk key, as one `EventChunk` each. */
-function chunked(rows: { element: ReactElement; chunk: string }[]): ReactElement[] {
+function chunked(rows: { element: ReactElement; chunk: string }[], saved: boolean): ReactElement[] {
   const chunks: ReactElement[] = []
   for (let start = 0; start < rows.length;) {
     let end = start + 1
     while (end < rows.length && rows[end].chunk === rows[start].chunk) end++
-    chunks.push(<EventChunk key={rows[start].chunk} rows={rows.slice(start, end).map(entry => entry.element)} />)
+    chunks.push(<EventChunk key={rows[start].chunk} saved={saved} rows={rows.slice(start, end).map(entry => entry.element)} />)
     start = end
   }
   return chunks
