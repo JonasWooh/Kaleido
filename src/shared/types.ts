@@ -530,11 +530,18 @@ export interface BiliApi {
   /** 录像: saving a room's live stream to files on this computer. */
   recorder: {
     get(): Promise<RecorderSnapshot>
-    /** `options`: what this one recording uses in place of the settings. */
+    /**
+     * `options`: what this one recording uses in place of the settings. A room with no broadcast to record is not
+     * refused: it is left `waiting`, and its next broadcast is recorded once with these options.
+     */
     start(roomId: number, options?: RecordOptions): Promise<RecorderSnapshot>
-    /** Stops a recording, or dismisses the note about one that failed. */
+    /** Stops a recording, ends a room's wait for its next broadcast, or dismisses the note about one that failed. */
     stop(roomId: number): Promise<RecorderSnapshot>
-    auto(roomId: number, on: boolean): Promise<RecorderSnapshot>
+    /**
+     * Puts the room on the automatic list or takes it off. `fromNext`: switched on beside the room's own start button,
+     * so a broadcast that is on now is left to that button and the list takes the room from its next one.
+     */
+    auto(roomId: number, on: boolean, fromNext?: boolean): Promise<RecorderSnapshot>
     configure(patch: { qn?: number; splitMinutes?: number }): Promise<RecorderSnapshot>
     /** `null` when the dialog was cancelled. */
     chooseFolder(): Promise<RecorderSnapshot | null>

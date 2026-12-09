@@ -33,6 +33,7 @@ export {
   FolderOpen,
   Gift,
   GripVertical,
+  HardDrive,
   Hash,
   Headphones,
   Heart,

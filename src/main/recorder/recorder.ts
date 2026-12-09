@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
-import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState } from '../../shared/recorder'
+import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState, type WaitingRecording } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
 import { PICTURELESS_MS } from '../stream-readiness'
 
@@ -44,6 +44,8 @@ export interface RecorderDeps {
   exists: (path: string) => boolean
   /** Something the pages show has changed. */
   changed: () => void
+  /** The rooms waiting for their next broadcast are other than they were: to be kept, so the wait outlasts a restart. */
+  waitingChanged?: (waiting: WaitingRecording[]) => void
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
@@ -64,11 +66,16 @@ interface Session {
   options: RecordOptions
   /** The save location its files go to: the one whose free space matters to it, whatever the settings say by now. */
   folder?: string
-  /** It ended because there was no broadcast to record: nothing the automatic list has to stay away from. */
-  offline?: boolean
+  /** Started by hand and there was no broadcast to record: it ends, and the room waits for its next one (see `Waiting`). */
+  waits?: boolean
+  /** When the wait it came out of began, if it did: kept when it goes back to waiting. */
+  since?: number
   /** The FLV stream (quality and codec) last found to hold sound alone, and when: see `capture`. */
   pictureless?: { stream: string; at: number }
 }
+
+/** A room started by hand with nothing to record: its next broadcast is recorded once, with what that start asked for. */
+interface Waiting { options: RecordOptions; since: number; name: string }
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
 /** The answer, or nothing once the session is stopped: a stop does not wait for a read that is on its way. */
@@ -96,6 +103,9 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(re
  *   opened or written for a session that was stopped meanwhile.
  * - A room stopped by hand, or stopped by an error, is not started again by the automatic list during the same
  *   broadcast: only after it has been seen offline, or when it is started by hand or the settings change.
+ * - A room started by hand while it has no broadcast is not refused: its session ends and the room waits. The looks
+ *   that serve the automatic list find its next broadcast, which is then recorded once with what the start asked for.
+ *   A stop ends the wait; so does the recording it leads to.
  */
 export class Recorder {
   private readonly sessions = new Map<number, Session>()
@@ -108,6 +118,8 @@ export class Recorder {
   private readonly crowded = new Set<number>()
   /** The last recording of a room that ended with picture saved, until the room is recorded again. */
   private readonly ended = new Map<number, FinishedRecording>()
+  /** Rooms started by hand with nothing to record: each waits for its next broadcast. */
+  private readonly waiting = new Map<number, Waiting>()
   /** Save locations last seen with enough room, and when; and those being looked at (see `roomFor`). */
   private readonly roomy = new Map<string, number>()
   private readonly looking = new Set<string>()
@@ -115,6 +127,8 @@ export class Recorder {
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>
   private timer?: ReturnType<typeof setInterval>
   private ticking = false
+  /** `stopAll` is ending every session: the application is quitting. */
+  private closing = false
   private ticks = 0
   private notifyTimer?: ReturnType<typeof setTimeout>
   private lastNotify = 0
@@ -126,20 +140,41 @@ export class Recorder {
 
   /** The timer runs only while there is something for it to do: a recording, or a room on the automatic list. */
   private schedule(): void {
-    const needed = this.sessions.size > 0 || this.deps.settings().autoRooms.length > 0
+    const needed = this.sessions.size > 0 || this.waiting.size > 0 || this.deps.settings().autoRooms.length > 0
     if (needed && !this.timer) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref?.() }
     else if (!needed && this.timer) { clearInterval(this.timer); this.timer = undefined }
   }
 
   list(): RecordingState[] {
-    return [...[...this.sessions.values()].map(session => ({ ...session.state })), ...[...this.errors.values()].filter(error => !this.sessions.has(error.roomId)).map(error => ({ ...error }))]
+    const waits = [...this.waiting].filter(([roomId]) => !this.sessions.has(roomId)).map(([roomId, { options, since, name }]): RecordingState => ({ roomId, name, phase: 'waiting', auto: false, startedAt: since, bytes: 0, ms: 0, files: 0,
+      ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) }))
+    return [...[...this.sessions.values()].map(session => ({ ...session.state })), ...waits,
+      ...[...this.errors.values()].filter(error => !this.sessions.has(error.roomId) && !this.waiting.has(error.roomId)).map(error => ({ ...error }))]
+  }
+  /** The waits as they are kept between runs. */
+  private saveWaiting(): void {
+    this.deps.waitingChanged?.([...this.waiting].map(([roomId, { options }]) => ({ roomId, ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) })))
+  }
+  /** The waits kept from the last run. One for a room that was started or set to wait since then is not put back. */
+  restore(waiting: readonly WaitingRecording[]): void {
+    let added = false
+    for (const { roomId, ...options } of waiting) {
+      if (this.sessions.has(roomId) || this.waiting.has(roomId)) continue
+      this.waiting.set(roomId, { options, since: this.now(), name: '' }); added = true
+    }
+    if (!added) return
+    this.schedule()
+    this.notify(true)
   }
   recording(roomId: number): boolean { return this.sessions.has(roomId) }
-  /** Listed rooms that are live but not recorded because as many as allowed are being recorded. */
+  /** Rooms, listed or waiting for their broadcast, that are live but not recorded because as many as allowed are being recorded. */
   waitingForPlace(): number[] { return [...this.crowded] }
   finished(): FinishedRecording[] { return [...this.ended.values()].map(item => ({ ...item })) }
 
-  /** By hand: also clears what kept the automatic list away from this room. `options` hold for this recording alone. */
+  /**
+   * By hand: also clears what kept the automatic list away from this room. `options` hold for this recording alone.
+   * With no broadcast to record the room is left waiting for its next one, which replaces a wait it was already in.
+   */
   start(roomId: number, options: RecordOptions = {}): void {
     if (this.sessions.has(roomId)) return
     if (this.sessions.size >= MAX_RECORDINGS) throw new Error(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
@@ -150,7 +185,14 @@ export class Recorder {
   /** Stops a recording, or dismisses the note about a failed one. Resolves when its file is closed. */
   async stop(roomId: number): Promise<void> {
     const session = this.sessions.get(roomId)
-    if (!session) { if (this.errors.delete(roomId)) this.notify(true); return }
+    if (!session) {
+      // Nothing runs: the wait for its next broadcast is ended, or the note about a failure put away. Ending a wait
+      // keeps the automatic list from nothing: a listed room's next broadcast is still the list's.
+      const waited = this.waiting.delete(roomId), noted = this.errors.delete(roomId)
+      if (waited) { this.crowded.delete(roomId); this.saveWaiting(); this.schedule() }
+      if (waited || noted) this.notify(true)
+      return
+    }
     // Stopped during a broadcast: the automatic list does not start it again until the room has been offline.
     if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
     session.abort.abort()
@@ -161,8 +203,11 @@ export class Recorder {
     clearInterval(this.timer); this.timer = undefined
     clearTimeout(this.notifyTimer)
     const all = [...this.sessions.values()]
+    // A wait that had just turned into its recording and saved nothing yet goes back to being a wait (see `finish`):
+    // quitting in those seconds must not lose what was asked for, perhaps hours before.
+    this.closing = true
     for (const session of all) session.abort.abort()
-    await Promise.all(all.map(session => session.done))
+    try { await Promise.all(all.map(session => session.done)) } finally { this.closing = false }
   }
 
   /** The settings changed: a room that failed (a folder that could not be written, say) may be tried again. */
@@ -171,7 +216,7 @@ export class Recorder {
     this.errors.clear()
     const listed = new Set(this.deps.settings().autoRooms)
     for (const roomId of this.suppressed) if (!listed.has(roomId)) this.suppressed.delete(roomId)
-    for (const roomId of this.crowded) if (!listed.has(roomId)) this.crowded.delete(roomId)
+    for (const roomId of this.crowded) if (!listed.has(roomId) && !this.waiting.has(roomId)) this.crowded.delete(roomId)
     // Perhaps another save location: its room is looked at now, so the recordings' next files can go there.
     if (this.sessions.size) this.roomFor(this.deps.folder())
     this.schedule()
@@ -190,10 +235,22 @@ export class Recorder {
     if (this.crowded.delete(roomId)) this.notify(true)
   }
 
-  /** A listed room is live: it is started, or, with every place taken, remembered as waiting for one. */
+  /**
+   * Switched on in the room's own panel while it is live: the list takes the room from its next broadcast. The one that
+   * is on is the panel's own button's to start, and must not begin by itself while a quality is being chosen there.
+   */
+  leaveBroadcast(roomId: number): void { if (!this.sessions.has(roomId)) this.suppressed.add(roomId) }
+
+  /**
+   * A room is live. One that waited for this is started with what it was asked to use: by hand, so not the list's, and
+   * believed for a while whatever the first reads say (the look that found it live is ahead of its stream as often as a
+   * push is). A listed one is started for the list. With every place taken either is remembered as waiting for one.
+   */
   private consider(roomId: number, hinted: boolean): void {
-    if (this.wanted(roomId)) { this.begin(roomId, true, hinted); return }
-    const waits = this.sessions.size >= MAX_RECORDINGS && this.deps.settings().autoRooms.includes(roomId) && !this.sessions.has(roomId) && !this.suppressed.has(roomId)
+    const waited = this.sessions.has(roomId) ? undefined : this.waiting.get(roomId)
+    if (waited && this.sessions.size < MAX_RECORDINGS) { this.begin(roomId, false, true, waited.options, waited.since); return }
+    if (!waited && this.wanted(roomId)) { this.begin(roomId, true, hinted); return }
+    const waits = this.sessions.size >= MAX_RECORDINGS && !this.sessions.has(roomId) && (!!waited || (this.deps.settings().autoRooms.includes(roomId) && !this.suppressed.has(roomId)))
     if (waits && !this.crowded.has(roomId)) { this.crowded.add(roomId); this.notify(true) }
   }
 
@@ -202,11 +259,12 @@ export class Recorder {
       this.sessions.size < MAX_RECORDINGS && (this.cooldown.get(roomId) ?? 0) <= this.now()
   }
 
-  private begin(roomId: number, auto: boolean, hinted: boolean, options: RecordOptions = {}): void {
+  private begin(roomId: number, auto: boolean, hinted: boolean, options: RecordOptions = {}, since?: number): void {
     this.errors.delete(roomId); this.crowded.delete(roomId); this.ended.delete(roomId)
+    if (this.waiting.delete(roomId)) this.saveWaiting()
     const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
       ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) },
-      abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [], options }
+      abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [], options, ...(since !== undefined ? { since } : {}) }
     this.sessions.set(roomId, session)
     session.done = this.run(session).catch(error => { session.failure ??= text(error) }).then(() => this.finish(session))
     this.schedule()
@@ -220,8 +278,13 @@ export class Recorder {
     if (session.failure !== undefined) {
       this.errors.set(roomId, { ...session.state, phase: 'error', message: session.failure })
       // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
-      // "Not live" is no such failure: the broadcast that starts a moment later is still the list's to record.
-      if (!session.offline && this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+      if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+    } else if (session.abort.signal.aborted ? this.closing && session.since !== undefined && session.state.ms === 0 : session.waits) {
+      // Nothing to record yet: the room waits, with what this start asked for. No pause before its next look: the
+      // broadcast that begins a moment from now is the one this was asked to record. The same for a wait whose
+      // recording was only connecting when the application quit: the next run goes on waiting.
+      this.waiting.set(roomId, { options: session.options, since: session.since ?? session.state.startedAt, name: session.state.name })
+      this.saveWaiting()
     } else {
       if (!session.abort.signal.aborted) this.cooldown.set(roomId, this.now() + COOLDOWN_MS)
       // Over with picture saved: remembered, so the pages can say so and show the file. A cancelled start is nothing to say.
@@ -262,17 +325,25 @@ export class Recorder {
         const refused = closed.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
         if (result.end === 'disk' || refused) { session.failure = `${result.end === 'disk' ? result.error : text(refused!.reason)}，录像已停止`; return }
         if (result.end === 'stopped' || signal.aborted) return
-        if (result.ms > 0) saved = true
+        // Picture was saved: the stream was there, so from here on "offline" is the end of the broadcast and is
+        // believed at once, however lately the start was hinted at.
+        if (result.ms > 0) { saved = true; session.liveHintUntil = 0 }
         if (result.ms >= GOOD_MS) attempt = 0
         problem = result.error ?? (result.end === 'stalled' ? '直播流中断' : '')
       } else {
         // No stream to save. Whether the broadcast is over is asked of the room itself, not guessed from the failure.
-        let live: boolean | undefined = source ? false : undefined
-        if (!source) { try { live = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId)?.liveStatus === 1 } catch { /* unknown: tried again */ } }
+        let live: boolean | undefined = source ? false : undefined, known = !!source
+        if (!source) { try { const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId); live = base?.liveStatus === 1; known = !!base } catch { /* unknown: tried again */ } }
         if (signal.aborted) return
         if (live === false && this.now() >= session.liveHintUntil) {
-          // Over. Asked for by hand while offline is worth saying; an automatic start that found nothing is not.
-          if (!saved && !state.auto) { session.offline = true; session.failure = source?.liveStatus === 2 ? '直播间正在轮播，没有可录的直播' : '主播未开播' }
+          // Over, or not begun. An automatic start that found nothing just ends. One by hand is not refused for being
+          // early: the room waits for its next broadcast (see `finish`). Only what no wait can mend is said as a
+          // failure: a room the site does not know, and a broadcast that has no stream this can save.
+          if (!saved && !state.auto) {
+            if (source?.liveStatus === 1) session.failure = '这个直播间现在没有可以保存的直播流'
+            else if (!known) session.failure = '没有找到这个直播间'
+            else session.waits = true
+          }
           return
         }
       }
@@ -355,7 +426,7 @@ export class Recorder {
     return false
   }
 
-  /** Every ten seconds while anything is recording or listed: the disk, and every second time the automatic list. */
+  /** Every ten seconds while anything is recording, listed or waiting for its broadcast: the disk, and the rooms that may have gone live. */
   async tick(): Promise<void> {
     if (this.ticking) return
     this.ticking = true
@@ -374,12 +445,15 @@ export class Recorder {
   }
 
   private async checkAuto(): Promise<void> {
-    const waiting = this.deps.settings().autoRooms.filter(roomId => !this.sessions.has(roomId))
+    const waiting = [...new Set([...this.deps.settings().autoRooms, ...this.waiting.keys()])].filter(roomId => !this.sessions.has(roomId))
     for (let at = 0; at < waiting.length; at += BATCH) {
       const batch = waiting.slice(at, at + BATCH)
       let found: Map<number, RoomBase>
       try { found = await this.deps.rooms(batch) } catch { continue }
       for (const roomId of batch) {
+        // A wait kept from the last run has no name yet: the look that serves it brings one.
+        const waited = this.waiting.get(roomId), name = found.get(roomId)?.anchorName
+        if (waited && !waited.name && name) { waited.name = name; this.notify(true) }
         const live = found.get(roomId)?.liveStatus
         if (live === undefined) continue
         if (live !== 1) { this.offline(roomId); continue }

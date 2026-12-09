@@ -95,7 +95,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
       return recorderSnapshot()
     },
     'recorder:stop': roomId => { data.recorder.calls.push(['stop', roomId]); data.recorder.recordings = data.recorder.recordings.filter(item => item.roomId !== roomId); return recorderSnapshot() },
-    'recorder:auto': (roomId, on) => { data.recorder.calls.push(['auto', roomId, on]); const rooms = data.recorder.settings.autoRooms.filter(id => id !== roomId); data.recorder.settings.autoRooms = on ? [...rooms, roomId] : rooms; return recorderSnapshot() },
+    'recorder:auto': (roomId, on, fromNext) => { data.recorder.calls.push(fromNext === undefined ? ['auto', roomId, on] : ['auto', roomId, on, fromNext]); const rooms = data.recorder.settings.autoRooms.filter(id => id !== roomId); data.recorder.settings.autoRooms = on ? [...rooms, roomId] : rooms; return recorderSnapshot() },
     'recorder:configure': patch => { data.recorder.calls.push(['configure', patch]); Object.assign(data.recorder.settings, patch); return recorderSnapshot() },
     'recorder:choose-folder': () => { data.recorder.calls.push(['choose']); data.recorder.folder = 'E:\\直播录像'; data.recorder.custom = true; return recorderSnapshot() },
     'recorder:reset-folder': () => { data.recorder.calls.push(['reset']); data.recorder.folder = 'C:\\Users\\测试\\Videos\\Kaleido'; data.recorder.custom = false; return recorderSnapshot() },

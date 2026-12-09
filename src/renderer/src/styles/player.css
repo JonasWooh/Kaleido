@@ -430,44 +430,105 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .room-meta .video-record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
 .video-record-toggle[aria-pressed='true'] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
 button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
-.video-record-toggle.is-error { color: var(--danger); }
+.room-meta .video-record-toggle.is-error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .video-record-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .video-record-toggle.is-recording .video-record-dot { animation: video-record-pulse 1.6s ease-in-out infinite; }
+.app-idle .video-record-toggle.is-recording .video-record-dot { animation-play-state: paused; }
 .video-record-toggle.is-connecting .video-record-dot, .video-record-toggle.is-reconnecting .video-record-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--danger); }
 .video-record-time { font-variant-numeric: tabular-nums; }
+/* Waiting for the room's next broadcast, and a room on the automatic list with nothing running: neither is a recording,
+   so neither is red (nor the accent, which is a pink next to it in the dark theme). Both are amber, the colour of what
+   is set to happen (a connection being made, a reservation counting down); as text it is pulled toward the text colour,
+   which keeps it amber in the dark theme and makes it readable on white. */
+.video-record-toggle, .record-panel { --record-pending: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+.room-meta .video-record-toggle.has-auto:not([aria-pressed='true']):not(.is-error) { color: var(--record-pending); }
+.room-meta .video-record-toggle.is-waiting { color: var(--record-pending); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
+button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color-mix(in srgb, var(--warn) 65%, transparent); background: color-mix(in srgb, var(--warn) 18%, transparent); }
 @keyframes video-record-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .video-record-toggle.is-recording .video-record-dot { animation: none; } }
-/* 录像: the panel the chip opens. In the top layer, so a narrow column cannot clip it. */
-.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; gap: 10px; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+/* 录像: the panel the chip opens. In the top layer, so a narrow column cannot clip it. A body (what is going on, then
+   what can be done about it) and, under it, a footer for the one setting that outlasts the panel: the automatic list. */
+.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
 .record-panel:popover-open { display: flex; opacity: 1; transform: none; }
 @starting-style { .record-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
 .record-panel:popover-open:not([data-positioned]) { visibility: hidden; }
-.record-panel > strong { font-size: 13px; }
-.record-panel .hint { margin: 0; font-size: 11px; line-height: 1.5; }
-.record-panel-status { color: var(--danger); font-variant-numeric: tabular-nums; }
-.record-panel-error { margin: 0; color: var(--danger); line-height: 1.5; }
-.record-panel-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; color: var(--text-2); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.record-panel-last button { flex: none; gap: 4px; min-height: 24px; padding: 2px 8px; font-size: 11px; }
-.record-panel-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; list-style: none; border-radius: 8px; background: var(--surface-1); color: var(--text-2); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.record-panel-facts li.is-ok { color: var(--text); }
-.record-panel-facts li.is-warn { color: var(--danger); }
+.record-panel > * { flex: none; }
+.record-panel-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; }
+.record-panel .hint { margin: 0; font-size: 11px; line-height: 1.5; text-wrap: pretty; }
+/* The head: a badge in the colour of what is going on (as in the 抽奖 details), what it is, and what that means. */
+.record-panel-head { --phase: var(--text-2); display: flex; align-items: center; gap: 10px; min-width: 0; }
+.record-panel-head.is-waiting { --phase: var(--warn); }
+.record-panel-head:is(.is-recording, .is-connecting, .is-reconnecting) { --phase: var(--danger); }
+.record-panel-head > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
+.record-panel-head strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.record-panel-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--phase) 15%, transparent); color: var(--phase); }
+.record-panel-head.is-idle .record-panel-badge { background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); }
+.record-panel-badge > i { width: 9px; height: 9px; border-radius: 50%; background: var(--phase); box-shadow: 0 0 0 3px color-mix(in srgb, var(--phase) 25%, transparent); }
+.record-panel-head.is-recording .record-panel-badge > i { animation: video-record-pulse 1.6s ease-in-out infinite; }
+.record-panel-head:is(.is-connecting, .is-reconnecting) .record-panel-badge > i { background: transparent; box-shadow: inset 0 0 0 2px var(--phase); }
+.record-panel-status { color: var(--phase); }
+.record-panel-head.is-waiting :is(.record-panel-badge, .record-panel-status) { color: var(--record-pending); }
+.record-panel-meter { color: var(--text); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+/* Boxes that say how things stand: before a start (live? room on the disk?) and while one runs (what it is saved as).
+   Inset a shade darker in the dark theme; in the light ones the panel and --surface-1 are both white, so a hairline. */
+.record-panel-facts, .record-panel-details { display: grid; gap: 7px; margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.record-panel-facts { list-style: none; color: var(--text-2); }
+.record-panel-facts li { --fact: var(--text-3); display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.record-panel-facts li > svg { flex: none; margin-top: 2px; color: var(--fact); }
+.record-panel-facts li > span { flex: 1; min-width: 0; }
+.record-panel-facts b { color: var(--text); font-weight: 600; }
+.record-panel-facts small { display: block; margin-top: 1px; color: var(--text-3); font-size: 11px; line-height: 1.5; text-wrap: pretty; }
+.record-panel-dot { flex: none; width: 7px; height: 7px; margin: 5px 3px 0; border-radius: 50%; background: var(--fact); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fact) 22%, transparent); }
+.record-panel-facts li.is-ok { --fact: var(--ok); color: var(--text); }
+.record-panel-facts li.is-early { --fact: var(--room-offline); }
+.record-panel-facts li.is-warn { --fact: var(--danger); color: var(--danger); }
+.record-panel-facts li.is-warn b { color: inherit; }
+.record-panel-facts li.is-warn small { color: var(--text-2); }
+.record-panel-facts li.is-reading { color: var(--text-3); }
+.record-panel-details > div { display: flex; gap: 10px; min-width: 0; }
+.record-panel-details dt { flex: none; width: 2.6em; color: var(--text-3); }
+.record-panel-details dd { flex: 1; min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.record-panel-details dd.is-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A line that needs a look: the last recording's end, a failure, a stream without picture, a recording that started by itself. */
+.record-panel .record-panel-note, .record-panel-error, .record-panel-last { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); font-size: 11.5px; line-height: 1.5; }
+.record-panel-note > svg, .record-panel-error > svg, .record-panel-last > svg { margin-top: 2px; }
+.record-panel-error { background: var(--danger-soft); box-shadow: none; color: var(--danger); }
+.record-panel .record-panel-note.is-warn { background: var(--warn-soft); box-shadow: none; color: var(--record-pending); }
+.record-panel-last { background: color-mix(in srgb, var(--ok) 9%, transparent); box-shadow: none; font-variant-numeric: tabular-nums; }
+.record-panel-last > svg { color: var(--ok); }
+.record-panel-last b { color: var(--text); font-weight: 600; }
+.record-panel-last small { display: block; color: var(--text-2); font-size: 11px; }
+.record-panel-last button { grid-column: 2; justify-self: start; gap: 4px; min-height: 24px; padding: 2px 9px; font-size: 11px; }
+/* This recording's own choices, and where it goes. */
+.record-panel-options { display: grid; gap: 8px; min-width: 0; }
 .record-panel-fields { display: flex; gap: 10px; }
 .record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: 11px; }
-.record-panel-fields select { width: 100%; min-height: 30px; }
-.record-panel-folder { display: flex; align-items: center; gap: 8px; }
+.record-panel-fields select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px 4px 5px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-1); color: var(--text); font-size: 12px; text-overflow: ellipsis; cursor: pointer; transition: border-color var(--dur-fast); }
+.record-panel-fields select:hover:not(:disabled) { border-color: var(--text-3); }
+.record-panel-fields select:disabled { opacity: 0.55; cursor: not-allowed; }
+.record-panel-kept { display: flex; align-items: center; gap: 5px; }
+.record-panel .record-panel-kept { color: var(--text-2); }
+.record-panel-folder { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
 .record-panel-folder > span { flex: none; color: var(--text-2); font-size: 11px; }
+/* Long paths keep their end in view (the folder's own name); the path itself stays left to right whatever it starts with. */
 .record-panel-folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font: inherit; color: var(--text); }
-.record-panel-folder button, .record-panel-actions button { flex: none; gap: 5px; min-height: 28px; padding: 4px 10px; font-size: 12px; }
-.record-panel-check { display: flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; }
-.record-panel-check input { margin: 0; accent-color: var(--accent); }
-.record-panel dl { display: flex; flex-direction: column; gap: 6px; margin: 0; }
-.record-panel dl > div { display: flex; gap: 10px; }
-.record-panel dt { flex: none; width: 34px; color: var(--text-3); }
-.record-panel dd { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.record-panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.record-panel-folder button { flex: none; min-height: 26px; padding: 3px 10px; font-size: 11.5px; }
+.record-panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.record-panel-actions button { flex: none; gap: 5px; min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.record-panel-actions button.primary { padding-inline: 14px; }
 .record-panel-actions button.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .record-panel-actions button.is-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
-@media (prefers-reduced-motion: reduce) { .record-panel { transition: none; } }
+/* The automatic list: the app's own switch (as in the 更多 menu), on a footer of its own, applied the moment it moves. */
+.record-panel-auto { display: grid; gap: 3px; padding: 11px 14px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
+/* Short sentences under a title: broken at their commas rather than wherever the line ends ("下播自动 / 结束。"). */
+.record-panel-auto .hint, .record-panel-head .hint, .record-panel-note { word-break: keep-all; overflow-wrap: anywhere; }
+.record-panel-check { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; cursor: pointer; }
+.record-panel-check > span { flex: 1; min-width: 0; }
+.record-panel-check:has(input:disabled) { cursor: default; }
+.record-panel .record-panel-check input[type='checkbox'] { width: 28px; height: 16px; }
+.record-panel .record-panel-check input[type='checkbox']::after { width: 12px; height: 12px; }
+.record-panel .record-panel-check input[type='checkbox']:checked::after { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .record-panel { transition: none; } .record-panel-head.is-recording .record-panel-badge > i { animation: none; } }
 .settings-recorder { margin-top: 22px; }
 .settings-recorder h4:not(:first-child) { margin-top: 20px; }
 .recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }

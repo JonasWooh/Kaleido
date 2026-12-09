@@ -16,7 +16,14 @@ export interface RecorderSettings {
   qn: number
   splitMinutes: number
   autoRooms: number[]
+  /**
+   * Rooms whose next broadcast is to be recorded once: started by hand while there was nothing to record. Kept with the
+   * settings so that the wait outlasts a restart; absent when there are none.
+   */
+  waiting?: WaitingRecording[]
 }
+/** One room waiting for its next broadcast, with what that one recording was asked to use. */
+export interface WaitingRecording { roomId: number; qn?: number; splitMinutes?: number }
 export const DEFAULT_RECORDER_SETTINGS: RecorderSettings = { qn: DEFAULT_RECORD_QN, splitMinutes: 0, autoRooms: [] }
 
 export const validRecordQn = (value: unknown): value is number => RECORD_QUALITIES.some(quality => quality.qn === value)
@@ -33,12 +40,20 @@ export const validRecordRoom = (value: unknown): value is number => typeof value
 export function validAutoRooms(value: unknown): value is number[] {
   return Array.isArray(value) && value.length <= MAX_AUTO_RECORD_ROOMS && value.every(validRecordRoom) && new Set(value).size === value.length
 }
+export function validWaitingRooms(value: unknown): value is WaitingRecording[] {
+  if (!Array.isArray(value) || value.length > MAX_AUTO_RECORD_ROOMS) return false
+  const rooms = value.map(item => { const { roomId, ...options } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>; return validRecordRoom(roomId) && validRecordOptions(options) ? roomId : 0 })
+  return rooms.every(roomId => roomId > 0) && new Set(rooms).size === rooms.length
+}
 
 /**
- * `connecting`: asked for, nothing saved yet. `recording`: bytes are arriving. `reconnecting`: the stream broke while
- * the room is still live, the next try is on its way. `error`: it stopped and will not go on by itself.
+ * `waiting`: started by hand while the room had no broadcast; its next one is recorded, and nothing is connected until
+ * then. `connecting`: asked for, nothing saved yet. `recording`: bytes are arriving. `reconnecting`: the stream broke
+ * while the room is still live, the next try is on its way. `error`: it stopped and will not go on by itself.
  */
-export type RecordingPhase = 'connecting' | 'recording' | 'reconnecting' | 'error'
+export type RecordingPhase = 'waiting' | 'connecting' | 'recording' | 'reconnecting' | 'error'
+/** Takes one of the places for streams saved at once: a room that waits for its broadcast, or stopped with an error, does not. */
+export const takesPlace = (state: Pick<RecordingState, 'phase'>): boolean => state.phase !== 'error' && state.phase !== 'waiting'
 export interface RecordingState {
   roomId: number
   /** The streamer's name, or empty when it could not be read. */
@@ -99,7 +114,7 @@ export interface RecorderSnapshot {
   folder: string
   defaultFolder: string
   recordings: RecordingState[]
-  /** Listed rooms that are live but wait for a place: as many as allowed are being recorded. */
+  /** Rooms on the automatic list, or waiting for their next broadcast, that are live but wait for a place: as many as allowed are being recorded. */
   crowded?: number[]
   /** The last recording of each room that ended with picture saved, oldest first. */
   finished?: FinishedRecording[]

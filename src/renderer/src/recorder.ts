@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { clock, megabytes, type RecordOptions, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
+import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
 import { errorMessage, toast } from './toasts'
 
 /**
@@ -17,12 +17,19 @@ const announced = new Set<string>()
  * save location is the usual answer to a full disk.
  */
 const retry = new Map<number, RecordOptions>()
+/** Rooms seen waiting for their next broadcast: the recording that wait leads to begins with nobody pressing anything. */
+const awaited = new Set<number>()
 const FRESH_MS = 15_000
 const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
 
 function accept(next: RecorderSnapshot): void {
   // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
   for (const item of next.recordings) {
+    // The broadcast a room waited for has come and is being saved: said once, wherever the user is looking, since the
+    // start was asked for perhaps hours ago. Not while it only connects: that may still come to nothing.
+    if (item.phase === 'waiting') awaited.add(item.roomId)
+    else if (item.phase === 'error') awaited.delete(item.roomId)
+    else if (item.phase === 'recording' && awaited.delete(item.roomId)) toast(`${item.name || `直播间 ${item.roomId}`} 开播了，已开始录像，画质${savedQuality(item, next.settings.qn)}`, 'ok', { duration: 6000 })
     if (item.phase !== 'error') { failed.delete(item.roomId); retry.delete(item.roomId); continue }
     if (item.qn !== undefined || item.splitMinutes !== undefined) retry.set(item.roomId, { ...(item.qn !== undefined ? { qn: item.qn } : {}), ...(item.splitMinutes !== undefined ? { splitMinutes: item.splitMinutes } : {}) })
     else retry.delete(item.roomId)
@@ -43,6 +50,7 @@ function accept(next: RecorderSnapshot): void {
   }
   for (const key of announced) if (!next.finished?.some(item => `${item.roomId}:${item.endedAt}` === key)) announced.delete(key)
   for (const roomId of [...failed.keys()]) if (!next.recordings.some(item => item.roomId === roomId)) failed.delete(roomId)
+  for (const roomId of [...awaited]) if (!next.recordings.some(item => item.roomId === roomId)) awaited.delete(roomId)
   snapshot = next
   for (const listener of listeners) listener()
 }
