@@ -1,6 +1,6 @@
 {
   "name": "kaleido",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "private": true,
   "description": "Kaleido — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/boot.js",
