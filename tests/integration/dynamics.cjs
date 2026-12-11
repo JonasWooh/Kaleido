@@ -24,7 +24,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   const state = { status: 'ok', checkedAt: Date.now(), authors, resolving: 0, items, readMark: '103', authorRead: {}, unread: 2, hasMore: true }
   // Closed first: the state arrives in the background and the top bar shows it.
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
-  data.dynamics = state; send('dynamics:changed', state)
+  data.dynamics = state; send('dynamics:changed', state.unread)
   await ui.wait('document.querySelector(".dynamics-trigger").hasAttribute("data-unread")')
   assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger").getAttribute("aria-label")'), '动态，2 条新动态')
   assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger .dynamics-count").textContent'), '2')
@@ -281,7 +281,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
 
   // Paused by risk control: said at the top of the tab, not in a toast.
   const paused = { ...fresh, status: 'paused', pausedUntil: Date.now() + 10 * 60_000 }
-  send('dynamics:changed', paused)
+  data.dynamics = paused; send('dynamics:changed', paused.unread)
   // Alt+D opens the tab and closes it again.
   const altD = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"d",code:"KeyD",altKey:true,bubbles:true,cancelable:true}));void 0')
   await altD()

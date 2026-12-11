@@ -189,20 +189,20 @@ export class DynamicsMonitor {
     return entry && this.now() - entry.at < FOLLOW_TTL_MS ? entry.value : undefined
   }
 
-  private unreadFor(uid: number, items: readonly DynamicItem[]): number {
-    const mark = newerId(this.data.readMark, this.data.authorRead[uid])
-    return items.filter(item => item.uid === uid && (mark === undefined || compareDynamicIds(item.id, mark) > 0)).length
-  }
-
   state(): DynamicsState {
     const list = this.authorList(), uids = new Set(list.map(a => a.uid))
     const items = this.data.items.filter(item => uids.has(item.uid))
     const latest = new Map<number, DynamicItem>()
-    for (const item of items) if (!latest.has(item.uid)) latest.set(item.uid, item)
+    const unread = new Map<number, number>()
+    for (const item of items) {
+      if (!latest.has(item.uid)) latest.set(item.uid, item)
+      const mark = newerId(this.data.readMark, this.data.authorRead[item.uid])
+      if (!mark || compareDynamicIds(item.id, mark) > 0) unread.set(item.uid, (unread.get(item.uid) ?? 0) + 1)
+    }
     const authors: DynamicAuthor[] = list.map(a => {
       const face = latest.get(a.uid)?.face, followed = this.followed(a.uid)
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
-        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : this.unreadFor(a.uid, items) }
+        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
     return {

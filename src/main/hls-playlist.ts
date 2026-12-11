@@ -2,7 +2,7 @@
 export const PLAYLIST_LIMIT = 1 << 20
 
 /** Tags that belong to the one segment after them; dropped with it. */
-const SEGMENT_TAG = /^#(?:EXTINF|EXT-X-BYTERANGE|EXT-X-DISCONTINUITY|EXT-X-PROGRAM-DATE-TIME|EXT-X-DATERANGE|EXT-X-GAP|EXT-X-BITRATE|EXT-X-PART|EXT-BILI-AUX)\b/
+const SEGMENT_TAG = /^#(?:EXTINF|EXT-X-BYTERANGE|EXT-X-DISCONTINUITY|EXT-X-PROGRAM-DATE-TIME|EXT-X-DATERANGE|EXT-X-GAP|EXT-X-BITRATE|EXT-X-PART|EXT-BILI-AUX)(?=:|$)/
 /** Bilibili marks a segment that starts on a keyframe `K` in its aux tag (the others `N`). */
 const KEYFRAME = /^#EXT-BILI-AUX:[^|]*\|K\|/
 const BYTE_RANGE = /^#EXT-X-BYTERANGE:(\d+)(?:@(\d+))?$/
@@ -100,7 +100,7 @@ export function rewritePlaylist(text: string, proxy: (uri: string) => string, op
 export const isPlaylistType = (type: string | null): boolean => /mpegurl/i.test(type ?? '')
 
 /** Reads a whole playlist body, bounded, and checks it is one. `signal` stops the read (the host lost the race). */
-export async function readPlaylist(response: Response, signal?: AbortSignal, limit = PLAYLIST_LIMIT): Promise<string> {
+export async function readPlaylist(response: Response, signal?: AbortSignal, limit = PLAYLIST_LIMIT, onData?: () => void): Promise<string> {
   if (!response.body) throw new Error('Empty playlist')
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
@@ -112,6 +112,7 @@ export async function readPlaylist(response: Response, signal?: AbortSignal, lim
     for (;;) {
       const next = await reader.read()
       if (next.done) break
+      if (next.value.byteLength) onData?.()
       size += next.value.byteLength
       if (size > limit) throw new Error('Playlist too large')
       chunks.push(next.value)

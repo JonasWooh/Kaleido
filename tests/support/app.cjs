@@ -107,7 +107,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
     'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
-    'dynamics:state': () => data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
+    'dynamics:state': open => open === false ? data.dynamics.unread : data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
     'dynamics:refresh': () => { data.dynamicsRefreshes++ }, 'dynamics:more': () => data.dynamicsMore,
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },

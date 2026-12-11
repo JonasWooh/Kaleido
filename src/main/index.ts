@@ -38,6 +38,7 @@ import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
+import { DynamicsPush } from './dynamics-push'
 import { DynamicsMonitor } from './dynamics-monitor'
 import { DynamicsStore } from './dynamics-store'
 import { dynamicDetail, dynamicsGateway, roomUids } from './bili/dynamics'
@@ -368,6 +369,7 @@ app.whenReady().then(() => {
         () => mainWindow?.webContents.send(IPC.liveOpen, notice.roomId))
     },
   })
+  const dynamicsPush = new DynamicsPush()
   const dynamics = new DynamicsMonitor({
     gateway: dynamicsGateway,
     uid: () => auth.uid,
@@ -385,7 +387,10 @@ app.whenReady().then(() => {
     },
     detail: dynamicDetail,
     store: dynamicsStore,
-    publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dynamicsChanged, state) },
+    publish: state => {
+      const payload = dynamicsPush.payload(state)
+      if (mainWindow && !mainWindow.isDestroyed() && payload !== undefined) mainWindow.webContents.send(IPC.dynamicsChanged, payload)
+    },
     notify: (notice) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.dynamicsNotice, notice)
@@ -399,7 +404,12 @@ app.whenReady().then(() => {
     dynamics.setFavorites(favorites)
     return snapshots
   })
-  handle(IPC.dynamicsState, () => dynamics.state())
+  handle(IPC.dynamicsState, (open?: unknown) => {
+    if (typeof open === 'boolean') dynamicsPush.open = open
+    const state = dynamics.state()
+    if (open !== false) return state
+    return state.status === 'off' ? 0 : state.unread
+  })
   handle(IPC.dynamicsRead, (uid?: unknown) => dynamics.read(uid))
   handle(IPC.dynamicsRefresh, () => dynamics.refresh())
   handle(IPC.dynamicsMore, () => dynamics.more())
@@ -692,6 +702,7 @@ app.whenReady().then(() => {
   registerLedgerIpc(handle, () => mainWindow, ledger)
 
   mainWindow = createWindow(domPlayers)
+  mainWindow.webContents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) dynamicsPush.open = false })
   ;({ relaunch } = installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.

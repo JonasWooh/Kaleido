@@ -193,6 +193,16 @@ export class SessionBuilder {
       s.guardGold += event.price; this.pay(s, event.uid, event.uname, event.price)
     }
   }
+  /** An independent accumulator for a newer WAL snapshot. Closed summaries are immutable. */
+  fork(): SessionBuilder {
+    const next = new SessionBuilder()
+    next.sessions.push(...this.sessions)
+    next.current = structuredClone(this.current)
+    return next
+  }
+
+  snapshot(): HistorySession[] { return this.fork().finish() }
+
   finish(): HistorySession[] { this.close(); return this.sessions.slice(-MAX_SESSIONS).reverse() }
 
   private pay(s: Building, uid: number, name: string, gold: number): void {

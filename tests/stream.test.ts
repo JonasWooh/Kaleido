@@ -1,4 +1,13 @@
 import { describe, expect, test } from 'bun:test'
+
+test('overlapping playlists retain their discontinuity timeline after trimming', () => {
+  for (const cuts of [0, 1]) {
+    const header = (seq: number, base: number) => `#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${seq}\n#EXT-X-DISCONTINUITY-SEQUENCE:${base}\n`
+    const older = header(3, 7) + (cuts ? '#EXT-X-DISCONTINUITY\n' : '') + 'a.ts\nb.ts\nc.ts'
+    const newer = header(4, 7 + cuts) + 'b.ts\nc.ts'
+    expect(rewritePlaylist(older, x => x, { floor: 4 }).text).toBe(rewritePlaylist(newer, x => x).text)
+  }
+})
 import { parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'

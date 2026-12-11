@@ -22,6 +22,7 @@ export interface AppInfo { version: string; electron: string; chrome: string; no
 /** latest and url are set only when a newer version than current is published. */
 export interface UpdateInfo {
   current: string; latest?: string; url?: string; checkedAt: number
+  attemptedAt?: number
   /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
   code?: { size: number; tag: string }
   /** A version that is downloaded and takes over at the next start. */
@@ -482,7 +483,8 @@ export interface BiliApi {
   /** Favorites' dynamics. Polling is read-only; `like` only runs from a click. */
   dynamics: {
     state(): Promise<DynamicsState>
-    onChanged(listener: (state: DynamicsState) => void): () => void
+    watch(open: boolean): Promise<DynamicsState | number>
+    onChanged(listener: (state: DynamicsState | number) => void): () => void
     onNotice(listener: (notice: DynamicNotice) => void): () => void
     /** A system notification was clicked: show the 动态 tab. */
     onOpen(listener: () => void): () => void

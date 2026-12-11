@@ -51,8 +51,11 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     answer = () => new Response('', { status: 404 })
     now += UPDATE_CHECK_INTERVAL_MS
     const before = requests.length
-    expect(await again.check(REPO)).toEqual({ current: '1.0.0', checkedAt: now })
-    expect(await again.check(REPO)).toEqual({ current: '1.0.0', checkedAt: now })
+    const offline = { current: '1.0.0', latest: '1.3.0', url: `${REPO}/releases`, attemptedAt: now, checkedAt: now - UPDATE_CHECK_INTERVAL_MS }
+    expect(await again.check(REPO)).toEqual(offline)
+    const reopened = new UpdateChecker({ file: join(dir, 'other.json'), current: '1.0.0', now: () => now,
+      fetch: (async () => { requests.push({ url: 'unexpected', init: {} }); throw Error('offline') }) as unknown as typeof fetch })
+    expect(await reopened.check(REPO)).toEqual(offline)
     expect(requests).toHaveLength(before + 1)
     // Asked for by the user: always a request, and the failure is said.
     await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：还没有发布的版本')
@@ -115,6 +118,6 @@ test('a release is installable in the app only with our signed manifest for this
     // The manifest is listed but cannot be read: said when the user asked, quiet otherwise.
     assets = [{ name: 'Kaleido-1.2.1-update.json' }]; manifest = 503
     await expect(checker().check(REPO, true)).rejects.toThrow('检查更新失败：读取更新清单失败（503）')
-    expect(await checker().check(REPO)).toEqual({ current: '1.2.0', checkedAt: 1_000_000 })
+    expect(await checker().check(REPO)).toEqual({ current: '1.2.0', checkedAt: 0, attemptedAt: 1_000_000 })
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

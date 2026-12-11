@@ -76,12 +76,12 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
 }
 
 export function registerLedgerIpc(handle: IpcHandler, getMainWindow: MainWindow, ledger: LedgerService): void {
-  handle(IPC.ledgerGet, async () => { await ledger.ready(); return ledger.snapshot() })
-  handle(IPC.ledgerPreferences, async (patch: unknown) => { await ledger.ready(); return ledger.setPreferences(patch) })
-  handle(IPC.ledgerMark, async (id: unknown, verdict: unknown, note: unknown) => { await ledger.ready(); return ledger.mark(id, verdict, note) })
-  handle(IPC.ledgerClear, async () => { await ledger.ready(); return ledger.clear() })
+  handle(IPC.ledgerGet, async () => { await ledger.requireReady(); return ledger.snapshot() })
+  handle(IPC.ledgerPreferences, async (patch: unknown) => { await ledger.requireReady(); return ledger.setPreferences(patch) })
+  handle(IPC.ledgerMark, async (id: unknown, verdict: unknown, note: unknown) => { await ledger.requireReady(); return ledger.mark(id, verdict, note) })
+  handle(IPC.ledgerClear, async () => { await ledger.requireReady(); return ledger.clear() })
   handle(IPC.ledgerExport, async (filter: unknown) => {
-    await ledger.ready()
+    await ledger.requireReady()
     const entries = filterLedger(ledger.snapshot().entries, normalizeLedgerFilter(filter))
     if (!entries.length) throw new Error('没有可导出的记录')
     const options = { title: '导出消费账本', filters: [{ name: 'CSV', extensions: ['csv'] }],

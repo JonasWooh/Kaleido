@@ -1,3 +1,4 @@
+import { appendLimited } from '../../shared/appendLimited'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { layoutPlan, type LayoutRoom } from '@shared/layouts'
 import { parseRoomInput } from '@shared/roomInput'
@@ -70,8 +71,8 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         // Keep brief gift hints out of the bounded chat buffer. Deletions only update the SC board.
         const lines = incoming.filter(event => isGiftTimelineEvent(event, action.accountUid, action.gifts))
         if (!lines.length && superChats === r.superChats) return r
-        const events = lines.length ? r.events.concat(lines) : r.events
-        return { ...r, superChats, events: events.length > r.limit ? events.slice(-r.limit) : events,
+        const events = lines.length ? appendLimited(r.events, lines, r.limit) : r.events
+        return { ...r, superChats, events,
           received: r.received + lines.length }
       })
     }

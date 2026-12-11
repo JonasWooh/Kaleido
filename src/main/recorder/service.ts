@@ -3,7 +3,7 @@ import { access, constants, mkdir, readFile, statfs } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
-import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, takesPlace, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validSplitMinutes, validWaitingRooms, type RecordPreview, type RecorderSettings, type RecorderSnapshot } from '../../shared/recorder'
+import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, takesPlace, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validSplitMinutes, validWaitingRooms, type RecordPreview, type RecorderSettings, type RecorderSnapshot, type WaitingRecording } from '../../shared/recorder'
 import { Recorder, type RecorderDeps } from './recorder'
 
 const validFolder = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1000 && isAbsolute(value)
@@ -63,13 +63,27 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
   const folder = (): string => store.get().folder ?? defaultFolder
-  const snapshot = (): RecorderSnapshot => ({ settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished() })
+  const snapshot = (): RecorderSnapshot => ({ ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished() })
   // The rooms waiting for their next broadcast are written behind the recorder, which knows them first; a request that
   // changed them answers once they are in the file.
   let kept: Promise<void> = Promise.resolve()
+  let waitingSaveError: string | undefined, pending: WaitingRecording[] | undefined
+  const saveWaiting = (waiting: WaitingRecording[]): void => {
+    pending = waiting
+    kept = store.change(({ waiting: _waiting, ...current }) => waiting.length ? { ...current, waiting } : current).then(() => {
+      if (pending === waiting) { pending = undefined; waitingSaveError = undefined }
+    }, error => {
+      if (pending === waiting) waitingSaveError = `等待录像的更改尚未保存：${String(error)}`
+    }).then(() => send(IPC.recorderChanged, snapshot()))
+  }
+  const flushWaiting = async (): Promise<void> => {
+    if (waitingSaveError && pending) saveWaiting(pending)
+    await kept
+    if (waitingSaveError) throw new Error(waitingSaveError)
+  }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()),
-    waitingChanged: waiting => { kept = store.change(({ waiting: _waiting, ...current }) => waiting.length ? { ...current, waiting } : current).then(() => {}, () => {}) } })
+    waitingChanged: saveWaiting })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
   // The waits kept from the last run are there before the first request is answered.
   void loaded.then(() => recorder.restore(store.get().waiting ?? []))
@@ -86,8 +100,9 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   })
   handle(IPC.recorderStop, async (roomId: unknown) => {
     if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
+    await loaded
     await recorder.stop(roomId)
-    await kept
+    await flushWaiting()
     return snapshot()
   })
   // `fromNext`: asked in the room's own panel, where a broadcast that is on is started by the panel's button. The list
@@ -148,7 +163,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     /** Recordings that a quit would end. A room waiting for its broadcast is not one: the wait is kept and goes on at the next start. */
     active: (): number => recorder.list().filter(takesPlace).length,
     /** Resolves once every file is closed and the rooms still waiting for their broadcast are in the settings file. */
-    stopAll: (): Promise<void> => recorder.stopAll().then(() => kept),
+    stopAll: (): Promise<void> => loaded.then(() => recorder.stopAll()).then(flushWaiting),
     /** Resolves once the stored settings are read. */
     loaded,
   }

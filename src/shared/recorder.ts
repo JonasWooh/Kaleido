@@ -41,7 +41,7 @@ export function validAutoRooms(value: unknown): value is number[] {
   return Array.isArray(value) && value.length <= MAX_AUTO_RECORD_ROOMS && value.every(validRecordRoom) && new Set(value).size === value.length
 }
 export function validWaitingRooms(value: unknown): value is WaitingRecording[] {
-  if (!Array.isArray(value) || value.length > MAX_AUTO_RECORD_ROOMS) return false
+  if (!Array.isArray(value)) return false
   const rooms = value.map(item => { const { roomId, ...options } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>; return validRecordRoom(roomId) && validRecordOptions(options) ? roomId : 0 })
   return rooms.every(roomId => roomId > 0) && new Set(rooms).size === rooms.length
 }
@@ -109,6 +109,7 @@ export interface RecordPreview {
 /** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
 export const MIN_RECORD_FREE_BYTES = 1 << 30
 export interface RecorderSnapshot {
+  waitingSaveError?: string
   settings: RecorderSettings
   /** The folder in use, and the one used when none is chosen. */
   folder: string

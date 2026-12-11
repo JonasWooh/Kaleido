@@ -210,6 +210,26 @@ describe('RevenueService records payments', () => {
     return { revenue, db, ledger, seenAtSend, failPost: () => { postError = true }, respond: (r: typeof response) => { response = r } }
   }
 
+  test('a failed initial read retries and merges a payment made during the outage', async () => {
+    const f = setup()
+    f.db.rows.set('old', entry())
+    f.db.prefs = { enabled: true, monthlyReminderGold: 8000 }
+    let unavailable = true
+    Object.assign(f.db, { loadSnapshot: async () => {
+      if (unavailable) throw new Error('offline')
+      return { entries: f.db.all(), preferences: f.db.prefs }
+    } })
+    await expect(f.ledger.requireReady()).rejects.toThrow('无法读取')
+    f.db.failPut = true
+    const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
+    await f.revenue.confirm(q.id)
+    unavailable = f.db.failPut = false
+    await f.ledger.ready()
+    expect(f.ledger.month(1)).toEqual({ spentGold: 31000, reminderGold: 8000 })
+    expect(f.ledger.snapshot().entries).toHaveLength(2)
+    expect(f.db.rows.get('id1')?.state).toBe('accepted')
+  })
+
   test('the record exists before the POST and is settled with order and balance', async () => {
     const f = setup()
     const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })

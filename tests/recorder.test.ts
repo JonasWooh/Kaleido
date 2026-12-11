@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -228,6 +228,29 @@ function captureDeps(dir: string, fetch: CaptureDeps['fetch'], more: Partial<Cap
   return { deps, paths, closings, updates }
 }
 
+test('playlist body stalls retry, user stops immediately, and completed requests detach', async () => {
+  for (const mode of ['stall', 'stop', 'bad', 'end', 'flv']) {
+    const stop = new AbortController()
+    const added = spyOn(stop.signal, 'addEventListener'), removed = spyOn(stop.signal, 'removeEventListener')
+    let requests = 0
+    const run = captureDeps(tmpdir(), async () => {
+      requests++
+      if (mode === 'flv') return new Response(new Uint8Array())
+      if (mode === 'bad') return new Response('bad')
+      if (mode === 'end') return new Response('#EXTM3U\n#EXT-X-ENDLIST')
+      return new Response(new ReadableStream({ start(c) {
+        c.enqueue(new TextEncoder().encode('#EXTM3U\n'))
+        if (mode === 'stop') setTimeout(() => stop.abort(), 0)
+      } }))
+    }, { stallMs: 20, wait: async () => {} })
+    const result = mode === 'flv' ? await captureFlv(['https://test/live'], run.deps, stop.signal)
+      : await captureHls(['https://test/list'], 'ts', run.deps, stop.signal)
+    expect(result.end).toBe(mode === 'stall' || mode === 'bad' ? 'failed' : mode === 'stop' ? 'stopped' : 'ended')
+    expect(requests).toBe(mode === 'stall' || mode === 'bad' ? 3 : 1)
+    expect(removed.mock.calls.length).toBe(added.mock.calls.length)
+  }
+})
+
 test('one FLV connection: saved as it arrives, ended by the stream, a stop, or silence', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-flv-'))
   try {
@@ -323,6 +346,24 @@ test('a file that cannot be written ends the connection as a disk failure', asyn
     await expect(part.flush()).rejects.toThrow()
     await part.close().catch(() => {})
     expect(readFileSync(join(dir, 'taken'), 'utf8')).toBe('x')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('100 manifest and 100 segment reads leave no listener on the session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-listeners-'))
+  try {
+    const stop = new AbortController()
+    const added = spyOn(stop.signal, 'addEventListener'), removed = spyOn(stop.signal, 'removeEventListener')
+    let sequence = 0
+    const run = captureDeps(dir, async url => {
+      if (!url.endsWith('/list')) return new Response(Uint8Array.of(1))
+      sequence++
+      return new Response(`#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${sequence}\n#EXTINF:1,\n${sequence}.ts\n${sequence === 100 ? '#EXT-X-ENDLIST' : ''}`)
+    }, { wait: async () => { expect(removed.mock.calls.length).toBe(added.mock.calls.length) } })
+    expect((await captureHls(['https://test/list'], 'ts', run.deps, stop.signal)).end).toBe('ended')
+    expect(added.mock.calls.length).toBe(200)
+    expect(removed.mock.calls.length).toBe(200)
+    await Promise.all(run.closings)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -931,6 +972,24 @@ test('a start by hand with no broadcast waits for the next one, records it once 
     expect(again.recorder.list().map(item => [item.roomId, item.phase])).toEqual([[22, 'waiting'], [20, 'waiting']])
     expect(last.at(-1)).toEqual([{ roomId: 22 }, { roomId: 20, qn: 150, splitMinutes: 60 }])
     // What is accepted as the kept waits.
+    for (const length of [50, 51]) {
+      const waiting = Array.from({ length }, (_, i) => ({ roomId: i + 1 }))
+      const file = join(dir, `wait-${length}.json`), store = new RecorderStore(file)
+      const running = world(dir), restarted = world(dir)
+      running.recorder.restore(waiting.slice(0, -1))
+      let saved: Promise<RecorderSettings> | undefined
+      running.deps.waitingChanged = items => { saved = store.change(current => ({ ...current, waiting: items })) }
+      running.recorder.start(length)
+      await until(() => !!saved, 'last wait queued')
+      await saved
+      expect(running.recorder.list()).toHaveLength(length)
+      const reloaded = new RecorderStore(file)
+      await reloaded.load()
+      restarted.recorder.restore(reloaded.get().waiting ?? [])
+      expect(restarted.recorder.list().map(item => item.roomId)).toEqual(waiting.map(item => item.roomId))
+      await running.recorder.stopAll()
+      await restarted.recorder.stopAll()
+    }
     for (const good of [[], [{ roomId: 1 }], [{ roomId: 1, qn: 400 }, { roomId: 2, splitMinutes: 30 }]]) expect(validWaitingRooms(good)).toBe(true)
     for (const bad of [undefined, null, {}, [1], [{}], [{ roomId: 0 }], [{ roomId: 1 }, { roomId: 1 }], [{ roomId: 1, qn: 7 }], [{ roomId: 1, folder: 'C:/x' }]]) expect(validWaitingRooms(bad)).toBe(false)
   } finally { await rm(dir, { recursive: true, force: true }) }
@@ -1060,6 +1119,16 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
       playInfo: async () => { throw new Error('主播未开播') }, rooms: async ids => new Map(ids.map(id => [id, { roomId: id, anchorName: '', title: '', liveStatus: 0 as const }])), userAgent: 'test' })
     expect((await (later.get(IPC.recorderGet)!() as Promise<RecorderSnapshot>)).recordings).toMatchObject([{ roomId: 9, phase: 'waiting', qn: 250, auto: false }])
     await next.stopAll()
+    const write = spyOn(RecorderStore.prototype, 'change').mockRejectedValue(new Error('disk full'))
+    await expect(call(IPC.recorderStop, 9)).rejects.toThrow('尚未保存')
+    expect((await call(IPC.recorderGet)).recordings).toEqual([])
+    await call(IPC.recorderStart, 12)
+    await until(() => pushed.at(-1)?.recordings[0]?.phase === 'waiting', 'unsaved wait')
+    await expect(service.stopAll()).rejects.toThrow('尚未保存')
+    write.mockRestore()
+    await service.stopAll()
+    expect(stored().waiting).toEqual([{ roomId: 12 }])
+    await call(IPC.recorderStop, 12)
     // Ended by a stop: gone from the answer and, by the time that answer is given, from the file.
     expect((await call(IPC.recorderStop, 9)).recordings).toEqual([])
     // Kept across a restart.

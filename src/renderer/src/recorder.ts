@@ -23,6 +23,7 @@ const FRESH_MS = 15_000
 const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
 
 function accept(next: RecorderSnapshot): void {
+  if (next.waitingSaveError && snapshot?.waitingSaveError !== next.waitingSaveError) toast(next.waitingSaveError, 'error')
   // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
   for (const item of next.recordings) {
     // The broadcast a room waited for has come and is being saved: said once, wherever the user is looking, since the

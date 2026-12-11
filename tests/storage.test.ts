@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { prepareRecords, requestRecordsFolder, storageUsage } from '../src/main/storage'
 
 const made: string[] = []
@@ -12,7 +13,7 @@ const parts = (dir: string): string[] => fs.readdirSync(dir).filter(name => name
 const ALL = ['history.sqlite', 'history.sqlite-shm', 'history.sqlite-wal']
 /** As if the chosen folder were on another volume: a rename across volumes is refused and the files are copied. */
 const otherVolume = (extra: Partial<typeof fs> = {}): typeof fs => ({ ...fs,
-  renameSync: (from: fs.PathLike, to: fs.PathLike) => { if (String(from).includes('history.sqlite')) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); fs.renameSync(from, to) }, ...extra }) as typeof fs
+  renameSync: (from: fs.PathLike, to: fs.PathLike) => { if (dirname(String(from)) !== dirname(String(to))) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); fs.renameSync(from, to) }, ...extra }) as typeof fs
 
 test('without a chosen folder the records stay in the data folder and nothing is written', () => {
   const data = folder()
@@ -138,6 +139,32 @@ test('when the records moved but the new place could not be noted, this run stil
   expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
   expect(fs.readFileSync(join(chosen, 'history.sqlite'), 'utf8')).toBe('mine')
 })
+
+for (const mode of ['same volume', 'cross volume', 'legacy split']) {
+  test(`a restart recovers both committed WAL records: ${mode}`, () => {
+    const live = folder(), data = folder(), chosen = folder(), name = 'history.sqlite'
+    const db = new Database(join(live, name), { create: true })
+    try {
+      db.exec('PRAGMA journal_mode=WAL; CREATE TABLE records(n); INSERT INTO records VALUES (1); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO records VALUES (2)')
+      for (const part of ALL) fs.copyFileSync(join(live, part), join(data, part))
+    } finally { db.close() }
+    requestRecordsFolder(data, chosen, prepareRecords(data))
+    if (mode === 'legacy split') fs.renameSync(join(data, name), join(chosen, name))
+    else {
+      const io = mode === 'cross volume' ? otherVolume() : fs
+      const interrupted = { ...io, renameSync(from: fs.PathLike, to: fs.PathLike) {
+        if (String(to) === join(chosen, name)) throw new Error('interrupt')
+        io.renameSync(from, to)
+      } }
+      expect(prepareRecords(data, interrupted).file).toBe(join(data, 'history-offline.sqlite'))
+    }
+    const result = prepareRecords(data)
+    expect(result.file).toBe(join(chosen, name))
+    const recovered = new Database(result.file)
+    try { expect(recovered.query('SELECT n FROM records ORDER BY n').all()).toEqual([{ n: 1 }, { n: 2 }]) }
+    finally { recovered.close() }
+  })
+}
 
 test('only a real, writable folder can be chosen', () => {
   const data = folder()

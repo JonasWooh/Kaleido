@@ -60,7 +60,7 @@ export class UpdateChecker {
       const found = typeof value.latest === 'string' && typeof value.url === 'string' && newerVersion(value.latest, this.deps.current)
       const code = found && this.deps.bundles && typeof value.code?.size === 'number' && value.code.size > 0 && typeof value.code.tag === 'string' && TAG.test(value.code.tag) && value.code.tag.replace(/^v/, '') === value.latest
         ? { code: { size: value.code.size, tag: value.code.tag } } : {}
-      return { current: this.deps.current, checkedAt: value.checkedAt, ...(found ? { latest: value.latest, url: value.url, ...code } : {}) }
+      return { current: this.deps.current, checkedAt: value.checkedAt, ...(typeof value.attemptedAt === 'number' ? { attemptedAt: value.attemptedAt } : {}), ...(found ? { latest: value.latest, url: value.url, ...code } : {}) }
     } catch { return undefined }
   }
 
@@ -78,10 +78,8 @@ export class UpdateChecker {
     const match = typeof repository === 'string' ? REPOSITORY.exec(repository) : null
     if (!match) throw new Error('无效的项目地址')
     const now = this.deps.now?.() ?? Date.now(), current = this.deps.current, request = this.deps.fetch ?? fetch
-    if (!force) {
-      const last = await this.saved()
-      if (last && now - last.checkedAt < UPDATE_CHECK_INTERVAL_MS && now >= last.checkedAt) return last
-    }
+    const last = await this.saved(), attempt = last?.attemptedAt ?? last?.checkedAt
+    if (!force && last && attempt !== undefined && now - attempt < UPDATE_CHECK_INTERVAL_MS && now >= attempt) return last
     try {
       const response = await request(`https://api.github.com/repos/${match[1]}/${match[2]}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json', ...UPDATE_HEADERS }, signal: AbortSignal.timeout(10_000), credentials: 'omit' })
@@ -104,10 +102,10 @@ export class UpdateChecker {
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})
       return info
     } catch (error) {
-      if (force) throw new Error(`检查更新失败：${error instanceof Error ? error.message : String(error)}`)
-      const info: UpdateInfo = { current, checkedAt: now }
-      // Remembered too, so a repository that cannot be reached is not asked again at every start.
+      const info: UpdateInfo = { current, ...last, checkedAt: last?.checkedAt ?? 0, attemptedAt: now }
+      // Keep the last successful result while throttling subsequent automatic attempts.
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})
+      if (force) throw new Error(`检查更新失败：${error instanceof Error ? error.message : String(error)}`)
       return info
     }
   }

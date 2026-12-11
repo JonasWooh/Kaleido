@@ -61,8 +61,11 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(existsSync(awayFile), false)
     assert.equal(existsSync(awayFile + '-wal'), false)
     assert.equal(readFileSync(brokenFile, 'utf8'), 'not a database')
+    assert.equal((await home.sessions(20))[0].danmaku, 3)
     home.append([{ roomId: 20, events: [said('a5', 20, '回来之后')] }])
     assert.deepEqual(home.page(20, { before: home.boundary(20) }).events.map(e => e.id), ['a1', 'a2', 'a3', 'a5'])
+    const imported = new ArchiveStore(homeFile)
+    try { assert.deepEqual(await home.sessions(20), await imported.sessions(20)) } finally { imported.close() }
     home.close()
 
     // The saved rooms' totals are kept as records are saved, and counted in steps for a database from before they
@@ -155,9 +158,9 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     while (keep.backfill(50)) { /* index everything, so removal has index rows to take out */ }
     assert.equal(keep.search({ text: '很早的弹幕' }).hits.length, 50)
     await keep.sessions(40)
-    // Nothing is old enough: one row is read and nothing changes.
+    // Only the record with no timestamp expires at this cutoff.
     assert.equal(keep.prune(1000), false)
-    assert.equal(keepCounted().reduce((sum, r) => sum + r[1], 0), 131)
+    assert.equal(keepCounted().reduce((sum, r) => sum + r[1], 0), 130)
     // In steps of 32: full steps report more to do, the last one stops at the first record that is new enough.
     let pruned = 0
     while (keep.prune(9000, 32)) { assert.ok(++pruned < 10, 'removing old records ends'); assert.deepEqual(keepListed(), keepCounted()) }
@@ -168,6 +171,15 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(keep.search({ text: '较早的弹幕' }).hits.length, 0)
     assert.equal(keep.search({ text: '留下的弹幕' }).hits.length, 30)
     assert.deepEqual(await keep.sessions(40), [], 'a summary of removed records is not served from the cache')
+    for (const scoped of [false, true]) {
+      keep.append([{ roomId: 41, events: [aged('late', 41, 10, 'expiredlate')] }])
+      assert.equal(keep.search({ text: 'expiredlate' }).hits.length, 1)
+      if (scoped) while (keep.pruneRooms(() => 100, [41], 1)) {}
+      else while (keep.prune(100, 1)) {}
+      assert.equal(keep.search({ text: 'expiredlate' }).hits.length, 0)
+      assert.deepEqual(keepListed(), keepCounted())
+      assert.equal(keep.rooms()[0].lastTs, 9029)
+    }
     const keptPage = keep.page(41, { before: Number.MAX_SAFE_INTEGER }, 100)
     assert.equal(keptPage.events.length, 30)
     // The records around one record, for showing a search hit in its column: the cursor continues paging before them,
@@ -338,7 +350,7 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const prepare = DatabaseSync.prototype.prepare
     let scans = 0
     DatabaseSync.prototype.prepare = function (sql) {
-      if (sql === 'SELECT seq, payload FROM events WHERE room = ? ORDER BY seq') scans++
+      if (sql === 'SELECT seq, payload FROM events WHERE room = ? AND seq > ? ORDER BY seq') scans++
       return prepare.call(this, sql)
     }
     try {
@@ -356,7 +368,16 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
       const refreshed = await tools.sessions(10)
       assert.equal(refreshed[0].danmaku, 4)
       assert.equal(refreshed[0].senders, 3)
-      assert.equal(scans, 2, 'a new row forces a fresh scan')
+      assert.equal(scans, 2, 'append scans the new suffix')
+      const independent = new ArchiveStore(toolsFile)
+      try { assert.deepEqual(refreshed, await independent.sessions(10)) } finally { independent.close() }
+      tools.append([{ roomId: 10, events: [{ ...event('marker', 10), text: '直播开始了' }, said('h7', 10, 'later')] }])
+      const split = await tools.sessions(10)
+      assert.equal(split.length, 2)
+      split[1].curve[0] = -100
+      tools.append([{ roomId: 10, events: [said('h8', 10, 'latest')] }])
+      const full = new ArchiveStore(toolsFile)
+      try { assert.deepEqual(await tools.sessions(10), await full.sessions(10)) } finally { full.close() }
       tools.clear(10)
       assert.deepEqual(await tools.sessions(10), [])
 

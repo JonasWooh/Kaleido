@@ -142,8 +142,10 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     // The dynamics cache is small and its write never fails the quit; it only waits for the coalescing delay.
     const dynamicsSaved = dynamicsStore.flush()
     // Recordings end on a whole tag or segment: what was received is written out and the files are closed.
-    const recordingsClosed = recorder.stopAll().catch(error => console.error('[recorder] closing files failed', error))
-    void Promise.race([Promise.all([archive.close(), dynamicsSaved, recordingsClosed]), timeout]).catch((error) => {
+    const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`等待录像或录像文件保存失败：${String(error)}`) })
+    void Promise.race([Promise.allSettled([archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+    }), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
       dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {

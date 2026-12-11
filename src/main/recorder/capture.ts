@@ -47,7 +47,7 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(re
 })
 
 /** The first host that answers with a body. Each host gets its own time to connect; the body is not timed here. */
-async function connect(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<{ response: Response; url: string; abort: AbortController } | undefined> {
+async function connect(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<{ response: Response; url: string; abort: AbortController; close: () => void } | undefined> {
   for (const url of urls) {
     if (signal.aborted) return undefined
     const abort = new AbortController()
@@ -57,7 +57,10 @@ async function connect(urls: readonly string[], deps: CaptureDeps, signal: Abort
     try {
       const response = await deps.fetch(url, { signal: abort.signal, headers: headers(deps.userAgent) })
       clearTimeout(timer)
-      if (response.ok && response.body) return { response, url: response.url || url, abort }
+      if (response.ok && response.body) return { response, url: response.url || url, abort, close: () => {
+        signal.removeEventListener('abort', stop)
+        abort.abort()
+      } }
       void response.body?.cancel().catch(() => {})
     } catch { /* the next host */ }
     clearTimeout(timer)
@@ -87,7 +90,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
     const timer = setTimeout(() => { quiet = true; link.abort.abort() }, deps.stallMs ?? STALL_MS)
     try { stream = await withFlvPrefix(link.response, link.abort.signal, true) }
     catch (failure) {
-      link.abort.abort()
+      link.close()
       // As the same streams end without the look: stopped, silent, over before it began, or not FLV.
       if (signal.aborted) return { end: 'stopped', ms: 0 }
       if (quiet) return { end: 'stalled', ms: 0 }
@@ -96,7 +99,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
     } finally { clearTimeout(timer) }
     if (flvHasPicture(stream) === false && !soundAlone()) {
       void stream.body?.cancel().catch(() => {})
-      link.abort.abort()
+      link.close()
       return { end: 'no-picture', ms: 0 }
     }
   }
@@ -147,7 +150,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
   } finally {
     clearInterval(watchdog)
     void reader.cancel().catch(() => {})
-    link.abort.abort()
+    link.close()
     if (part) finish(part)
   }
   return { end, error, ms: saved }
@@ -242,7 +245,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
       let at = 0
       for (const chunk of chunks) { whole.set(chunk, at); at += chunk.length }
       return whole
-    } catch { return undefined } finally { clearTimeout(timer) }
+    } catch { return undefined } finally { clearTimeout(timer); link.close() }
   }
   let end: CaptureEnd = 'ended', error: string | undefined
   try {
@@ -252,8 +255,10 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
       const link = await connect(bases, deps, signal)
       let list: MediaPlaylist | undefined, base = ''
       if (link) {
-        try { list = parseMediaPlaylist(await readPlaylist(link.response, link.abort.signal)); base = link.url }
+        const timer = setTimeout(() => link.abort.abort(), deps.stallMs ?? STALL_MS)
+        try { list = parseMediaPlaylist(await readPlaylist(link.response, link.abort.signal, undefined, () => timer.refresh())); base = link.url }
         catch { /* counted below */ }
+        finally { clearTimeout(timer); link.close() }
         // The host that answered is asked first next time.
         const from = bases.find(candidate => { try { return new URL(candidate).host === new URL(link.url).host } catch { return false } })
         if (list && from) bases = [from, ...bases.filter(other => other !== from)]

@@ -38,7 +38,7 @@ function UpdateSection({ repository }: { repository: string }) {
     void window.api.settings.get().then(settings => { if (alive) setAuto(settings.checkUpdates === true) }).catch(() => {})
     // What is already known on this machine: the daily check's last answer if that is switched on, and a version that
     // is downloaded or could not start. No request is made for opening this page.
-    void window.api.appWindow.checkUpdate(repository).then(value => { if (alive && (value.checkedAt || value.staged || value.failed)) setUpdate(value) }).catch(() => {})
+    void window.api.appWindow.checkUpdate(repository).then(value => { if (alive && (value.attemptedAt || value.checkedAt || value.staged || value.failed)) setUpdate(value) }).catch(() => {})
     return () => { alive = false }
   }, [repository])
   useEffect(() => window.api.appWindow.onUpdateProgress(setProgress), [])
@@ -70,6 +70,7 @@ function UpdateSection({ repository }: { repository: string }) {
       : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '还没有检查过。'}</p>
     {progress && <progress className="about-progress" aria-label="下载进度" max={progress.total} value={progress.received}/>}
     {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 没能启动，已自动回到 {current}。可以重新下载再试一次，或到发布页下载完整安装包。</p>}
+    {update?.attemptedAt && <p role="status">最近一次检查失败。{update.checkedAt ? '上方显示上次成功检查的结果。' : '请检查网络后重试。'}</p>}
     {failure && <p className="error" role="alert">{failure}</p>}
     <div className="about-actions">
       {progress ? <button type="button" onClick={() => void window.api.appWindow.cancelUpdate().catch(() => {})}>取消下载</button>

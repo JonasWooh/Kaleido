@@ -50,42 +50,50 @@ function writeLocation(userData: string, location: Location, fs: Fs): void {
   try {
     fs.writeFileSync(temporary, JSON.stringify(location))
     fs.renameSync(temporary, file)
-  } catch {
-    // Something holds the file for a moment (antivirus, an indexer): the direct write is still better than none.
+  } catch (error) {
     try { fs.rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
-    fs.writeFileSync(file, JSON.stringify(location))
+    throw error
   }
 }
 function usable(folder: string, fs: Fs): boolean {
   try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); return true } catch { return false }
 }
 
-/**
- * Moves the database between two folders. Each file is renamed where that works (same volume) and copied where it
- * does not. Nothing is removed from the old place before every part is in the new one, and a failure on the way puts
- * back what was already moved, so the records are always whole in exactly one of the two folders.
- */
+/** Copy with the source intact. Retiring the source main file commits the move. A restart
+ * can then finish publishing the staged files before SQLite opens the destination. */
 function moveRecords(from: string, to: string, fs: Fs): void {
-  const done: { source: string; target: string; renamed: boolean }[] = []
-  try {
-    for (const part of RECORDS_PARTS) {
-      const source = join(from, RECORDS_FILE + part), target = join(to, RECORDS_FILE + part)
-      if (!fs.existsSync(source)) continue
-      try { fs.renameSync(source, target); done.push({ source, target, renamed: true }) } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
-        fs.copyFileSync(source, target)
-        done.push({ source, target, renamed: false })
-        if (fs.statSync(target).size !== fs.statSync(source).size) throw new Error('复制不完整')
-      }
-    }
-  } catch (error) {
-    for (const item of done.reverse()) {
-      try { if (item.renamed) fs.renameSync(item.target, item.source); else fs.rmSync(item.target, { force: true }) } catch { /* Keep undoing the rest. */ }
-    }
-    throw error
+  const source = join(from, RECORDS_FILE), target = join(to, RECORDS_FILE)
+  const retired = source + '.moving', stage = join(to, '.kaleido-records-copy')
+  const copy = (part: string): void => {
+    fs.copyFileSync(source + part, stage + part)
+    if (fs.statSync(source + part).size !== fs.statSync(stage + part).size) throw new Error('复制不完整')
   }
-  // Every part is in place. A copy left behind is only wasted space, never a reason to give up the move.
-  for (const item of done) if (!item.renamed) { try { fs.unlinkSync(item.source) } catch { /* See above. */ } }
+  if (fs.existsSync(source)) {
+    for (const part of RECORDS_PARTS) {
+      if (fs.existsSync(source + part)) copy(part)
+      else fs.rmSync(stage + part, { force: true })
+    }
+    fs.renameSync(source, retired)
+  }
+  if (fs.existsSync(retired)) {
+    if (!fs.existsSync(target)) {
+      for (const part of ['-wal', '-shm']) {
+        if (fs.existsSync(stage + part)) fs.renameSync(stage + part, target + part)
+        else if (!fs.existsSync(source + part)) fs.rmSync(target + part, { force: true })
+      }
+      fs.renameSync(stage, target)
+    }
+    for (const part of ['-wal', '-shm']) fs.rmSync(source + part, { force: true })
+    fs.unlinkSync(retired)
+  } else if (fs.existsSync(target)) {
+    // Older versions moved the main file before its WAL.
+    for (const part of ['-wal', '-shm']) {
+      if (!fs.existsSync(source + part)) continue
+      copy(part)
+      fs.renameSync(stage + part, target + part)
+      fs.unlinkSync(source + part)
+    }
+  }
 }
 
 /**
@@ -112,14 +120,17 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   if (!reachable(from)) {
     return { file: offline, pending: to, problem: `原来的记录文件夹「${from}」现在无法使用（磁盘没有连接？），记录没有移动，这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，会继续移动并并入暂存的记录。` }
   }
-  if (!usable(to, fs)) return { ...reached(at(from)), pending: to, problem: `记录文件夹「${to}」无法写入，记录仍保存在原位置。` }
+  const fallback = (problem: string): RecordsPlace => fs.existsSync(at(from))
+    ? { ...reached(at(from)), pending: to, problem: problem + '。记录仍保存在原位置。' }
+    : { file: offline, pending: to, problem: problem + '。本次记录暂存在默认位置，下次启动会重试迁移。' }
+  if (!usable(to, fs)) return fallback(`记录文件夹「${to}」无法写入`)
   try {
     if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
       return { ...reached(at(from)), pending: to, problem: `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` }
     }
-    if (fs.existsSync(at(from))) moveRecords(from, to, fs)
+    moveRecords(from, to, fs)
   } catch (error) {
-    return { ...reached(at(from)), pending: to, problem: `移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}。记录仍保存在原位置。` }
+    return fallback(`移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}`)
   }
   // From here the records are in `to`, and this run must use them there whether or not the note below gets written:
   // opening the old place instead would start an empty database beside the real one. With the note missing, the next
