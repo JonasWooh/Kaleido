@@ -89,7 +89,7 @@ export class AutoSendService {
       if (emoticon?.kind === 'inline' && [...emoticon.text!].length > maxLength) throw new Error('表情文字超过账号字数上限')
       for (const rule of request.rules ?? []) if (rule.reply && [...(await this.mask(rule.reply, dictionary)).text].length > maxLength) throw new Error('条件回复超过本次字数上限')
       if (this.disposed || generation !== this.generation || this.starting.get(roomId) !== attempt || uid !== this.deps.uid() || !this.deps.hasRoom(roomId) || dictionaryRevision !== this.dictionaryRevision) throw new Error('账号、直播间或词典已变化，未开始发送')
-      if (!chunks.length) throw new Error('所有句子均无法在字数上限内安全拆分，已跳过；请提高上限或修改内容')
+      if (!chunks.length) throw new Error('所有句子都拆不进字数上限。提高上限或修改内容')
       const task: Task = { request, chunks, uid, blockedStreak: 0, armedAt: this.now(), baseline: this.deps.room?.(roomId) ? { ...this.deps.room(roomId)! } : undefined, state: { roomId, revision: 0, mode: request.mode, emoticon, phase: 'running', replacements: plan?.replacements ?? repeated?.count, skippedCount: plan?.skippedCount ?? 0, skipped: plan?.skipped ?? [],
         sentCount: 0, totalCount: request.mode === 'split' ? chunks.length : request.repeatCount || null,
         chunkCount: chunks.length, maxLength: autoSendMaxLength(request, config.maxLength), nextIndex: 0, nextText: chunks[0], sending: false } }
@@ -146,7 +146,7 @@ export class AutoSendService {
         if (task.blockedStreak >= MAX_BLOCKED_STREAK && task.state.phase === 'running') {
           task.state.phase = 'paused'
           task.state.retryCurrent = false
-          task.state.error = `连续 ${task.blockedStreak} 句都被屏蔽，可能不是词语的问题（例如账号或房间受限），已暂停，请核实后再继续。`
+          task.state.error = `连续 ${task.blockedStreak} 句被屏蔽，已暂停。可能是账号或直播间受限`
         }
       } else if (task.state.phase !== 'stopped') {
         task.state.phase = 'paused'
@@ -157,7 +157,7 @@ export class AutoSendService {
       if (!(error instanceof Cancelled) && task.state.phase !== 'stopped') {
         task.state.phase = 'paused'
         task.state.retryCurrent = true
-        task.state.error = `${error instanceof Error ? error.message : String(error)}。已暂停，未自动重试；本条可能已经送达，继续会重新发送当前条。`
+        task.state.error = `${error instanceof Error ? error.message : String(error)}。已暂停。这一条可能已送达，继续会重发`
       }
     } finally {
       task.state.sending = false
@@ -252,7 +252,7 @@ export class AutoSendService {
       if (task.request.mode === 'emoticon') { this.publish(task); continue }
       if (task.state.phase !== 'running' && task.state.phase !== 'paused') { this.publish(task); continue }
       this.clear(task); task.dictionaryChanged = true
-      task.state.phase = 'paused'; task.state.error = '词典已更新，已暂停。继续时重新处理未发送段落；恢复被替换的原文需重新创建任务。'
+      task.state.phase = 'paused'; task.state.error = '词典已更新，已暂停。继续时重新处理未发送的段落'
       task.state.preview = []
       this.publish(task)
     }

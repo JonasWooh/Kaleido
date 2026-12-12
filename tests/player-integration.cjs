@@ -427,7 +427,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // graphics card can do it is its own question, as with 超分.
     const interpolation = () => views.uiState()?.interpolation
     await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
-    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /晚半帧.*可以和超分一起开/, 'the price is in the hover text before it is switched on')
+    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /30 帧补到 60 帧.*更吃显卡/, 'the price is in the hover text before it is switched on')
     await pickEnhancement('clarity:medium')
     await until(() => enhancement()?.mode === 'clarity', '超分 on first')
     await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
@@ -438,7 +438,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const interpolated = interpolation().status === 'active'
     if (interpolated) {
       assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每张画面再做超分/)
-      assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后面/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
+      assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
       await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
     } else {
       // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself. Without a graphics card that

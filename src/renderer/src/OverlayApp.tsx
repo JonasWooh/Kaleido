@@ -82,7 +82,7 @@ export function OverlayApp() {
     void window.api.auth.status().then(status => { if (alive && status.loggedIn) { selfName = status.user.uname; mark() } }).catch(() => {})
     const receiveState = (next: OverlayState): void => {
       if (locked.current === false && next.locked) {
-        setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
+        setHint(next.shortcutRegistered ? `已锁定，鼠标穿透。${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标穿透。在主窗口再点「置顶弹幕窗」解锁')
       }
       locked.current = next.locked
       const previous = prefs.current
@@ -237,15 +237,15 @@ export function OverlayApp() {
         <ModeButton mode={p.mode} onChange={(mode) => update({ mode })}/>
         <button type="button" aria-label="缩小字号" disabled={p.fontSize <= OVERLAY_LIMITS.fontSize[0]} onClick={() => update({ fontSize: p.fontSize - 2 })}>A−</button>
         <button type="button" aria-label="放大字号" disabled={p.fontSize >= OVERLAY_LIMITS.fontSize[1]} onClick={() => update({ fontSize: p.fontSize + 2 })}>A+</button>
-        <label className="overlay-background" title="消息区及画面留白的黑色底色；0% 完全透明，视频本身保持原样。工具栏保留底色，方便操作。">
+        <label className="overlay-background" title="消息区和留白的底色，0% 全透明">
           <span>底色</span><input type="range" aria-label="背景不透明度" min={0} max={OVERLAY_LIMITS.background[1]} step={0.05} value={background}
             aria-valuetext={`${Math.round(background * 100)}% 不透明`} onChange={(event) => { const next = Number(event.target.value); editBackground(next); update({ background: next }) }}/>
           <output>{Math.round(background * 100)}%</output>
         </label>
-        <button type="button" aria-label="消息区背景设为透明" title="去掉消息区和画面留白的底色；文字、视频和 SC 卡片保持可见" disabled={p.background === 0} onClick={() => { editBackground(0); update({ background: 0 }) }}>透明</button>
+        <button type="button" aria-label="消息区背景设为透明" title="去掉底色，只留文字、视频和 SC" disabled={p.background === 0} onClick={() => { editBackground(0); update({ background: 0 }) }}>透明</button>
         {([['showDanmaku', '弹幕'], ['showSuperChat', 'SC'], ['showGift', '礼物']] as const).map(([key, label]) =>
           <button key={key} type="button" aria-pressed={p[key]} title={`显示${label}`} onClick={() => update({ [key]: !p[key] })}>{label}</button>)}
-        <button type="button" className="overlay-video-toggle" aria-pressed={p.showVideo} title="把这个直播间的画面移到这里，弹幕叠在画面上" onClick={() => update({ showVideo: !p.showVideo })}>画面</button>
+        <button type="button" className="overlay-video-toggle" aria-pressed={p.showVideo} title="把画面移到这里，弹幕叠在上面" onClick={() => update({ showVideo: !p.showVideo })}>画面</button>
         {video && (positionDraft ? <>
           <button type="button" onClick={() => { cancelAnimationFrame(previewFrame.current); if (draft.current) update({ videoPosition: draft.current }) }}>保存位置</button>
           <button type="button" aria-label="取消调整画面" onClick={() => { cancelAnimationFrame(previewFrame.current); void window.api.overlay.previewVideoPosition(null).catch(fail) }}>取消</button>
@@ -262,7 +262,7 @@ export function OverlayApp() {
     {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
     <div ref={viewport} className="overlay-lines" aria-live="off">
       {flying ? lines.map(line => <FlyingLine key={line.key} line={line}/>) : lines.map(line => <LineView key={line.key} line={line}/>)}
-      {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖动标题栏移动，右下角调整大小，调好后点「锁定」。</p>}
+      {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖标题栏移动，拖右下角调大小，再点「锁定」</p>}
     </div>
     {hint && <div className="overlay-hint" role="status">{hint}</div>}
     {!state.locked && <ResizeGrip/>}

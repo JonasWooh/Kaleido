@@ -62,7 +62,7 @@ describe('parsePlayInfo', () => {
     const hevcOnly = data([flvStream(codec('hevc'))])
     expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).toMatchObject({ codec: 'hevc' })
     expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).not.toHaveProperty('format')
-    expect(() => parsePlayInfo(5, hevcOnly)).toThrow('只提供 H.265 画面，这台电脑不支持解码')
+    expect(() => parsePlayInfo(5, hevcOnly)).toThrow('只提供 H.265 画面，这台电脑的显卡不支持解码')
     expect(() => parsePlayInfo(5, data([hlsStream(codec('av1'))]), { hevc: true, av1: false })).toThrow('只提供 AV1 画面')
     expect(parsePlayInfo(5, data([hlsStream(codec('av1'))]), allDecoders)).toMatchObject({ format: 'hls', codec: 'av1' })
   })

@@ -190,10 +190,10 @@ const WallTile = memo(function WallTile({
     </div>
     {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
     <div className="wall-tile-actions">
-      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏：普通模式里也打开这个房间"
+      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏，普通模式也打开"
         onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
       <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭这个直播间' : '从监控室移除'}
-        title={wallOnly ? '关闭这个直播间（它只在监控室里打开）' : '从监控室移除（Delete），房间栏里的这个房间不受影响'}
+        title={wallOnly ? '关闭直播间（只在监控室打开）' : '从监控室移除（Delete），房间栏不变'}
         onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
     </div>
   </div>
@@ -687,7 +687,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
       {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
-      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="监控室回到和房间栏一样的房间；只在监控室里打开的房间会关闭"><RotateCcw size={15}/><span className="wall-bar-label">按房间栏重置</span></button>}
+      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="恢复成房间栏的直播间，仅监控室的会关闭"><RotateCcw size={15}/><span className="wall-bar-label">按房间栏重置</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))

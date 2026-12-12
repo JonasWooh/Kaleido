@@ -69,7 +69,7 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
             value={poll} disabled={busy} onChange={(e) => setPoll(e.target.value)}/>
         </label>}
       </div>
-      {kind === 'anchor' ? <p className="hint">仅实时收到主播 UID 对应的普通弹幕时触发一次；历史记录、昵称相同或掉线期间的发言不会补触发。</p> : <p className="hint">预约期间在后台保持这个直播间的实时连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒内到达；另按上面的间隔查询一次作为备用。检测到后会再查询一次确认。</p>}
+      {kind === 'anchor' ? <p className="hint">实时收到主播本人的普通弹幕时触发一次，掉线期间的发言不补。</p> : <p className="hint">预约期间后台保持连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒到。另按上面的间隔查询作备用。</p>}
     </> : <div className="sc-reserve-fields">
       <label className="revenue-field">发送时间
         <input type="datetime-local" aria-label="发送时间" value={at} min={localInput(Date.now() + MIN_RESERVATION_LEAD_MS)} disabled={busy} onChange={(e) => setAt(e.target.value)}/>

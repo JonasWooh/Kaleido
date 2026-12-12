@@ -17,11 +17,11 @@
 | --- | ---: | ---: | ---: |
 | 首次引导每步 | 40 | 6 | 0 |
 | 使用说明每条 | 24 | 43 | 0 |
-| 悬停提示 | 16 | 202 | 40 |
-| 提示条 | 20 | 83 | 4 |
-| 报错 | 30 | 403 | 7 |
-| 设置和面板里的说明 | 30 | 282 | 56 |
-| 按钮、菜单项 | 8 | 355 | 14 |
+| 悬停提示 | 16 | 202 | 11 |
+| 提示条 | 20 | 83 | 2 |
+| 报错 | 30 | 403 | 3 |
+| 设置和面板里的说明 | 30 | 282 | 29 |
+| 按钮、菜单项 | 8 | 355 | 12 |
 
 ## 目录
 
@@ -73,7 +73,7 @@
 | 301 | `App › label` | `查看` |  |
 | 329 | `App › toast()` | `付款正在处理，请等待结果后再关闭直播间` |  |
 | 333 | `App › toast()` | `关闭直播间失败：${errorMessage(err)}` |  |
-| 356 | `App › toast()` | `这个直播间的独轮车还在运行，关闭会停止它` |  |
+| 356 | `App › toast()` | `独轮车运行中，关闭会停止` |  |
 | 356 | `App › label` | `仍然关闭` |  |
 | 368 | `App › toast()` | `检查登录状态失败：${errorMessage(err)}` |  |
 | 509 | `App › toast()` | `退出登录失败：${errorMessage(err)}` |  |
@@ -103,7 +103,7 @@
 | 593 | `App › note` | `搜索、单场统计和导出` |  |
 | 594 | `App › label` | `粉丝牌` |  |
 | 594 | `App › ariaLabel` | `管理粉丝牌` |  |
-| 595 | `App › label` | `保存本地记录（所有房间）` | 12 / 8 |
+| 595 | `App › label` | `全部保存本地记录` |  |
 | 595 | `App › ariaLabel` | `切换本地弹幕记录` |  |
 | 597 | `App › 属性 aria-label` | `打开设置` |  |
 | 597 | `App › 属性 title` | `设置（Ctrl+,）` |  |
@@ -225,9 +225,9 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 38 | `mount › backup` | `部分设置可能停留在导入中途，可到“设置 → 设置搬运”读取导入前备份。` |  |
-| 40 | `mount › new Error()` | `上次设置导入未完成，暂时无法恢复原设置。请检查磁盘空间和权限后重试；也可以放弃恢复直接进入，${backup}` | 48 / 30 |
-| 41 | `mount › new Error()` | `上次设置导入的恢复记录已损坏，无法恢复。进入应用后，${backup}` |  |
+| 38 | `mount › backup` | `部分设置可能停在导入中途，可在 设置 → 设置搬运 读取导入前备份。` |  |
+| 40 | `mount › new Error()` | `上次设置导入未完成，无法恢复原设置。检查磁盘空间和权限后重试，或放弃恢复直接进入。${backup}` | 43 / 30 |
+| 41 | `mount › new Error()` | `上次设置导入的恢复记录已损坏，无法恢复。${backup}` |  |
 
 ### [onboarding.ts](../src/renderer/src/onboarding.ts)（67）
 
@@ -380,11 +380,11 @@
 | 55 | `PaymentSetting › <p>` | `关闭后，这个账号的 {asking} 个预约 SC 会被取消，不会发送。` |  |
 | 56 | `PaymentSetting › <button>` | `保留` |  |
 | 57 | `PaymentSetting › <button>` | `关闭并取消预约` |  |
-| 60 | `PaymentSetting › <p>` | `只对当前登录的账号生效，换账号需要分别启用。这个开关立即生效，不需要点保存。` | 38 / 30 |
+| 60 | `PaymentSetting › <p>` | `只对当前账号生效，换账号要分别启用。不用点保存。` |  |
 | 62 | `PaymentSetting › <strong>` | `实验：SC 自定义金额不限整十` |  |
-| 62 | `PaymentSetting › <small>` | `发送 SC 时「其他金额」可以填任意整数电池（比如 301）。B 站网页端只允许整十，服务器会拒绝、照此扣款还是按别的金额处理，目前不知道。` | 70 / 30 |
+| 62 | `PaymentSetting › <small>` | `SC「其他金额」可填任意整数电池，如 301。网页端只允许整十，服务器怎么处理未知。` | 42 / 30 |
 | 63 | `PaymentSetting › 属性 aria-label` | `实验：SC 自定义金额不限整十` |  |
-| 66 | `PaymentSetting › <p>` | `关闭时「其他金额」和网页端一样只接受整十的电池数量。开着时，这样的订单确认前必须手动输入金额，结果请到 B 站核对。立即生效。` | 63 / 30 |
+| 66 | `PaymentSetting › <p>` | `关闭时只接受整十。开启后，非整十的订单确认前要手动输入金额，结果到 B 站核对。` | 40 / 30 |
 
 ### [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts)（8）
 
@@ -419,7 +419,7 @@
 | 26 | `RecorderSettings › <small>` | `房间 {id} · {describe(state, id)}` |  |
 | 27 | `RecorderSettings › <button>` | `取消等待` |  |
 | 27 | `RecorderSettings › 属性 aria-label` | `取消等待 ${id}` |  |
-| 27 | `RecorderSettings › 属性 title` | `不再按这一次选的录下一场；自动录像照常` | 19 / 16 |
+| 27 | `RecorderSettings › 属性 title` | `取消这一次的预定，自动录像不变` |  |
 | 27 | `RecorderSettings › 属性 title` | `不再等这个直播间开播` |  |
 | 28 | `RecorderSettings › <button>` | `停止` |  |
 | 28 | `RecorderSettings › 属性 aria-label` | `停止录像 ${id}` |  |
@@ -428,9 +428,9 @@
 | 30 | `RecorderSettings › 属性 aria-label` | `在文件夹中显示 ${id} 的录像` |  |
 | 30 | `RecorderSettings › 属性 title` | `在文件夹中显示` |  |
 | 31 | `RecorderSettings › 属性 aria-label` | `不再自动录像 ${id}` |  |
-| 31 | `RecorderSettings › 属性 title` | `从自动录像中移除（正在录的这一场不受影响）` | 21 / 16 |
+| 31 | `RecorderSettings › 属性 title` | `移出自动录像，不停止正在录的` |  |
 | 34 | `RecorderSettings › <h4>` | `录像` |  |
-| 35 | `RecorderSettings › <p>` | `把直播间的画面和声音原样保存成视频文件，不重新编码，不打开画面也能录。在直播间标题栏点 开始或停止；这里的改动立即生效。` | 60 / 30 |
+| 35 | `RecorderSettings › <p>` | `原样保存画面和声音，不打开画面也能录。在直播间标题栏点 开始或停止。` | 34 / 30 |
 | 37 | `RecorderSettings › <dt>` | `保存位置` |  |
 | 37 | `RecorderSettings › <dd>` | `（默认）` |  |
 | 40 | `RecorderSettings › <button>` | `更改保存位置…` |  |
@@ -440,14 +440,14 @@
 | 45 | `RecorderSettings › 属性 aria-label` | `录像画质` |  |
 | 48 | `RecorderSettings › <label>` | `分段[select]` |  |
 | 48 | `RecorderSettings › 属性 aria-label` | `录像分段` |  |
-| 52 | `RecorderSettings › <p>` | `房间没有所选画质时，取低于它的最高一档。分段改了对正在写的文件立即生效；新位置查过剩余空间后从下一个文件开始用，查过之前或不足 1 GB 时继续写原来的位置；画质从下一次连接开始；保存位置剩余不足 1 GB 时不录。直播流中断后重新连上会另起一个文件。` | 126 / 30 |
+| 52 | `RecorderSettings › <p>` | `没有所选画质时取低一档。保存位置剩余不足 1 GB 时不录。` |  |
 | 53 | `RecorderSettings › <h4>` | `开播自动录像` |  |
 | 55 | `RecorderSettings › 属性 aria-label` | `要自动录像的房间号` |  |
 | 55 | `RecorderSettings › 属性 placeholder` | `房间号或直播间链接` |  |
 | 56 | `RecorderSettings › <button>` | `添加` |  |
 | 58 | `RecorderSettings › 属性 aria-label` | `自动录像的直播间` |  |
-| 59 | `RecorderSettings › <p>` | `还没有直播间。加进来的房间，应用开着时一开播就开始录，下播自动结束；不用打开这个直播间。` | 44 / 30 |
-| 60 | `RecorderSettings › <p>` | `应用开着时每 10 秒看一次这些房间是否开播（已打开的直播间开播时立刻开始）。一场直播里手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。` | 71 / 30 |
+| 59 | `RecorderSettings › <p>` | `还没有直播间。加进来的，应用开着时开播就录，下播结束。` |  |
+| 60 | `RecorderSettings › <p>` | `手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。` |  |
 | 62 | `RecorderSettings › <h4>` | `手动开始的录像` |  |
 | 62 | `RecorderSettings › 属性 aria-label` | `手动开始的录像` |  |
 
@@ -456,22 +456,22 @@
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
 | 14 | `RiskDictionaryEditor › <summary>` | `本地风险词典 · 核心 {BUILTIN_RISK_WORDS.length} 条 · 外部词库 {value.sources?.length ?? 0} 个启用 · {value.words.length} 条自定义词` |  |
-| 15 | `RiskDictionaryEditor › <p>` | `自己维护的辅助词典，不代表 B 站规则。仅处理独轮车及条件回复，原文草稿保留。修改后正在运行的任务会暂停。` | 53 / 30 |
+| 15 | `RiskDictionaryEditor › <p>` | `不代表 B 站规则，只用于独轮车和条件回复。修改后运行中的任务暂停。` | 34 / 30 |
 | 16 | `RiskDictionaryEditor › <label>` | `[input]启用自动替换为 ***` |  |
-| 17 | `RiskDictionaryEditor › <p>` | `默认只过滤明确辱骂和招揽／垃圾广告词组，保留地名、普通名词和正常英文。可选外部词库共 {RISK_UNIQUE_COUNT.toLocaleString()} 条，包含单字、地名及普通词，启用后可能大量误伤；仅在你需要时勾选，不会联网下载。` | 86 / 30 |
+| 17 | `RiskDictionaryEditor › <p>` | `默认只过滤辱骂和垃圾广告。外部词库共 {RISK_UNIQUE_COUNT.toLocaleString()} 条，含单字和普通词，容易误伤，不联网下载。` | 43 / 30 |
 | 18 | `RiskDictionaryEditor › <label>` | `[input]{source.repo} · {source.count.toLocaleString()} 条 · {source.license}` |  |
 | 19 | `RiskDictionaryEditor › <label>` | `[input]严格子串过滤（默认关闭；主动开启会匹配英文单词内部片段）` |  |
 | 20 | `RiskDictionaryEditor › <label>` | `自定义风险词（每行一条）[textarea]` |  |
 | 20 | `RiskDictionaryEditor › 属性 aria-label` | `自定义风险词` |  |
 | 21 | `RiskDictionaryEditor › <label>` | `允许词语（每行一条，保护完整词语中的命中）[textarea]` |  |
 | 21 | `RiskDictionaryEditor › 属性 aria-label` | `允许词语` |  |
-| 22 | `RiskDictionaryEditor › <p>` | `允许词会豁免其中的命中，请谨慎添加。外部词库的白名单不会自动导入。` | 33 / 30 |
+| 22 | `RiskDictionaryEditor › <p>` | `允许词会豁免命中，谨慎添加。外部词库的白名单不自动导入。` |  |
 | 23 | `RiskDictionaryEditor › <label>` | `断句保护词（每行一条，不会豁免风险检查）[textarea]` |  |
 | 23 | `RiskDictionaryEditor › 属性 aria-label` | `断句保护词` |  |
 | 23 | `RiskDictionaryEditor › 属性 placeholder` | `小说人名、地名等；内置保护尼伯龙根` |  |
 | 24 | `RiskDictionaryEditor › <label>` | `停用的核心／外部词条（每行一条）[textarea]` |  |
 | 24 | `RiskDictionaryEditor › 属性 aria-label` | `停用风险词` |  |
-| 25 | `RiskDictionaryEditor › <p>` | `核心词组（{BUILTIN_RISK_WORDS.length} 条），勾选启用。你明确添加的自定义词优先；也可在预览中停用命中的词条。` | 43 / 30 |
+| 25 | `RiskDictionaryEditor › <p>` | `核心词组（{BUILTIN_RISK_WORDS.length} 条），勾选启用。自定义词优先，预览里也能停用命中的词条。` | 36 / 30 |
 | 28 | `RiskDictionaryEditor › <label>` | `导入 TXT / JSON[input]` |  |
 | 32 | `RiskDictionaryEditor › new Error()` | `导入文件不能超过 10 MB` |  |
 | 39 | `RiskDictionaryEditor › <button>` | `导出已保存词典` |  |
@@ -485,13 +485,13 @@
 | 58 | ⚙ `UpdateSection › 比较` | `已取消下载` |  |
 | 64 | `UpdateSection › <h3>` | `版本更新` |  |
 | 66 | `UpdateSection › <p>` | `正在下载 ${latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}` |  |
-| 67 | `UpdateSection › <>` | `有新版本 <b>{latest}</b>（当前 {current}）。可以直接在这里更新，下载约 {megabytes(offer.size)}。` |  |
+| 67 | `UpdateSection › <>` | `有新版本 <b>{latest}</b>（当前 {current}），可在这里更新，下载约 {megabytes(offer.size)}。` |  |
 | 68 | `UpdateSection › <>` | `<b>{staged}</b> 已下载，重启后生效（当前 {current}）。` |  |
 | 69 | `UpdateSection › <>` | `有新版本 <b>{latest}</b>（当前 {current}）。这个版本需要重新下载安装。` |  |
 | 70 | `UpdateSection › <p>` | `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` |  |
 | 70 | `UpdateSection › <p>` | `还没有检查过。` |  |
 | 71 | `UpdateSection › 属性 aria-label` | `下载进度` |  |
-| 72 | `UpdateSection › <p>` | `{update.failed} 没能启动，已自动回到 {current}。可以重新下载再试一次，或到发布页下载完整安装包。` | 41 / 30 |
+| 72 | `UpdateSection › <p>` | `{update.failed} 没能启动，已回到 {current}。重新下载再试，或到发布页下载安装包。` | 33 / 30 |
 | 73 | `UpdateSection › <p>` | `最近一次检查失败。{update.checkedAt ? '上方显示上次成功检查的结果。' : '请检查网络后重试。'}` |  |
 | 76 | `UpdateSection › <button>` | `取消下载` |  |
 | 77 | `UpdateSection › <button>` | `下载并更新` |  |
@@ -502,7 +502,7 @@
 | 80 | `UpdateSection › <a>` | `查看发布页` |  |
 | 82 | `UpdateSection › <label>` | `[input]每天自动检查一次新版本` |  |
 | 82 | `UpdateSection › 属性 aria-label` | `自动检查新版本` |  |
-| 83 | `UpdateSection › <p>` | `默认关闭，关闭时只在你点「检查更新」时查询。检查时向 GitHub 查询这个项目最新发布的版本，不带登录信息，也不带任何能认出你或这台电脑的内容。检查不会下载任何东西：只改了应用自身代码的版本，可以点「下载并更新」在这里更新，校验签名后在下次启动时生效，启动不了会自动退回原来的版本；改动了底层组件的版本，需要到发布页重新下载安装。` | 166 / 30 |
+| 83 | `UpdateSection › <p>` | `默认关闭，关闭时只在点「检查更新」时查询。只向 GitHub 查最新版本号，不带登录信息，也不带能认出这台电脑的内容，不下载任何东西。` | 67 / 30 |
 | 90 | ⚙ `SettingsAbout › 类型` | `已复制` |  |
 | 90 | ⚙ `SettingsAbout › 类型` | `复制失败` |  |
 | 92 | `SettingsAbout › details` | `（内部测试版）` |  |
@@ -517,10 +517,10 @@
 | 111 | `SettingsAbout › toast()` | `打开数据目录失败：${errorMessage(err)}` |  |
 | 112 | `SettingsAbout › <a>` | `项目主页` |  |
 | 116 | `SettingsAbout › <h3>` | `说明` |  |
-| 118 | `SettingsAbout › <li>` | `非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。` |  |
+| 118 | `SettingsAbout › <li>` | `非官方工具，与 B 站无关。用的是网页内部接口，B 站调整后部分功能可能失效。` |  |
 | 119 | `SettingsAbout › <li>` | `登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。` |  |
-| 120 | `SettingsAbout › <li>` | `运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。` |  |
-| 121 | `SettingsAbout › <li>` | `不会自己下载或安装更新，新版本要你点了才下载（见上面的「版本更新」）；安装包未签名，Windows 可能提示未知发布者。` |  |
+| 120 | `SettingsAbout › <li>` | `警告和错误记在数据目录的 logs 文件夹，最多约 2 MB，不上传。反馈问题时可附上。` |  |
+| 121 | `SettingsAbout › <li>` | `不自动下载或安装更新，点了才下载。安装包未签名，Windows 可能提示未知发布者。` |  |
 | 125 | `SettingsAbout › <h3>` | `开源组件` |  |
 
 ### [SettingsDialog.tsx](../src/renderer/src/SettingsDialog.tsx)（187）
@@ -540,7 +540,7 @@
 | 41 | `THEMES › label` | `跟随系统` |  |
 | 41 | `THEMES › label` | `浅色` |  |
 | 41 | `THEMES › label` | `深色` |  |
-| 149 | `SettingsDialog › toast()` | `已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效` | 26 / 20 |
+| 149 | `SettingsDialog › toast()` | `已改为${nativePictures ? '旧版' : '新版'}画面，Ctrl+R 重新加载后生效` | 22 / 20 |
 | 167 | `SettingsDialog › <h2>` | `设置` |  |
 | 168 | `SettingsDialog › 属性 aria-label` | `设置分类` |  |
 | 172 | `SettingsDialog › 属性 title` | `有内容需要修改` |  |
@@ -563,7 +563,7 @@
 | 219 | `SettingsDialog › <label>` | `每房间保留条数[input]` |  |
 | 219 | `SettingsDialog › 属性 aria-label` | `最近发送保留条数` |  |
 | 220 | `SettingsDialog › <p>` | `请输入 {SENT_HISTORY_LIMIT.min}–{SENT_HISTORY_LIMIT.max} 的整数` |  |
-| 221 | `SettingsDialog › <p>` | `记录本次运行中发送成功的文字。在输入框按 ↑ 调出，连按三次展开列表。` | 35 / 30 |
+| 221 | `SettingsDialog › <p>` | `本次运行中发送成功的文字。输入框按 ↑ 调出，连按三次展开。` |  |
 | 224 | `SettingsDialog › <h4>` | `阅读` |  |
 | 225 | `SettingsDialog › <label>` | `弹幕字号 [output] [input]` |  |
 | 226 | `SettingsDialog › 属性 aria-label` | `弹幕字号` |  |
@@ -601,7 +601,7 @@
 | 257 | `SettingsDialog › <p>` | `他人的礼物全部进入弹幕列表，左上角不再显示。` |  |
 | 258 | `SettingsDialog › <p>` | `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。` |  |
 | 260 | `SettingsDialog › <strong>` | `左上角礼物提示` |  |
-| 260 | `SettingsDialog › <small>` | `在弹幕区左上角短暂显示简洁提示，对所有直播间生效。只想收起某一个直播间的礼物，用那一栏标题区的「礼物提示」` | 53 / 30 |
+| 260 | `SettingsDialog › <small>` | `在弹幕区左上角短暂提示。单个直播间用标题栏的「礼物提示」开关` |  |
 | 260 | `SettingsDialog › 属性 aria-label` | `礼物提示` |  |
 | 261 | `SettingsDialog › <label>` | `显示时长（秒）[input]` |  |
 | 261 | `SettingsDialog › 属性 aria-label` | `礼物提示消隐时间（秒）` |  |
@@ -623,14 +623,14 @@
 | 283 | `SettingsDialog › 属性 aria-label` | `高亮提到我的弹幕` |  |
 | 284 | `SettingsDialog › <label>` | `[input]高亮的弹幕不在眼前时提醒我` |  |
 | 284 | `SettingsDialog › 属性 aria-label` | `高亮的弹幕不在眼前时提醒` |  |
-| 285 | `SettingsDialog › <p>` | `命中关键词、标记的用户或提到我的弹幕和 SC，如果它所在的栏不在屏幕上（被滚到一边、在聚焦或监控室之外，或者窗口不在前台），弹一条可以点开的提示。同一个直播间半分钟内最多一条，自己发的不算。` | 95 / 30 |
+| 285 | `SettingsDialog › <p>` | `高亮弹幕和 SC 不在屏幕上时提示，每个直播间半分钟最多一条` |  |
 | 286 | `SettingsDialog › <label>` | `关键词 <small>每行一个，匹配的弹幕会加底色</small>` |  |
 | 287 | `SettingsDialog › 属性 aria-label` | `高亮关键词` |  |
 | 288 | `SettingsDialog › <label>` | `用户 <small>每行一个 UID，可在后面加备注</small>` |  |
 | 289 | `SettingsDialog › 属性 aria-label` | `高亮用户 UID` |  |
 | 289 | `SettingsDialog › 属性 placeholder` | `123456 备注` |  |
-| 290 | `SettingsDialog › <p>` | `UID 格式有误，或超出上限：关键词 100 个（每个 100 字），用户 200 个` | 43 / 30 |
-| 291 | `SettingsDialog › <p>` | `对所有直播间生效，只保存在本机，不影响 B 站账号的屏蔽列表。也可以在弹幕上右键操作。` | 43 / 30 |
+| 290 | `SettingsDialog › <p>` | `UID 有误，或超出上限：关键词 100 个、各 100 字，用户 200 个` | 39 / 30 |
+| 291 | `SettingsDialog › <p>` | `对所有直播间生效，只存在本机，不改 B 站的屏蔽列表` |  |
 | 296 | `SettingsDialog › <h4>` | `启动` |  |
 | 297 | `SettingsDialog › <strong>` | `重启后恢复打开的画面` |  |
 | 297 | `SettingsDialog › <small>` | `启动时重新打开上次的画面，会立即占用网络和解码资源` |  |
@@ -638,12 +638,12 @@
 | 298 | `SettingsDialog › <p>` | `播放模式和同时播放数量在顶栏的播放菜单里设置。` |  |
 | 299 | `SettingsDialog › <h4>` | `画面` |  |
 | 300 | `SettingsDialog › <strong>` | `使用旧版画面` |  |
-| 300 | `SettingsDialog › <small>` | `每路画面改回独立的原生视图，新版画面出问题时临时切回；重新加载界面后生效` | 36 / 30 |
+| 300 | `SettingsDialog › <small>` | `新版画面出问题时临时切回，重新加载界面后生效` |  |
 | 300 | `SettingsDialog › 属性 aria-label` | `使用旧版画面` |  |
 | 301 | `SettingsDialog › <p>` | `现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。` |  |
 | 304 | `SettingsDialog › <h4>` | `流畅度` |  |
 | 305 | `SettingsDialog › <strong>` | `不在前台时保持全速` |  |
-| 305 | `SettingsDialog › <small>` | `窗口不在最前面、画面又全部静音时，有的电脑上 Windows 会让应用慢下来，弹幕和画面掉帧。遇到这种情况再开启：开启后不受影响，这时会多用一些电；关闭后重启应用生效` | 83 / 30 |
+| 305 | `SettingsDialog › <small>` | `窗口在后台且全部静音时掉帧再开启。更费电，关闭后重启生效` |  |
 | 305 | `SettingsDialog › 属性 aria-label` | `不在前台时保持全速` |  |
 | 311 | `SettingsDialog › <h4>` | `开播提醒` |  |
 | 312 | `SettingsDialog › <strong>` | `接收开播提醒` |  |
@@ -665,7 +665,7 @@
 | 321 | `SettingsDialog › <label>` | `检查间隔（秒）[input]` |  |
 | 321 | `SettingsDialog › 属性 aria-label` | `开播检查间隔（秒）` |  |
 | 323 | `SettingsDialog › <p>` | `检查间隔需为 30–300 秒的整数` |  |
-| 324 | `SettingsDialog › <p>` | `已在直播的房间不会提醒，轮播不算开播。同一房间 5 分钟内最多提醒一次。应用关闭后不会提醒。` | 46 / 30 |
+| 324 | `SettingsDialog › <p>` | `轮播不算开播。同一直播间 5 分钟最多提醒一次。` |  |
 | 327 | `SettingsDialog › <h4>` | `动态提醒` |  |
 | 328 | `SettingsDialog › <strong>` | `接收动态提醒` |  |
 | 328 | `SettingsDialog › <small>` | `收藏的主播发新动态时提醒你。自动查询不会代你点赞或评论` |  |
@@ -679,7 +679,7 @@
 | 333 | `SettingsDialog › <span>` | `提醒这些类型` |  |
 | 334 | `SettingsDialog › 属性 aria-label` | `${REMINDABLE_LABELS[kind]}动态提醒` |  |
 | 337 | `SettingsDialog › <p>` | `检查间隔需为 60–600 秒的整数` |  |
-| 338 | `SettingsDialog › <p>` | `仅限你在 B 站关注了的收藏主播。没勾选的类型不提醒，但仍会显示在「动态」里；单个主播可在「我的收藏」里点铃铛关闭。` | 58 / 30 |
+| 338 | `SettingsDialog › <p>` | `仅限已在 B 站关注的收藏主播。没勾选的类型仍显示在「动态」里。` | 32 / 30 |
 | 341 | `SettingsDialog › <h4>` | `抽奖` |  |
 | 342 | `SettingsDialog › <strong>` | `抽奖图标` |  |
 | 342 | `SettingsDialog › <small>` | `天选时刻和红包出现时，在画面右上角显示倒计时` |  |
@@ -689,7 +689,7 @@
 | 350 | `SettingsDialog › <h4>` | `本地记录` |  |
 | 351 | `SettingsDialog › <label>` | `[input]所有房间都保存收到的消息` |  |
 | 351 | `SettingsDialog › 属性 aria-label` | `保存收到的消息` |  |
-| 352 | `SettingsDialog › <p>` | `也可以只保存某几个房间：点房间栏里的数据库图标单独开关。改动这里的开关会让所有房间重新一致。` | 46 / 30 |
+| 352 | `SettingsDialog › <p>` | `单个直播间用标题栏的数据库图标开关。改这里会让所有直播间一致。` | 31 / 30 |
 | 353 | `SettingsDialog › <label>` | `写入间隔（秒） [input]` |  |
 | 355 | `SettingsDialog › 属性 aria-label` | `自动保存间隔（秒）` |  |
 | 357 | `SettingsDialog › <p>` | `默认 30 秒。间隔越长，意外退出时可能丢失的消息越多。` |  |
@@ -698,7 +698,7 @@
 | 360 | `SettingsDialog › 属性 aria-label` | `弹幕记录保留时间` |  |
 | 361 | `SettingsDialog › <option>` | `最近 ${days} 天` |  |
 | 361 | `SettingsDialog › <option>` | `全部保留` |  |
-| 364 | `SettingsDialog › <p>` | `` {keepDays ? `保存后，早于 ${keepDays} 天的记录会在后台分批删除，之后每小时检查一次。删除后无法恢复。` : '默认全部保留，记录文件会一直变大。'}文件本身不会自动变小，腾出的空间留给新记录；要还给磁盘，用上面的「压缩记录文件」。 `` | 43 / 30 |
+| 364 | `SettingsDialog › <p>` | `` {keepDays ? `保存后删除早于 ${keepDays} 天的记录，无法恢复。` : '默认全部保留，文件会一直变大。'}文件不会自动变小，要腾出磁盘用上面的「压缩记录文件」。 `` |  |
 | 367 | `SettingsDialog › <h4>` | `实时消息缓存` |  |
 | 368 | `SettingsDialog › <label>` | `每个房间保留条数[input]` |  |
 | 369 | `SettingsDialog › 属性 aria-label` | `每房间实时缓存条数` |  |
@@ -759,14 +759,14 @@
 | 85 | `SettingsTransfer › <legend>` | `列表的导入方式` |  |
 | 86 | `SettingsTransfer › <label>` | `[input]合并，保留现有列表` |  |
 | 87 | `SettingsTransfer › <label>` | `[input]替换选中的列表` |  |
-| 89 | `SettingsTransfer › <p>` | `合并会保留现有的规则、收藏和布局，重复项以文件为准；单项设置直接使用文件中的值。` | 40 / 30 |
+| 89 | `SettingsTransfer › <p>` | `合并保留现有规则、收藏和布局，重复项和单项设置以文件为准。` |  |
 | 90 | `SettingsTransfer › <p>` | `本机的{labels(skipped)}数据异常，不在备份中，只能用“替换”导入。` |  |
-| 91 | `SettingsTransfer › <p>` | `有 {omittedRooms} 个房间的播放偏好超出上限，不包含在导入前备份中。合并会保留它们，替换会移除。` | 43 / 30 |
+| 91 | `SettingsTransfer › <p>` | `有 {omittedRooms} 个直播间的播放偏好超出上限，不在导入前备份里。合并保留，替换移除。` | 38 / 30 |
 | 92 | `SettingsTransfer › <p>` | `无法合并：{preview.error}。请少选几组，或改用替换。` |  |
-| 93 | `SettingsTransfer › <p>` | `导入后设置窗口会关闭，其他未保存的修改会丢失。播放模式立即生效，音量、清晰度等在下次打开画面时生效。` | 50 / 30 |
+| 93 | `SettingsTransfer › <p>` | `导入后关闭设置，丢弃其他未保存的修改。音量、清晰度下次打开画面时生效。` | 35 / 30 |
 | 98 | `SettingsTransfer › toast()` | `设置已导入，原设置已备份` |  |
 | 99 | `SettingsTransfer › <button>` | `处理中…` |  |
-| 99 | `SettingsTransfer › <button>` | `应用导入并关闭设置` | 9 / 8 |
+| 99 | `SettingsTransfer › <button>` | `导入并关闭设置` |  |
 | 103 | `SettingsTransfer › <p>` | `文件不包含登录信息、聊天和消费记录。` |  |
 
 ### [StorageUsage.tsx](../src/renderer/src/StorageUsage.tsx)（22）
@@ -788,13 +788,13 @@
 | 38 | `StorageUsage › <button>` | `清理缓存` |  |
 | 38 | `StorageUsage › toast()` | `缓存已清理` |  |
 | 39 | `StorageUsage › <button>` | `压缩记录文件` |  |
-| 39 | `StorageUsage › 属性 title` | `删除记录或清空房间后，文件不会自己变小。压缩会重写整个文件，记录多时要等几秒，期间需要同样大小的空闲磁盘空间。` | 55 / 16 |
+| 39 | `StorageUsage › 属性 title` | `腾出已删除记录占用的空间` |  |
 | 41 | `StorageUsage › toast()` | `已压缩，腾出 ${size(freed)}` |  |
 | 41 | `StorageUsage › toast()` | `已压缩，没有可腾出的空间` |  |
 | 42 | `StorageUsage › <button>` | `更改记录位置…` |  |
-| 42 | `StorageUsage › 属性 title` | `把弹幕记录放到别的文件夹，比如另一块硬盘。重启后生效。` | 27 / 16 |
+| 42 | `StorageUsage › 属性 title` | `把记录放到别的文件夹，重启后生效` |  |
 | 43 | `StorageUsage › <button>` | `恢复默认位置` |  |
-| 45 | `StorageUsage › <p>` | `网络缓存的上限是 128 MB，超过后自动丢弃最旧的。记录位置只影响弹幕记录；设置、账本和登录信息始终在数据目录里。` | 58 / 30 |
+| 45 | `StorageUsage › <p>` | `网络缓存上限 128 MB。设置、账本和登录信息始终在数据目录。` | 32 / 30 |
 
 ## 直播画面与播放器
 
@@ -853,8 +853,8 @@
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
 | 139 | `interpolateVideo › reason: unknown 的默认值` | `显卡处理出错` |  |
-| 141 | `interpolateVideo › detail` | `` ${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth \|\| plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${stepped ? '。显卡处理不过来，已自动降了一档' : ''} `` |  |
-| 143 | `interpolateVideo › detail` | `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${stepped ? '；显卡处理不过来，超分已自动降了一档' : ''}` |  |
+| 141 | `interpolateVideo › detail` | `` ${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth \|\| plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后，每帧都做，工作量是单开超分的两倍${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${stepped ? '。显卡处理不过来，已自动降了一档' : ''} `` |  |
+| 143 | `interpolateVideo › detail` | `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}${stepped ? '。显卡处理不过来，超分已自动降了一档' : ''}` |  |
 | 232 | `interpolateVideo › Error()` | `画面尺寸超出了支持的范围` |  |
 | 234 | `interpolateVideo › Error()` | `画面尺寸超出了支持的范围` |  |
 | 276 | `interpolateVideo › fail()` | `直播流帧率太低或不稳定，无法补帧` |  |
@@ -886,7 +886,7 @@
 | ---: | --- | --- | ---: |
 | 11 | `ListenButton › 属性 aria-label` | `静音直播间` |  |
 | 11 | `ListenButton › 属性 aria-label` | `收听直播间` |  |
-| 12 | `ListenButton › 属性 title` | `正在收听这个房间，点一下静音（画面继续播放）` | 22 / 16 |
+| 12 | `ListenButton › 属性 title` | `正在收听，点一下静音` |  |
 | 12 | `ListenButton › 属性 title` | `收听这个房间` |  |
 | 13 | `ListenButton › <span>` | `收听中` |  |
 | 13 | `ListenButton › <span>` | `收听` |  |
@@ -928,7 +928,7 @@
 | ---: | --- | --- | ---: |
 | 63 | `writeLine › insertImage()` | `表情` |  |
 | 81 | `PictureDanmakuControls › 属性 aria-label` | `实时画面弹幕` |  |
-| 82 | `PictureDanmakuControls › 属性 title` | `聚焦和画面全屏时，把实时弹幕叠在画面上` | 19 / 16 |
+| 82 | `PictureDanmakuControls › 属性 title` | `聚焦和全屏时把弹幕叠在画面上` |  |
 | 82 | `PictureDanmakuControls › <span>` | `画面弹幕` |  |
 | 83 | `PictureDanmakuControls › 属性 aria-label` | `显示实时弹幕` |  |
 | 85 | `PictureDanmakuControls › slider()` | `字号` |  |
@@ -1001,16 +1001,16 @@
 | 116 | `PlayerChrome › 属性 title` | `暂停（停止拉流）` |  |
 | 117 | `PlayerChrome › 属性 aria-label` | `播放直播画面` |  |
 | 117 | `PlayerChrome › 属性 title` | `播放` |  |
-| 122 | `PlayerChrome › 属性 title` | `缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽${stream?.format === 'hls' ? '。这个直播间只提供 HLS 直播流，画面按分段到达，目标至少 1.5 个分段，整体比 FLV 直播间晚 1–2 秒' : ''}` | 63 / 16 |
+| 122 | `PlayerChrome › 属性 title` | `缓冲领先：画面比最新数据晚的秒数，目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 直播流，比 FLV 晚 1–2 秒）' : ''}` | 26 / 16 |
 | 124 | `PlayerChrome › 属性 aria-label` | `延迟模式` |  |
-| 124 | `PlayerChrome › 属性 title` | `低延迟更接近实时，但网络不稳时更容易卡顿` | 20 / 16 |
+| 124 | `PlayerChrome › 属性 title` | `更接近实时，网络不稳时更容易卡` |  |
 | 128 | `PlayerChrome › 属性 aria-label` | `回到最新画面` |  |
 | 128 | `PlayerChrome › 属性 title` | `同步到轮播当前进度` |  |
 | 128 | `PlayerChrome › 属性 title` | `回到最新（减少延迟）` |  |
-| 130 | `PlayerChrome › 属性 title` | `画面增强：轻量增强是放大加锐化，三档是锐化的强弱；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大，三档是修复用的模型大小，越强显卡负担越重。两种方式的强度各选各的。离开聚焦或退出全屏时关闭，需要时再打开。` | 106 / 16 |
+| 130 | `PlayerChrome › 属性 title` | `画面增强：放大、锐化或动漫超分` |  |
 | 133 | `PlayerChrome › <span>` | `准备中` |  |
 | 134 | `PlayerChrome › <span>` | `已回退原画` |  |
-| 138 | `PlayerChrome › 属性 title` | `补帧（实验）：在直播流每两帧之间用显卡算出一帧，30 帧的画面按 60 帧显示，运动更顺。代价是画面晚半帧多一点出现，快速运动、字幕和切镜头处可能有拖影。可以和超分一起开：先补帧，再对每张画面做超分，显卡负担是两者相加还多。离开聚焦或退出全屏时关闭。` | 125 / 16 |
+| 138 | `PlayerChrome › 属性 title` | `补帧（实验）：30 帧补到 60 帧，更吃显卡` | 23 / 16 |
 | 139 | `PlayerChrome › 属性 aria-label` | `补帧` |  |
 | 141 | `PlayerChrome › <option>` | `补帧：关` |  |
 | 141 | `PlayerChrome › <option>` | `补帧 ×2（实验）` | 9 / 8 |
@@ -1019,7 +1019,7 @@
 | 145 | `PlayerChrome › <span>` | `已回退原画` |  |
 | 148 | `PlayerChrome › <button>` | `对比` |  |
 | 148 | `PlayerChrome › 属性 aria-label` | `按住对比原画` |  |
-| 149 | `PlayerChrome › 属性 title` | `按住显示原画，松开回到处理后的画面。处理一直在后台进行，所以松开就是，不用重新加载。` | 42 / 16 |
+| 149 | `PlayerChrome › 属性 title` | `按住看原画，松开回到处理后的画面` |  |
 | 154 | `PlayerChrome › 属性 aria-label` | `清晰度` |  |
 | 154 | `PlayerChrome › 属性 title` | `清晰度（当前直播流：${streamLabel(stream)}）` |  |
 | 154 | `PlayerChrome › 属性 title` | `清晰度` |  |
@@ -1186,7 +1186,7 @@
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
 | 90 | `RecordVideoButton › toast()` | `开始录像，画质${savedQuality(ours, settingsQn)}，保存到 ${ours.file ? folderOf(ours.file) : recorder?.folder ?? '录像文件夹'}` |  |
-| 91 | `RecordVideoButton › toast()` | `还没有开播：开播时自动开始录这一场（${recordQualityName(ours.qn ?? settingsQn)}，${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）` | 24 / 20 |
+| 91 | `RecordVideoButton › toast()` | `开播时自动录这一场（${recordQualityName(ours.qn ?? settingsQn)}，${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）` |  |
 | 121 | `RecordVideoButton › title` | `录像：开播时自动录已开启；点开调整，或选好画质和分段现在开始` |  |
 | 121 | `RecordVideoButton › title` | `录像：选好画质和分段再开始` |  |
 | 121 | `RecordVideoButton › title` | `录像已停止：${state.message ?? ''}` |  |
@@ -1202,9 +1202,9 @@
 | 126 | `RecordVideoButton › <>` | `正在录像 <span>{clock(state.ms)} · {megabytes(state.bytes)}</span>` |  |
 | 136 | `RecordVideoButton › <span>` | `开播时自动录这个直播间` |  |
 | 138 | `RecordVideoButton › <p>` | `开启后，只要应用开着，每次开播都自动录，下播自动结束。` |  |
-| 139 | `RecordVideoButton › <p>` | `从下一场开播起自动录。正在播的这一场不会自动开始，要录请点「开始录像」。` | 36 / 30 |
+| 139 | `RecordVideoButton › <p>` | `从下一场起自动录。这一场要录，点「开始录像」。` |  |
 | 140 | `RecordVideoButton › <p>` | `以后每次开播都自动录。现在关掉，不影响正在录的这一场。` |  |
-| 141 | `RecordVideoButton › <p>` | `应用开着时，每次开播自动开始、下播自动结束，用设置里的画质和分段。` | 33 / 30 |
+| 141 | `RecordVideoButton › <p>` | `应用开着时开播就录、下播结束，用设置里的画质和分段。` |  |
 | 144 | `RecordVideoButton › 属性 aria-label` | `录像中` |  |
 | 144 | `RecordVideoButton › 属性 aria-label` | `录像：等待开播` |  |
 | 144 | `RecordVideoButton › 属性 aria-label` | `录像` |  |
@@ -1227,7 +1227,7 @@
 | 183 | `RecordVideoButton › <dd>` | `（第 ${state.files} 个）` |  |
 | 184 | `RecordVideoButton › <dt>` | `来源` |  |
 | 184 | `RecordVideoButton › <dd>` | `开播自动录像` |  |
-| 186 | `RecordVideoButton › <span>` | `这个画质的直播流只有声音，没有画面，录下的也只有声音。停止后换个画质重新录，可能会有画面。` |  |
+| 186 | `RecordVideoButton › <span>` | `这个画质只有声音，录下的也只有声音。换个画质重录可能有画面。` |  |
 | 187 | `RecordVideoButton › <span>` | `开播自动录像刚刚开始了这一场，用的是设置里的画质和分段。` |  |
 | 189 | `RecordVideoButton › <button>` | `在文件夹中显示` |  |
 | 190 | `RecordVideoButton › <button>` | `取消录像` |  |
@@ -1244,7 +1244,7 @@
 | 202 | `RecordVideoButton › <span>` | `没有读到直播状态` |  |
 | 203 | `RecordVideoButton › <b>` | `正在轮播，没有直播` |  |
 | 203 | `RecordVideoButton › <b>` | `还没有开播` |  |
-| 203 | `RecordVideoButton › <small>` | `自动录像已开启，开播时会录。要让下一场用这里选的画质和分段，点「开播后录像」` | 38 / 30 |
+| 203 | `RecordVideoButton › <small>` | `自动录像已开启。下一场要用这里选的画质和分段，点「开播后录像」` | 31 / 30 |
 | 203 | `RecordVideoButton › <small>` | `点「开播后录像」，开播时自动开始录这一场` |  |
 | 205 | `RecordVideoButton › <b>` | `保存位置只剩 {megabytes(preview.freeBytes)}` |  |
 | 205 | `RecordVideoButton › <small>` | `不足 1 GB 不录，请更改保存位置` |  |
@@ -1255,14 +1255,14 @@
 | 215 | `RecordVideoButton › <label>` | `分段[select]` |  |
 | 215 | `RecordVideoButton › 属性 aria-label` | `这次录像的分段` |  |
 | 219 | `RecordVideoButton › <p>` | `画质和分段沿用了上一次选的。` |  |
-| 220 | `RecordVideoButton › <p>` | `只用于这一次，默认值在 设置 → 直播画面 → 录像。没有所选画质时取低一档。` | 39 / 30 |
+| 220 | `RecordVideoButton › <p>` | `只用于这一次。默认值在 设置 → 直播画面 → 录像` |  |
 | 222 | `RecordVideoButton › <span>` | `保存到` |  |
 | 223 | `RecordVideoButton › <button>` | `更改…` |  |
 | 223 | `RecordVideoButton › 属性 aria-label` | `更改录像保存位置` |  |
 | 223 | `RecordVideoButton › 属性 title` | `所有录像共用这个位置` |  |
 | 227 | `RecordVideoButton › <button>` | `关闭提示` |  |
 | 228 | `RecordVideoButton › <button>` | `取消` |  |
-| 229 | `RecordVideoButton › 属性 title` | `现在没有直播：开播时自动开始录这一场，录完就结束` | 24 / 16 |
+| 229 | `RecordVideoButton › 属性 title` | `未开播，开播时自动录这一场` |  |
 | 229 | `RecordVideoButton › <button>` | `开播后录像` |  |
 | 229 | `RecordVideoButton › <button>` | `开始录像` |  |
 
@@ -1276,23 +1276,23 @@
 | 40 | `GUARD` | `提督` |  |
 | 40 | `GUARD` | `舰长` |  |
 | 47 | `toLine › text` | `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}` |  |
-| 85 | `OverlayApp › setHint()` | `已锁定，鼠标会穿透这个窗口。按 ${OVERLAY_SHORTCUT_LABEL} 解锁` | 21 / 20 |
-| 85 | `OverlayApp › setHint()` | `已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁` | 38 / 20 |
+| 85 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
+| 85 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。在主窗口再点「置顶弹幕窗」解锁` | 24 / 20 |
 | 235 | `OverlayApp › <span>` | `置顶弹幕` |  |
 | 238 | `OverlayApp › 属性 aria-label` | `缩小字号` |  |
 | 239 | `OverlayApp › 属性 aria-label` | `放大字号` |  |
-| 240 | `OverlayApp › 属性 title` | `消息区及画面留白的黑色底色；0% 完全透明，视频本身保持原样。工具栏保留底色，方便操作。` | 44 / 16 |
+| 240 | `OverlayApp › 属性 title` | `消息区和留白的底色，0% 全透明` |  |
 | 241 | `OverlayApp › <span>` | `底色` |  |
 | 241 | `OverlayApp › 属性 aria-label` | `背景不透明度` |  |
 | 242 | `OverlayApp › 属性 aria-valuetext` | `${Math.round(background * 100)}% 不透明` |  |
 | 245 | `OverlayApp › <button>` | `透明` |  |
 | 245 | `OverlayApp › 属性 aria-label` | `消息区背景设为透明` |  |
-| 245 | `OverlayApp › 属性 title` | `去掉消息区和画面留白的底色；文字、视频和 SC 卡片保持可见` | 30 / 16 |
+| 245 | `OverlayApp › 属性 title` | `去掉底色，只留文字、视频和 SC` |  |
 | 246 | `OverlayApp › <div>` | `弹幕` |  |
 | 246 | `OverlayApp › <div>` | `礼物` |  |
 | 247 | `OverlayApp › 属性 title` | `显示${label}` |  |
 | 248 | `OverlayApp › <button>` | `画面` |  |
-| 248 | `OverlayApp › 属性 title` | `把这个直播间的画面移到这里，弹幕叠在画面上` | 21 / 16 |
+| 248 | `OverlayApp › 属性 title` | `把画面移到这里，弹幕叠在上面` |  |
 | 250 | `OverlayApp › <button>` | `保存位置` |  |
 | 251 | `OverlayApp › <button>` | `取消` |  |
 | 251 | `OverlayApp › 属性 aria-label` | `取消调整画面` |  |
@@ -1304,7 +1304,7 @@
 | 256 | `OverlayApp › 属性 title` | `锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
 | 259 | `OverlayApp › 属性 aria-label` | `关闭置顶弹幕窗` |  |
 | 259 | `OverlayApp › 属性 title` | `关闭` |  |
-| 265 | `OverlayApp › <p>` | `等待 {state.roomName} 的消息…<br/>拖动标题栏移动，右下角调整大小，调好后点「锁定」。` | 35 / 30 |
+| 265 | `OverlayApp › <p>` | `等待 {state.roomName} 的消息…<br/>拖标题栏移动，拖右下角调大小，再点「锁定」` | 31 / 30 |
 | 295 | `ModeButton › <button>` | `列表` |  |
 | 295 | `ModeButton › 属性 aria-label` | `切换为飞过模式` |  |
 | 295 | `ModeButton › 属性 title` | `当前：列表（点击切换为飞过）` |  |
@@ -1321,7 +1321,7 @@
 | 15 | `OverlayControl › label` | `打开置顶弹幕窗` |  |
 | 15 | `OverlayControl › label` | `解锁置顶弹幕窗` |  |
 | 15 | `OverlayControl › label` | `置顶弹幕窗选项` |  |
-| 17 | `OverlayControl › 属性 title` | `在置顶弹幕窗中显示这个直播间（玩游戏或看别的时候用）` | 26 / 16 |
+| 17 | `OverlayControl › 属性 title` | `在置顶弹幕窗显示，浮在其他窗口上` |  |
 | 17 | `OverlayControl › 属性 title` | `解锁置顶弹幕窗（可以移动和调整）` |  |
 | 17 | `OverlayControl › 属性 title` | `置顶弹幕窗选项` |  |
 | 18 | `OverlayControl › 属性 expandedLabel` | `置顶弹幕窗` |  |
@@ -1470,7 +1470,7 @@
 | 150 | `LayoutMenu › 属性 placeholder` | `先打开直播间` |  |
 | 150 | `LayoutMenu › 属性 aria-label` | `新方案名称` |  |
 | 152 | `LayoutMenu › <button>` | `保存当前布局` |  |
-| 154 | `LayoutMenu › <p>` | `保存房间、栏宽和打开的直播画面，只在本机。正在进行的预约 SC 不受切换影响。` | 39 / 30 |
+| 154 | `LayoutMenu › <p>` | `保存直播间、栏宽和打开的画面，只存本机。切换不取消预约 SC。` | 31 / 30 |
 
 ### [layouts.ts](../src/renderer/src/layouts.ts)（8）
 
@@ -1505,11 +1505,11 @@
 | 189 | `WallTile › <span>` | `仅监控室` |  |
 | 189 | `WallTile › 属性 title` | `只在监控室里打开，没有房间栏` |  |
 | 193 | `WallTile › 属性 aria-label` | `加入房间栏` |  |
-| 193 | `WallTile › 属性 title` | `加入房间栏：普通模式里也打开这个房间` | 18 / 16 |
+| 193 | `WallTile › 属性 title` | `加入房间栏，普通模式也打开` |  |
 | 195 | `WallTile › 属性 aria-label` | `关闭这个直播间` |  |
 | 195 | `WallTile › 属性 aria-label` | `从监控室移除` |  |
-| 196 | `WallTile › 属性 title` | `关闭这个直播间（它只在监控室里打开）` | 18 / 16 |
-| 196 | `WallTile › 属性 title` | `从监控室移除（Delete），房间栏里的这个房间不受影响` | 28 / 16 |
+| 196 | `WallTile › 属性 title` | `关闭直播间（只在监控室打开）` |  |
+| 196 | `WallTile › 属性 title` | `从监控室移除（Delete），房间栏不变` | 20 / 16 |
 | 610 | `MonitorWall › grid.current?.querySelector()` | `.wall-tile.is-selected [aria-label="全屏"], .wall-tile.is-selected [aria-label="退出画面全屏"]` |  |
 | 660 | `MonitorWall › swapLabel` | `换到大画面` |  |
 | 660 | `MonitorWall › swapLabel` | `与「${roomTitle(swapTarget)}」交换` |  |
@@ -1533,7 +1533,7 @@
 | 689 | `MonitorWall › 属性 title` | `恢复和房间栏一样的顺序` |  |
 | 689 | `MonitorWall › <span>` | `重新排列` |  |
 | 690 | `MonitorWall › 属性 aria-label` | `按房间栏重置` |  |
-| 690 | `MonitorWall › 属性 title` | `监控室回到和房间栏一样的房间；只在监控室里打开的房间会关闭` | 29 / 16 |
+| 690 | `MonitorWall › 属性 title` | `恢复成房间栏的直播间，仅监控室的会关闭` | 19 / 16 |
 | 690 | `MonitorWall › <span>` | `按房间栏重置` |  |
 | 691 | `MonitorWall › <label>` | `[input]只看开播中` |  |
 | 695 | `MonitorWall › 属性 aria-label` | `全部静音` |  |
@@ -1626,7 +1626,7 @@
 | 264 | `LiveDirectory › <button>` | `扫码登录` |  |
 | 265 | `LiveDirectory › <small>` | `{items.filter(r=>r.liveStatus===1).length} 个直播中，{notLive} 个未开播` |  |
 | 267 | `LiveDirectory › <label>` | `显示未开播[input]` |  |
-| 267 | `LiveDirectory › 属性 title` | `B 站默认只给出正在直播的关注。打开后把没在播的也读出来，接在列表后面。` | 36 / 16 |
+| 267 | `LiveDirectory › 属性 title` | `把没在播的关注也列在后面` |  |
 | 267 | `LiveDirectory › 属性 aria-label` | `显示未开播的关注` |  |
 | 269 | `LiveDirectory › <div>` | `加载中…` |  |
 | 277 | `LiveDirectory › 属性 aria-label` | `关闭直播间 ${room.name}` |  |
@@ -1977,7 +1977,7 @@
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
 | 19 | `DanmakuReservationButton › 属性 aria-label` | `预约弹幕` |  |
-| 20 | `DanmakuReservationButton › 属性 title` | `主播发弹幕、开播、改标题或到点时自动发一条弹幕` | 23 / 16 |
+| 20 | `DanmakuReservationButton › 属性 title` | `按条件或定时自动发一条弹幕` |  |
 | 20 | `DanmakuReservationButton › 属性 title` | `登录后可预约弹幕` |  |
 | 21 | `DanmakuReservationButton › <span>` | `` 预约{waiting ? ` ${waiting}` : ''} `` |  |
 | 45 | `DanmakuReservationPanel › problem` | `弹幕太长了（${length}/${maxLength}）` |  |
@@ -1987,7 +1987,7 @@
 | 67 | `DanmakuReservationPanel › <label>` | `弹幕内容 [textarea] <small>{length}/{maxLength}</small>` |  |
 | 68 | `DanmakuReservationPanel › 属性 aria-label` | `预约弹幕内容` |  |
 | 68 | `DanmakuReservationPanel › 属性 placeholder` | `到时会发送这一条` |  |
-| 73 | `DanmakuReservationPanel › <li>` | `触发后再查询一次确认，然后直接发送这一条（不像 SC 那样倒计时），只发一次，失败不重试。` |  |
+| 73 | `DanmakuReservationPanel › <li>` | `触发后再确认一次就直接发送，没有倒计时。只发一次，失败不重试。` |  |
 | 74 | `DanmakuReservationPanel › <li>` | `和手动发送共用发送间隔：如果你刚发过弹幕，会等间隔过去再发。` |  |
 | 75 | `DanmakuReservationPanel › <li>` | `需要保持应用运行。退出、刷新界面或切换账号都会取消预约。` |  |
 | 78 | `DanmakuReservationPanel › <p>` | `最多同时保留 {MAX_ACTIVE_DANMAKU_RESERVATIONS} 个弹幕预约，请先取消一个。` |  |
@@ -2066,7 +2066,7 @@
 | 182 | `LedgerPanel › <button>` | `清除筛选` |  |
 | 185 | `LedgerPanel › <p>` | `` {view.filtered.length} 笔 · 支出 ¥{yuan(view.totals.paidGold)} {view.totals.unknownCount > 0 && ` · 待核实 ¥${yuan(view.totals.unknownGold)}`} {view.totals.bagValueGold > 0 && ` · 背包 ¥${yuan(view.totals.bagValueGold)}`} `` |  |
 | 191 | `LedgerPanel › 属性 aria-label` | `按主播合计` |  |
-| 199 | `LedgerPanel › <p>` | `还没有记录。以后在本应用里赠送礼物或发送 SC，结果会自动记在这里。` | 34 / 30 |
+| 199 | `LedgerPanel › <p>` | `还没有记录。在本应用里送礼物或发 SC 后自动记在这里。` |  |
 | 200 | `LedgerPanel › <p>` | `没有符合筛选条件的记录。` |  |
 | 213 | `LedgerPanel › <small>` | ` · 预约` |  |
 | 213 | `LedgerPanel › <small>` | ` · 有备注` |  |
@@ -2089,7 +2089,7 @@
 | 256 | `LedgerPanel › <button>` | `确认清空` |  |
 | 257 | `LedgerPanel › act()` | `清空失败` |  |
 | 259 | `LedgerPanel › <button>` | `清空账本` |  |
-| 262 | `LedgerPanel › <p>` | `只记录本应用发出的付款，不含网页端或手机上的消费；以 B 站记录为准。` | 35 / 30 |
+| 262 | `LedgerPanel › <p>` | `只记本应用发出的付款，不含网页端和手机。以 B 站记录为准。` |  |
 
 ### [LotteryBadges.tsx](../src/renderer/src/LotteryBadges.tsx)（19）
 
@@ -2148,8 +2148,8 @@
 | 64 | `useReservationTrigger › <option>` | `{hours} 小时` |  |
 | 67 | `useReservationTrigger › <label>` | `备用检测间隔（秒） [input]` |  |
 | 68 | `useReservationTrigger › 属性 aria-label` | `备用检测间隔（秒）` |  |
-| 72 | `useReservationTrigger › <p>` | `仅实时收到主播 UID 对应的普通弹幕时触发一次；历史记录、昵称相同或掉线期间的发言不会补触发。` | 48 / 30 |
-| 72 | `useReservationTrigger › <p>` | `预约期间在后台保持这个直播间的实时连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒内到达；另按上面的间隔查询一次作为备用。检测到后会再查询一次确认。` | 65 / 30 |
+| 72 | `useReservationTrigger › <p>` | `实时收到主播本人的普通弹幕时触发一次，掉线期间的发言不补。` |  |
+| 72 | `useReservationTrigger › <p>` | `预约期间后台保持连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒到。另按上面的间隔查询作备用。` | 38 / 30 |
 | 74 | `useReservationTrigger › <label>` | `发送时间 [input]` |  |
 | 75 | `useReservationTrigger › 属性 aria-label` | `发送时间` |  |
 | 77 | `useReservationTrigger › <label>` | `[input]仅在主播直播中才发送` |  |
@@ -2178,7 +2178,7 @@
 | 16 | `duration › 返回值` | `${seconds / 60} 分钟` |  |
 | 16 | `duration › 返回值` | `${seconds / 3600} 小时` |  |
 | 18 | `DEFAULT_GOLD_TABS › name` | `礼物` |  |
-| 22 | `OFFLINE_SC_WARNING` | `主播未开播。实测此时可以发送 SC，但仍由 B 站服务器判定，可能被拒绝，主播也可能看不到。` |  |
+| 22 | `OFFLINE_SC_WARNING` | `主播未开播。实测能发 SC，但由 B 站服务器判定，可能被拒绝，主播也可能看不到。` |  |
 | 68 | `RevenueDialog › title` | `赠送结果` |  |
 | 68 | `RevenueDialog › title` | `确认赠送` |  |
 | 68 | `RevenueDialog › title` | `预约 SC` |  |
@@ -2188,7 +2188,7 @@
 | 158 | `RevenueDialog › setGuardNotice()` | `已在浏览器打开这个直播间，可在 B 站查看并操作该礼物。` |  |
 | 160 | `RevenueDialog › setError()` | `无法打开浏览器：${message(error)}` |  |
 | 186 | `RevenueDialog › error` | `请输入电池数量（整数）` |  |
-| 203 | `RevenueDialog › refreshNotice` | `没能再次确认（${refreshFailure}），这是上次读取的结果。切到别的页再回来，或重新打开面板，会再读一次。` |  |
+| 203 | `RevenueDialog › refreshNotice` | `没能再次确认（${refreshFailure}），这是上次的结果。重新打开面板会再读一次。` |  |
 | 204 | `RevenueDialog › refreshNotice` | `后台更新失败，正在显示上次内容：${refreshFailure}。请刷新后核实。` |  |
 | 262 | `RevenueDialog › result.superChatEligibilityError` | `SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准` |  |
 | 269 | `RevenueDialog › message` | `${message(err)}。若请求已发出，请先核实 B 站余额和订单，勿直接重复付款` |  |
@@ -2238,8 +2238,8 @@
 | 381 | `RevenueDialog › 属性 placeholder` | `整十的电池数量` |  |
 | 386 | `RevenueDialog › <small>` | `¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字` |  |
 | 387 | `RevenueDialog › <small>` | `实验性：不是整十电池，网页端不允许这样输入，服务器如何处理未知。` | 32 / 30 |
-| 390 | `RevenueDialog › <p>` | `房间信息提示 SC 未开启；是否能发送仍以本次档位配置和服务器校验为准。` | 36 / 30 |
-| 391 | `RevenueDialog › <p>` | `本次接口未提供任何 SC 档位。可能与房间能力、账号资格或服务状态有关，可刷新或在网页端核实。` | 47 / 30 |
+| 390 | `RevenueDialog › <p>` | `直播间信息显示 SC 未开启，能否发送以档位配置和服务器校验为准。` | 33 / 30 |
+| 391 | `RevenueDialog › <p>` | `接口没有给出 SC 档位。可刷新，或到网页端核实。` |  |
 | 392 | `RevenueDialog › <p>` | `本次接口未提供每日优惠档位，不能据此判断今日次数是否用完。` |  |
 | 393 | `RevenueDialog › <p>` | `每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}` |  |
 | 394 | `RevenueDialog › <p>` | `本次查询失败，上方可能保留旧配置，请刷新后核实。` |  |
@@ -2277,8 +2277,8 @@
 | 467 | `RevenueDialog › <button>` | `刷新` |  |
 | 470 | `RevenueDialog › <button>` | `取消` |  |
 | 471 | `RevenueDialog › <button>` | `预约` |  |
-| 471 | `RevenueDialog › 属性 title` | `预约只支持固定档位，自定义金额请直接发送` | 20 / 16 |
-| 471 | `RevenueDialog › 属性 title` | `开播时或在指定时间自动发送这条 SC` | 18 / 16 |
+| 471 | `RevenueDialog › 属性 title` | `预约只支持固定档位` |  |
+| 471 | `RevenueDialog › 属性 title` | `开播时或定时自动发这条 SC` |  |
 | 474 | `RevenueDialog › <button>` | `核对中…` |  |
 | 474 | `RevenueDialog › <>` | `下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small>` |  |
 | 474 | `RevenueDialog › <button>` | `请检查自定义金额` |  |
@@ -2369,9 +2369,9 @@
 | 76 | `ScReservationSetup › <dt>` | `当前余额` |  |
 | 77 | `ScReservationSetup › <dt>` | `其他 SC 预约` |  |
 | 77 | `ScReservationSetup › <dd>` | `{active.length} 个，共 ¥{yuan(otherGold)}` |  |
-| 80 | `ScReservationSetup › <li>` | `触发后先重新核对直播间、档位、资格和余额，再倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒才付款，期间可以取消。` |  |
+| 80 | `ScReservationSetup › <li>` | `触发后重新核对直播间、档位、资格和余额，倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后付款，期间可取消。` |  |
 | 81 | `ScReservationSetup › <li>` | `只发送一次；失败或结果不确定都不会重试。` |  |
-| 82 | `ScReservationSetup › <li>` | `需要保持应用运行。退出、刷新界面或切换账号都会取消预约，重启后不会补发。` |  |
+| 82 | `ScReservationSetup › <li>` | `应用要一直开着。退出、刷新界面或切换账号会取消预约，重启不补发。` |  |
 | 84 | `ScReservationSetup › <label>` | `输入金额 {yuan(totalGold)} 以确认预约 [input]` |  |
 | 85 | `ScReservationSetup › 属性 aria-label` | `输入金额以确认预约` |  |
 | 85 | `ScReservationSetup › 属性 placeholder` | `请手动输入金额` |  |
@@ -2390,7 +2390,7 @@
 | 67 | `SessionRankPanel › 属性 aria-label` | `排行榜` |  |
 | 69 | `SessionRankPanel › 属性 aria-label` | `刷新榜单` |  |
 | 69 | `SessionRankPanel › 属性 title` | `刷新` |  |
-| 74 | `SessionRankPanel › <p>` | `` {local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计收到的付费礼物、SC 和大航海，背包礼物不计；打开房间之前和重启之前的不会算入，仅供参考，以官方榜为准。 `` | 58 / 30 |
+| 74 | `SessionRankPanel › <p>` | `` {local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计付费礼物、SC 和大航海，打开直播间之前的不算。以官方榜为准。 `` | 37 / 30 |
 | 76 | `SessionRankPanel › 属性 detail` | `礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}` |  |
 | 77 | `SessionRankPanel › <p>` | `还没有收到付费消息。` |  |
 | 80 | `SessionRankPanel › <p>` | `` {tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}。` : 'B 站当日贡献榜，按官方返回的名次排列。'}贡献值由 B 站计算，不等于消费金额。 `` |  |
@@ -2483,7 +2483,7 @@
 | 211 | `AutoSendDialog › <span>` | `每条字数` |  |
 | 212 | `AutoSendDialog › 属性 aria-label` | `独轮车每条字数` |  |
 | 218 | `AutoSendDialog › <span>` | `字` |  |
-| 220 | `AutoSendDialog › <p>` | `按你账号实际能发的字数填写，应用不会替你判断。超过时 B 站会拒绝，任务随即暂停。` | 41 / 30 |
+| 220 | `AutoSendDialog › <p>` | `按账号实际能发的字数填。超过时 B 站拒绝，任务暂停。` |  |
 | 225 | `AutoSendDialog › <h3>` | `节奏` |  |
 | 227 | `AutoSendDialog › <span>` | `发送次数` |  |
 | 228 | `AutoSendDialog › <label>` | `[input]持续发送` |  |
@@ -2500,7 +2500,7 @@
 | 237 | `AutoSendDialog › 属性 aria-label` | `独轮车最长间隔` |  |
 | 238 | `AutoSendDialog › <span>` | `秒` |  |
 | 240 | `AutoSendDialog › 属性 aria-label` | `句子被屏蔽时自动跳过` |  |
-| 241 | `AutoSendDialog › <span>` | `句子被屏蔽时自动跳过并继续<small>B 站提示含屏蔽词（只有你自己能看到）时不暂停，直接发下一句。连续 {MAX_BLOCKED_STREAK} 句都被屏蔽仍会暂停；其他发送失败也照常暂停。</small>` |  |
+| 241 | `AutoSendDialog › <span>` | `句子被屏蔽时自动跳过并继续<small>连续 {MAX_BLOCKED_STREAK} 句被屏蔽，或其他发送失败时仍暂停</small>` |  |
 | 245 | `AutoSendDialog › <h3>` | `遇到这些情况时<small>每次触发一次；启动或手动继续后重新监听</small>` |  |
 | 250 | `AutoSendDialog › anchor` | `主播发送弹幕` |  |
 | 250 | `AutoSendDialog › title` | `标题改变` |  |
@@ -2512,23 +2512,23 @@
 | 252 | `AutoSendDialog › 属性 placeholder` | `可选：触发后回复一次` |  |
 | 258 | `AutoSendDialog › <p>` | `正在后台检查词库并规划发送内容…` |  |
 | 260 | `AutoSendDialog › <summary>` | `过滤说明 · {currentPreview.plan.replacements} 处替换` |  |
-| 261 | `AutoSendDialog › <p>` | `最多列出 12 项命中。停用会保存词典并重新预览，其他房间的独轮车会暂停；原始草稿保留。` | 44 / 30 |
+| 261 | `AutoSendDialog › <p>` | `最多列 12 项。停用会保存词典并重新预览，其他直播间的独轮车暂停。` | 34 / 30 |
 | 263 | `AutoSendDialog › <small>` | `· 命中「{match.word}」 · {match.sources.map(source => RISK_SOURCE_LABELS[source]).join('、')}` |  |
 | 264 | `AutoSendDialog › <button>` | `停用此词` |  |
 | 264 | `AutoSendDialog › 属性 aria-label` | `停用过滤词 ${match.word}` |  |
 | 267 | `AutoSendDialog › <summary>` | `已跳过 {skippedCount} 句：无法在当前上限内安全拆分` |  |
-| 267 | `AutoSendDialog › <p>` | `这些句子不会发送；可提高字数上限或修改草稿后重新创建任务。仅展示前 12 句。` | 39 / 30 |
+| 267 | `AutoSendDialog › <p>` | `这些句子不发送，仅列前 12 句。提高字数上限或修改草稿后重建任务。` | 34 / 30 |
 | 268 | `AutoSendDialog › <summary>` | `有 {state.blockedCount} 句被 B 站屏蔽，已跳过` |  |
 | 268 | `AutoSendDialog › <p>` | `这些句子已提交，但只有你自己能看到；仅展示前 12 句。` |  |
 | 269 | `AutoSendDialog › <summary>` | `当前任务后续预览` |  |
 | 271 | `AutoSendDialog › <summary>` | `` 发送预览 · {draft.mode === 'split' ? `${chunks.length} 段` : `${draft.repeatCount \|\| '不限'} 次`}{!emoticonMode && ` · 每条最多 ${autoSendMaxLength(draft, config!.maxLength)} 字`} `` |  |
 | 273 | `AutoSendDialog › <small>` | `另有 {chunks.length - 12} 段，将按顺序继续发送。` |  |
-| 275 | `AutoSendDialog › <summary>` | `间隔至少 1.5 秒；发送失败或被拦截时自动暂停；关闭面板后任务继续` |  |
-| 276 | `AutoSendDialog › <p>` | `间隔至少 1.5 秒，与手动弹幕和表情共用限速。随机区间每次重新取值，不能保证避开平台风控；发送失败或被拦截时自动暂停。` | 60 / 30 |
-| 277 | `AutoSendDialog › <p>` | `选择表情不会立即发送。每次发送前检查可用性，资格变化或发送失败时暂停。` | 35 / 30 |
-| 277 | `AutoSendDialog › <p>` | `长文本优先按句号、分句标点和完整词语切分，也参考助动词、连接词的前后边界；无法安全拆分就跳过整句，不强拆词语。断句保护不会免除风险过滤。` | 68 / 30 |
-| 278 | `AutoSendDialog › <p>` | `关闭此面板后任务继续，房间输入区可随时暂停或停止。关闭房间、退出登录、刷新窗口或退出应用会停止，重启后不会自动发送。` | 58 / 30 |
-| 280 | `AutoSendDialog › <p>` | `暂停或停止会取消尚未发出的请求；已经发出的本条请求可能仍会返回结果。` | 34 / 30 |
+| 275 | `AutoSendDialog › <summary>` | `间隔至少 1.5 秒，失败或被拦截时暂停，关闭面板后继续` |  |
+| 276 | `AutoSendDialog › <p>` | `和手动弹幕、表情共用限速。随机间隔不保证避开风控。` |  |
+| 277 | `AutoSendDialog › <p>` | `选表情不会立即发送。资格变化或发送失败时暂停。` |  |
+| 277 | `AutoSendDialog › <p>` | `长文本按标点和完整词语切分，拆不开的整句跳过。断句保护不免除风险过滤。` | 35 / 30 |
+| 278 | `AutoSendDialog › <p>` | `在输入区暂停或停止。关闭直播间、退出登录、刷新窗口或退出应用会停止，重启不续发。` | 40 / 30 |
+| 280 | `AutoSendDialog › <p>` | `暂停或停止会取消未发出的请求，已发出的这一条可能仍会送达。` |  |
 | 282 | `AutoSendDialog › <p>` | `当前不能发送弹幕` |  |
 | 284 | `AutoSendDialog › <button>` | `关闭面板` |  |
 | 286 | `AutoSendDialog › <button>` | `停止` |  |
@@ -2620,7 +2620,7 @@
 | 108 | `SearchTab › <p>` | `没有找到“{result.query.text}”。` |  |
 | 116 | `SearchTab › <p>` | `读取上下文…` |  |
 | 117 | `SearchTab › <button>` | `在弹幕栏查看` |  |
-| 117 | `SearchTab › 属性 title` | `在这个直播间的弹幕栏里显示这条记录和它前后的消息；直播间没打开时先打开它` | 36 / 16 |
+| 117 | `SearchTab › 属性 title` | `在弹幕栏里看这条记录的前后` |  |
 | 123 | `SearchTab › <button>` | `加载中…` |  |
 | 123 | `SearchTab › <button>` | `加载更多` |  |
 | 134 | `Curve › 属性 aria-label` | `弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条` |  |
@@ -2637,12 +2637,12 @@
 | 165 | `StatsTab › <dt>` | `大航海` |  |
 | 165 | `StatsTab › <small>` | `{session.guards} 次` |  |
 | 168 | `StatsTab › <h3>` | `高能时刻` |  |
-| 170 | `StatsTab › 属性 title` | `在这个直播间的弹幕栏里显示这一刻的记录；直播间没打开时先打开它` | 31 / 16 |
+| 170 | `StatsTab › 属性 title` | `在弹幕栏里看这一刻的记录` |  |
 | 172 | `StatsTab › <span>` | `` {moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条 `` |  |
-| 176 | `StatsTab › <p>` | `弹幕比这一场平时密得多的时段（至少是中位数的 2.5 倍，且每分钟不少于 20 条），最多列 6 个。点一下在弹幕栏里从那一刻看起。` | 66 / 30 |
+| 176 | `StatsTab › <p>` | `弹幕比平时密得多的时段，最多 6 个。点一下从那一刻看起。` |  |
 | 178 | `StatsTab › <h3>` | `付费排行（本地记录）` |  |
 | 181 | `StatsTab › <h3>` | `热词` |  |
-| 182 | `StatsTab › <p>` | `只统计本应用连接期间收到并保存的消息，断线或暂停保存的时段不在内。旧版本保存的记录没有新格式的礼物，礼物金额会偏低。` | 58 / 30 |
+| 182 | `StatsTab › <p>` | `只统计已保存的消息，断线和暂停保存的时段不在内。旧版记录的礼物金额偏低。` | 36 / 30 |
 | 196 | `ExportTab › setDone()` | `已导出 ${saved.count.toLocaleString('zh-CN')} 条：${saved.path}` |  |
 | 197 | `ExportTab › toast()` | `导出失败：${errorMessage(err)}` |  |
 | 202 | `ExportTab › <label>` | `格式[select]` |  |
@@ -2663,7 +2663,7 @@
 | 213 | `ExportTab › <button>` | `选择位置并导出` |  |
 | 225 | `ManageTab › toast()` | `已清空这个房间的本地记录` |  |
 | 226 | `ManageTab › toast()` | `清空失败：${errorMessage(err)}` |  |
-| 230 | `ManageTab › <p>` | `只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。` | 53 / 30 |
+| 230 | `ManageTab › <p>` | `只删除本机保存的记录，不影响正在显示的消息。` |  |
 | 232 | `ManageTab › 属性 title` | `直播间 ${room.roomId}` |  |
 | 232 | `ManageTab › <strong>` | `直播间 ${room.roomId}` |  |
 | 232 | `ManageTab › <small>` | `` {room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''} `` |  |
@@ -2680,7 +2680,7 @@
 | 259 | `HistoryToolsPanel › <div>` | `导出` |  |
 | 259 | `HistoryToolsPanel › <div>` | `管理` |  |
 | 262 | `HistoryToolsPanel › <p>` | `读取中…` |  |
-| 263 | `HistoryToolsPanel › <p>` | `还没有本地记录。在房间栏点亮数据库图标（或在工具菜单里为所有房间开启）后，这里才有内容。` | 44 / 30 |
+| 263 | `HistoryToolsPanel › <p>` | `还没有本地记录。点直播间标题栏的数据库图标，或在「工具」里全部开启。` | 34 / 30 |
 
 ## 弹幕栏与输入区
 
@@ -2708,7 +2708,7 @@
 | 114 | `UserName › 属性 title` | `查看 ${displayName} 的资料` |  |
 | 127 | `ActionsPlace › 属性 aria-label` | `弹幕操作` |  |
 | 150 | `DanmakuItem › <span>` | `房管` |  |
-| 156 | `DanmakuItem › 属性 title` | `合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者` | 30 / 16 |
+| 156 | `DanmakuItem › 属性 title` | `合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示第一条的发送者` | 28 / 16 |
 | 185 | `GiftItem › 属性 title` | `连击 ${totals!.sends} 次` |  |
 | 237 | `SuperChatCard › 属性 title` | `发送时间` |  |
 | 238 | `SuperChatCard › 属性 title` | `剩余展示时间` |  |
@@ -2746,12 +2746,12 @@
 | 310 | `DanmakuInput › 属性 aria-label` | `取消常用语：${value}` |  |
 | 310 | `DanmakuInput › 属性 aria-label` | `设为常用语：${value}` |  |
 | 311 | `DanmakuInput › 属性 title` | `取消常用语` |  |
-| 311 | `DanmakuInput › 属性 title` | `设为常用语：在所有直播间都能调出，重启后保留` | 22 / 16 |
+| 311 | `DanmakuInput › 属性 title` | `设为常用语，所有直播间通用` |  |
 | 313 | `DanmakuInput › <p>` | `↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿 · ☆ 设为常用语` | 38 / 30 |
 | 317 | `DanmakuInput › <span>` | `读取发送配置失败：{configError}` |  |
 | 318 | `DanmakuInput › <button>` | `重试读取` |  |
 | 323 | `DanmakuInput › 属性 aria-label` | `常用语和最近发送` |  |
-| 323 | `DanmakuInput › 属性 title` | `常用语和最近发送（输入框里按 ↑ 也可以）` | 21 / 16 |
+| 323 | `DanmakuInput › 属性 title` | `常用语和最近发送（↑）` |  |
 | 324 | `DanmakuInput › <span>` | `常用语` |  |
 | 325 | `DanmakuInput › 属性 aria-label` | `打开直播表情` |  |
 | 326 | `DanmakuInput › 属性 title` | `表情` |  |
@@ -2760,10 +2760,10 @@
 | 347 | `DanmakuInput › 属性 placeholder` | `发送配置读取失败` |  |
 | 347 | `DanmakuInput › 属性 placeholder` | `加载中…` |  |
 | 348 | `DanmakuInput › 属性 aria-label` | `弹幕内容` |  |
-| 349 | `DanmakuInput › 属性 title` | `回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表` | 36 / 16 |
+| 349 | `DanmakuInput › 属性 title` | `Shift+Enter 换行，↑ 调出最近发送` | 23 / 16 |
 | 352 | `DanmakuInput › 属性 title` | `已输入的字数` |  |
 | 353 | `DanmakuInput › 属性 aria-label` | `发送弹幕` |  |
-| 354 | `DanmakuInput › 属性 title` | `同一直播间两次发送至少间隔 1.5 秒` | 19 / 16 |
+| 354 | `DanmakuInput › 属性 title` | `两次发送至少间隔 1.5 秒` |  |
 | 360 | `DanmakuInput › <span>` | `发送中` |  |
 | 360 | `DanmakuInput › <span>` | `发送` |  |
 
@@ -2853,7 +2853,7 @@
 | 206 | `RoomColumn › text` | `发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟` |  |
 | 231 | `RoomColumn › title` | `直播间 ${info.roomId}` |  |
 | 266 | `RoomColumn › 属性 aria-label` | `拖动调整直播间顺序` |  |
-| 267 | `RoomColumn › 属性 title` | `拖动调整顺序，或单击此手柄后按 ← / → 排序` | 24 / 16 |
+| 267 | `RoomColumn › 属性 title` | `拖动排序，或点一下后按 ← / →` | 17 / 16 |
 | 274 | `RoomColumn › <span>` | `直播中` |  |
 | 278 | `RoomColumn › 属性 title` | `${title} · 房间 ${info.shortId \|\| info.roomId}` |  |
 | 279 | `RoomColumn › 属性 title` | `在浏览器中打开` |  |
@@ -2861,7 +2861,7 @@
 | 281 | `RoomColumn › <div>` | `直播中` |  |
 | 281 | `RoomColumn › <div>` | `未开播` |  |
 | 285 | `RoomColumn › 属性 title` | `退出聚焦（Esc）` |  |
-| 285 | `RoomColumn › 属性 title` | `聚焦：画面在左、弹幕在右，占满窗口（Alt+F，或双击标题栏）` | 31 / 16 |
+| 285 | `RoomColumn › 属性 title` | `聚焦（Alt+F，或双击标题栏）` |  |
 | 285 | `RoomColumn › 属性 aria-label` | `退出聚焦` |  |
 | 285 | `RoomColumn › 属性 aria-label` | `聚焦这个直播间` |  |
 | 289 | `RoomColumn › 属性 title` | `收起直播画面（停止拉流）` |  |
@@ -2872,8 +2872,8 @@
 | 294 | `RoomColumn › 属性 aria-label` | `刷新直播间连接` |  |
 | 297 | `RoomColumn › 属性 title` | `关闭直播间` |  |
 | 297 | `RoomColumn › 属性 aria-label` | `关闭直播间` |  |
-| 308 | `RoomColumn › 属性 title` | `这个直播间里别人送的礼物现在都不显示，点击恢复。自己送的一直显示` | 32 / 16 |
-| 308 | `RoomColumn › 属性 title` | `不再显示这个直播间里别人送的礼物：左上角的提示和弹幕列表里的礼物行都收起，自己送的照常显示。只管这个直播间` | 53 / 16 |
+| 308 | `RoomColumn › 属性 title` | `已隐藏别人送的礼物，点一下恢复` |  |
+| 308 | `RoomColumn › 属性 title` | `隐藏别人送的礼物，仅本直播间` |  |
 | 309 | `RoomColumn › <button>` | `礼物提示：关` |  |
 | 309 | `RoomColumn › <button>` | `礼物提示：开` |  |
 | 311 | `RoomColumn › <button>` | `屏蔽` |  |
@@ -2881,8 +2881,8 @@
 | 311 | `RoomColumn › 属性 title` | `屏蔽与高亮设置` |  |
 | 313 | `RoomColumn › 属性 aria-label` | `停止保存这个房间的本地记录` |  |
 | 313 | `RoomColumn › 属性 aria-label` | `保存这个房间的本地记录` |  |
-| 314 | `RoomColumn › 属性 title` | `正在把这个房间收到的消息保存到本机，点击停止。断线或休眠期间的消息不会补齐` | 37 / 16 |
-| 314 | `RoomColumn › 属性 title` | `没有保存这个房间的消息，点击开始保存。内存每房间最多保留 ${room.limit.toLocaleString()} 条，移出后找不回` | 40 / 16 |
+| 314 | `RoomColumn › 属性 title` | `正在保存记录到本机，点一下停止` |  |
+| 314 | `RoomColumn › 属性 title` | `未保存记录，点一下开始。超过 ${room.limit.toLocaleString()} 条的旧消息找不回` | 26 / 16 |
 | 332 | `RoomColumn › <span>` | `本场排行` |  |
 | 351 | `RoomColumn › 属性 aria-label` | `调整栏宽` |  |
 | 351 | `RoomColumn › 属性 title` | `拖动调整宽度，双击恢复默认` |  |
@@ -3285,7 +3285,7 @@
 | 81 | `installAppLifecycle › confirmLeaving()` | `仍然关闭` |  |
 | 97 | `installAppLifecycle › suspendPageSends()` | `界面异常退出，预约已取消` |  |
 | 102 | `installAppLifecycle › message` | `界面意外退出` |  |
-| 102 | `installAppLifecycle › detail` | `重新加载后，已打开的直播间会重新连接；进行中的独轮车和预约已取消。` |  |
+| 102 | `installAppLifecycle › detail` | `重新加载后直播间会重新连接。进行中的独轮车和预约已取消。` |  |
 | 103 | `installAppLifecycle › buttons` | `重新加载界面` |  |
 | 103 | `installAppLifecycle › buttons` | `退出应用` |  |
 | 140 | `installAppLifecycle › new Error()` | `本地记录在 ${QUIT_SAVE_TIMEOUT_MS / 1000} 秒内未完成保存` |  |
@@ -3343,11 +3343,11 @@
 | 89 | `AutoSendService › new Error()` | `表情文字超过账号字数上限` |  |
 | 90 | `AutoSendService › new Error()` | `条件回复超过本次字数上限` |  |
 | 91 | `AutoSendService › new Error()` | `账号、直播间或词典已变化，未开始发送` |  |
-| 92 | `AutoSendService › new Error()` | `所有句子均无法在字数上限内安全拆分，已跳过；请提高上限或修改内容` | 32 / 30 |
+| 92 | `AutoSendService › new Error()` | `所有句子都拆不进字数上限。提高上限或修改内容` |  |
 | 130 | `AutoSendService › new Error()` | `词典替换后超过字数上限，请重新规划` |  |
-| 149 | `AutoSendService › task.state.error` | `连续 ${task.blockedStreak} 句都被屏蔽，可能不是词语的问题（例如账号或房间受限），已暂停，请核实后再继续。` |  |
+| 149 | `AutoSendService › task.state.error` | `连续 ${task.blockedStreak} 句被屏蔽，已暂停。可能是账号或直播间受限` |  |
 | 154 | `AutoSendService › task.state.error` | `${result.warning}，已暂停，请核实后再继续。` |  |
-| 160 | `AutoSendService › task.state.error` | `${error instanceof Error ? error.message : String(error)}。已暂停，未自动重试；本条可能已经送达，继续会重新发送当前条。` |  |
+| 160 | `AutoSendService › task.state.error` | `${error instanceof Error ? error.message : String(error)}。已暂停。这一条可能已送达，继续会重发` |  |
 | 173 | `AutoSendService › new Error()` | `该房间没有发送任务` |  |
 | 174 | `AutoSendService › new Error()` | `无效的操作` |  |
 | 176 | `AutoSendService › new Error()` | `请等待当前发送结束后再继续` |  |
@@ -3357,7 +3357,7 @@
 | 188 | `AutoSendService › new Error()` | `发送权限或字数上限已变化，请重新创建任务` |  |
 | 221 | `AutoSendService › new Error()` | `该表情已不可用，请重新选择` |  |
 | 239 | `AutoSendService › new Error()` | `任务或词典已变化，请重新继续` |  |
-| 255 | `AutoSendService › task.state.error` | `词典已更新，已暂停。继续时重新处理未发送段落；恢复被替换的原文需重新创建任务。` |  |
+| 255 | `AutoSendService › task.state.error` | `词典已更新，已暂停。继续时重新处理未发送的段落` |  |
 | 264 | ⚙ `AutoSendService › 比较` | `等待回复` |  |
 | 264 | `AutoSendService › task.state.reaction` | `回复已取消` |  |
 | 284 | `AutoSendService › task.state.reason` | `${{ anchor: '主播发送弹幕', title: '标题改变', live: '主播开播' }[when]}，已${rule.action === 'stop' ? '停止' : '暂停'}` |  |
@@ -3415,7 +3415,7 @@
 | ---: | --- | --- | ---: |
 | 67 | `CookieJar › message` | `登录加密失败，旧明文已移除，本次登录仅在内存中保留。` |  |
 | 73 | `CookieJar › message` | `本地登录信息无法读取，请重新登录。原文件未删除。` |  |
-| 100 | `CookieJar › message` | `系统加密暂不可用，登录仅在本次运行中保留，重启后需要重新登录。` |  |
+| 100 | `CookieJar › message` | `系统加密不可用，登录只保留到本次运行结束` |  |
 | 103 | `CookieJar › message` | `本地登录信息保存失败，请检查磁盘或权限。` |  |
 
 ### [main/bili/danmaku.ts](../src/main/bili/danmaku.ts)（17）
@@ -3657,7 +3657,7 @@
 | 53 | `parseRoundPlay › new Error()` | `轮播视频暂不可用，请稍后重试` |  |
 | 85 | `parsePlayInfo › new Error()` | `主播未开播` |  |
 | 85 | `parsePlayInfo › new Error()` | `没有取到直播流，请稍后重试` |  |
-| 96 | `parsePlayInfo › new Error()` | `这个直播间只提供 ${needs} 画面，这台电脑不支持解码（需要显卡硬件解码）` | 34 / 30 |
+| 96 | `parsePlayInfo › new Error()` | `这个直播间只提供 ${needs} 画面，这台电脑的显卡不支持解码` |  |
 | 97 | `parsePlayInfo › new Error()` | `这个直播间目前只提供本应用暂不支持的直播流（${[...new Set(unknown)].join('、') \|\| '未知格式'}）` |  |
 | 100 | `parsePlayInfo › new Error()` | `没有可用的直播流地址` |  |
 | 149 | `getPlayInfo › new Error()` | `轮播暂未开始或正在切换视频，请稍后重试` |  |
@@ -4027,8 +4027,8 @@
 | 165 | `ScReservationService › new Error()` | `登录状态已变化，未设置预约` |  |
 | 166 | `ScReservationService › new Error()` | `当前账号不能在这个直播间发送弹幕` |  |
 | 168 | `ScReservationService › new Error()` | `弹幕太长了（${length}/${config.maxLength}）` |  |
-| 174 | `ScReservationService › new Error()` | `主播正在直播。「开播时发送」需要在未开播时设置，现在可直接发送或改用定时` | 36 / 30 |
-| 175 | `ScReservationService › new Error()` | `主播正在直播，「开播也算」已经没有意义。可以取消勾选，只检测改标题` | 33 / 30 |
+| 174 | `ScReservationService › new Error()` | `主播正在直播，「开播时发送」用不上。直接发送或改用定时` |  |
+| 175 | `ScReservationService › new Error()` | `主播正在直播，取消勾选「开播也算」，只检测改标题` |  |
 | 182 | `ScReservationService › anchorName` | `直播间 ${room.roomId}` |  |
 | 200 | `ScReservationService › new Error()` | `预约已结束` |  |
 | 201 | `ScReservationService › new Error()` | `订单正在提交，无法取消` |  |
@@ -4103,14 +4103,14 @@
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
 | 69 | `moveRecords › new Error()` | `复制不完整` |  |
-| 118 | `prepareRecords › problem` | `记录文件夹「${to}」现在无法使用（磁盘没有连接？），这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，暂存的记录会自动并入其中。` |  |
-| 121 | `prepareRecords › problem` | `原来的记录文件夹「${from}」现在无法使用（磁盘没有连接？），记录没有移动，这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，会继续移动并并入暂存的记录。` |  |
+| 118 | `prepareRecords › problem` | `记录文件夹「${to}」无法使用，这次的记录暂存在默认位置。文件夹恢复后重启应用，自动并入。` |  |
+| 121 | `prepareRecords › problem` | `原来的记录文件夹「${from}」无法使用，记录没有移动，这次的暂存在默认位置。文件夹恢复后重启应用，继续移动并并入。` |  |
 | 124 | `prepareRecords › problem` | `。记录仍保存在原位置。` |  |
 | 125 | `prepareRecords › problem` | `。本次记录暂存在默认位置，下次启动会重试迁移。` |  |
 | 126 | `prepareRecords › fallback()` | `记录文件夹「${to}」无法写入` |  |
-| 129 | `prepareRecords › problem` | `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` |  |
+| 129 | `prepareRecords › problem` | `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖，记录仍在原位置。先移走那份文件，或换个文件夹。` |  |
 | 133 | `prepareRecords › fallback()` | `移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}` |  |
-| 141 | `prepareRecords › problem` | `记录已经在「${to}」，这一次也保存在那里；但新位置没能记下来（${error instanceof Error ? error.message : String(error)}），下次启动时会再记一次。` |  |
+| 141 | `prepareRecords › problem` | `记录已经在「${to}」，这次也存在那里。新位置没能记下来（${error instanceof Error ? error.message : String(error)}），下次启动再记。` |  |
 | 152 | `requestRecordsFolder › new Error()` | `请选择一个文件夹` |  |
 | 153 | `requestRecordsFolder › new Error()` | `这个文件夹无法写入，请换一个` |  |
 | 154 | `requestRecordsFolder › new Error()` | `这个文件夹里已经有一份记录（${RECORDS_FILE}），请先移走它或换一个文件夹` |  |

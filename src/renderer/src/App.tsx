@@ -353,7 +353,7 @@ export default function App() {
     close: roomId => {
       void window.api.autoSend.state(roomId).catch(() => undefined).then(state => {
         if (state?.phase === 'running' || state?.phase === 'paused') {
-          toast('这个直播间的独轮车还在运行，关闭会停止它', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
+          toast('独轮车运行中，关闭会停止', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
         } else closeRoomById(roomId)
       })
     },
@@ -592,7 +592,7 @@ export default function App() {
               { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={15}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
               { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={15}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
-              { label: '保存本地记录（所有房间）', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+              { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
             ]}><Wrench size={17} aria-hidden/></PopMenu>
             <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}

@@ -17,7 +17,7 @@ export function DanmakuReservationButton({ room, uid }: { room: RoomInfo; uid: n
   const waiting = useScReservations().filter((item) => item.roomId === room.roomId && item.action === 'danmaku' && isActiveReservation(item)).length
   return <>
     <button type="button" className={`reserve-danmaku-trigger${waiting ? ' is-active' : ''}`} aria-label="预约弹幕" disabled={!uid}
-      title={uid ? '主播发弹幕、开播、改标题或到点时自动发一条弹幕' : '登录后可预约弹幕'} onClick={(event) => { anchor.current = event.currentTarget.getBoundingClientRect(); setOpen((n) => n || Date.now()) }}>
+      title={uid ? '按条件或定时自动发一条弹幕' : '登录后可预约弹幕'} onClick={(event) => { anchor.current = event.currentTarget.getBoundingClientRect(); setOpen((n) => n || Date.now()) }}>
       <AlarmClock size={13}/><span>预约{waiting ? ` ${waiting}` : ''}</span>
     </button>
     {open > 0 && uid > 0 && <DanmakuReservationPanel key={open} room={room} anchor={anchor.current} onClose={() => setOpen(0)}/>}
@@ -70,7 +70,7 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
     </label>
     {render(busy)}
     <ul className="sc-reserve-rules">
-      <li>触发后再查询一次确认，然后直接发送这一条（不像 SC 那样倒计时），只发一次，失败不重试。</li>
+      <li>触发后再确认一次就直接发送，没有倒计时。只发一次，失败不重试。</li>
       <li>和手动发送共用发送间隔：如果你刚发过弹幕，会等间隔过去再发。</li>
       <li>需要保持应用运行。退出、刷新界面或切换账号都会取消预约。</li>
     </ul>

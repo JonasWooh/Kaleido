@@ -85,7 +85,7 @@ module.exports = async ({ ui, win, join, reload }) => {
     move(points.blank)
     await ui.frames()
     move(points.field)
-    await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent.includes("Shift+回车")')
+    await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent.includes("Shift+Enter")')
     move(points.blank)
     await ui.frames()
     move({ x: points.blank.x + 30, y: points.blank.y + 30 })
@@ -97,7 +97,7 @@ module.exports = async ({ ui, win, join, reload }) => {
     await ui.evaluate(`document.querySelector('${column} [aria-label=打开直播表情]').focus();void 0`)
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
-    await ui.wait(`document.activeElement === document.querySelector('${field}') && document.querySelector('.app-tooltip:popover-open')?.textContent.includes('Shift+回车')`)
+    await ui.wait(`document.activeElement === document.querySelector('${field}') && document.querySelector('.app-tooltip:popover-open')?.textContent.includes('Shift+Enter')`)
     move({ x: points.blank.x + 32, y: points.blank.y + 32 })
     await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
   } finally { emulation.detach() }

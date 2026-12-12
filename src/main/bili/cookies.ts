@@ -97,7 +97,7 @@ export class CookieJar {
         } else {
           // Never fall back to plaintext, and never leave an older session to reappear after logout/restart.
           await rm(this.file, { force: true })
-          this.report({ mode: 'memory', message: '系统加密暂不可用，登录仅在本次运行中保留，重启后需要重新登录。' })
+          this.report({ mode: 'memory', message: '系统加密不可用，登录只保留到本次运行结束' })
         }
       })
       .catch((err) => { this.report({ mode: 'error', message: '本地登录信息保存失败，请检查磁盘或权限。' }); console.error('[cookies] failed to save session', err) })

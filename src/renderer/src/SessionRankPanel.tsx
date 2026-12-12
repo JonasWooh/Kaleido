@@ -71,7 +71,7 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'local'
       ? <>
-        <p className="hint">{local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计收到的付费礼物、SC 和大航海，背包礼物不计；打开房间之前和重启之前的不会算入，仅供参考，以官方榜为准。</p>
+        <p className="hint">{local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计付费礼物、SC 和大航海，打开直播间之前的不算。以官方榜为准。</p>
         <ol className="rank-list">{local?.entries.map((entry, index) => <Row key={entry.key} rank={index + 1} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard}
           value={`¥${yuan(entry.paidGold)}`} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
         {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}

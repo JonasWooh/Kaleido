@@ -19,7 +19,7 @@ const DEFAULT_GOLD_TABS: GiftTab[] = [{ id: 'gift', name: '礼物', giftIds: [] 
 /** A cached tab older than this is shown at once and re-read in the background; payments re-read on the server anyway. */
 const STALE_MS = 30_000
 /** The user confirmed offline SC by a real order on 2026-11-06. It stays a warning: the server still decides each order. */
-const OFFLINE_SC_WARNING = '主播未开播。实测此时可以发送 SC，但仍由 B 站服务器判定，可能被拒绝，主播也可能看不到。'
+const OFFLINE_SC_WARNING = '主播未开播。实测能发 SC，但由 B 站服务器判定，可能被拒绝，主播也可能看不到。'
 
 interface Props {
   room: RoomInfo
@@ -200,7 +200,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   // Worded for the page on screen, not for the shared cache a hover preload may have changed meanwhile: the closed SC
   // page has no 刷新, so it names the ways it is asked again instead.
   const refreshNotice = refreshFailure && (closed
-    ? `没能再次确认（${refreshFailure}），这是上次读取的结果。切到别的页再回来，或重新打开面板，会再读一次。`
+    ? `没能再次确认（${refreshFailure}），这是上次的结果。重新打开面板会再读一次。`
     : `后台更新失败，正在显示上次内容：${refreshFailure}。请刷新后核实。`)
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
@@ -387,8 +387,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                       {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">实验性：不是整十电池，网页端不允许这样输入，服务器如何处理未知。</small>}
                     </div>}
                     <div className="sc-availability" role="status">
-                      {catalog.room.superChatCapability === 'disabled' && <p>房间信息提示 SC 未开启；是否能发送仍以本次档位配置和服务器校验为准。</p>}
-                      {!catalog.tiers.length ? <p>本次接口未提供任何 SC 档位。可能与房间能力、账号资格或服务状态有关，可刷新或在网页端核实。</p>
+                      {catalog.room.superChatCapability === 'disabled' && <p>直播间信息显示 SC 未开启，能否发送以档位配置和服务器校验为准。</p>}
+                      {!catalog.tiers.length ? <p>接口没有给出 SC 档位。可刷新，或到网页端核实。</p>
                         : !catalog.tiers.some(isDailySuperChatTier) ? <p>本次接口未提供每日优惠档位，不能据此判断今日次数是否用完。</p>
                         : catalog.tiers.filter(isDailySuperChatTier).map(item => <p key={item.id}>每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}</p>)}
                       {error && <p>本次查询失败，上方可能保留旧配置，请刷新后核实。</p>}
@@ -468,7 +468,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         </div>}
         {scEditing ? <div className="modal-actions sc-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
-          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位，自定义金额请直接发送" : "开播时或在指定时间自动发送这条 SC"} disabled={busy || !valid || !!custom}
+          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "开播时或定时自动发这条 SC"} disabled={busy || !valid || !!custom}
             onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={15} aria-hidden/>预约</button>
           <button type="button" className="primary sc-submit" disabled={busy || !valid} onClick={() => void review()}>
             {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}

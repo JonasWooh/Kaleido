@@ -14,7 +14,7 @@ export function OverlayControl({ roomId, className, children }: { roomId: number
   const fail = (err: unknown): void => toast(`置顶弹幕窗：${errorMessage(err)}`)
   const label = !here ? '打开置顶弹幕窗' : overlay?.locked ? '解锁置顶弹幕窗' : '置顶弹幕窗选项'
   return <PopMenu className={`overlay-toggle ${className}`} label={label} pressed={here}
-    title={!here ? '在置顶弹幕窗中显示这个直播间（玩游戏或看别的时候用）' : overlay?.locked ? '解锁置顶弹幕窗（可以移动和调整）' : '置顶弹幕窗选项'}
+    title={!here ? '在置顶弹幕窗显示，浮在其他窗口上' : overlay?.locked ? '解锁置顶弹幕窗（可以移动和调整）' : '置顶弹幕窗选项'}
     expandedLabel="置顶弹幕窗"
     onTriggerClick={() => {
       if (!here) { window.api.overlay.open(roomId).catch(fail); return true }

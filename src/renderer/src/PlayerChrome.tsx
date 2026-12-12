@@ -119,15 +119,15 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
-        title={`缓冲领先：画面比已收到的最新数据晚多少秒（不含网络和主播端的延迟）。当前目标 ${buffer.target.toFixed(1)} 秒：刚开始播放和最近卡顿过时会自动放宽${stream?.format === 'hls' ? '。这个直播间只提供 HLS 直播流，画面按分段到达，目标至少 1.5 个分段，整体比 FLV 直播间晚 1–2 秒' : ''}`}>
+        title={`缓冲领先：画面比最新数据晚的秒数，目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 直播流，比 FLV 晚 1–2 秒）' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
-      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="低延迟更接近实时，但网络不稳时更容易卡顿" value={latency}
+      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="更接近实时，网络不稳时更容易卡" value={latency}
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
       <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
-        title={enhancement?.detail ?? '画面增强：轻量增强是放大加锐化，三档是锐化的强弱；动漫超分先修复压缩噪点和糊边，画面比原画大得多时再放大，三档是修复用的模型大小，越强显卡负担越重。两种方式的强度各选各的。离开聚焦或退出全屏时关闭，需要时再打开。'}>
+        title={enhancement?.detail ?? '画面增强：放大、锐化或动漫超分'}>
         <EnhancementMenu mode={enhancement?.mode ?? 'off'} strength={enhancement?.strength} disabled={phase !== 'playing' || audioOnly}
           onChoose={(mode, strength) => send({ action: 'enhancement', value: mode, strength })}/>
         {enhancement?.status === 'preparing' && <span role="status">准备中</span>}
@@ -135,7 +135,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control interpolation-control"
-        title={interpolation?.detail ?? '补帧（实验）：在直播流每两帧之间用显卡算出一帧，30 帧的画面按 60 帧显示，运动更顺。代价是画面晚半帧多一点出现，快速运动、字幕和切镜头处可能有拖影。可以和超分一起开：先补帧，再对每张画面做超分，显卡负担是两者相加还多。离开聚焦或退出全屏时关闭。'}>
+        title={interpolation?.detail ?? '补帧（实验）：30 帧补到 60 帧，更吃显卡'}>
         <select aria-label="补帧" value={interpolation?.on ? 'on' : 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'interpolation', value: event.target.value === 'on' })}>
           <option value="off">补帧：关</option><option value="on">补帧 ×2（实验）</option>
@@ -146,7 +146,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {interpolation?.status === 'active' && interpolation.message && <span role="status">{interpolation.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && processed && <button type="button" className="compare-original" aria-label="按住对比原画" aria-pressed={comparing}
-        title="按住显示原画，松开回到处理后的画面。处理一直在后台进行，所以松开就是，不用重新加载。"
+        title="按住看原画，松开回到处理后的画面"
         onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); compare(true) }}
         onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)} onBlur={() => compare(false)}
         onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); compare(true) } }}

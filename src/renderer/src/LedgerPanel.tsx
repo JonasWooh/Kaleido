@@ -196,7 +196,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         </li>)}
       </ol>}
 
-      {!entries.length ? <p className="ledger-empty">还没有记录。以后在本应用里赠送礼物或发送 SC，结果会自动记在这里。</p>
+      {!entries.length ? <p className="ledger-empty">还没有记录。在本应用里送礼物或发 SC 后自动记在这里。</p>
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
@@ -259,7 +259,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
             : <button type="button" className="ledger-clear" disabled={busy || !entries.length} onClick={() => setClearing(true)}>
               <Trash2 size={14} aria-hidden/>清空账本</button>}
         </div>
-        <p className="hint">只记录本应用发出的付款，不含网页端或手机上的消费；以 B 站记录为准。</p>
+        <p className="hint">只记本应用发出的付款，不含网页端和手机。以 B 站记录为准。</p>
       </footer>
     </>}
   </FloatingPanel>

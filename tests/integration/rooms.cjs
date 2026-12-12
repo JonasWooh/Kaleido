@@ -355,7 +355,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
   // The stream being saved turned out to be sound alone, with nothing else at that quality: the panel says so.
   Object.assign(data.recorder.recordings[0], { soundOnly: true }); data.recorderPush()
-  await ui.wait(`document.querySelector('${panelOpen} .record-sound-only')?.textContent.includes('只有声音，没有画面')`)
+  await ui.wait(`document.querySelector('${panelOpen} .record-sound-only')?.textContent.includes('只有声音，录下的也只有声音')`)
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with the note')
   if (shots) await shots(ui, 'record-video-panel-sound-only')
   delete data.recorder.recordings[0].soundOnly; data.recorderPush()
@@ -422,7 +422,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // main process starts that recording by itself, and the page says so when picture is being saved.
   data.recorder.preview = { liveStatus: 0, freeBytes: 256 * 1073741824 }
   await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n自动录像已开启，开播时会录。要让下一场用这里选的画质和分段，点「开播后录像」', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
+  assert.deepEqual(await facts(), [['还没有开播\n自动录像已开启。下一场要用这里选的画质和分段，点「开播后录像」', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value]`), ['10000', '0'], 'back to the settings once the room was recorded again')
   if (shots) await shots(ui, 'record-video-panel-early')
   const errors = () => ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：")).length'), errorsBefore = await errors()
@@ -432,7 +432,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   delete data.recorder.startAs
   assert.deepEqual(await videoChip(), ['false', '录像：等待开播', '等开播', 'is-waiting'], 'waiting is not recording: the chip is not pressed')
   assert.deepEqual(data.recorder.calls.filter(call => call[0] === 'start').at(-1), ['start', 456, { qn: 10000, splitMinutes: 0 }])
-  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("还没有开播：开播时自动开始录这一场（原画，不分段）"))')
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开播时自动录这一场（原画，不分段）"))')
   assert.ok(await errors() <= errorsBefore, 'a start before the broadcast is not said as a failure')
   if (shots) await shots(ui, 'record-video-chip-waiting')
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-status')?.textContent === '等待开播' && document.querySelector('${panelOpen}').dataset.positioned === ''`)

@@ -79,7 +79,7 @@ export function PictureDanmakuControls() {
       <output>{value[key]}<small>{unit}</small></output></label>
   // The sliders only show while the layer is on: off (the default) the menu stays three rows tall.
   return <div className="picture-danmaku-settings" role="group" aria-label="实时画面弹幕">
-    <label className="menu-switch" title="聚焦和画面全屏时，把实时弹幕叠在画面上"><MessageSquareText size={15} aria-hidden/><span>画面弹幕</span>
+    <label className="menu-switch" title="聚焦和全屏时把弹幕叠在画面上"><MessageSquareText size={15} aria-hidden/><span>画面弹幕</span>
       <input type="checkbox" aria-label="显示实时弹幕" checked={value.enabled} onChange={event => update({ enabled: event.target.checked })}/></label>
     {value.enabled && <div className="picture-danmaku-options">
       {slider('字号', 'fontSize', 14, 36, 'px')}

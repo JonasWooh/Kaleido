@@ -308,7 +308,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next])
             ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
           }}>{value}</button><button type="button" className="quick-phrase-pin" aria-pressed={phrases.includes(value)} aria-label={phrases.includes(value) ? `取消常用语：${value}` : `设为常用语：${value}`}
-            title={phrases.includes(value) ? '取消常用语' : '设为常用语：在所有直播间都能调出，重启后保留'} onClick={() => togglePhrase(value)}><Star size={13} aria-hidden/></button></li>)}
+            title={phrases.includes(value) ? '取消常用语' : '设为常用语，所有直播间通用'} onClick={() => togglePhrase(value)}><Star size={13} aria-hidden/></button></li>)}
         </ul>
         <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿 · ☆ 设为常用语</p>
       </div>}
@@ -320,7 +320,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
       <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
-        {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（输入框里按 ↑ 也可以）" disabled={disabled}
+        {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（↑）" disabled={disabled}
           onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={13} aria-hidden/><span>常用语</span></button>, historySlot)}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
@@ -346,12 +346,12 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           disabled={disabled}
           placeholder={config ? (config.canSend ? (roomy ? PLACEHOLDER : SHORT_PLACEHOLDER) : (config.reason ?? '无法发送弹幕')) : configError ? '发送配置读取失败' : '加载中…'}
           aria-label="弹幕内容"
-          title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
+          title="Shift+Enter 换行，↑ 调出最近发送"
         />
         {/* A count only: how long a danmaku may be differs per account and no API says it reliably, so B 站 decides on sending. */}
         {!disabled && <span className="send-count" title="已输入的字数">{length}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"
-          title={cooling ? '同一直播间两次发送至少间隔 1.5 秒' : undefined}>
+          title={cooling ? '两次发送至少间隔 1.5 秒' : undefined}>
           {sending ? <LoaderCircle size={16} className="spin" aria-hidden />
             : cooling ? <svg key={cooldownEndsAt} className="cooldown-ring" width={16} height={16} viewBox="0 0 16 16" aria-hidden>
               <circle cx="8" cy="8" r="6" pathLength={100} style={{ animationDuration: `${Math.max(0, cooldownEndsAt - Date.now())}ms` }} />

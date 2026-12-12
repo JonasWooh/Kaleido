@@ -151,7 +151,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
           disabled={!openRooms.length} onChange={(event) => setName(event.target.value)}/>
         <button type="submit" className="primary" disabled={!openRooms.length || !name.trim()}>保存当前布局</button>
       </form>
-      <p className="hint">保存房间、栏宽和打开的直播画面，只在本机。正在进行的预约 SC 不受切换影响。</p>
+      <p className="hint">保存直播间、栏宽和打开的画面，只存本机。切换不取消预约 SC。</p>
     </div>}
   </div>
 }

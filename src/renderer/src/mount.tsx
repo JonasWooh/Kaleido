@@ -35,10 +35,10 @@ export async function mount(): Promise<void> {
       catch (cause) {
         // The app stays unmounted until the user decides, so old state cannot be written over what is being restored.
         const retriable = !(cause instanceof Error && cause.name === JOURNAL_CORRUPT)
-        const backup = '部分设置可能停留在导入中途，可到“设置 → 设置搬运”读取导入前备份。'
+        const backup = '部分设置可能停在导入中途，可在 设置 → 设置搬运 读取导入前备份。'
         throw Object.assign(new Error(retriable
-          ? `上次设置导入未完成，暂时无法恢复原设置。请检查磁盘空间和权限后重试；也可以放弃恢复直接进入，${backup}`
-          : `上次设置导入的恢复记录已损坏，无法恢复。进入应用后，${backup}`), {
+          ? `上次设置导入未完成，无法恢复原设置。检查磁盘空间和权限后重试，或放弃恢复直接进入。${backup}`
+          : `上次设置导入的恢复记录已损坏，无法恢复。${backup}`), {
           name: 'PreferenceRecoveryError', retriable,
           discard: () => { try { localStorage.removeItem(STORAGE_KEYS.transferJournal) } catch { /* Reloading shows this page again. */ } },
         })

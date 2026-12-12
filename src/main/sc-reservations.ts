@@ -171,8 +171,8 @@ export class ScReservationService {
     const trigger = request.trigger
     if ((trigger.kind === 'live' || (trigger.kind === 'title' && trigger.orLive)) && room.liveStatus === 1) {
       throw new Error(trigger.kind === 'live'
-        ? '主播正在直播。「开播时发送」需要在未开播时设置，现在可直接发送或改用定时'
-        : '主播正在直播，「开播也算」已经没有意义。可以取消勾选，只检测改标题')
+        ? '主播正在直播，「开播时发送」用不上。直接发送或改用定时'
+        : '主播正在直播，取消勾选「开播也算」，只检测改标题')
     }
     if (this.count(request.action) >= limit) throw new Error(full)
     const now = this.now()

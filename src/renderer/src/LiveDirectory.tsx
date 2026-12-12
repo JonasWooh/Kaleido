@@ -264,7 +264,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     {mode==='following' && !uid?<div className="community-empty"><span><Heart size={26}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <div className="directory-caption"><small>{items.filter(r=>r.liveStatus===1).length} 个直播中，{notLive} 个未开播</small>
         {/* A switch with one fixed label: on means they are listed. (It was a button whose label named the next action.) */}
-        {(notLive>0||offline) && <label className="settings-toggle directory-offline" title="B 站默认只给出正在直播的关注。打开后把没在播的也读出来，接在列表后面。">显示未开播<input type="checkbox" aria-label="显示未开播的关注" checked={!!offline}
+        {(notLive>0||offline) && <label className="settings-toggle directory-offline" title="把没在播的关注也列在后面">显示未开播<input type="checkbox" aria-label="显示未开播的关注" checked={!!offline}
           onChange={event=>{if(event.target.checked)void loadOffline();else{offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}}}/></label>}</div>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
         const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)

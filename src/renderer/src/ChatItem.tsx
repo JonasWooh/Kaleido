@@ -153,7 +153,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
           : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}
-        {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
+        {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示第一条的发送者`}>×{mergedCount}</span>}
         <span className="message-end">
           <ActionsPlace focusable={event.uid <= 0}/>
           <Time ts={event.ts} />

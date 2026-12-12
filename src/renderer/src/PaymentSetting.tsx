@@ -57,12 +57,12 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
         <button type="button" className="payment-danger" disabled={busy} onClick={() => void lockNow()}>关闭并取消预约</button></div>
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
-    <p className="hint">只对当前登录的账号生效，换账号需要分别启用。这个开关立即生效，不需要点保存。</p>
+    <p className="hint">只对当前账号生效，换账号要分别启用。不用点保存。</p>
     <label className="entry-setting"><span className="entry-setting-icon"><FlaskConical size={19}/></span>
-      <span><strong>实验：SC 自定义金额不限整十</strong><small>发送 SC 时「其他金额」可以填任意整数电池（比如 301）。B 站网页端只允许整十，服务器会拒绝、照此扣款还是按别的金额处理，目前不知道。</small></span>
+      <span><strong>实验：SC 自定义金额不限整十</strong><small>SC「其他金额」可填任意整数电池，如 301。网页端只允许整十，服务器怎么处理未知。</small></span>
       <input type="checkbox" aria-label="实验：SC 自定义金额不限整十" checked={anyAmount === true} disabled={disabled || anyAmount === undefined}
         onChange={event => void toggleAnyAmount(event.target.checked)}/>
     </label>
-    <p className="hint">关闭时「其他金额」和网页端一样只接受整十的电池数量。开着时，这样的订单确认前必须手动输入金额，结果请到 B 站核对。立即生效。</p>
+    <p className="hint">关闭时只接受整十。开启后，非整十的订单确认前要手动输入金额，结果到 B 站核对。</p>
   </section>
 }

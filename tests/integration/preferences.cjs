@@ -42,7 +42,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.evaluate(`(()=>{const labels=[...document.querySelectorAll('.transfer-mode label')];labels.find(v=>v.textContent.includes('替换')).querySelector('input').click()})()`)
   // An existing rule may merge after an import; layout import must refresh the mounted menu, not switch rooms.
   const finishBackup = holdBackup()
-  await ui.button('.transfer-preview', '应用导入并关闭设置')
+  await ui.button('.transfer-preview', '导入并关闭设置')
   await ui.wait('document.querySelector(".settings-layout").getAttribute("aria-busy")==="true"')
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:true,bubbles:true}));void 0')
   assert.equal(await ui.evaluate('document.querySelector(".settings-layout").getAttribute("aria-busy")'), 'true', 'shortcut cannot reopen the dialog during an import')
@@ -69,7 +69,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await open(); await ui.button('.settings-transfer', '读取导入前备份')
   await ui.wait('document.querySelector(".transfer-preview") && !document.querySelector("[data-settings-tab=transfer]").disabled')
   await ui.evaluate(`document.querySelectorAll('.transfer-preview input[type=checkbox]').forEach(el=>{if(el.getAttribute('aria-label')!=='导入外观与弹幕显示'&&el.checked)el.click()})`)
-  await ui.button('.transfer-preview', '应用导入并关闭设置')
+  await ui.button('.transfer-preview', '导入并关闭设置')
   await ui.wait('!document.querySelector(".settings-modal") && document.documentElement.dataset.theme==="dark"')
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))[0].roomId'), 987654)
   assert.equal(await ui.evaluate('document.querySelectorAll(".room-column").length'), columns)
@@ -79,8 +79,8 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await writeFile(incomingPath, JSON.stringify({ ...exported, groups: { player: { ...exported.groups.player, rooms: [] } } }))
   chooseFile(incomingPath)
   await open(); await pick()
-  await ui.wait('document.querySelector(".transfer-omitted-rooms")?.textContent.includes("替换会移除") && !document.querySelector("[data-settings-tab=transfer]").disabled')
-  assert.ok(await ui.evaluate('document.querySelector(".transfer-omitted-rooms").textContent.includes("不包含在导入前备份中")'))
+  await ui.wait('document.querySelector(".transfer-omitted-rooms")?.textContent.includes("替换移除") && !document.querySelector("[data-settings-tab=transfer]").disabled')
+  assert.ok(await ui.evaluate('document.querySelector(".transfer-omitted-rooms").textContent.includes("不在导入前备份里")'))
   await ui.button('.settings-modal .modal-actions', '关闭'); await ui.wait('!document.querySelector(".settings-modal")')
   await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.removeItem('player.volume.v1.'+(9000000+i));void 0`)
 

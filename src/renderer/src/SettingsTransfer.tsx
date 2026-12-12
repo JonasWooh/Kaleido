@@ -86,17 +86,17 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
           <label><input type="radio" name="transfer-mode" checked={mode === 'merge'} onChange={() => setMode('merge')}/>合并，保留现有列表</label>
           <label><input type="radio" name="transfer-mode" checked={mode === 'replace'} onChange={() => setMode('replace')}/>替换选中的列表</label>
         </fieldset>
-        <p className="hint">合并会保留现有的规则、收藏和布局，重复项以文件为准；单项设置直接使用文件中的值。</p>
+        <p className="hint">合并保留现有规则、收藏和布局，重复项和单项设置以文件为准。</p>
         {skipped.length > 0 && <p className="hint">本机的{labels(skipped)}数据异常，不在备份中，只能用“替换”导入。</p>}
-        {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms">有 {omittedRooms} 个房间的播放偏好超出上限，不包含在导入前备份中。合并会保留它们，替换会移除。</p>}
+        {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms">有 {omittedRooms} 个直播间的播放偏好超出上限，不在导入前备份里。合并保留，替换移除。</p>}
         {preview.error && <p className="error" role="alert">无法合并：{preview.error}。请少选几组，或改用替换。</p>}
-        <p className="hint">导入后设置窗口会关闭，其他未保存的修改会丢失。播放模式立即生效，音量、清晰度等在下次打开画面时生效。</p>
+        <p className="hint">导入后关闭设置，丢弃其他未保存的修改。音量、清晰度下次打开画面时生效。</p>
         <button type="button" className="primary" disabled={busy || !preview.file} onClick={() => void run(async () => {
           const settings = await applyPreferenceImport(localStorage, window.api.settings, file, selected, mode, value => window.api.preferences.backup(value))
           window.dispatchEvent(new StorageEvent('storage', { key: null }))
           onApplied(settings)
           toast('设置已导入，原设置已备份', 'info')
-        })}>{busy ? '处理中…' : '应用导入并关闭设置'}</button>
+        })}>{busy ? '处理中…' : '导入并关闭设置'}</button>
       </div>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>

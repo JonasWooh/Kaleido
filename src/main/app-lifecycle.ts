@@ -99,7 +99,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     // in the page (option B) they stopped with it, and its picture window and leases are already taken back.
     if (details.reason === 'clean-exit' || recovering || closing || mainWindow.isDestroyed()) return
     recovering = true
-    void dialog.showMessageBox(mainWindow, { type: 'error', title: 'Kaleido', message: '界面意外退出', detail: '重新加载后，已打开的直播间会重新连接；进行中的独轮车和预约已取消。',
+    void dialog.showMessageBox(mainWindow, { type: 'error', title: 'Kaleido', message: '界面意外退出', detail: '重新加载后直播间会重新连接。进行中的独轮车和预约已取消。',
       buttons: ['重新加载界面', '退出应用'], defaultId: 0, cancelId: 0, noLink: true }).then(({ response }) => {
       if (response === 1) { app.quit(); return }
       if (!mainWindow.isDestroyed()) mainWindow.webContents.reload()

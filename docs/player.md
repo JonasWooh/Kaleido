@@ -287,7 +287,7 @@
 主进程 StreamProxy → getRoomPlayInfo 取签名地址 → 线路竞速 fetch B 站视频服务器（带 Referer/UA）→ 原样转发字节
 ```
 
-- **取流**：`GET /xlive/web-room/v2/index/getRoomPlayInfo`（`protocol=0,1`、`format=0,1,2`、`codec=0,1`、`platform=web`）。先按要的清晰度挑（正好那一档；没有就取低于它的最好一档；再没有才取高于它的最低一档），同档时按 FLV·H.264 → FLV·H.265 → HLS fMP4·H.264 → HLS fMP4·H.265 → HLS TS·H.264 → HLS fMP4·AV1 的顺序。H.265、AV1 只在这台电脑能解码时才选（界面每次取流时报 `MediaSource.isTypeSupported` 的结果）；只剩解不了的格式时说明原因（例如「只提供 H.265 画面，这台电脑不支持解码」），不去猜。清晰度菜单列出所有能播的流提供的档位。每个 `url_info` 主机都是一条线路，只接受 https 地址。见下方「只提供 HLS 或 H.265 的直播间」。
+- **取流**：`GET /xlive/web-room/v2/index/getRoomPlayInfo`（`protocol=0,1`、`format=0,1,2`、`codec=0,1`、`platform=web`）。先按要的清晰度挑（正好那一档；没有就取低于它的最好一档；再没有才取高于它的最低一档），同档时按 FLV·H.264 → FLV·H.265 → HLS fMP4·H.264 → HLS fMP4·H.265 → HLS TS·H.264 → HLS fMP4·AV1 的顺序。H.265、AV1 只在这台电脑能解码时才选（界面每次取流时报 `MediaSource.isTypeSupported` 的结果）；只剩解不了的格式时说明原因（例如「只提供 H.265 画面，这台电脑的显卡不支持解码」），不去猜。清晰度菜单列出所有能播的流提供的档位。每个 `url_info` 主机都是一条线路，只接受 https 地址。见下方「只提供 HLS 或 H.265 的直播间」。
 - **线路竞速**：先连第一条线路。250 毫秒内还没就绪（或者它直接失败了），就同时开始下一条；谁先发来有效的 FLV 开头就用谁，其余的立即取消。第一条线路很慢时，起播只多等约 250 毫秒，而不是等满超时。慢线路不会被单独放弃，但整个请求最多等 30 秒：30 秒内没有任何线路就绪就按失败处理，走下面的重连。
 - **连接超时**：每条线路最多等 10 秒拿到响应头，计时在响应头到达后立即清除。不能直接把 `AbortSignal.timeout()` 传给 `fetch`：`fetch` 的 signal 同样控制响应体，正在播放的直播流会在 10 秒时被切断。早期版本就有这个问题，表现为每隔约 10 秒提示「直播流中断」。快速测试中的 `stream.test.ts` 保留此回归检查。
 - **为什么用自定义协议**：页面的 CSP 只需要多放行 `connect-src kaleido-stream:` 和 `media-src blob:`，不用放开 B 站视频服务器；没有跨域和 Referer 问题；带签名的真实地址只在主进程。页面本身仍然连不上视频服务器（测试会检查）。
