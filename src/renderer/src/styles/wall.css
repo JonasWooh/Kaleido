@@ -79,6 +79,8 @@
 .wall-bar .playback-menu { flex: none; }
 .wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 30px; padding: 4px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
 .wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
+.wall-bar .wall-exit:hover:not(:disabled) { background: var(--brand-hover); }
+.wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .wall-layout-choice { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .wall-layout-choice select { padding-right: 20px; }
 .wall-layout-choice select option { background: #202228; color: #f3f4f6; }

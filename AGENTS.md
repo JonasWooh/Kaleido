@@ -18,6 +18,8 @@
 
 底色、描边、渐变、阴影和颜色照 `docs/ui-surface.md`：靠相邻两档底色分层，默认按钮和卡片不描边，不用渐变和发光做装饰，界面只有一种强调色。`bun test tests/style-surface.test.ts` 会列出违反的写法。
 
+加按钮或改按钮的颜色，连悬停一起看：照 `docs/ui-surface.md` 的「悬停」，压在画面或深色条上的控件颜色写死，不用跟配色走的变量。`bun run test:integration -- --suite=hover,hoverplayer` 在四套配色下逐个量悬停后的对比度和底色。
+
 ## 提交与远端同步
 
 每个功能彻底完成并通过相关检查后，默认提交并 push 到当前项目的 GitHub 远端，无需再次询问。初版、进行中的实现以及零星小修小改不自动 push；用户明确要求时仍按要求推送。

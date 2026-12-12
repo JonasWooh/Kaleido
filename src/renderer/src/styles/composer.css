@@ -219,6 +219,7 @@
 .auto-send-body details > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; }
 .auto-send-body details > summary::-webkit-details-marker { display: none; }
 .auto-send-body details > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 4px; border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); transition: transform var(--dur-fast) var(--ease-out); }
+.auto-send-body details > summary:hover::after { border-color: var(--text); }
 .auto-send-body details[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
 .auto-send-body .risk-dictionary { border-radius: var(--radius); }
 .auto-send-body .risk-dictionary > summary { font-size: 12px; font-weight: 500; }

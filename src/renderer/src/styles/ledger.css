@@ -5,7 +5,7 @@
 .ledger-card span { color: var(--text-2); font-size: 12px; }
 .ledger-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .ledger-card small { color: var(--text-3); font-size: 12px; }
-button.ledger-card:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); }
+button.ledger-card:hover:not(:disabled) { border-color: var(--border-strong); background: color-mix(in srgb, var(--text) 5%, var(--surface-2)); }
 button.ledger-card[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ledger-card-unknown { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
 .ledger-card-unknown b, .ledger-card-unknown span { color: var(--warn); }

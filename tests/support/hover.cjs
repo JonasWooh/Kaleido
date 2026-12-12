@@ -1,0 +1,197 @@
+// What a control looks like with the pointer over it, measured in the page rather than read from the style sheets:
+// the cascade decides it (a general `button:hover` can outrank the rule that gave one button its own fill), and so
+// does the palette (text on a fill is white in one palette and near black in another).
+//
+// Every control inside `scope` is measured at rest, then again with :hover forced on all of them through the debugger
+// (CSS.forcePseudoState; no pointer is moved, so nothing depends on where the window is). `hoverProblems` returns one
+// line per control whose hover state is worse than its resting state in a way a viewer would notice.
+
+const { mkdirSync, writeFileSync } = require('node:fs')
+const { join, resolve } = require('node:path')
+
+// Runs in the page. `phase` is 'mark' (tag the controls, measure them at rest) or 'read' (measure the tagged ones again).
+const MEASURE = function (scope, phase) {
+  const root = document.querySelector(scope) || document.body
+  // A computed colour is `rgb()` for a plain one and `color(srgb …)` for a color-mix(): reading it as `rgb()` alone
+  // took every mixed fill for a transparent one.
+  const parsed = new Map()
+  const parse = value => {
+    if (parsed.has(value)) return parsed.get(value)
+    let out = [0, 0, 0, 0]
+    const rgb = /^rgba?\(([^)]+)\)$/.exec(value), srgb = /^color\(srgb ([^)]+)\)$/.exec(value)
+    if (rgb || srgb) {
+      const parts = (rgb || srgb)[1].split(/[\s,/]+/).filter(Boolean).map(Number), scale = srgb ? 255 : 1
+      out = [parts[0] * scale, parts[1] * scale, parts[2] * scale, parts.length > 3 ? parts[3] : 1]
+    } else if (value && value !== 'transparent') throw Error('hover audit cannot read the colour ' + value)
+    parsed.set(value, out); return out
+  }
+  // `top` painted over an opaque `under`.
+  const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]))
+  const luminance = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+  const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+  // The page's own background; over a picture (the wall, a player) the worst case for white controls is not known, so
+  // black stands in: that is what the scrims there are drawn towards.
+  const pageBase = () => {
+    const probe = document.createElement('i'); probe.style.cssText = 'position:fixed;width:0;height:0;background:var(--bg)'
+    document.body.append(probe); const value = parse(getComputedStyle(probe).backgroundColor); probe.remove(); return over(value, [0, 0, 0])
+  }
+  const base = pageBase()
+  // The opaque colour behind `el`'s content: its own background over its ancestors'.
+  const backdrop = el => {
+    const layers = []
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      const colour = parse(getComputedStyle(node).backgroundColor)
+      if (colour[3] > 0) layers.push(colour)
+      if (colour[3] >= 1) break
+    }
+    let under = el.closest('.monitor-wall, .live-player-stage, .player-surface, .overlay, .image-viewer') ? [0, 0, 0] : base
+    for (let i = layers.length - 1; i >= 0; i--) under = over(layers[i], under)
+    return under
+  }
+  const seen = el => {
+    const r = el.getBoundingClientRect()
+    return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && !el.closest('[inert],[hidden]')
+      && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  }
+  const name = el => ((el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent.trim() || el.tagName).replace(/\s+/g, ' ').slice(0, 20))
+    + (typeof el.className === 'string' && el.className ? ` <${el.tagName.toLowerCase()}.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}>` : ` <${el.tagName.toLowerCase()}>`)
+  const snapshot = el => {
+    const style = getComputedStyle(el), behind = el.parentElement ? backdrop(el.parentElement) : base
+    const fill = backdrop(el)
+    // The least readable piece of the label: each run of text and each icon against what is painted behind it.
+    let ink = null, inkName = ''
+    const consider = (node, what) => {
+      const s = getComputedStyle(node); if (s.visibility === 'hidden' || Number(s.opacity) < 0.05) return
+      const r = node.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return
+      const ground = backdrop(node), colour = parse(s.color); if (colour[3] <= 0) return
+      const value = contrast(over(colour, ground), ground)
+      if (ink === null || value < ink) { ink = value; inkName = what }
+    }
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node; (node = walker.nextNode());) if (node.textContent.trim()) consider(node.parentElement, node.textContent.trim().slice(0, 10))
+    for (const icon of el.querySelectorAll('svg')) consider(icon, 'icon')
+    const edge = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' ? over(parse(style.borderTopColor), fill) : null
+    // Everything a hover rule usually changes, on the control and one level of what is inside it.
+    const look = node => { const s = getComputedStyle(node); return [s.backgroundColor, s.backgroundImage, s.color, s.borderTopColor, s.boxShadow, s.opacity, s.transform, s.filter, s.textDecorationLine, s.outlineColor, s.translate, s.scale].join('|') }
+    return { name: name(el), fill, behind, ink, inkName, opacity: Number(style.opacity), own: parse(style.backgroundColor)[3],
+      shows: contrast(fill, behind), edge: edge ? contrast(edge, behind) : 1, chroma: Math.max(...fill) - Math.min(...fill),
+      look: [el, ...el.children].map(look).join('#') }
+  }
+  if (phase === 'mark') {
+    for (const stale of document.querySelectorAll('[data-hover-audit]')) stale.removeAttribute('data-hover-audit')
+    const controls = [...root.querySelectorAll('button, a[href], select, summary, [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], label')]
+      .filter(el => seen(el) && !el.matches(':disabled, [aria-disabled=true]') && (el.tagName !== 'LABEL' || getComputedStyle(el).cursor === 'pointer'))
+    controls.forEach((el, index) => el.setAttribute('data-hover-audit', String(index)))
+    return controls.map(snapshot)
+  }
+  const marked = [...document.querySelectorAll('[data-hover-audit]')].sort((a, b) => Number(a.dataset.hoverAudit) - Number(b.dataset.hoverAudit))
+  const out = marked.map(snapshot)
+  if (phase === 'done') for (const el of marked) el.removeAttribute('data-hover-audit')
+  return out
+}
+
+const run = (ui, scope, phase) => ui.evaluate(`(${MEASURE.toString()})(${JSON.stringify(scope)},${JSON.stringify(phase)})`)
+
+/** Thresholds. 3:1 is the least a label or an icon needs to be made out (WCAG 1.4.11 for controls). */
+const READABLE = 3
+
+/**
+ * One line per control in `scope` whose pointer-over state is a problem, and `quiet`: controls that do not react at all.
+ * The debugger must be attached to `contents` (see `withDebugger`).
+ */
+exports.hoverProblems = async (contents, ui, scope = 'body', whileHovered) => {
+  const send = (method, params) => contents.debugger.sendCommand(method, params)
+  const rest = await run(ui, scope, 'mark')
+  if (!rest.length) return { problems: [], quiet: [], count: 0 }
+  const { root } = await send('DOM.getDocument', { depth: 0 })
+  const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-hover-audit]' })
+  await Promise.all(nodeIds.map(nodeId => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })))
+  let hover
+  try { await ui.frames(); hover = await run(ui, scope, 'read'); await whileHovered?.() }
+  finally { await Promise.all(nodeIds.map(nodeId => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }).catch(() => {}))); await run(ui, scope, 'done') }
+  const problems = [], quiet = []
+  const ratio = value => value.toFixed(1) + ':1'
+  rest.forEach((before, index) => {
+    const after = hover[index]; if (!after) return
+    // The label: hard to make out with the pointer on it, and worse than at rest (a label that is faint at rest too,
+    // such as a switched-off toggle, is that state's own matter).
+    if (after.ink !== null && before.ink !== null && after.ink < READABLE && after.ink < before.ink - 0.2)
+      problems.push(`${before.name}: 「${after.inkName}」 drops to ${ratio(after.ink)} on hover (${ratio(before.ink)} at rest)`)
+    // A coloured fill that turns grey: the pointer makes the one emphasised button look like the plain ones.
+    else if (before.chroma >= 60 && after.chroma < before.chroma * 0.5)
+      problems.push(`${before.name}: its coloured fill goes away on hover`)
+    // A fill that was there and is gone, with no outline left either: the control melts into what is behind it.
+    else if (before.shows >= 1.12 && after.shows < 1.04 && after.edge < 1.12)
+      problems.push(`${before.name}: its fill disappears into the background on hover`)
+    // A solid body that turns see-through without taking on a colour (a tint, such as the accent's, is a look of its
+    // own): a chosen tab stops looking chosen, and what is under a floating control would show through it.
+    else if (before.own >= 0.9 && after.own < 0.5 && after.chroma < before.chroma + 8)
+      problems.push(`${before.name}: its solid fill turns see-through on hover`)
+    if (after.look === before.look) quiet.push(before.name)
+  })
+  return { problems, quiet, count: rest.length }
+}
+
+/** The four colour schemes: text on a fill is white in one and near black in the others, so each is its own case. */
+const SCHEMES = [['dark', 'pink'], ['light', 'green'], ['light', 'pink'], ['light', 'purple']]
+
+/**
+ * A walk over several surfaces. `run(task)` holds the debugger for the walk and puts the colour scheme back after it;
+ * `check(label, scope)` measures one surface in every scheme; `finish(what)` throws with the list when anything was
+ * found. `reveal` is CSS for controls that only show while the pointer is over their surroundings.
+ */
+exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
+  const found = [], quiet = new Set()
+  // KALEIDO_HOVER_SHOTS=<folder>: a picture of each surface in each scheme with every control in its pointer-over state.
+  const shots = process.env.KALEIDO_HOVER_SHOTS && resolve(process.env.KALEIDO_HOVER_SHOTS)
+  if (shots) mkdirSync(shots, { recursive: true })
+  let measured = 0, surfaces = 0
+  return {
+    run: task => exports.withDebugger(contents, ui, async () => {
+      const scheme = await ui.evaluate('({theme:document.documentElement.dataset.theme,palette:document.documentElement.dataset.palette})')
+      if (reveal) await ui.evaluate(`(()=>{const s=document.createElement('style');s.id='hover-audit-reveal';s.textContent=${JSON.stringify(reveal)};document.head.append(s)})()`)
+      try { await task() }
+      finally {
+        await ui.evaluate(`(()=>{document.getElementById('hover-audit-reveal')?.remove();const d=document.documentElement.dataset,was=${JSON.stringify(scheme)};for(const key of ['theme','palette'])if(was[key]===undefined)delete d[key];else d[key]=was[key]})()`).catch(() => {})
+      }
+    }),
+    check: async (label, scope = 'body') => {
+      // Measured at rest: entrance animations jump to their end. Paused ones too: the page pauses them while its window
+      // is hidden (the player fixture's is), which leaves a column that has just opened at the start of its fade.
+      // Long ones are not entrances (an SC chip's fill drains over the SC's minutes) and are left where they are.
+      await ui.evaluate(`document.getAnimations().forEach(a=>{const t=a.effect?.getComputedTiming();if(a.playState!=='finished'&&a.playState!=='idle'&&t&&t.iterations!==Infinity&&t.duration<=1500)a.finish()});void 0`)
+      surfaces++
+      for (const [theme, palette] of SCHEMES) {
+        await ui.evaluate(`Object.assign(document.documentElement.dataset,{theme:${JSON.stringify(theme)},palette:${JSON.stringify(palette)}});void 0`)
+        await ui.frames()
+        const tag = theme === 'dark' ? 'dark' : palette
+        const result = await exports.hoverProblems(contents, ui, scope, shots && (async () => {
+          writeFileSync(join(shots, `${label.replace(/[^\p{L}\p{N}]+/gu, '-')}.${tag}.png`), (await ui.capture()).toPNG())
+        }))
+        measured += result.count
+        // A surface with nothing on it to measure is a walk that went wrong, not a pass.
+        if (!result.count && theme === SCHEMES[0][0]) found.push(`${label}: no control was found to measure`)
+        for (const problem of result.problems) found.push(`${label} [${tag}]: ${problem}`)
+        for (const name of result.quiet) quiet.add(`${label}: ${name}`)
+      }
+    },
+    finish: what => {
+      if (process.env.KALEIDO_HOVER_NOTES) console.log(`hover: ${quiet.size} controls do not react to the pointer:\n  ${[...quiet].join('\n  ')}`)
+      if (found.length) throw Error(`Controls that go wrong under the pointer (${found.length}):\n  ${found.join('\n  ')}`)
+      console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body.`)
+    },
+  }
+}
+
+/** Attaches the debugger for the length of `task` (domains on), and stills transitions so a state is read at its end. */
+exports.withDebugger = async (contents, ui, task) => {
+  contents.debugger.attach('1.3')
+  try {
+    await contents.debugger.sendCommand('DOM.enable'); await contents.debugger.sendCommand('CSS.enable')
+    await ui.evaluate(`(()=>{const s=document.createElement('style');s.id='hover-audit-still';s.textContent='*,*::before,*::after{transition:none!important}';document.head.append(s)})()`)
+    return await task()
+  } finally {
+    await ui.evaluate(`document.getElementById('hover-audit-still')?.remove();void 0`).catch(() => {})
+    contents.debugger.detach()
+  }
+}

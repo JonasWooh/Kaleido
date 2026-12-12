@@ -2,10 +2,11 @@
 // here as dynamics:changed / dynamics:notice, and the renderer's reads are recorded. Nothing reaches Bilibili.
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
+const { hoverAudit } = require('../support/hover.cjs')
 exports.options = {}
 const dynamic = (id, uid, name, kind, extra = {}) => ({ id: String(id), kind, uid, name, publishedAt: Date.now() - (110 - id) * 60_000,
   text: `动态正文${id}`, images: [], url: `https://t.bilibili.com/${id}`, ...extra })
-exports.run = async ({ ui, data, send, settingsStore }) => {
+exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1', ${JSON.stringify(JSON.stringify([{ roomId: 456, name: '收藏甲' }, { roomId: 457, name: '收藏乙' }]))});void 0`)
   const tab = '.community-tabs [data-tab=dynamics]'
   // Off: an explanation card, never a pop-up. 开启 turns the setting on.
@@ -157,8 +158,14 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await until(async () => await label() === fitted, 'the zoom label returns to the fitted size')
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}));void 0')
   await ui.wait(`document.querySelector(".image-viewer-count")?.textContent==="2 / 2" && document.querySelector('${viewerImg}[data-ready]')`)
+  // The viewer's controls are white on a dark scrim in every colour scheme, and stay so with the pointer on them; the
+  // comments under it are checked the same way once it has closed (support/hover.cjs).
+  const pointer = hoverAudit(win.webContents, ui)
+  await pointer.run(() => pointer.check('image viewer', '.image-viewer'))
   await ui.evaluate('document.querySelector(".image-viewer-stage").dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:8,clientY:400}));void 0')
   await ui.wait('!document.querySelector(".image-viewer") && document.querySelector(".dynamic-detail")')
+  await pointer.run(() => pointer.check('dynamic comments', '.dynamic-detail'))
+  pointer.finish('surfaces of a dynamic')
   await ui.button('.reply[data-reply-id="2"] .reply-thread', '共 3 条回复，展开')
   await ui.wait('document.querySelectorAll(".reply[data-reply-id=\\"2\\"] .reply-children > .reply").length===3')
   assert.deepEqual(data.interactions.at(-1), ['children', { oid: '5000', type: 1 }, '2', 1])

@@ -1,0 +1,110 @@
+// Every control keeps a readable label and a visible body with the pointer over it, in each of the four colour schemes.
+// Found on 2026-12-12: the monitor wall's 退出 kept its near-black label while a general hover rule swapped its pink
+// fill for a faint white one, so in the light schemes it vanished under the pointer. Nothing looked at hover states
+// before: screenshots are taken at rest. See tests/support/hover.cjs for how a hover state is measured.
+// KALEIDO_HOVER_NOTES=1 also prints the controls that do not react to the pointer at all.
+const { ipcMain } = require('electron')
+const { setTimeout: delay } = require('node:timers/promises')
+const { hoverAudit } = require('../support/hover.cjs')
+
+exports.run = async ({ ui, win, send, join, reservations, room }) => {
+  const extra = []
+  const handle = (channel, fn) => { ipcMain.handle(channel, async (_event, ...args) => ({ ok: true, data: await fn(...args) })); extra.push(channel) }
+  const audit = hoverAudit(win.webContents, ui), check = audit.check
+  const escape = async (times = 1) => { for (let i = 0; i < times; i++) { await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));for(const open of document.querySelectorAll("[popover]:popover-open"))try{open.hidePopover()}catch{};void 0'); await delay(200) } }
+  const column = '.room-slot[data-room-id="456"]'
+  const now = Date.now()
+  const said = (id, uid, text, more = {}) => ({ roomId: 456, id, ts: now, kind: 'danmaku', uid, uname: uid === 123 ? '测试账号' : `观众${uid}`, text, guardLevel: 0, isAdmin: false, ...more })
+
+  try {
+    handle('community:user', (_room, uid) => ({ uid, name: `观众${uid}`, description: '个人简介', mystery: false, followers: 1234, following: 56, wealthLevel: 21, guardLevel: 3, medal: { name: '小粉蝾', level: 19 } }))
+    handle('community:following', () => ({ fetchedAt: Date.now(), notLiveCount: 12, rooms: Array.from({ length: 5 }, (_, i) => ({ roomId: 97000 + i, uid: 1 + i, name: '关注主播' + i, title: '今天也在直播', liveStatus: i === 3 ? 2 : 1, area: '虚拟主播' })) }))
+    handle('community:following-page', page => ({ page, hasMore: false, rooms: Array.from({ length: 3 }, (_, i) => ({ roomId: 96000 + i, uid: 50 + i, name: `没播的关注${i}`, title: '', liveStatus: 0, area: '' })) }))
+    handle('community:discover', () => ({ cards: [], hasMore: false, areas: [], total: 0 })); handle('community:cancel-discovery', () => undefined)
+    handle('community:medals', () => ({ page: 1, hasMore: false, total: 3, items: [1, 2, 3].map(i => ({ id: i, name: '牌子' + i, level: 10 + i, anchorUid: 700 + i, anchorName: '主播' + i, roomId: 900 + i, wearing: i === 1, color: '#5199ee' })) }))
+
+    await join(456)
+    send('room:events', [{ roomId: 456, events: [
+      said('t1', 9, '第一条弹幕'), said('t2', 10, '带粉丝牌的弹幕', { medal: { name: '小粉蝾', level: 23, anchorUid: 789, color: '#5199ee' }, guardLevel: 3 }), said('t3', 123, '我自己发的一条'),
+      { roomId: 456, id: 'sc1', ts: now, kind: 'superchat', uid: 4, uname: '氢化氢氧根', text: '一条醒目留言', price: 30, seconds: 600 },
+      { roomId: 456, id: 'sc2', ts: now, kind: 'superchat', uid: 6, uname: '第二位', text: '另一条', price: 100, seconds: 600 }] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id="t3"]')`)
+
+    await audit.run(async () => {
+      await check('main window')
+      // A message row with the pointer on it shows its copy and +1 buttons.
+      await ui.hover(`${column} [data-event-id="t1"]`); await ui.frames(); await check('message row', `${column} [data-event-id="t1"]`)
+
+      await ui.click(`${column} .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")'); await check('sent history', '.sent-history-picker')
+      await ui.click(`${column} .sent-history-toggle`); await ui.wait('!document.querySelector(".sent-history-picker")')
+      await ui.click(`${column} .emoticon-toggle`); await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-grid")'); await check('emoticon picker', '.emoticon-picker:not([hidden])')
+      await ui.click(`${column} .emoticon-toggle`); await ui.wait(`document.querySelector('${column} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
+
+      await ui.click('.reserve-danmaku-trigger'); await ui.wait('document.querySelector(".danmaku-reserve .sc-trigger-tabs")'); await check('reserve danmaku', '.danmaku-reserve')
+      await escape(); await ui.wait('!document.querySelector(".danmaku-reserve")')
+      await ui.click('[aria-label=打开独轮车]'); await ui.wait('document.querySelector(".auto-send-modal")'); await check('auto send', '.auto-send-modal')
+      await ui.button('.auto-send-modal', '关闭面板'); await ui.wait('!document.querySelector(".auto-send-modal")')
+
+      await ui.click('.action-gift'); await ui.wait('document.querySelector(".revenue-modal .gift-card")'); await check('gift panel', '.revenue-modal')
+      await ui.button('.revenue-tabs', '礼物'); await ui.frames(); await check('gift panel (gifts)', '.revenue-modal')
+      await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".sc-tier")'); await check('SC panel', '.revenue-modal')
+      await ui.click('.sc-tier[data-tier-id="30"]'); await ui.frames(); await check('SC panel (tier chosen)', '.revenue-modal')
+      await escape(2)
+
+      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30', trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
+      await ui.wait('document.querySelector(".reserve-chip")'); await ui.click('.reserve-chip'); await ui.wait('document.querySelector(".reserve-popover")'); await check('reservations', '.topbar')
+      await ui.click('.reserve-chip')
+
+      await ui.evaluate(`document.querySelector('${column} [data-event-id="t2"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:260,clientY:300}));void 0`)
+      await ui.wait('document.querySelector(".message-menu:popover-open")'); await check('message menu', '.message-menu:popover-open'); await escape()
+      await ui.click(`${column} [data-event-id="t2"] [data-user-uid]`); await ui.wait('document.querySelector(".profile-stats")'); await check('user card', 'dialog[open]'); await escape()
+      await ui.click(`${column} .room-fold-toggle`); await ui.wait(`document.querySelector('${column} .rank-tabs')`); await check('rank', column); await ui.click(`${column} .room-fold-toggle`)
+
+      await ui.click('.tools-trigger'); await ui.wait('document.querySelector(".pop-menu:popover-open")'); await check('tools menu', '.pop-menu:popover-open'); await escape()
+      await ui.click('.layout-chip'); await ui.wait('document.querySelector(".layout-popover")')
+      // An empty menu has nothing enabled in it: one saved layout gives it its row, its tools and the delete question.
+      await ui.fill('.layout-save input', '悬停'); await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.wait('document.querySelector(".layout-item .layout-apply")')
+      await ui.fill('.layout-save input', '另一个'); await check('layout menu', '.layout-popover')
+      await ui.click('.layout-item .layout-tools .icon-btn[title="删除"]'); await ui.wait('document.querySelector(".layout-tools .payment-danger")'); await check('layout menu (delete)', '.layout-popover')
+      await ui.click('.layout-tools .payment-danger'); await ui.wait('!document.querySelector(".layout-item")'); await ui.fill('.layout-save input', '')
+      await ui.click('.layout-chip'); await ui.wait('!document.querySelector(".layout-popover")')
+      await ui.click('.account .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")'); await check('playback menu', '.playback-panel:popover-open')
+      await ui.evaluate('document.querySelector(".playback-panel:popover-open").hidePopover();void 0')
+
+      await ui.click('[aria-label=打开设置]'); await ui.wait('document.querySelector("dialog[open] .settings-modal")')
+      for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
+        await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
+        await check('settings ' + tab, 'dialog[open] .settings-modal')
+      }
+      await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>["取消","关闭"].includes(b.textContent.trim())).click()')
+      await ui.wait('!document.querySelector(".settings-modal")')
+      // The scheme under test is the one set here, not the one the settings dialog restored on closing.
+
+      await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]'); await ui.wait('document.querySelector(".history-tools")')
+      for (const label of await ui.evaluate('[...document.querySelectorAll(".history-tools [role=tablist] button")].map(b=>b.textContent.trim())')) {
+        await ui.button('.history-tools [role=tablist]', label); await ui.frames(); await check('records ' + label, '.floating-panel')
+      }
+      await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+      await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开消费账本]'); await ui.wait('document.querySelector(".floating-panel .ledger-panel")'); await check('ledger', '.floating-panel')
+      await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+
+      await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(Array.from({ length: 3 }, (_, i) => ({ roomId: 98000 + i, name: '收藏的主播' + i }))))});void 0`)
+      const panel = '.community-backdrop:not([hidden]) .community-panel'
+      await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===3'); await check('directory favourites', panel)
+      await ui.button('.directory-modes', 'B 站关注'); await ui.wait('document.querySelectorAll(".following-card").length>=5'); await check('directory following', panel)
+      await ui.button('.directory-modes', '发现'); await delay(300); await check('directory discover', panel)
+      await ui.click('.community-tabs [data-tab=medals]'); await ui.wait('document.querySelector(".medal-row")'); await check('medals', panel)
+      await ui.click('.community-tabs [data-tab=dynamics]'); await delay(300); await check('dynamics', panel)
+      await ui.click(`${panel} .community-heading .icon-btn`); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
+
+      // The monitor wall: its bar shows while the pointer is near the top, which data-intro stands in for here.
+      await ui.click('.wall-trigger'); await ui.wait('document.querySelector(".monitor-wall")')
+      await ui.evaluate('document.querySelector(".monitor-wall").setAttribute("data-intro","");void 0'); await ui.frames(); await check('monitor wall', '.monitor-wall')
+      await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
+
+      await ui.click(`${column} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${column}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`); await check('focus mode')
+      await ui.click(`${column} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
+    })
+  } finally { for (const channel of extra) ipcMain.removeHandler(channel) }
+  audit.finish('surfaces')
+}

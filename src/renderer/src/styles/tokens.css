@@ -8,7 +8,8 @@
   /* Brand fills (buttons, rings, live markers). `--accent` is the readable text and icon color. */
   --brand: #ff6699;
   --brand-strong: #ff4f8b;
-  --brand-hover: #ff7aa8;
+  /* Under the pointer a fill moves away from its label: darker here (white label), lighter in the light schemes (dark label). */
+  --brand-hover: #f0407f;
   --brand-tint: #ff9ac0;
   --gold: #ffb027;
   --gift-cyan: #65d8ee;

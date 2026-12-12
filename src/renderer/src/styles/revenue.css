@@ -6,10 +6,10 @@
 .revenue-payee { padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .revenue-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
 .revenue-tabs button { min-height: 30px; padding: 4px 14px; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; }
-.revenue-tabs button:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
+/* The chosen tab keeps its own look under the pointer. */
+.revenue-tabs button:hover:not(:disabled, [aria-pressed='true']) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
 .revenue-tabs button[aria-pressed='true'] { background: var(--surface-1); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-sm); }
 .revenue-tabs .tab-sc { margin-left: auto; }
-.revenue-tabs .tab-sc[aria-pressed='true'] { color: var(--accent); }
 .revenue-balance { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 13px; }
 .revenue-balance button { min-height: 26px; padding: 2px 12px; font-size: 12px; }
 .revenue-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; color: var(--text-2); font-size: 13px; }

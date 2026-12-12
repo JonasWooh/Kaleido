@@ -46,7 +46,11 @@ button {
   transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast),
     transform var(--dur-fast) var(--ease-out), box-shadow var(--dur);
 }
-button:hover:not(:disabled) { background: var(--control-hover); }
+/* Under the pointer a button gets a faint tint laid over whatever fill it has (a one-colour background image), instead
+   of another fill in its place. Replacing the fill outranked the rules that gave a button its own: an accent button
+   turned grey and its dark label was left on it, a chosen tab stopped looking chosen (tests/integration/hover.cjs).
+   A rule that sets `background` for its own hover state still replaces this. */
+button:hover:not(:disabled) { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 button:active:not(:disabled) { transform: scale(0.97); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 
@@ -73,10 +77,14 @@ button.primary:hover:not(:disabled) { background: var(--brand-hover); border-col
   cursor: pointer;
   transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
-.icon-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.icon-btn:hover:not(:disabled) { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
+/* The brighter icon carries no weight (:where): an icon button given its own colour (white, over a picture) keeps it. */
+.icon-btn:where(:hover:not(:disabled)) { color: var(--text); }
 .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
 
 input, select, textarea { accent-color: var(--accent); }
+/* Under the pointer a drop-down's outline takes on some of its own text colour: right on a dark bar and on a light page alike. */
+select:hover:not(:disabled):not(:focus-visible) { border-color: color-mix(in srgb, currentColor 45%, transparent); }
 
 .hint { color: var(--text-3); font-size: 12px; }
 .error { color: var(--danger); }
@@ -97,7 +105,6 @@ input, select, textarea { accent-color: var(--accent); }
   font-variant-numeric: tabular-nums;
 }
 button.chip { cursor: pointer; }
-button.chip:hover:not(:disabled) { background: var(--control-hover); }
 .chip-toggle[aria-pressed='true'] { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
 button.chip-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: transparent; background: var(--accent-soft-strong); }
 
