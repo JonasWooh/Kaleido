@@ -43,6 +43,28 @@ test('the room guide stays reference text and does not become steps with targets
   expect(ROOM_GUIDE.every(item => !('target' in item))).toBe(true)
 })
 
+// The limits of docs/ui-text-style.md. A text that needs more room is saying more than one thing.
+test('the guide keeps to the wording style: short steps, at most five short points a subject', () => {
+  for (const step of TOUR_STEPS) {
+    // The sign-in step states in full what happens to the credentials.
+    if (!step.loggedOutOnly) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
+    expect(step.body.endsWith('。'), step.body).toBe(true)
+  }
+  const points = ROOM_GUIDE.flatMap(topic => topic.points)
+  // The page keys its list items by their text.
+  expect(new Set(points).size).toBe(points.length)
+  for (const topic of ROOM_GUIDE) {
+    expect(topic.points.length).toBeGreaterThan(0)
+    expect(topic.points.length, topic.title).toBeLessThanOrEqual(5)
+  }
+  for (const point of points) {
+    expect([...point].length, point).toBeLessThanOrEqual(24)
+    // A phrase, not a sentence: no full stop, no chain of clauses.
+    expect(point).not.toMatch(/[。；]/)
+  }
+  for (const text of [...TOUR_STEPS.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
+})
+
 test('the card stays fully inside the window next to its target', () => {
   const viewport = { width: 1000, height: 700 }
   expect(tourCardPlace({ left: 400, right: 500, top: 10, bottom: 50 }, 340, viewport)).toEqual({ x: 280, y: 58 })

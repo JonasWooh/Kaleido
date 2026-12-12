@@ -23,6 +23,9 @@
 .guide-list { display: grid; gap: 10px; margin: 0; }
 .guide-list dt { font-size: 13px; font-weight: 600; }
 .guide-list dd { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.65; }
+/* A subject's points: one short line each, the marker hanging in the margin so wrapped lines start under their text. */
+.guide-points { display: grid; gap: 3px; margin: 0; padding-left: 1.15em; list-style: disc; }
+.guide-points li::marker { color: var(--text-3, currentColor); }
 .guide-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .guide-replay .hint { margin: 0; }
 

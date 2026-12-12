@@ -2,6 +2,8 @@ import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { anchoredPosition, type PanelPosition } from './panelPosition'
 
 export interface GuideItem { title: string; body: string }
+/** A subject of the reference page: one thing to know per point, so nobody has to read a paragraph to find theirs. */
+export interface GuideTopic { title: string; points: readonly string[] }
 export interface TourStep extends GuideItem {
   /** What the spotlight lights up. A step whose target is not visible is passed over. */
   target: string
@@ -13,30 +15,88 @@ export interface TourStep extends GuideItem {
  * (never as plain text), the cookie is only attached to Bilibili API requests and the app has no server of its own.
  * Change this text only if that stops being true.
  */
-export const LOGIN_SAFETY = '这是 B 站官方的扫码登录：二维码由 B 站登录接口生成，在哔哩哔哩手机客户端上确认即可，不需要输入密码。登录凭证加密保存在本机，只用于访问 B 站；本软件没有自己的服务器，不会上传给开发者或其他第三方。'
+export const LOGIN_SAFETY = 'B 站官方的扫码登录，不需要输入密码。登录凭证加密保存在本机，只用于访问 B 站，不会上传给开发者或其他第三方。'
 
-/** The only guide that appears by itself, once, on first launch. Settings → 使用说明 shows the same text. */
+/**
+ * The only guide that appears by itself, once, on first launch. Settings → 使用说明 shows the same text.
+ * Written to docs/ui-text-style.md: a step is at most 40 characters and a point of the reference page 24, each says the
+ * one thing the control does not show, as a phrase rather than a sentence. The sign-in step runs longer because what
+ * happens to the credentials is stated in full.
+ */
 export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接即可打开，可以同时开多个。按 Ctrl+L 快速定位到这里。' },
-  { target: '.follow-trigger', title: '直播列表', body: '你的收藏和 B 站关注都在这里，点一下就能打开。旁边的按钮可以查看收藏主播的动态。' },
-  { target: '.account > button.primary', title: '扫码登录', body: `${LOGIN_SAFETY}登录后才能发弹幕、送礼物和看到完整昵称。`, loggedOutOnly: true },
-  { target: '.layout-chip', title: '布局方案', body: '把一组直播间存成方案，之后可以一键切换。' },
-  { target: '.tools-trigger', title: '工具', body: '消费账本、记录搜索与统计、粉丝牌，以及所有房间的本地记录开关（单个房间在栏头的数据库图标）。' },
-  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒等设置都在这里。这份引导随时可以在“使用说明”里再看。' },
+  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接。能同时开多个，Ctrl+L 回到这里。' },
+  { target: '.follow-trigger', title: '直播列表', body: '收藏和 B 站关注，点一下打开。旁边是收藏主播的动态。' },
+  { target: '.account > button.primary', title: '扫码登录', body: `登录后才能发弹幕、送礼物、看到完整昵称。${LOGIN_SAFETY}`, loggedOutOnly: true },
+  { target: '.layout-chip', title: '布局方案', body: '把打开的直播间存成一组，一键切换。' },
+  { target: '.tools-trigger', title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
+  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒都在这里。引导在「使用说明」里重看。' },
 ]
 
-/** Reference only: appearing in the middle of watching a room would get in the way. */
-export const ROOM_GUIDE: readonly GuideItem[] = [
-  { title: '直播间按钮', body: '标题右侧依次是聚焦、画面、置顶弹幕窗、重新连接和关闭。在置顶窗里点“调整画面”可以拖动位置，点“保存位置”确认，按 Esc 取消。' },
-  { title: '监控室', body: '按 Alt+W 或点顶栏的“监控室”，把已打开的房间排成画面墙。进入后开播的房间自动播放。单击格子切换声音，双击进入聚焦；按住格子拖到另一格上交换位置，一大多小里拖到大画面就换成主画面。鼠标在画面上移动时显示主播名字和播放控制，停下一会儿自动隐藏。鼠标移到顶部可以打开直播列表添加房间、换布局、只看开播或全部静音。监控室有自己的房间列表：格子右上角的 × 只把它从墙上拿掉，房间栏不变；在墙上新加的房间标着「仅监控室」，不会出现在房间栏，需要时点「加入房间栏」。「按房间栏重置」还原。按 Esc 退出。' },
-  { title: '自由排布', body: '监控室的布局选“自由排布”后，格子铺满整面墙。拖动格子之间的缝调整大小，双击缝均分；按住格子拖到另一格中央交换位置，拖到边上停靠在那一侧。' },
-  { title: '聚焦时切换直播间', body: '聚焦时按 Ctrl+L 打开直播导航。单击房间预览弹幕，双击切换过去；输入文字可以筛选，输入房间号后回车打开新房间。' },
-  { title: '弹幕列表', body: '登录后进直播间会先显示最近的几条弹幕（最多 10 条），断线重连时补上断线期间的。右键弹幕可以复制、+1、屏蔽或高亮。房间多到放不下时，顶部会出现切换条，也可以按 Ctrl+Tab 切换。高亮的弹幕（关键词、标记的用户、提到你的名字）在置顶弹幕窗和画面弹幕里同样高亮；在 设置 → 屏蔽与高亮 里可以打开“不在眼前时提醒”，别的房间出现高亮弹幕时右下角提示一下。' },
-  { title: '发送弹幕', body: '回车发送，Shift+回车换行，↑ 调出最近发送。输入框上方的「常用语」按钮打开常用语和最近发送：点最近发送旁的星标存为常用语，常用语在每个直播间都能用，点一下填进输入框。输入区中间的把手可以收起输入区，草稿和任务都会保留。Alt+1…9 定位到对应房间的输入框。' },
-  { title: '本地记录', body: '打开房间标题栏的记录开关后，这个房间的弹幕保存在本机。工具里的“搜索与统计”可以搜记录、看单场统计；统计里的“高能时刻”列出一场直播里弹幕最密的几段，点一下在弹幕栏里看当时的记录。在弹幕栏里看一条旧记录时，向上、向下滚动都会继续读。设置 → 记录与缓存 里可以设保留时间，也可以给单个直播间单独设期限或永久保留。' },
-  { title: '录像', body: '点房间标题栏的摄像机按钮会打开一个小面板：选好这一次的画质和分段、确认保存位置，点“开始录像”才开始，把这个直播间的画面和声音原样存成视频文件；不打开画面也能录。录的时候再点这个按钮，可以看到正在存的文件并停止。设置 → 直播画面 → 录像 里是默认的保存位置、画质和分段，还可以把直播间加入“开播自动录像”：应用开着时一开播就开始录，下播自动结束。文件按“主播_房间号”分文件夹存放；直播流中断后重新连上会另起一个文件。退出应用时录像随之停止。' },
-  { title: '礼物和 SC', body: '在房间底部，登录后可用。每个账号第一次使用前，按钮是灰色带锁的，点一下会说明风险，勾选同意后才启用；随时可以在 设置 → 弹幕与礼物 里关闭。启用后每笔付款前仍会再次确认。发 SC 时除了固定档位，还可以在「其他金额」里填整十的电池数量。' },
-  { title: '收藏动态', body: '点“直播列表”旁的动态按钮（Alt+D）查看收藏主播的动态，监控室的顶栏也有入口。默认关闭，开启后用当前账号定时查询，只包括你在 B 站关注了的主播。卡片下方可以点赞、看评论和发评论（输入框左边的笑脸选表情），只在你点按钮时发出；动态和评论里的图片点开看大图，直播推荐的封面点一下就在这里打开直播间。点头像只看一个人；在“我的收藏”里点铃铛可以关闭某个主播的提醒。' },
+/** Reference only: appearing in the middle of watching a room would get in the way. At most five points a subject. */
+export const ROOM_GUIDE: readonly GuideTopic[] = [
+  { title: '直播间按钮', points: [
+    '双击标题栏或 Alt+F 聚焦，Esc 退出',
+    '置顶弹幕窗浮在游戏和其他窗口上面',
+    '置顶弹幕窗里点「调整画面」拖动位置',
+    'Alt+R 重新连接',
+  ] },
+  { title: '监控室', points: [
+    'Alt+W 进入，Esc 退出',
+    '单击切换声音，双击聚焦',
+    '拖动格子交换位置',
+    '鼠标移到顶部：添加直播间、换布局、全部静音',
+    '× 只从墙上移除，房间栏不变',
+  ] },
+  { title: '自由排布', points: [
+    '监控室布局选「自由排布」',
+    '拖动格子间的缝调大小，双击均分',
+    '拖到另一格中央交换，拖到边上停靠',
+  ] },
+  { title: '聚焦时切换直播间', points: [
+    'Ctrl+L 打开直播导航',
+    '单击预览弹幕，双击切换',
+    '输入文字筛选，输入房间号按 Enter 打开',
+  ] },
+  { title: '弹幕列表', points: [
+    '右键弹幕：复制、+1、屏蔽、高亮',
+    'Ctrl+Tab 切换直播间',
+    '登录后进直播间先显示最近几条弹幕',
+    '高亮弹幕在置顶弹幕窗和画面弹幕里同样高亮',
+  ] },
+  { title: '发送弹幕', points: [
+    'Enter 发送，Shift+Enter 换行',
+    '↑ 调出最近发送',
+    '点最近发送旁的星标，存为常用语',
+    '输入区的把手收起输入区，草稿和任务保留',
+    'Alt+1…9 跳到对应直播间的输入框',
+  ] },
+  { title: '本地记录', points: [
+    '点标题栏的数据库图标，保存到本机',
+    '「工具」里的「搜索与统计」：搜记录、看单场统计',
+    '「高能时刻」列出弹幕最密的几段，点开回看',
+    '设置 → 记录与缓存 里设保留时间',
+  ] },
+  { title: '录像', points: [
+    '点标题栏的摄像机按钮开始或停止',
+    '不打开画面也能录',
+    '「开播自动录像」在 设置 → 直播画面 → 录像',
+    '文件按「主播_房间号」分文件夹',
+    '退出应用时录像停止',
+  ] },
+  { title: '礼物和 SC', points: [
+    '在直播间底部，登录后可用',
+    '每个账号首次使用前，要先同意风险说明',
+    '每笔付款前都要确认',
+    '在 设置 → 弹幕与礼物 里关闭',
+    'SC「其他金额」填整十的电池数',
+  ] },
+  { title: '收藏动态', points: [
+    'Alt+D 或「直播列表」旁的按钮打开',
+    '默认关闭，开启后用当前账号定时查询',
+    '只含已在 B 站关注的收藏主播',
+    '点赞和评论只在点按钮时发出',
+    '点头像只看一人，「我的收藏」里点铃铛关提醒',
+  ] },
 ]
 
 export const tourSteps = (loggedIn: boolean): TourStep[] => TOUR_STEPS.filter(step => !loggedIn || !step.loggedOutOnly)

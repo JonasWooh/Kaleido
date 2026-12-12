@@ -6,6 +6,10 @@
 
 用户明确要求打包时，交付 `dist/Kaleido-<版本>-win-x64.zip` 与 `dist/Kaleido-<版本>-win-x64-Setup.exe` 的本地文件链接，并说明检查结果。ZIP 只需完整解压一次，之后运行其中的 `Kaleido.exe`。单文件 portable 仅在用户明确要求时使用 `bun run package:portable`。编译输出 `out/` 不能替代可运行应用包；若打包失败，应明确报告原因。
 
+## 界面文字
+
+写或改任何给用户看的文字，照 `docs/ui-text-style.md`：一处只说一件事，写短语不写整句，不讲原理、不安抚，各类位置有字数上限。只有付款、隐私和删了找不回的说明可以写全。改完运行 `bun scripts/ui-text.mjs` 更新 `docs/ui-text.md`，它会列出超出上限的条目。
+
 ## 提交与远端同步
 
 每个功能彻底完成并通过相关检查后，默认提交并 push 到当前项目的 GitHub 远端，无需再次询问。初版、进行中的实现以及零星小修小改不自动 push；用户明确要求时仍按要求推送。
