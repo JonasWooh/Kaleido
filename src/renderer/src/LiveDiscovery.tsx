@@ -96,7 +96,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
           value.page.cards.length === result.page.cards.length && value.page.cards.length > 0 &&
           value.page.cards.every((card, index) => card.roomId === result.page.cards[index].roomId)) {
           setResult({ kind: 'page', page: { ...result.page, hasMore: false } })
-          setNotice('B 站返回了相同的一页，已停止继续翻页。')
+          setNotice('没有更多结果，已停止翻页。')
           return
         }
         setQuery(next)
@@ -230,7 +230,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     {error && <div className="community-error discovery-error" role="alert"><span>{error}</span>{attempted.current && <button type="button" disabled={loading}
       onClick={() => { if (attempted.current) void fetchPage(attempted.current) }}><RotateCw size={12} aria-hidden/>重试查询</button>}</div>}
     {notice && <div className="community-feedback discovery-notice" role="status"><Check size={14} aria-hidden/>{notice}</div>}
-    {idle && (tab === 'search' ? empty('搜索全站直播', '输入主播名或直播标题后按回车。点卡片打开直播间，点星标收藏到本机。')
+    {idle && (tab === 'search' ? empty('搜索全站直播', '输入主播名或标题回车搜索；点卡片打开，点星标收藏。')
       : !!areas.length && !area.parentId && empty('按分区浏览', '选择上面的一个分区，查看其中正在直播的房间。'))}
     {result?.kind === 'preview' && <>
       {!!result.anchors.length && <><h3 className="discovery-heading">主播<small>{result.anchors.length}</small></h3>{renderCards(result.anchors)}</>}

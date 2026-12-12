@@ -149,8 +149,8 @@ test('the cost of a frame is held against the time between two frames of the str
   expect(overBudget(20, 33.33)).toBe(false)
   const [plan] = enhancementLadder('anime', 'medium', 1280, 720, { width: 2560, height: 1440 })
   expect(enhancementDetail(plan, 1280, 720, undefined, 33.3, false)).toBe('修复 + 2 倍放大：1280×720 → 2560×1440')
-  expect(enhancementDetail(plan, 1280, 720, 6.24, 16.67, false)).toBe('修复 + 2 倍放大：1280×720 → 2560×1440，每帧约 6.2 毫秒（每帧间隔 17 毫秒）')
-  expect(enhancementDetail({ ...plan, upscale: false, width: 1280, height: 720, label: '修复' }, 1280, 720, 21.7, 33.3, true)).toBe('修复：1280×720，每帧约 22 毫秒（每帧间隔 33 毫秒）。显卡处理不过来，已自动降了一档')
+  expect(enhancementDetail(plan, 1280, 720, 6.24, 16.67, false)).toBe('修复 + 2 倍放大：1280×720 → 2560×1440，每帧约 6.2 ms（帧间隔 17 ms）')
+  expect(enhancementDetail({ ...plan, upscale: false, width: 1280, height: 720, label: '修复' }, 1280, 720, 21.7, 33.3, true)).toBe('修复：1280×720，每帧约 22 ms（帧间隔 33 ms）。显卡负载过高，已自动降档')
   expect(enhancementDetail(plan, 1280, 720, 40, 33.3, true, true)).toContain('画面可能掉帧')
 })
 
@@ -180,9 +180,9 @@ test('补帧: which frames get a picture between them, whether the display has r
   expect(policy.overBudget(28, 33.3)).toBe(true)
   expect(policy.overBudget(14, 16.7)).toBe(true)
   expect(policy.addedDelay(33.3, 3.3)).toBeCloseTo(19.95, 1)
-  expect(policy.interpolationDetail(1920, 1080, {})).toBe('补帧 ×2（实验）：1920×1080。快速运动、字幕和场景切换处可能有拖影')
+  expect(policy.interpolationDetail(1920, 1080, {})).toBe('补帧 ×2（实验）：1920×1080。快速运动或切镜处可能有拖影')
   expect(policy.interpolationDetail(1920, 1080, { sourceFps: 30, outputFps: 59.94, averageMs: 3.42, intervalMs: 33.3, between: 0.98 }))
-    .toBe('补帧 ×2（实验）：1920×1080，30 → 59.9 帧/秒，其中 98% 的间隔补了帧，每对帧计算约 3.4 毫秒，画面比不补帧晚约 20 毫秒。快速运动、字幕和场景切换处可能有拖影')
+    .toBe('补帧 ×2（实验）：1920×1080，30 → 59.9 帧/秒，补帧率 98%，每对帧耗时约 3.4 ms，额外延迟约 20 ms。快速运动或切镜处可能有拖影')
 })
 
 test('a step down is kept as the plans that failed: a resized window never gets one of them back, and gets back what did not fail', async () => {

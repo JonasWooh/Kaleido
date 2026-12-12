@@ -67,7 +67,7 @@ export class SettingsStore {
       (patch.historyKeepRooms !== undefined && !validHistoryKeepRooms(patch.historyKeepRooms)) ||
       (patch.checkUpdates !== undefined && typeof patch.checkUpdates !== 'boolean') ||
       (patch.scAnyAmount !== undefined && typeof patch.scAnyAmount !== 'boolean') ||
-      Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('无效的设置（保存间隔 5–300 秒，开播检查间隔 30–300 秒，动态检查间隔 60–600 秒，实时缓存每房间 100–50000 条，均须为整数）')
+      Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('部分设置项数值超出范围，请检查后重试')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}),
       ...(patch.dynamicReminders ? { dynamicReminders: copyDynamicReminders(patch.dynamicReminders) } : {}),

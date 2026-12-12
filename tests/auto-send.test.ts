@@ -54,7 +54,7 @@ test('long text splits in order without truncating Unicode, paragraphs, combinin
   expect(chunks.some(s => s.includes('e\u0301'))).toBe(true)
   expect(splitDanmakuText('一二三四五六七八九十', 3).join('')).toBe('一二三四五六七八九十')
   expect(splitDanmakuText(' \r\n第一行\r第二行\n ', 5)).toEqual(['第一行', '第二行'])
-  expect(() => splitDanmakuText('👨‍👩‍👧‍👦', 2)).toThrow('完整表情')
+  expect(() => splitDanmakuText('👨‍👩‍👧‍👦', 2)).toThrow('单个表情或字符超出字数上限')
   expect(() => autoSendChunks(request({ text: '六个汉字太多' }), 5)).toThrow('拆分')
 })
 

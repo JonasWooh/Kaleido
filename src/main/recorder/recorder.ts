@@ -340,7 +340,7 @@ export class Recorder {
           // early: the room waits for its next broadcast (see `finish`). Only what no wait can mend is said as a
           // failure: a room the site does not know, and a broadcast that has no stream this can save.
           if (!saved && !state.auto) {
-            if (source?.liveStatus === 1) session.failure = '这个直播间现在没有可以保存的直播流'
+            if (source?.liveStatus === 1) session.failure = '当前没有可录制的直播流'
             else if (!known) session.failure = '没有找到这个直播间'
             else session.waits = true
           }

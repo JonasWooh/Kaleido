@@ -64,12 +64,12 @@ function UpdateSection({ repository }: { repository: string }) {
     <h3>版本更新</h3>
     <p role="status">{progress && latest
       ? `正在下载 ${latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}`
-      : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可在这里更新，下载约 {megabytes(offer.size)}。</>
+      : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。</>
       : staged ? <><b>{staged}</b> 已下载，重启后生效（当前 {current}）。</>
-      : latest ? <>有新版本 <b>{latest}</b>（当前 {current}）。这个版本需要重新下载安装。</>
+      : latest ? <>有新版本 <b>{latest}</b>（当前 {current}），需前往发布页重新安装。</>
       : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '还没有检查过。'}</p>
     {progress && <progress className="about-progress" aria-label="下载进度" max={progress.total} value={progress.received}/>}
-    {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 没能启动，已回到 {current}。重新下载再试，或到发布页下载安装包。</p>}
+    {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 启动失败，已回退到 {current}。请重试或到发布页下载安装包。</p>}
     {update?.attemptedAt && <p role="status">最近一次检查失败。{update.checkedAt ? '上方显示上次成功检查的结果。' : '请检查网络后重试。'}</p>}
     {failure && <p className="error" role="alert">{failure}</p>}
     <div className="about-actions">
@@ -80,7 +80,7 @@ function UpdateSection({ repository }: { repository: string }) {
       {latest && update?.url && <a className="about-link" href={update.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>查看发布页</a>}
     </div>
     <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto ?? false} disabled={auto === undefined} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
-    <p className="hint">默认关闭，关闭时只在点「检查更新」时查询。只向 GitHub 查最新版本号，不带登录信息，也不带能认出这台电脑的内容，不下载任何东西。</p>
+    <p className="hint">仅向 GitHub 查询最新版本号，不上传任何个人或设备信息，也不自动下载。</p>
   </section>
 }
 
@@ -115,10 +115,10 @@ export function SettingsAbout() {
     <section>
       <h3>说明</h3>
       <ul className="about-notes">
-        <li>非官方工具，与 B 站无关。用的是网页内部接口，B 站调整后部分功能可能失效。</li>
+        <li>非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效。</li>
         <li>登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。</li>
-        <li>警告和错误记在数据目录的 logs 文件夹，最多约 2 MB，不上传。反馈问题时可附上。</li>
-        <li>不自动下载或安装更新，点了才下载。安装包未签名，Windows 可能提示未知发布者。</li>
+        <li>运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上。</li>
+        <li>更新需手动确认后才会下载。安装包未签名，Windows 可能提示未知发布者。</li>
       </ul>
     </section>
     <section>

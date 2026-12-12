@@ -87,8 +87,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     const ours = state?.startedAt === pending ? state : undefined
     if (ours?.phase === 'connecting') return
     announce.current = undefined
-    if (ours?.phase === 'recording' && !ours.auto) toast(`开始录像，画质${savedQuality(ours, settingsQn)}，保存到 ${ours.file ? folderOf(ours.file) : recorder?.folder ?? '录像文件夹'}`, 'ok', { duration: 5000 })
-    else if (ours?.phase === 'waiting') toast(`开播时自动录这一场（${recordQualityName(ours.qn ?? settingsQn)}，${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）`, 'ok', { duration: 6000 })
+    if (ours?.phase === 'recording' && !ours.auto) toast(`已开始录像，画质${savedQuality(ours, settingsQn)}，保存至 ${ours.file ? folderOf(ours.file) : recorder?.folder ?? '录像文件夹'}`, 'ok', { duration: 5000 })
+    else if (ours?.phase === 'waiting') toast(`已预约开播后录制本场（${recordQualityName(ours.qn ?? settingsQn)} · ${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）`, 'ok', { duration: 6000 })
   }, [announcing, state?.phase, state?.startedAt, state?.auto, recorder?.folder])
   // A recording that began by itself while the form was open puts "取消录像" where "开始录像" was: for a moment
   // the buttons take no click, so one already on its way does not stop what just started. A wait that turns into its
@@ -118,10 +118,10 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     const live = on && !engaged && liveStatus === 1
     if (await run(() => window.api.recorder.auto(roomId, on, true))) setJoinedLive(live)
   }
-  const title = !state ? (listed ? '录像：开播时自动录已开启；点开调整，或选好画质和分段现在开始' : '录像：选好画质和分段再开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
-    : state.phase === 'waiting' ? '等待开播：开播时自动录下一场；点开查看或取消'
-    : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}，点开查看或停止` : state.phase === 'reconnecting' ? '直播流中断，正在重新连接；点开查看或停止' : `正在连接直播流${state.message ? `（${state.message}）` : ''}；点开查看或取消`
-  const status = !state ? '' : state.phase === 'waiting' ? '等待开播' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : state.message ? `还没有连上直播流，正在重试（${state.message}）` : '正在连接直播流…'
+  const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
+    : state.phase === 'waiting' ? '等待开播录像，点击查看或取消'
+    : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}，点击管理` : state.phase === 'reconnecting' ? '录像断流重连中，点击管理' : `正在连接直播流${state.message ? `（${state.message}）` : ''}，点击管理`
+  const status = !state ? '' : state.phase === 'waiting' ? '等待开播' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : state.message ? `直播流连接失败，重试中（${state.message}）` : '正在连接直播流…'
   // The same words as `status`, with the running time and size set as numbers.
   const statusLine = state?.phase === 'recording' ? <>正在录像 <span className="record-panel-meter">{clock(state.ms)} · {megabytes(state.bytes)}</span></> : status
   const low = !!preview && preview !== 'reading' && preview.freeBytes !== undefined && preview.freeBytes < MIN_RECORD_FREE_BYTES
@@ -133,12 +133,12 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   // The one thing in the panel that outlasts it, so it sits apart, under the buttons, in every view.
   const autoHint = `${id}-auto`
   const autoSwitch = <div className="record-panel-auto">
-    <label className="record-panel-check menu-switch"><span>开播时自动录这个直播间</span>
+    <label className="record-panel-check menu-switch"><span>开播自动录像</span>
       <input type="checkbox" role="switch" aria-describedby={autoHint} checked={listed} disabled={busy || !recorder} onChange={event => void setAuto(event.target.checked)}/></label>
-    <p className="hint" id={autoHint}>{!listed ? '开启后，只要应用开着，每次开播都自动录，下播自动结束。'
-      : joinedLive && !engaged ? '从下一场起自动录。这一场要录，点「开始录像」。'
-      : active ? '以后每次开播都自动录。现在关掉，不影响正在录的这一场。'
-      : '应用开着时开播就录、下播结束，用设置里的画质和分段。'}</p>
+    <p className="hint" id={autoHint}>{!listed ? '应用运行期间，开播自动录制、下播自动结束。'
+      : joinedLive && !engaged ? '从下一场生效；录制本场请点「开始录像」。'
+      : active ? '已开启，现在关闭不影响正在录制的这一场。'
+      : '按默认画质和分段自动录制，下播自动结束。'}</p>
   </div>
   return <>
     <button type="button" ref={trigger} className={`chip chip-toggle video-record-toggle${state ? ` is-${state.phase}` : ''}${listed ? ' has-auto' : ''}`} aria-pressed={active} aria-label={active ? '录像中' : waiting ? '录像：等待开播' : '录像'} title={title}
@@ -163,7 +163,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
       {waiting && state ? <>
         <div className="record-panel-body">
           {head('waiting', <Timer size={16}/>, <strong className="record-panel-status" role="status">{status}</strong>,
-            crowded ? `已经开播，但同时录像已满 ${MAX_RECORDINGS} 个，有空位时自动开始。` : '开播时自动开始录，录完这一场就结束。应用要开着，关掉再打开会接着等。')}
+            crowded ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，空闲后自动开始。` : '开播后自动录制本场，重启应用后仍会继续等待。')}
           <dl className="record-panel-details">
             <div><dt>画质</dt><dd>{recordQualityName(state.qn ?? settingsQn)}</dd></div>
             <div><dt>分段</dt><dd>{splitLabel(state.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}</dd></div>
@@ -183,8 +183,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             {state.file && <div><dt>文件</dt><dd className="is-file" title={state.file}>{fileName(state.file)}{state.files > 1 ? `（第 ${state.files} 个）` : ''}</dd></div>}
             {state.auto && <div><dt>来源</dt><dd>开播自动录像</dd></div>}
           </dl>
-          {state.soundOnly && state.phase === 'recording' && <p className="record-panel-note is-warn record-sound-only" role="status"><AudioLines size={14} aria-hidden/><span>这个画质只有声音，录下的也只有声音。换个画质重录可能有画面。</span></p>}
-          {swapped && <p className="hint record-panel-note" role="status"><Info size={14} aria-hidden/><span>开播自动录像刚刚开始了这一场，用的是设置里的画质和分段。</span></p>}
+          {state.soundOnly && state.phase === 'recording' && <p className="record-panel-note is-warn record-sound-only" role="status"><AudioLines size={14} aria-hidden/><span>当前画质仅有声音，建议切换画质后重录。</span></p>}
+          {swapped && <p className="hint record-panel-note" role="status"><Info size={14} aria-hidden/><span>已按默认设置自动开始录制本场。</span></p>}
           <div className="record-panel-actions">
             {state.file && <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={14} aria-hidden/>在文件夹中显示</button>}
             <button type="button" className="is-danger" disabled={busy || swapped} onClick={() => void stop()}><Square size={12} aria-hidden/>{state.phase === 'connecting' ? '取消录像' : '停止录像'}</button>
@@ -193,19 +193,19 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         {autoSwitch}
       </> : <>
         <div className="record-panel-body">
-          {head('idle', <Video size={16}/>, <strong>录下这个直播间</strong>, '保存直播流本身，不打开画面也能录。录制时点这个按钮查看和停止。')}
+          {head('idle', <Video size={16}/>, <strong>录制直播</strong>, '原样保存直播流，不打开画面也能录。')}
           {state?.phase === 'error' && <p className="record-panel-error" role="alert"><CircleAlert size={14} aria-hidden/><span>上一次录像已停止：{state.message ?? '出错'}</span></p>}
           {state?.phase !== 'error' && last && <p className="record-panel-last"><CircleCheck size={14} aria-hidden/><span><b>上一次录像已保存</b><small>{clock(last.ms)} · {megabytes(last.bytes)}{last.files > 1 ? `，${last.files} 个文件` : ''}</small></span>
             <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={12} aria-hidden/>在文件夹中显示</button></p>}
           <ul className="record-panel-facts" aria-label="开始前">
             {preview === 'reading' || !preview ? <li className="is-reading"><LoaderCircle size={14} className="spin" aria-hidden/><span>正在读取直播状态和剩余空间…</span></li> : <>
               <li className={liveStatus === 1 ? 'is-ok' : early ? 'is-early' : ''}><i className="record-panel-dot" aria-hidden/>{liveStatus === 1 ? <span>正在直播，可以开始</span> : !early ? <span>没有读到直播状态</span>
-                : <span><b>{liveStatus === 2 ? '正在轮播，没有直播' : '还没有开播'}</b><small>{listed ? '自动录像已开启。下一场要用这里选的画质和分段，点「开播后录像」' : '点「开播后录像」，开播时自动开始录这一场'}</small></span>}</li>
+                : <span><b>{liveStatus === 2 ? '正在轮播，没有直播' : '还没有开播'}</b><small>{listed ? '已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。' : '点「开播后录像」预约录制下一场'}</small></span>}</li>
               {preview.freeBytes !== undefined && <li className={low ? 'is-warn' : ''}><HardDrive size={14} aria-hidden/>{low
-                ? <span><b>保存位置只剩 {megabytes(preview.freeBytes)}</b><small>不足 1 GB 不录，请更改保存位置</small></span>
+                ? <span><b>保存位置只剩 {megabytes(preview.freeBytes)}</b><small>剩余空间不足 1 GB，无法录像，请更换位置</small></span>
                 : <span>保存位置剩余 <b>{megabytes(preview.freeBytes)}</b></span>}</li>}
             </>}
-            {full && <li className="is-warn"><CircleAlert size={14} aria-hidden/><span>同时录像已满 {MAX_RECORDINGS} 个，停掉一个才能开始</span></li>}
+            {full && <li className="is-warn"><CircleAlert size={14} aria-hidden/><span>同时录像已满 {MAX_RECORDINGS} 个，请先停掉一个</span></li>}
           </ul>
           <div className="record-panel-options">
             <div className="record-panel-fields">
@@ -216,8 +216,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
                 {[...new Set([...RECORD_SPLIT_MINUTES, splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
               </select></label>
             </div>
-            {kept && <p className="hint record-panel-kept"><RotateCcw size={12} aria-hidden/>画质和分段沿用了上一次选的。</p>}
-            <p className="hint">只用于这一次。默认值在 设置 → 直播画面 → 录像</p>
+            {kept && <p className="hint record-panel-kept"><RotateCcw size={12} aria-hidden/>已沿用上次选择的画质和分段。</p>}
+            <p className="hint">仅本次生效，默认值在「设置 → 直播画面 → 录像」修改</p>
             <div className="record-panel-folder">
               <span>保存到</span><code title={recorder?.folder}><span dir="ltr">{recorder?.folder ?? '…'}</span></code>
               <button type="button" disabled={busy} aria-label="更改录像保存位置" title="所有录像共用这个位置" onClick={() => void run(() => window.api.recorder.chooseFolder())}>更改…</button>
@@ -226,7 +226,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
           <div className="record-panel-actions">
             {state?.phase === 'error' && <button type="button" disabled={busy} onClick={() => void stop()}>关闭提示</button>}
             <button type="button" onClick={close}>取消</button>
-            <button type="button" className="primary" disabled={busy || !recorder || full} title={early ? '未开播，开播时自动录这一场' : undefined} onClick={() => void start()}>{early ? <Timer size={14} aria-hidden/> : <Video size={14} aria-hidden/>}{early ? '开播后录像' : '开始录像'}</button>
+            <button type="button" className="primary" disabled={busy || !recorder || full} title={early ? '预约在开播时自动录制本场' : undefined} onClick={() => void start()}>{early ? <Timer size={14} aria-hidden/> : <Video size={14} aria-hidden/>}{early ? '开播后录像' : '开始录像'}</button>
           </div>
         </div>
         {autoSwitch}

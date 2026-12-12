@@ -68,12 +68,12 @@ test('a move that fails half way leaves the records whole where they were and sa
 test('a database already in the chosen folder is never overwritten', () => {
   const data = folder(), chosen = folder(), other = folder()
   db(data, 'mine'); db(other, 'someone else')
-  expect(() => requestRecordsFolder(data, other, prepareRecords(data))).toThrow('已经有一份记录')
+  expect(() => requestRecordsFolder(data, other, prepareRecords(data))).toThrow('已有记录文件')
   // It appeared there after the folder was chosen.
   requestRecordsFolder(data, chosen, prepareRecords(data)); db(chosen, 'appeared later')
   const place = prepareRecords(data)
   expect(place.file).toBe(join(data, 'history.sqlite'))
-  expect(place.problem).toContain('没有覆盖')
+  expect(place.problem).toContain('未覆盖')
   expect(fs.readFileSync(join(chosen, 'history.sqlite'), 'utf8')).toBe('appeared later')
   expect(fs.readFileSync(join(data, 'history.sqlite'), 'utf8')).toBe('mine')
 })
@@ -87,7 +87,7 @@ test('when the chosen folder is gone (a drive not connected) this run saves besi
   const place = prepareRecords(data, without(chosen))
   // Not under the records' own name: nothing later mistakes it for them.
   expect(place.file).toBe(join(data, 'history-offline.sqlite'))
-  expect(place.problem).toContain('无法使用')
+  expect(place.problem).toContain('不可用')
   expect(parts(chosen)).toEqual(ALL)
   // Connected again with nothing saved meanwhile: the records there are used, untouched.
   expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
@@ -117,7 +117,7 @@ test('asked back to the default place while the drive is away: nothing is settle
   const place = prepareRecords(data, without(chosen))
   expect(place.file).toBe(join(data, 'history-offline.sqlite'))
   expect(place.pending).toBe(data)
-  expect(place.problem).toContain('没有移动')
+  expect(place.problem).toContain('迁移未执行')
   // The drive is back: the records move as asked.
   expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite') })
   expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])

@@ -15,7 +15,7 @@ export interface TourStep extends GuideItem {
  * (never as plain text), the cookie is only attached to Bilibili API requests and the app has no server of its own.
  * Change this text only if that stops being true.
  */
-export const LOGIN_SAFETY = 'B 站官方的扫码登录，不需要输入密码。登录凭证加密保存在本机，只用于访问 B 站，不会上传给开发者或其他第三方。'
+export const LOGIN_SAFETY = 'B 站官方扫码登录，无需输入密码，凭证仅加密保存在本机，不上传给开发者或第三方。'
 
 /**
  * The only guide that appears by itself, once, on first launch. Settings → 使用说明 shows the same text.
@@ -24,12 +24,12 @@ export const LOGIN_SAFETY = 'B 站官方的扫码登录，不需要输入密码�
  * happens to the credentials is stated in full.
  */
 export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接。能同时开多个，Ctrl+L 回到这里。' },
-  { target: '.follow-trigger', title: '直播列表', body: '收藏和 B 站关注，点一下打开。旁边是收藏主播的动态。' },
-  { target: '.account > button.primary', title: '扫码登录', body: `登录后才能发弹幕、送礼物、看到完整昵称。${LOGIN_SAFETY}`, loggedOutOnly: true },
-  { target: '.layout-chip', title: '布局方案', body: '把打开的直播间存成一组，一键切换。' },
+  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接即可打开，支持多开，按 Ctrl+L 快速定位。' },
+  { target: '.follow-trigger', title: '直播列表', body: '查看收藏和 B 站关注；旁边可看收藏主播动态。' },
+  { target: '.account > button.primary', title: '扫码登录', body: `登录后可发弹幕、送礼物并查看完整昵称。${LOGIN_SAFETY}`, loggedOutOnly: true },
+  { target: '.layout-chip', title: '布局方案', body: '将打开的直播间保存为方案，方便一键切换。' },
   { target: '.tools-trigger', title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
-  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒都在这里。引导在「使用说明」里重看。' },
+  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒等设置都在这里，可在「使用说明」里重看引导。' },
 ]
 
 /** Reference only: appearing in the middle of watching a room would get in the way. At most five points a subject. */
@@ -45,11 +45,11 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
     '单击切换声音，双击聚焦',
     '拖动格子交换位置',
     '鼠标移到顶部：添加直播间、换布局、全部静音',
-    '× 只从墙上移除，房间栏不变',
+    '点 × 只移出监控室，房间栏不变',
   ] },
   { title: '自由排布', points: [
     '监控室布局选「自由排布」',
-    '拖动格子间的缝调大小，双击均分',
+    '拖动画面分隔线调大小，双击均分',
     '拖到另一格中央交换，拖到边上停靠',
   ] },
   { title: '聚焦时切换直播间', points: [
@@ -61,13 +61,13 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
     '右键弹幕：复制、+1、屏蔽、高亮',
     'Ctrl+Tab 切换直播间',
     '登录后进直播间先显示最近几条弹幕',
-    '高亮弹幕在置顶弹幕窗和画面弹幕里同样高亮',
+    '高亮在置顶弹幕窗和画面弹幕中同步生效',
   ] },
   { title: '发送弹幕', points: [
     'Enter 发送，Shift+Enter 换行',
     '↑ 调出最近发送',
     '点最近发送旁的星标，存为常用语',
-    '输入区的把手收起输入区，草稿和任务保留',
+    '点输入区顶部把手可收起，草稿和任务都会保留',
     'Alt+1…9 跳到对应直播间的输入框',
   ] },
   { title: '本地记录', points: [
@@ -78,8 +78,8 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
   ] },
   { title: '录像', points: [
     '点标题栏的摄像机按钮开始或停止',
-    '不打开画面也能录',
-    '「开播自动录像」在 设置 → 直播画面 → 录像',
+    '不打开画面也能录制',
+    '在「设置 → 直播画面 → 录像」开启自动录像',
     '文件按「主播_房间号」分文件夹',
     '退出应用时录像停止',
   ] },
@@ -92,10 +92,9 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
   ] },
   { title: '收藏动态', points: [
     'Alt+D 或「直播列表」旁的按钮打开',
-    '默认关闭，开启后用当前账号定时查询',
+    '默认关闭，开启后定时检查关注主播动态',
     '只含已在 B 站关注的收藏主播',
-    '点赞和评论只在点按钮时发出',
-    '点头像只看一人，「我的收藏」里点铃铛关提醒',
+    '点头像只看单个主播，在「我的收藏」点铃铛关提醒',
   ] },
 ]
 

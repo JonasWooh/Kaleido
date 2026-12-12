@@ -116,7 +116,7 @@ function PaymentUnlockDialog({ uid, onEnabled, onDone }: { uid: number; onEnable
     setBusy(true); setError(undefined)
     try {
       const at = await window.api.payments.set(uid, true)
-      if (at === null) throw new Error('付款功能刚刚被关闭，没有启用，请重试')
+      if (at === null) throw new Error('付款功能未能启用，请重试')
       // The buttons unlock right away; the panel asked for opens once this dialog has left and focus is back.
       onEnabled(at)
       busyRef.current = false

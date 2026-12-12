@@ -583,7 +583,7 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     // Connected ones simply get their column; parked ones are opened below like any missing room.
     for (const room of needed) if (openIds.current.includes(room.roomId)) await keepAsColumn(room.roomId)
     const missing = needed.filter(room => !openIds.current.includes(room.roomId))
-    if (close.some(isPaying)) throw new Error('有直播间正在付款，请等待结果后切换布局')
+    if (close.some(isPaying)) throw new Error('有直播间正在处理付款，请等待结果后再切换')
     const closed: number[] = []
     for (const roomId of close) {
       try { await leave(roomId); closed.push(roomId) }

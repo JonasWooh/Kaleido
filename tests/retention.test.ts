@@ -16,7 +16,7 @@ test('the keep-for limit is off by default, validated, and kept across restarts'
     await store.load()
     // Nothing is ever removed unless the user chose a limit.
     expect(store.get().historyKeepDays).toBeUndefined()
-    await expect(store.update({ historyKeepDays: -3 })).rejects.toThrow('无效的设置')
+    await expect(store.update({ historyKeepDays: -3 })).rejects.toThrow('部分设置项数值超出范围')
     expect((await store.update({ historyKeepDays: 90 })).historyKeepDays).toBe(90)
     const again = new SettingsStore(file)
     await again.load()
@@ -47,7 +47,7 @@ test('a room may have a limit of its own, kept across restarts and merged one ro
     for (const [room, days] of [[0, 30], [1.5, 30], ['1', 30], [1, -1], [1, 1.5], [1, undefined]] as const) await expect(store.keepRoom(room, days)).rejects.toThrow('无效的保留期限')
     // Changing the limit for every room leaves the exceptions alone.
     expect((await store.update({ historyKeepDays: 180 })).historyKeepRooms).toEqual({ 1: 0, 3: 90 })
-    await expect(store.update({ historyKeepRooms: { 1: -5 } })).rejects.toThrow('无效的设置')
+    await expect(store.update({ historyKeepRooms: { 1: -5 } })).rejects.toThrow('部分设置项数值超出范围')
     store.get().historyKeepRooms![9] = 1
     const again = new SettingsStore(file)
     await again.load()

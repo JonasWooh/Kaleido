@@ -4,4 +4,4 @@ dist/
 *.log
 test-results/
 .claude/settings.local.json
-docs/ui-text-review.xlsx
+docs/ui-text-review*.xlsx

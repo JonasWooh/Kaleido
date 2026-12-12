@@ -142,7 +142,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
   })
 
   return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="kaleido.ledgerPanel.position" title="消费账本"
-    subtitle="在本应用里的赠送和 SC，只保存在本机" onClose={onClose}>
+    subtitle="仅记录本应用内的送礼和 SC，保存在本机" onClose={onClose}>
     {readError && <div className="revenue-warning"><p role="alert">读取账本失败：{readError}</p><button type="button" onClick={readLedger}>重新读取</button></div>}
     {!ledger ? !readError && <p className="hint" role="status">正在读取…</p> : <>
       {!preferences?.enabled && <p className="revenue-warning">记账已关闭，新的付款不会记录。</p>}
@@ -196,7 +196,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         </li>)}
       </ol>}
 
-      {!entries.length ? <p className="ledger-empty">还没有记录。在本应用里送礼物或发 SC 后自动记在这里。</p>
+      {!entries.length ? <p className="ledger-empty">暂无记录。在本应用内送礼或发 SC 后会自动记在这里。</p>
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
@@ -222,7 +222,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </li>)}
         </ol>}
       {view.filtered.length > shown.length && <button type="button" className="ledger-more" onClick={() => setLimit((n) => n + PAGE)}>
-        显示更多（还有 {view.filtered.length - shown.length} 条）</button>}
+        显示更多（余 {view.filtered.length - shown.length} 条）</button>}
 
       <footer className="ledger-footer">
         <label className="settings-toggle ledger-toggle">
@@ -245,7 +245,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </label>
           <button type="submit" disabled={busy || reminder === undefined || reminderGold === undefined}>保存</button>
         </form>
-        <p className="hint">本月支出达到提醒线时，确认付款页会显示提示，不会阻止付款。</p>
+        <p className="hint">本月支出达到提醒线时在付款确认页提示，不阻止付款。</p>
         <div className="ledger-actions">
           <button type="button" disabled={busy || !view.filtered.length} onClick={() => void exportCsv()}>
             <Download size={14} aria-hidden/>导出 CSV{filtering ? '（当前筛选）' : ''}</button>
@@ -259,7 +259,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
             : <button type="button" className="ledger-clear" disabled={busy || !entries.length} onClick={() => setClearing(true)}>
               <Trash2 size={14} aria-hidden/>清空账本</button>}
         </div>
-        <p className="hint">只记本应用发出的付款，不含网页端和手机。以 B 站记录为准。</p>
+        <p className="hint">仅记录本应用内的付款，不含网页端和手机端，以 B 站记录为准。</p>
       </footer>
     </>}
   </FloatingPanel>

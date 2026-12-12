@@ -224,7 +224,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
         </ul>
         {preview
           ? <RoomPreview key={preview.info.roomId} room={preview} face={preview.info.anchorFace || liveRooms[preview.info.roomId]?.anchorFace} selfUid={uid} preferences={preferences} onUserCard={onUserCard} onFocus={onFocus}/>
-          : <div className="focus-preview-empty"><Star size={24} aria-hidden/><h3>再打开一个直播间</h3><p>打开后可以在这里看它的弹幕，主画面不会切换。</p>
+          : <div className="focus-preview-empty"><Star size={24} aria-hidden/><h3>再打开一个直播间</h3><p>打开后可在此预览弹幕，不切换主画面。</p>
             <button type="button" onClick={() => setTab('directory')}>直播列表</button></div>}
         {preview && <footer className="focus-navigation-hint" aria-hidden>
           <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>{!query && <span><kbd>Enter</kbd>切换聚焦</span>}<span><kbd>Esc</kbd>收起</span>

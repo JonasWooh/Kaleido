@@ -71,15 +71,15 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'local'
       ? <>
-        <p className="hint">{local ? `从 ${time(local.startedAt)} 开始累计，合计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间断过线，可能不完整。' : ''}只计付费礼物、SC 和大航海，打开直播间之前的不算。以官方榜为准。</p>
+        <p className="hint">{local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。</p>
         <ol className="rank-list">{local?.entries.map((entry, index) => <Row key={entry.key} rank={index + 1} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard}
           value={`¥${yuan(entry.paidGold)}`} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
         {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}
       </>
       : <>
-        <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}。` : 'B 站当日贡献榜，按官方返回的名次排列。'}贡献值由 B 站计算，不等于消费金额。</p>
+        <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}` : 'B 站当日贡献榜'}（贡献值不等于消费金额）</p>
         <ol className="rank-list">{list?.entries.map((entry, index) => <Row key={`${entry.rank}:${entry.uid}:${entry.name}`} rank={entry.rank} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard} value={list.scoresUnavailable ? undefined : entry.score.toLocaleString('zh-CN')}/>)}</ol>
-        {list && !list.entries.length && <p className="hint">B 站没有返回这份榜单的内容。</p>}
+        {list && !list.entries.length && <p className="hint">暂无榜单数据。</p>}
         {list && list.entries.length > 0 && list.entries.length < list.count && <p className="hint">B 站只返回了前 {list.entries.length} 名。</p>}
         {list?.own && !ownListed && <p className="rank-own">我的名次：第 {list.own.rank} 名{!list.scoresUnavailable && ` · ${list.own.score.toLocaleString('zh-CN')}`}</p>}
       </>}

@@ -268,7 +268,7 @@ function Viewer({ viewing: { images, index: first, thumbs }, leaving }: { viewin
       {!failed && <img key={url} ref={image} src={url} alt="" draggable={false} data-ready={ready || undefined}
         onLoad={onLoad} onError={() => setFailed(true)} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}/>}
       {!ready && !failed && slow && <span className="image-viewer-loading" role="status"><LoaderCircle className="spin" size={24}/>加载中…</span>}
-      {failed && <span className="image-viewer-loading" role="alert">图片没有加载出来，可以点右上角「原图」在浏览器里看</span>}
+      {failed && <span className="image-viewer-loading" role="alert">图片加载失败，可点右上角「原图」在浏览器中查看</span>}
     </div>
     <header className="image-viewer-bar">
       {many && <span className="image-viewer-count">{index + 1} / {images.length}</span>}

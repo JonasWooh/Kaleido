@@ -30,7 +30,7 @@ function accept(next: RecorderSnapshot): void {
     // start was asked for perhaps hours ago. Not while it only connects: that may still come to nothing.
     if (item.phase === 'waiting') awaited.add(item.roomId)
     else if (item.phase === 'error') awaited.delete(item.roomId)
-    else if (item.phase === 'recording' && awaited.delete(item.roomId)) toast(`${item.name || `直播间 ${item.roomId}`} 开播了，已开始录像，画质${savedQuality(item, next.settings.qn)}`, 'ok', { duration: 6000 })
+    else if (item.phase === 'recording' && awaited.delete(item.roomId)) toast(`${item.name || `直播间 ${item.roomId}`} 已开播，开始录像，画质${savedQuality(item, next.settings.qn)}`, 'ok', { duration: 6000 })
     if (item.phase !== 'error') { failed.delete(item.roomId); retry.delete(item.roomId); continue }
     if (item.qn !== undefined || item.splitMinutes !== undefined) retry.set(item.roomId, { ...(item.qn !== undefined ? { qn: item.qn } : {}), ...(item.splitMinutes !== undefined ? { splitMinutes: item.splitMinutes } : {}) })
     else retry.delete(item.roomId)

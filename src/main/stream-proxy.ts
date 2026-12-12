@@ -278,7 +278,7 @@ export class StreamProxy {
     if (source.format === 'mp4' && owner) this.roundSources.set(owner, source)
     const rooms = new Set(this.active.filter(e => !e.abort.signal.aborted && (!this.deps.canPlay || this.deps.canPlay(e.roomId, e.owner))).map(e => e.roomId))
     const limit = this.deps.maxStreams ? this.deps.maxStreams() : MAX_STREAMS
-    if (!rooms.has(roomId) && limit !== null && rooms.size >= limit) return failure(429, `已播放 ${rooms.size} 路，请先暂停一个房间或调整播放上限`)
+    if (!rooms.has(roomId) && limit !== null && rooms.size >= limit) return failure(429, `已播放 ${rooms.size} 路，请先暂停其他画面或调高上限`)
     // Native MP4 playback (metadata and seek ranges) and hls.js (playlist and segments) make several requests under one lease.
     const shared = source.format === 'mp4' || source.format === 'hls'
     for (const previous of this.active.filter(e => e.roomId === roomId && (!shared || e.owner !== owner))) previous.abort.abort()
@@ -311,7 +311,7 @@ export class StreamProxy {
       release()
       entry.abort.abort()
       this.record(roomId, owner, 'no-picture')
-      return failure(NO_PICTURE_STATUS, '这条直播流只有声音，没有画面')
+      return failure(NO_PICTURE_STATUS, '当前直播流仅有声音，没有画面')
     }
     if (res?.body) {
       this.noteRoute(entry, won!)

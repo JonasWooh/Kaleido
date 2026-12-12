@@ -237,7 +237,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         active: state => { if (!disposed) setEnhancement({ ...base, status: 'active', detail: state.detail,
           // A few words on the bar: what is being done. The cost and the sizes are the hover text.
           message: enhancementBarText(state.label, state.steppedDown) }) },
-        failed: reason => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: `增强不可用，已显示原画。原因：${reason}。重新选择一次可以再试。` }) },
+        failed: reason => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: `画面增强不可用，已回退原画（${reason}），可重选再试` }) },
         preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
     }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
     return () => { disposed = true; stop?.() }
@@ -264,8 +264,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           if (disposed) return
           // 超分 is handed back to run by itself; whether it then runs is for its own control to say (no graphics card at
           // all fails it too), so this says what was done, not that it is running.
-          if (both) setChainFailure(`补帧不可用，超分改为单独运行。原因：${reason}。重新选择一次补帧或超分可以再试。`)
-          else set('unavailable', `补帧不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`)
+          if (both) setChainFailure(`补帧不可用，超分改为单独运行（${reason}），可重选再试`)
+          else set('unavailable', `补帧不可用，已回退原画（${reason}），可重选再试`)
         },
         preparing: () => set('preparing') }, both)
     }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
@@ -444,7 +444,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
             retry()
             return
           }
-          fail(noPicture ? '这条直播流只有声音，没有画面' : type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
+          fail(noPicture ? '当前直播流仅有声音，没有画面' : type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
         })
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         attachLive(player, el)

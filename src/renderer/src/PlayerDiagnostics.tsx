@@ -9,7 +9,7 @@ const phaseNames: Record<PlayerUiState['phase'], string> = {
   loading: '连接中', playing: '播放中', paused: '已暂停', offline: '未开播', error: '播放错误', yielded: '已让出画面', popped: '小窗播放',
 }
 const eventNames: Record<StreamDiagnosticEvent['kind'], string> = {
-  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '这条流没有画面，换用另一种',
+  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '当前流无画面，已自动切换格式',
 }
 interface Counts { total: number; dropped: number }
 
@@ -102,7 +102,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
     ['清晰度', `${quality(state?.requestedQuality)}／${quality(state?.current)}`, '请求／实际'],
     ['格式', state?.stream ? streamLabel(state.stream) : '—'],
     ['分辨率', state?.videoSize ? `${state.videoSize.width} × ${state.videoSize.height}` : '—'],
-    ['缓冲领先', state?.buffer ? `${state.buffer.ahead.toFixed(2)} 秒` : '—'],
+    ['缓冲时长', state?.buffer ? `${state.buffer.ahead.toFixed(2)} 秒` : '—'],
     ['最近一次采样', frames ? `${frames.dropped}／${frames.total}` : '—', '丢帧／总帧'],
     [state?.stream?.format === 'hls' ? '播放列表线路' : '线路', diagnostic?.host ?? '—'],
   ]

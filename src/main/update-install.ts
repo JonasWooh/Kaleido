@@ -61,16 +61,16 @@ export class UpdateInstaller {
     let signed: Awaited<ReturnType<typeof fetchManifest>>
     try { signed = await fetchManifest(repository, tag, version, this.deps.publicKey, request) }
     catch (error) { throw new Error(`下载更新失败：${error instanceof Error ? error.message : String(error)}`) }
-    if (!signed) throw new Error('更新清单的签名不正确，已停止。请到发布页下载完整安装包。')
+    if (!signed) throw new Error('更新清单签名校验失败，已停止，请到发布页下载安装包。')
     const { manifest } = signed
-    if (manifest.runtime !== this.deps.runtime) throw new Error('这个版本需要重新下载安装，不能在应用内更新。')
+    if (manifest.runtime !== this.deps.runtime) throw new Error('此版本不支持应用内更新，请到发布页重新安装。')
     signal.throwIfAborted()
 
     const packed = await this.fetchBundle(releaseFile(repository, tag, manifest.file), manifest.size, signal, request)
-    if (packed.length !== manifest.size || sha256(packed) !== manifest.sha256) throw new Error('下载的文件和发布的不一致，已丢弃。请重试。')
+    if (packed.length !== manifest.size || sha256(packed) !== manifest.sha256) throw new Error('更新包校验失败，已清理，请重试。')
     let archive: Buffer
-    try { archive = await unpack(packed, { maxOutputLength: manifest.asarSize }) } catch { throw new Error('下载的文件无法解开，已丢弃。请重试。') }
-    if (archive.length !== manifest.asarSize || sha256(archive) !== manifest.asarSha256) throw new Error('下载的文件和发布的不一致，已丢弃。请重试。')
+    try { archive = await unpack(packed, { maxOutputLength: manifest.asarSize }) } catch { throw new Error('更新包解压失败，已清理，请重试。') }
+    if (archive.length !== manifest.asarSize || sha256(archive) !== manifest.asarSha256) throw new Error('更新包校验失败，已清理，请重试。')
     signal.throwIfAborted()
 
     // Nothing points at this folder until `stageBundle`: a write that is cut short leaves a folder the next start removes.

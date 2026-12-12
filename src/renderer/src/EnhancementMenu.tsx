@@ -7,7 +7,7 @@ const WAYS: { way: Way; name: string; about: string; strengths: { strength: Enha
   { way: 'clarity', name: '轻量增强', about: '放大加锐化，显卡负担小', strengths: [
     { strength: 'low', name: '弱', about: '轻微锐化' }, { strength: 'medium', name: '中', about: '明显一些' }, { strength: 'high', name: '强', about: '最锐，噪点也更显眼' }] },
   { way: 'anime', name: '动漫超分', about: '先修复噪点和糊边，需要时再放大', strengths: [
-    { strength: 'low', name: '弱', about: '柔和修复，模型最小' }, { strength: 'medium', name: '中', about: '修复' }, { strength: 'high', name: '强', about: '高质量修复，模型最大，显卡负担最重' }] },
+    { strength: 'low', name: '弱', about: '柔和修复，模型最小' }, { strength: 'medium', name: '中', about: '修复' }, { strength: 'high', name: '强', about: '高质量修复，显卡占用最高' }] },
 ]
 const nameOf = (mode: EnhancementMode, strength: EnhancementStrength | undefined): string => {
   const way = WAYS.find(item => item.way === mode)

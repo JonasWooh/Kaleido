@@ -203,7 +203,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         void echoed.then(seen => {
           if (seq !== repeatSeq.current) return
           if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
-          else setRepeatFeedback({ tone: 'warn', text: '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟' }, SEND_PROBLEM_MS)
+          else setRepeatFeedback({ tone: 'warn', text: '已发送，暂未收到回显（可能延迟或被屏蔽）' }, SEND_PROBLEM_MS)
         })
       }
     } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
@@ -264,7 +264,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         <div className="room-identity">
           {/* Always there, so it can fold away and back (`.drag-grip[data-alone]`) as the second room goes and comes. */}
           <button type="button" className="icon-btn drag-grip" data-alone={alone || undefined} inert={!canReorder} aria-label="拖动调整直播间顺序"
-            title="拖动排序，或点一下后按 ← / →" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
+            title="拖动排序，或选中后按 ← / →" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
             <GripVertical size={16} />
           </button>
           <div className="room-avatar">
@@ -282,7 +282,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           </div>
           <div className="room-actions">
             <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(roomId, !focused)}
-              title={focused ? '退出聚焦（Esc）' : '聚焦（Alt+F，或双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
+              title={focused ? '退出聚焦（Esc）' : '聚焦（Alt+F / 双击标题栏）'} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))}
@@ -305,13 +305,13 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           {!focused && <ListenButton roomId={info.roomId}/>}
           <AudienceChip roomId={info.roomId}/>
           <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
-            title={giftsOff ? '已隐藏别人送的礼物，点一下恢复' : '隐藏别人送的礼物，仅本直播间'}>
+            title={giftsOff ? '已隐藏他人礼物，点击恢复' : '隐藏当前房间的他人礼物'}>
             <Gift size={12} aria-hidden />{giftsOff ? '礼物提示：关' : '礼物提示：开'}
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}
           <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存这个房间的本地记录' : '保存这个房间的本地记录'}
-            title={recording ? '正在保存记录到本机，点一下停止' : `未保存记录，点一下开始。超过 ${room.limit.toLocaleString()} 条的旧消息找不回`}
+            title={recording ? '正在保存本地记录，点击停止' : `未保存本地记录，点击开启（内存仅留 ${room.limit.toLocaleString()} 条）`}
             onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
           <RecordVideoButton roomId={roomId}/>
         </div>

@@ -90,8 +90,8 @@ const rate = (perSecond: number): string => perSecond >= 99.5 ? String(Math.roun
 /** The hover text: what goes in, what comes out, what it costs. */
 export function interpolationDetail(width: number, height: number, state: { sourceFps?: number; outputFps?: number; averageMs?: number; intervalMs?: number; between?: number }): string {
   const rates = state.sourceFps && state.outputFps ? `，${rate(state.sourceFps)} → ${rate(state.outputFps)} 帧/秒` : ''
-  const share = state.between === undefined ? '' : `，其中 ${Math.round(state.between * 100)}% 的间隔补了帧`
-  const cost = state.averageMs === undefined ? '' : `，每对帧计算约 ${state.averageMs < 10 ? state.averageMs.toFixed(1) : Math.round(state.averageMs)} 毫秒`
-  const delay = state.intervalMs === undefined ? '' : `，画面比不补帧晚约 ${Math.round(addedDelay(state.intervalMs, state.averageMs))} 毫秒`
-  return `补帧 ×2（实验）：${width}×${height}${rates}${share}${cost}${delay}。快速运动、字幕和场景切换处可能有拖影`
+  const share = state.between === undefined ? '' : `，补帧率 ${Math.round(state.between * 100)}%`
+  const cost = state.averageMs === undefined ? '' : `，每对帧耗时约 ${state.averageMs < 10 ? state.averageMs.toFixed(1) : Math.round(state.averageMs)} ms`
+  const delay = state.intervalMs === undefined ? '' : `，额外延迟约 ${Math.round(addedDelay(state.intervalMs, state.averageMs))} ms`
+  return `补帧 ×2（实验）：${width}×${height}${rates}${share}${cost}${delay}。快速运动或切镜处可能有拖影`
 }

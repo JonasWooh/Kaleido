@@ -80,7 +80,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   chooseFile(incomingPath)
   await open(); await pick()
   await ui.wait('document.querySelector(".transfer-omitted-rooms")?.textContent.includes("替换移除") && !document.querySelector("[data-settings-tab=transfer]").disabled')
-  assert.ok(await ui.evaluate('document.querySelector(".transfer-omitted-rooms").textContent.includes("不在导入前备份里")'))
+  assert.ok(await ui.evaluate('document.querySelector(".transfer-omitted-rooms").textContent.includes("不在备份中")'))
   await ui.button('.settings-modal .modal-actions', '关闭'); await ui.wait('!document.querySelector(".settings-modal")')
   await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.removeItem('player.volume.v1.'+(9000000+i));void 0`)
 
@@ -111,7 +111,7 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.wait('document.querySelector(".account-name")')
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
   await ui.wait('document.querySelector("[aria-describedby=lottery-filter-hint]")?.disabled')
-  assert.match(await ui.evaluate('document.querySelector("#lottery-filter-hint").textContent'), /重新启动客户端/)
+  assert.match(await ui.evaluate('document.querySelector("#lottery-filter-hint").textContent'), /重启客户端/)
   await ui.fill('[aria-label=屏蔽关键词]', '旧主进程仍可保存', 'HTMLTextAreaElement')
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
   assert.deepEqual(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).blockedKeywords'), ['旧主进程仍可保存'])

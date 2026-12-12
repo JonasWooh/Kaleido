@@ -82,7 +82,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     : phase === 'yielded' ? '播放已暂停'
     : phase === 'paused' ? '已暂停'
     : phase === 'error' ? message ?? '播放失败'
-    : audioOnly ? '仅播放声音' : soundOnly ? '这个清晰度的直播流只有声音，没有画面。换一个清晰度可能有画面' : undefined
+    : audioOnly ? '仅播放声音' : soundOnly ? '当前清晰度仅有声音，请尝试切换清晰度' : undefined
 
   const fullscreen = (): void => {
     // The stage's own document: in the picture window of option B that is not this page's.
@@ -119,9 +119,9 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
-        title={`缓冲领先：画面比最新数据晚的秒数，目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 直播流，比 FLV 晚 1–2 秒）' : ''}`}>
+        title={`缓冲时长：目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 较 FLV 延迟高 1–2 秒）' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
-      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="更接近实时，网络不稳时更容易卡" value={latency}
+      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="延迟越低越接近实时，网络不稳时越易卡顿" value={latency}
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
@@ -135,7 +135,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {enhancement?.status === 'active' && enhancement.message && <span role="status">{enhancement.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control interpolation-control"
-        title={interpolation?.detail ?? '补帧（实验）：30 帧补到 60 帧，更吃显卡'}>
+        title={interpolation?.detail ?? '补帧 ×2（实验），显卡占用较高'}>
         <select aria-label="补帧" value={interpolation?.on ? 'on' : 'off'} disabled={phase !== 'playing' || audioOnly}
           onChange={event => send({ action: 'interpolation', value: event.target.value === 'on' })}>
           <option value="off">补帧：关</option><option value="on">补帧 ×2（实验）</option>
@@ -146,7 +146,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {interpolation?.status === 'active' && interpolation.message && <span role="status">{interpolation.message}</span>}
       </span>}
       {canEnhancePlayer(variant, inFullscreen) && processed && <button type="button" className="compare-original" aria-label="按住对比原画" aria-pressed={comparing}
-        title="按住看原画，松开回到处理后的画面"
+        title="按住对比原画，松开恢复"
         onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); compare(true) }}
         onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)} onBlur={() => compare(false)}
         onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); compare(true) } }}
@@ -158,7 +158,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       </select>
       {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
         disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => inDomPlayers() ? openPopoutWindow(roomId) : window.api.popout.open(roomId))}><PictureInPicture2 size={16}/></button>}
-      {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（双击画面也可以）'} disabled={!showVideo}
+      {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（可双击画面）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>}
       {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={16}/></button>}
       <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={16}/></button>

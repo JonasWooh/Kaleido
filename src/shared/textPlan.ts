@@ -154,7 +154,7 @@ export function naturalChunks(text: string, limit: number, protectedWords: reado
     const weights = [0]
     for (const unit of units) {
       const size = [...unit.segment].length
-      if (size > limit) throw new Error('有一个完整表情或组合字符超过字数上限，请提高上限')
+      if (size > limit) throw new Error('单个表情或字符超出字数上限，请调高上限')
       weights.push(weights.at(-1)! + size)
     }
     const boundaries = new Map<number, number>()
@@ -267,7 +267,7 @@ export function planText(text: string, limit: number, dictionary: RiskDictionary
     if (planned) result.chunks.push(...planned)
     else {
       result.skippedCount++
-      if (result.skipped.length < 12) result.skipped.push({ text: [...original].slice(0, 160).join(''), reason: '字数上限内无法保持完整词语、遮罩或表情并安全拆分，已跳过整句' })
+      if (result.skipped.length < 12) result.skipped.push({ text: [...original].slice(0, 160).join(''), reason: '字数上限内无法完整拆分，已跳过' })
     }
   }
   return result

@@ -520,7 +520,7 @@ export default function App() {
   // The all-rooms switch says how the open rooms actually stand, since each room can be set on its own.
   const recordingCount = settings ? rooms.filter(room => recordsRoom(settings, room.info.roomId)).length : 0
   const recordingNote = !settings ? '' : rooms.length && recordingCount === rooms.length ? '打开的房间都在保存到本机'
-    : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，已有记录不受影响；房间栏可单独开启')
+    : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，可在房间栏单独开启')
     : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
   const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
@@ -635,15 +635,15 @@ export default function App() {
                 <span className="bubble b3" />
               </div>
               <h1>还没有打开直播间</h1>
-              <p>在上方输入房间号或粘贴直播间链接，可以同时打开多个。</p>
+              <p>在上方输入房间号或粘贴链接，支持同时打开多个。</p>
               <div className="empty-actions">
                 <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={16} aria-hidden/>打开直播列表</button>
                 {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={16} aria-hidden/>扫码登录</button>}
               </div>
               <ul className="empty-tips">
                 <li><kbd>Ctrl+L</kbd> 定位到房间号输入框</li>
-                <li>{auth && !auth.loggedIn ? '登录后才能发弹幕、送礼物和看到完整昵称' : '在弹幕上点右键，可以复制、+1、屏蔽或高亮'}</li>
-                <li>顶栏的「布局」可以把一组直播间存成方案</li>
+                <li>{auth && !auth.loggedIn ? '登录后可发弹幕、送礼物并查看完整昵称' : '右键弹幕可复制、+1、屏蔽或高亮'}</li>
+                <li>顶栏「布局」可将一组直播间保存为方案</li>
               </ul>
             </div>
           )}

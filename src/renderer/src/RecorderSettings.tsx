@@ -16,23 +16,23 @@ export function RecorderSettings() {
   const add = async (): Promise<void> => { if (roomId && await act(() => window.api.recorder.auto(Number(roomId), true))) setRoom('') }
   const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
   const lastOf = (id: number) => recorder.finished?.find(item => item.roomId === id)
-  const crowded = (id: number): string | undefined => recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，有空位时自动开始` : undefined
+  const crowded = (id: number): string | undefined => recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，空闲后自动开始` : undefined
   const describe = (state: RecordingState | undefined, id: number): string => !state ? (crowded(id) ?? `等待开播${lastOf(id) ? ` · 上一场已保存 ${clock(lastOf(id)!.ms)} · ${megabytes(lastOf(id)!.bytes)}` : ''}`) :
     // Started by hand before the broadcast: its next one is recorded once, at what that start chose.
-    state.phase === 'waiting' ? (crowded(id) ?? `等待开播 · 手动开始的，只录下一场 · ${recordQualityName(state.qn ?? settings.qn)} · ${splitLabel(state.splitMinutes ?? settings.splitMinutes)}`) :
-    state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}${state.actualQn ? ` · ${savedQuality(state, settings.qn)}` : ''}${state.soundOnly ? ' · 这条直播流只有声音' : ''}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
+    state.phase === 'waiting' ? (crowded(id) ?? `等待开播（仅录下一场）· ${recordQualityName(state.qn ?? settings.qn)} · ${splitLabel(state.splitMinutes ?? settings.splitMinutes)}`) :
+    state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}${state.actualQn ? ` · ${savedQuality(state, settings.qn)}` : ''}${state.soundOnly ? ' · 仅音频' : ''}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
   const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
   const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
     <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>
-    {state?.phase === 'waiting' && <button type="button" disabled={busy} aria-label={`取消等待 ${id}`} title={listed ? '取消这一次的预定，自动录像不变' : '不再等这个直播间开播'} onClick={() => void act(() => window.api.recorder.stop(id))}>取消等待</button>}
+    {state?.phase === 'waiting' && <button type="button" disabled={busy} aria-label={`取消等待 ${id}`} title={listed ? '取消本次预约，不影响自动录像' : '不再等这个直播间开播'} onClick={() => void act(() => window.api.recorder.stop(id))}>取消等待</button>}
     {state && takesPlace(state) && <button type="button" disabled={busy} aria-label={`停止录像 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}><Square size={12} aria-hidden/>停止</button>}
     {state?.phase === 'error' && <button type="button" disabled={busy} aria-label={`关闭提示 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}>知道了</button>}
     {(state?.file ?? (!state && lastOf(id)?.file)) && <button type="button" className="icon-btn" aria-label={`在文件夹中显示 ${id} 的录像`} title="在文件夹中显示" onClick={() => void act(() => window.api.recorder.reveal(id))}><FolderOpen size={14}/></button>}
-    {listed && <button type="button" className="icon-btn" disabled={busy} aria-label={`不再自动录像 ${id}`} title="移出自动录像，不停止正在录的" onClick={() => void act(() => window.api.recorder.auto(id, false))}><Trash2 size={14}/></button>}
+    {listed && <button type="button" className="icon-btn" disabled={busy} aria-label={`不再自动录像 ${id}`} title="移出自动录像（不影响当前录制）" onClick={() => void act(() => window.api.recorder.auto(id, false))}><Trash2 size={14}/></button>}
   </li>
   return <section className="settings-group settings-recorder">
     <h4>录像</h4>
-    <p className="hint">原样保存画面和声音，不打开画面也能录。在直播间标题栏点 <Video size={12} aria-hidden/> 开始或停止。</p>
+    <p className="hint">原样录制直播流，不打开画面也能录。点直播间标题栏 <Video size={12} aria-hidden/> 开始或停止。</p>
     <dl className="about-facts">
       <div><dt>保存位置</dt><dd className="about-path" title={recorder.folder}>{recorder.folder}{settings.folder ? '' : '（默认）'}</dd></div>
     </dl>
@@ -49,15 +49,15 @@ export function RecorderSettings() {
         {[...new Set([...RECORD_SPLIT_MINUTES, settings.splitMinutes])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{splitLabel(minutes)}</option>)}
       </select></label>
     </div>
-    <p className="hint">没有所选画质时取低一档。保存位置剩余不足 1 GB 时不录。</p>
+    <p className="hint">无所选画质时自动降档；磁盘剩余不足 1 GB 时不录。</p>
     <h4>开播自动录像</h4>
     <form className="recorder-add" onSubmit={event => { event.preventDefault(); void add() }}>
       <input aria-label="要自动录像的房间号" placeholder="房间号或直播间链接" value={room} disabled={busy} onChange={event => setRoom(event.target.value)}/>
       <button type="submit" disabled={busy || !roomId || settings.autoRooms.length >= MAX_AUTO_RECORD_ROOMS}><Plus size={14} aria-hidden/>添加</button>
     </form>
     {settings.autoRooms.length ? <ul className="recorder-rooms" aria-label="自动录像的直播间">{settings.autoRooms.map(id => row(id, stateOf(id), true))}</ul>
-      : <p className="hint">还没有直播间。加进来的，应用开着时开播就录，下播结束。</p>}
-    {settings.autoRooms.length > 0 && <p className="hint">手动停止后，这一场不再自动开始。最多同时录 {MAX_RECORDINGS} 个。</p>}
+      : <p className="hint">暂无自动录像房间。添加后，应用运行期间开播即录，下播自动结束。</p>}
+    {settings.autoRooms.length > 0 && <p className="hint">手动停止后本场不再自动开始；最多同时录 {MAX_RECORDINGS} 个。</p>}
     {/* A listed room that also waits for a start made by hand is in the list above, where its line says so. */}
     {manual.length > 0 && <><h4>手动开始的录像</h4><ul className="recorder-rooms" aria-label="手动开始的录像">{manual.map(item => row(item.roomId, item, false))}</ul></>}
   </section>

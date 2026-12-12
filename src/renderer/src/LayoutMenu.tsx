@@ -75,7 +75,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     const plan = layoutPlan(openIds, layout)
     const label = (id: number): string => openRooms.find((room) => room.roomId === id)?.label ?? `直播间 ${id}`
     const paying = plan.close.filter(isPaying)
-    if (paying.length) { toast(`${paying.map(label).join('、')} 有付款正在提交，等结果出来后再切换`); return }
+    if (paying.length) { toast(`${paying.map(label).join('、')} 正在处理付款，请等待结果后再切换`); return }
     await run(layout)
   }
 
@@ -141,7 +141,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
             </div>}
           </li>
         })}
-      </ul> : <p className="layout-empty">还没有方案。先打开一组直播间，再在下面保存。</p>}
+      </ul> : <p className="layout-empty">暂无方案，先打开一组直播间再在下方保存。</p>}
 
       <form className="layout-save" onSubmit={(event) => {
         event.preventDefault()
@@ -151,7 +151,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
           disabled={!openRooms.length} onChange={(event) => setName(event.target.value)}/>
         <button type="submit" className="primary" disabled={!openRooms.length || !name.trim()}>保存当前布局</button>
       </form>
-      <p className="hint">保存直播间、栏宽和打开的画面，只存本机。切换不取消预约 SC。</p>
+      <p className="hint">仅存本机（含房间、栏宽和画面状态），切换不影响预约 SC。</p>
     </div>}
   </div>
 }

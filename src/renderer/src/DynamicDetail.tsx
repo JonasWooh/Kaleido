@@ -289,7 +289,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         {thread?.error && <p className="reply-thread-error" role="alert">{thread.error}</p>}
         {thread?.loading ? <span className="reply-thread-more" role="status"><LoaderCircle className="spin" size={12}/>加载中…</span>
           : thread?.open && thread.hasMore ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply, thread.page + 1)}>更多回复</button>
-          : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply)}>共 {reply.replies} 条回复，展开</button>
+          : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply)}>展开 {reply.replies} 条回复</button>
           : thread?.open && thread.items.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => closeThread(reply)}>收起</button> : null}
       </div>}
     </ReplyRow>

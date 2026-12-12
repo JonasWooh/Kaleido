@@ -103,7 +103,7 @@ describe('payment consent store', () => {
     await expect(store.set(123, true)).rejects.toThrow('磁盘已满')
     expect(store.allowed(123)).toBe(false)
     fail = false; await store.set(123, true); fail = true
-    await expect(store.set(123, false)).rejects.toThrow('本次运行中关闭')
+    await expect(store.set(123, false)).rejects.toThrow('本次运行已关闭付款')
     expect(store.allowed(123)).toBe(false)
   })
 
@@ -122,19 +122,19 @@ describe('payment consent store', () => {
 describe('nothing else can switch payments on', () => {
   test('settings saves and imports carry no payment field', async () => {
     const settings = new SettingsStore(join(mkdtempSync(join(tmpdir(), 'settings-')), 'settings.json'))
-    await expect(settings.update({ payments: { 123: 1 } } as never)).rejects.toThrow('无效的设置')
+    await expect(settings.update({ payments: { 123: 1 } } as never)).rejects.toThrow('部分设置项数值超出范围')
     expect(Object.keys(settingsPatch({ saveDanmaku: true, payments: true, paymentAccounts: { 123: 1 } }))).toEqual(['saveDanmaku'])
   })
 
   test('the confirmation keeps the words agreed with the user', () => {
     expect(PAYMENT_UNLOCK).toEqual({
-      title: '您确定要启用该功能吗？',
-      intro: '启用后可以在本软件内赠送礼物、发送 SC 和预约 SC：',
+      title: '启用付款功能？',
+      intro: '启用后可在客户端内赠送礼物、发送和预约 SC：',
       points: [
-        '付款直接扣除 B 站账号的电池余额，B 站不会再要求输入密码。',
-        '这不是 B 站官方客户端，用它付款可能不符合 B 站用户协议，由此带来的账号或资金影响需要自行承担。',
-        '每笔付款仍会显示金额和余额并需要确认。网络中断时可能出现「待核实」，请以 B 站账单为准。',
-        '随时可以在 设置 → 弹幕与礼物 中关闭。',
+        '付款直接扣除 B 站电池余额，无需输入支付密码。',
+        '本客户端非 B 站官方软件，用它付款可能违反 B 站用户协议，相关账号或资金风险需自行承担。',
+        '每笔付款仍需二次确认；网络中断时可能显示「待核实」，请以 B 站账单为准。',
+        '随时可在「设置 → 弹幕与礼物」中关闭。',
       ],
       agree: '我已了解上述风险，愿意自行承担',
       confirm: '启用付款功能',

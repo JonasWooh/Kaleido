@@ -160,7 +160,7 @@ export function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: 
         </div>
         {!emotes.length && <p className="emoticon-status">这一组是空的。</p>}
       </div>
-      <footer className="emoticon-hint">{pack && pack === extra ? '这位 UP 的充电表情，点击插入到评论' : value?.fallback ?'没能读取账号的表情面板，先显示默认表情' : '点击插入到评论，可以连续选'}</footer>
+      <footer className="emoticon-hint">{pack && pack === extra ? 'UP 主充电表情，点击插入' : value?.fallback ?'账号表情读取失败，已显示默认表情' : '点击插入评论，可连续选择'}</footer>
     </>}
   </section>
 }

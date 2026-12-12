@@ -318,7 +318,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // Opening a way shows its own three strengths beside it; opening the other replaces them with that one's.
     await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner}')?.dataset.positioned === ''`)
     assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => [b.dataset.enhance, b.textContent, b.getAttribute('aria-checked')])`), [
-      ['anime:low', '弱柔和修复，模型最小', 'false'], ['anime:medium', '中修复', 'false'], ['anime:high', '强高质量修复，模型最大，显卡负担最重', 'false']])
+      ['anime:low', '弱柔和修复，模型最小', 'false'], ['anime:medium', '中修复', 'false'], ['anime:high', '强高质量修复，显卡占用最高', 'false']])
     assert.equal(await inside(inner), true, 'the second level is inside the window')
     assert.equal(await ui.evaluate(`(() => { const a = document.querySelector('${outer}').getBoundingClientRect(), b = document.querySelector('${inner}').getBoundingClientRect(); return b.left >= a.right - 1 || b.right <= a.left + 1 })()`), true, 'beside the first level, not over it')
     assert.equal(enhancement()?.mode ?? 'off', 'off', 'nothing is chosen by opening the levels')
@@ -401,11 +401,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
       assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
     }
-    if (!ran) assert.match(enhancement().detail, /原因：.+。重新选择/, 'says why')
+    if (!ran) assert.match(enhancement().detail, /（.+），可重选再试/, 'says why')
     console.log(`PASS: 超分 ${ran ? `ran on this graphics card: ${enhancement().message}` : `is not available in this session and the original picture stayed (${enhancement().detail})`}`)
     await pickEnhancement('anime:high')
     await until(() => enhancement()?.strength === 'high' && ['active', 'unavailable'].includes(enhancement()?.status), 'the strength applies')
-    if (ran) assert.match(enhancement().detail, /高质量修复|已自动降了一档/)
+    if (ran) assert.match(enhancement().detail, /高质量修复|已自动降档/)
     assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with the way, its strength and the status shown')
     if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'enhancement-controls') }
     // The other way is chosen with a strength of its own: 强 of the one is not carried over.
@@ -427,7 +427,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // graphics card can do it is its own question, as with 超分.
     const interpolation = () => views.uiState()?.interpolation
     await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
-    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /30 帧补到 60 帧.*更吃显卡/, 'the price is in the hover text before it is switched on')
+    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /补帧 ×2（实验），显卡占用较高/, 'the price is in the hover text before it is switched on')
     await pickEnhancement('clarity:medium')
     await until(() => enhancement()?.mode === 'clarity', '超分 on first')
     await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
@@ -437,21 +437,21 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector("button[aria-label=画面增强]").dataset.value === "clarity:medium"')
     const interpolated = interpolation().status === 'active'
     if (interpolated) {
-      assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每张画面再做超分/)
-      assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
+      assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每帧同步超分/)
+      assert.match(enhancement().detail, /^(锐化|Lanczos).*与补帧同开/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
       await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
     } else {
       // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself. Without a graphics card that
       // fails for its own reason and the original picture stays; when it runs (a 60-frame stream on a 60 Hz display),
       // its picture is the one on screen and 对比 is offered, by one rule, and 补帧 does not claim the original is back.
-      assert.match(interpolation().detail, /^补帧不可用，超分改为单独运行。原因：.+。重新选择一次补帧或超分可以再试/, 'says why, and that 超分 is handed back')
+      assert.match(interpolation().detail, /^补帧不可用，超分改为单独运行（.+），可重选再试/, 'says why, and that 超分 is handed back')
       if (enhancement().status === 'active') {
         assert.match(enhancement().detail, /^(锐化|Lanczos)/, '超分 reports for itself again')
         await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
         await ui.wait('document.querySelector(".variant-focus .compare-original")')
         await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "不可用"')
       } else {
-        assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
+        assert.match(enhancement().detail, /^画面增强不可用/, '超分 reports for itself again')
         await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
         await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
         assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
@@ -864,7 +864,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.match(await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\\"205\\\"] .wall-tile-state").textContent'), /轮播中/)
     assert.equal(views.contentsFor(205), undefined, 'round playback does not start until requested')
     for (const roomId of [206]) {
-      assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="${roomId}"] .wall-tile-state').textContent`), /已播放 3 路，请先暂停一个房间或调整播放上限/)
+      assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="${roomId}"] .wall-tile-state').textContent`), /已播放 3 路，请先暂停其他画面或调高上限/)
       assert.equal(views.contentsFor(roomId), undefined, `room ${roomId} is not opened above the playback limit`)
     }
 

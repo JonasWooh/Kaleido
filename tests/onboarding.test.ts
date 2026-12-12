@@ -34,7 +34,7 @@ test('only logged-out users get the login step, which carries the safety stateme
 })
 
 test('the safety statement says what the login relies on and does not present the app itself as official', () => {
-  for (const claim of ['B 站官方的扫码登录', '不需要输入密码', '加密保存在本机', '只用于访问 B 站', '不会上传给开发者或其他第三方']) expect(LOGIN_SAFETY).toContain(claim)
+  for (const claim of ['B 站官方扫码登录', '无需输入密码', '加密保存在本机', '不上传给开发者']) expect(LOGIN_SAFETY).toContain(claim)
   expect(LOGIN_SAFETY).not.toContain('官方客户端')
 })
 

@@ -84,7 +84,7 @@ export function PictureDanmakuControls() {
     {value.enabled && <div className="picture-danmaku-options">
       {slider('字号', 'fontSize', 14, 36, 'px')}
       {slider('不透明度', 'opacity', 20, 100, '%')}
-      {slider('显示区域', 'coverage', 15, 80, '%', '从画面顶部算起，弹幕最多占画面高度的多少')}
+      {slider('显示区域', 'coverage', 15, 80, '%', '弹幕从顶部起最多占用的画面高度')}
       <div className="picture-danmaku-density"><span>密度</span>
         <div role="group" aria-label="弹幕密度">{([[1, '低'], [2, '中'], [3, '高']] as const).map(([level, name]) =>
           <button key={level} type="button" aria-pressed={value.density === level} onClick={() => update({ density: level })}>{name}</button>)}</div>

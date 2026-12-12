@@ -19,7 +19,7 @@ const DEFAULT_GOLD_TABS: GiftTab[] = [{ id: 'gift', name: '礼物', giftIds: [] 
 /** A cached tab older than this is shown at once and re-read in the background; payments re-read on the server anyway. */
 const STALE_MS = 30_000
 /** The user confirmed offline SC by a real order on 2026-11-06. It stays a warning: the server still decides each order. */
-const OFFLINE_SC_WARNING = '主播未开播。实测能发 SC，但由 B 站服务器判定，可能被拒绝，主播也可能看不到。'
+const OFFLINE_SC_WARNING = '主播未开播，发送 SC 可能被 B 站拒绝，或主播无法看到。'
 
 interface Props {
   room: RoomInfo
@@ -155,7 +155,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     setGuardNotice(undefined)
     try {
       await window.api.appWindow.openRoomPage(roomId)
-      if (alive.current) setGuardNotice(guard ? '已在浏览器打开这个直播间，可在那里的礼物栏开通大航海。' : '已在浏览器打开这个直播间，可在 B 站查看并操作该礼物。')
+      if (alive.current) setGuardNotice(guard ? '已在浏览器打开直播间，请在礼物栏开通大航海。' : '已在浏览器打开直播间，请在 B 站操作该礼物。')
     } catch (error) {
       if (alive.current) setError(`无法打开浏览器：${message(error)}`)
     } finally { openingOfficial.current = false }
@@ -200,8 +200,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   // Worded for the page on screen, not for the shared cache a hover preload may have changed meanwhile: the closed SC
   // page has no 刷新, so it names the ways it is asked again instead.
   const refreshNotice = refreshFailure && (closed
-    ? `没能再次确认（${refreshFailure}），这是上次的结果。重新打开面板会再读一次。`
-    : `后台更新失败，正在显示上次内容：${refreshFailure}。请刷新后核实。`)
+    ? `刷新失败（${refreshFailure}），当前显示上次结果。`
+    : `更新失败（${refreshFailure}），当前显示上次内容，请刷新。`)
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
 
@@ -259,14 +259,14 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       // A rejection before submission has no receipt-side refresh from the main service.
       if (source === 'superchat' && !result.superChatTiers && !result.superChatEligibilityError && alive.current) {
         try { result.superChatTiers = (await window.api.revenue.catalog(room.roomId, source, true)).tiers }
-        catch { result.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准' }
+        catch { result.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；订单状态以上方为准' }
       }
       cache.paid(result)
       if (alive.current) setReceipt(result)
     } catch (err) {
       // IPC itself may have disconnected after the main process submitted the payment.
       cache.invalidate()
-      setReceipt({ state: 'unknown', message: `${message(err)}。若请求已发出，请先核实 B 站余额和订单，勿直接重复付款` })
+      setReceipt({ state: 'unknown', message: `${message(err)}。请先核对 B 站余额和订单，勿重复付款` })
     } finally {
       release()
       quoteRef.current = undefined
@@ -283,7 +283,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       if (alive.current) setReceipt(current => current && ({ ...current, superChatTiers: fresh.tiers, superChatEligibilityError: undefined }))
     } catch (err) {
       if (alive.current) setReceipt(current => current && ({ ...current, superChatTiers: undefined,
-        superChatEligibilityError: `资格查询失败：${message(err)}。请稍后刷新，订单状态保持不变。` }))
+        superChatEligibilityError: `资格查询失败（${message(err)}），请稍后刷新。` }))
     } finally { lock.current = false; if (alive.current) setBusy(false) }
   }
 
@@ -308,7 +308,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             {quote && <p>{quote.description} ×{quote.quantity} · {formatGold(quote.totalGold)}</p>}
             {receipt.wallet && <p>最新余额：{formatGold(receipt.wallet.gold)}</p>}
             {receipt.bagRemaining !== undefined && <p>此背包礼物剩余 {receipt.bagRemaining} 个</p>}
-            {receipt.sessionSpentGold !== undefined && <p>本次打开应用以来已确认支出：¥{yuan(receipt.sessionSpentGold)}</p>}
+            {receipt.sessionSpentGold !== undefined && <p>本次运行已确认支出：¥{yuan(receipt.sessionSpentGold)}</p>}
             {!!receipt.unsettledGold && <p>另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。</p>}
             {receipt.ledger && <p>账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}</p>}
             {receipt.refreshWarning && <p>{receipt.refreshWarning}</p>}
@@ -341,12 +341,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             </blockquote>}
             {quote.notices?.map((notice) => <p key={notice} className="revenue-warning">{notice}</p>)}
             {!!quote.ledger?.reminderGold && quote.totalGold > 0 && quote.ledger.spentGold + quote.totalGold >= quote.ledger.reminderGold &&
-              <p className="revenue-warning ledger-reminder">付款后本月支出将达到 ¥{yuan(quote.ledger.spentGold + quote.totalGold)}，
-                已到你在账本设的提醒线 ¥{yuan(quote.ledger.reminderGold)}。这只是提醒，不影响付款。</p>}
+              <p className="revenue-warning ledger-reminder">付款后本月支出将达 ¥{yuan(quote.ledger.spentGold + quote.totalGold)}，已达到提醒线 ¥{yuan(quote.ledger.reminderGold)}。</p>}
             <p className={quote.requiresAmountInput ? 'revenue-danger' : 'revenue-warning'}>{quote.source === 'bag'
-              ? '将消耗背包里的礼物，不扣电池余额。'
+              ? '消耗背包礼物，不扣电池余额。'
               : '确认后将直接扣除电池余额，无需支付密码。'}</p>
-            {quote.room.liveStatus !== 1 && <p className="revenue-warning">{quote.source === 'superchat' ? OFFLINE_SC_WARNING : '主播当前未开播，能否赠送由 B 站服务器决定。'}</p>}
+            {quote.room.liveStatus !== 1 && <p className="revenue-warning">{quote.source === 'superchat' ? OFFLINE_SC_WARNING : '主播未开播，能否送出以 B 站返回结果为准。'}</p>}
             {quote.requiresAmountInput && <label className="revenue-field">大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认
               <input value={amountText} inputMode="decimal" autoComplete="off" disabled={busy} placeholder="请手动输入金额" onChange={(e) => setAmountText(e.target.value)} />
             </label>}
@@ -366,7 +365,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               <>
                 {source === 'superchat' && catalog.superChatClosed ? (
                   // The room's own state, as the web shows it by having no SC entry at all: said plainly, with nothing to fill in or retry.
-                  <p className="revenue-closed" role="status"><strong>{SUPER_CHAT_CLOSED}</strong><span>主播没有开启这项功能。礼物和包裹照常可以赠送。</span></p>
+                  <p className="revenue-closed" role="status"><strong>{SUPER_CHAT_CLOSED}</strong><span>主播未开启醒目留言，礼物和包裹可正常赠送。</span></p>
                 ) : source === 'superchat' ? (
                   <>
                     {catalog.room.liveStatus !== 1 && <p className="revenue-warning">{OFFLINE_SC_WARNING}</p>}
@@ -384,14 +383,14 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                       {custom && ('error' in custom
                         ? <small className="sc-custom-note is-error" role="alert">{custom.error}</small>
                         : <small className="sc-custom-note">¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字</small>)}
-                      {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">实验性：不是整十电池，网页端不允许这样输入，服务器如何处理未知。</small>}
+                      {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。</small>}
                     </div>}
                     <div className="sc-availability" role="status">
-                      {catalog.room.superChatCapability === 'disabled' && <p>直播间信息显示 SC 未开启，能否发送以档位配置和服务器校验为准。</p>}
-                      {!catalog.tiers.length ? <p>接口没有给出 SC 档位。可刷新，或到网页端核实。</p>
-                        : !catalog.tiers.some(isDailySuperChatTier) ? <p>本次接口未提供每日优惠档位，不能据此判断今日次数是否用完。</p>
+                      {catalog.room.superChatCapability === 'disabled' && <p>房间信息显示未开启 SC，实际能否发送以 B 站校验为准。</p>}
+                      {!catalog.tiers.length ? <p>未获取到 SC 档位，请刷新或到 B 站核实。</p>
+                        : !catalog.tiers.some(isDailySuperChatTier) ? <p>未获取到每日优惠档位，无法确认今日剩余次数。</p>
                         : catalog.tiers.filter(isDailySuperChatTier).map(item => <p key={item.id}>每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}</p>)}
-                      {error && <p>本次查询失败，上方可能保留旧配置，请刷新后核实。</p>}
+                      {error && <p>查询失败，上方可能为旧配置，请刷新。</p>}
                     </div>
                     {tier?.eligibility?.description && <p className="sc-tier-note">{tier.eligibility.description}</p>}
                   </>
@@ -440,7 +439,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                       {gift.image && <GiftImage src={gift.image} still pixels={96} alt="" />}
                       <span>{gift.name}{gift.expiresAt ? ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` : ''}</span>
                     </div>}
-                    {gift?.warning && <p className="revenue-warning">B 站提示：{gift.warning}。可以尝试赠送，由服务器决定是否接受。</p>}
+                    {gift?.warning && <p className="revenue-warning">B 站提示：{gift.warning}（能否送出以 B 站校验为准）</p>}
                     {gift?.notice && <p className="revenue-warning">{gift.notice}</p>}
                     {gift && <label className="revenue-field">数量
                       <input type="number" min={1} max={gift?.maxQuantity} step={1} value={quantity} disabled={busy || !gift} onChange={(e) => setQuantity(e.target.value)} />
@@ -483,7 +482,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
           </> : closed ? null : <>
             {!loading && <button type="button" disabled={busy || refreshing} onClick={refresh}>重新加载</button>}
             <button type="button" className="primary" disabled={loading || busy || !valid} onClick={() => void review()}>
-              {busy ? '核对中…' : '下一步：核对赠送信息'}
+              {busy ? '核对中…' : '下一步：核对订单'}
             </button>
           </>)}
         </div>}
@@ -538,8 +537,8 @@ function SuperChatEligibility({ tiers, selectedTier }: { tiers?: SuperChatTier[]
   const current = tiers?.find(item => item.id === selectedTier.id)
   const relevant = current ?? selectedTier
   if (!isDailySuperChatTier(relevant) && !relevant.eligibility) return null
-  if (!tiers) return <p className="hint sc-eligibility-unknown">当前 SC 资格尚未确认，可点击刷新重新查询。</p>
-  if (!current) return <p className="hint">本次所选的 ¥{selectedTier.price} SC 档位当前未提供，可刷新重新查询。</p>
+  if (!tiers) return <p className="hint sc-eligibility-unknown">SC 资格待确认，请点击刷新重试。</p>
+  if (!current) return <p className="hint">所选 ¥{selectedTier.price} 档位当前不可用，可刷新重试。</p>
   const visible = [current]
   return <div className="sc-eligibility-list">
     {visible.map(item => <div key={item.id} className={`sc-eligibility eligibility-${item.eligibility?.status ?? 'unknown'}`} data-tier-id={item.id} role="status">

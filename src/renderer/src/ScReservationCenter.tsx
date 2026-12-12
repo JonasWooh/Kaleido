@@ -29,7 +29,7 @@ function statusText(item: ScReservation, now: number): string {
       const what = trigger.kind === 'anchor' ? '主播发送弹幕' : trigger.kind === 'live' ? '开播' : trigger.kind === 'title' ? `改标题${trigger.orLive ? '或开播' : ''}` : ''
       const base = trigger.kind === 'time'
         ? `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}`
-        : `等待${what} · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'}${trigger.kind === 'anchor' ? ' · 仅实时发言' : ` · 每 ${trigger.pollSeconds} 秒备用检测`} · 有效至 ${clock(item.expiresAt)}`
+        : `等待${what} · ${item.watch === 'connected' ? '实时监听中' : '连接中'}${trigger.kind === 'anchor' ? '' : ` · 备用轮询 ${trigger.pollSeconds}s`} · 有效至 ${clock(item.expiresAt)}`
       return item.message ? `${item.message}。${base}` : base
     }
     case 'checking':

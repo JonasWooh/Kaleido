@@ -77,7 +77,7 @@ function DynamicBody({ item, full = false, onOpenRoom }: { item: DynamicContent;
     {item.title && <h4 className="dynamic-title">{item.title}</h4>}
     {item.text.trim() && <DynamicText text={item.text} emotes={item.emotes} full={full}/>}
     <DynamicMedia item={item} onOpenRoom={onOpenRoom}/>
-    {item.partial && !item.text.trim() && !item.title && !item.images.length && <p className="dynamic-missing">正文没有读到，可在 B 站查看</p>}
+    {item.partial && !item.text.trim() && !item.title && !item.images.length && <p className="dynamic-missing">未能读取正文，可在 B 站查看</p>}
   </>
 }
 

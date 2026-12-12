@@ -124,14 +124,14 @@ export interface RecorderSnapshot {
 export const recordQualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)
 /**
  * The quality a recording is saved at, said so that a difference from what was asked for is not missed: `蓝光`, or
- * `蓝光（选的是原画，这个直播间没有）`. Before a stream was found it is what would be asked for now; after, it is weighed
+ * `蓝光（所选原画不可用）`. Before a stream was found it is what would be asked for now; after, it is weighed
  * against what its connection asked for (`askedQn`), not against a default changed since.
  */
 export function savedQuality(state: Pick<RecordingState, 'qn' | 'actualQn' | 'actualName' | 'askedQn'>, settingsQn: number): string {
   if (!state.actualQn) return recordQualityName(state.qn ?? settingsQn)
   const asked = state.askedQn ?? state.qn ?? settingsQn
   const got = state.actualName || recordQualityName(state.actualQn)
-  return state.actualQn === asked ? got : `${got}（选的是${recordQualityName(asked)}，这个直播间没有）`
+  return state.actualQn === asked ? got : `${got}（所选${recordQualityName(asked)}不可用）`
 }
 
 const RESERVED = /[<>:"/\\|?*\u0000-\u001f]/g

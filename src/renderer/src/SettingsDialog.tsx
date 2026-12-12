@@ -218,7 +218,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <h4>发送历史</h4>
               <label className="settings-interval">每房间保留条数<input type="number" aria-label="最近发送保留条数" min={SENT_HISTORY_LIMIT.min} max={SENT_HISTORY_LIMIT.max} step={1} value={sentLimit} disabled={busy} onChange={e=>setSentLimit(e.target.value)}/></label>
               {!validSentLimit && <p className="error" role="alert">请输入 {SENT_HISTORY_LIMIT.min}–{SENT_HISTORY_LIMIT.max} 的整数</p>}
-              <p className="hint">本次运行中发送成功的文字。输入框按 ↑ 调出，连按三次展开。</p>
+              <p className="hint">记录本次运行中发出的内容。输入框按 ↑ 调出，连按三次展开。</p>
             </section>
             <section className="settings-group">
               <h4>阅读</h4>
@@ -241,8 +241,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <section className="settings-group">
               <h4>礼物</h4>
               <div className="gift-mode-choices" role="radiogroup" aria-label="礼物显示方式">
-                {([['threshold', '按金额分流', '大额礼物进弹幕列表，小额礼物在左上角一闪而过', ListFilter],
-                  ['compact', '左上角简洁提示', '所有礼物都只在左上角短暂显示，弹幕列表只留弹幕', PanelTop]] as const).map(([value, name, text, Icon]) =>
+                {([['threshold', '按金额分流', '大额礼物进弹幕列表，小额礼物在左上角短暂提示', ListFilter],
+                  ['compact', '左上角简洁提示', '所有礼物都在左上角短暂提示，弹幕列表只留弹幕', PanelTop]] as const).map(([value, name, text, Icon]) =>
                   <label key={value} className="gift-mode-choice" data-checked={giftMode === value || undefined}>
                     <input type="radio" name="gift-display-mode" value={value} checked={giftMode === value} disabled={busy} onChange={() => setGiftMode(value)}/>
                     <Icon size={18} aria-hidden/><span><strong>{name}</strong><small>{text}</small></span>
@@ -257,7 +257,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                   : <p className="hint">{inlineMinGold === 0 ? '他人的礼物全部进入弹幕列表，左上角不再显示。'
                     : `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。`}</p>}
               </div>}
-              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={20}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂提示。单个直播间用标题栏的「礼物提示」开关</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={20}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂提示；单个房间可在标题栏单独开关</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
             <PaymentSetting disabled={busy}/>
@@ -270,8 +270,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                 <label className="settings-toggle"><input type="checkbox" checked={blockLotteryDanmaku} disabled={busy || !canBlockLotteryDanmaku}
                   aria-describedby="lottery-filter-hint" onChange={e=>setBlockLotteryDanmaku(e.target.checked)}/>屏蔽抽奖弹幕</label>
                 <p className="hint" id="lottery-filter-hint">{canBlockLotteryDanmaku
-                  ? '开启后，新收到的 B 站抽奖弹幕会被跳过，不写入本地记录。'
-                  : '请退出并重新启动客户端，加载这个新功能。'}</p>
+                  ? '跳过新收到的 B 站抽奖弹幕，不显示也不写入本地记录。'
+                  : '请重启客户端以启用此功能。'}</p>
               </div>
               <label htmlFor="blocked-keywords">关键词 <small>每行一个，对弹幕和 SC 生效</small></label>
               <textarea id="blocked-keywords" aria-label="屏蔽关键词" rows={4} value={blockedWords} disabled={busy} onChange={e=>setBlockedWords(e.target.value)}/>
@@ -282,13 +282,13 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <h4>高亮</h4>
               <label className="settings-toggle"><input type="checkbox" aria-label="高亮提到我的弹幕" checked={mentions} disabled={busy} onChange={e=>setMentions(e.target.checked)}/>提到我的弹幕（内容里有我的昵称）</label>
               <label className="settings-toggle"><input type="checkbox" aria-label="高亮的弹幕不在眼前时提醒" checked={alerts} disabled={busy} onChange={e=>setAlerts(e.target.checked)}/>高亮的弹幕不在眼前时提醒我</label>
-              <p className="hint">高亮弹幕和 SC 不在屏幕上时提示，每个直播间半分钟最多一条</p>
+              <p className="hint">未在看的房间出现高亮消息时提醒，每个直播间每 30 秒最多一条</p>
               <label htmlFor="highlight-keywords">关键词 <small>每行一个，匹配的弹幕会加底色</small></label>
               <textarea id="highlight-keywords" aria-label="高亮关键词" rows={3} value={markedWords} disabled={busy} onChange={e=>setMarkedWords(e.target.value)}/>
               <label htmlFor="highlight-users">用户 <small>每行一个 UID，可在后面加备注</small></label>
               <textarea id="highlight-users" aria-label="高亮用户 UID" rows={2} value={markedPeople} disabled={busy} onChange={e=>setMarkedPeople(e.target.value)} placeholder="123456 备注"/>
               {!validRules && <p className="error" role="alert">UID 有误，或超出上限：关键词 100 个、各 100 字，用户 200 个</p>}
-              <p className="hint">对所有直播间生效，只存在本机，不改 B 站的屏蔽列表</p>
+              <p className="hint">对所有直播间生效，仅保存在本机，不影响 B 站屏蔽列表</p>
             </section>
           </>}
 
@@ -297,12 +297,12 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={20}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
             <h4>画面</h4>
-            <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={20}/></span><span><strong>使用旧版画面</strong><small>新版画面出问题时临时切回，重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
+            <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={20}/></span><span><strong>使用旧版画面</strong><small>新版画面异常时临时切回，重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
             {nativePictures === inDomPlayers() && <p className="hint">现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。</p>}
             {/* Windows only: elsewhere nothing slows an app for being in the background. */}
             {/Windows/.test(navigator.userAgent) && <>
               <h4>流畅度</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={20}/></span><span><strong>不在前台时保持全速</strong><small>窗口在后台且全部静音时掉帧再开启。更费电，关闭后重启生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={20}/></span><span><strong>不在前台时保持全速</strong><small>窗口在后台静音掉帧时再开启；更费电，关闭后需重启生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
             </>}
           </section><RecorderSettings/></>}
 
@@ -325,7 +325,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group settings-dynamics">
               <h4>动态提醒</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={20}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时提醒你。自动查询不会代你点赞或评论</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={20}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时弹出提醒</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
               <fieldset className="reminder-options" disabled={busy||!dynamicReminders.enabled}>
                 <legend>范围与方式</legend>
                 <label className="settings-toggle"><input type="checkbox" aria-label="后台系统动态通知" checked={dynamicReminders.system} onChange={e=>setDynamicReminders({...dynamicReminders,system:e.target.checked})}/>窗口不在前台时，同时发送系统通知</label>
@@ -335,7 +335,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                 </div>
               </fieldset>
               {!validDynamicPoll && <p className="error">检查间隔需为 60–600 秒的整数</p>}
-              <p className="hint">仅限已在 B 站关注的收藏主播。没勾选的类型仍显示在「动态」里。</p>
+              <p className="hint">仅提醒已在 B 站关注的收藏主播；未勾选类型仍会在「动态」里显示。</p>
             </section>
             <section className="settings-group">
               <h4>抽奖</h4>
@@ -349,7 +349,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <section className="settings-group settings-recording">
               <h4>本地记录</h4>
               <label className="settings-toggle"><input type="checkbox" aria-label="保存收到的消息" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />所有房间都保存收到的消息</label>
-              <p className="hint">单个直播间用标题栏的数据库图标开关。改这里会让所有直播间一致。</p>
+              <p className="hint">单个房间可在标题栏单独开关；修改这里会统一覆盖所有房间。</p>
               <label className="revenue-field">写入间隔（秒）
                 <input type="number" min={MIN_SAVE_INTERVAL_SECONDS} max={MAX_SAVE_INTERVAL_SECONDS} step={1} value={seconds} disabled={busy}
                   aria-label="自动保存间隔（秒）" onChange={(e) => setSeconds(e.target.value)} />
@@ -361,7 +361,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                   {[...new Set([...HISTORY_KEEP_DAYS, keepDays])].sort((a, b) => a - b).map(days => <option key={days} value={days}>{days ? `最近 ${days} 天` : '全部保留'}</option>)}
                 </select>
               </label>
-              <p className="hint">{keepDays ? `保存后删除早于 ${keepDays} 天的记录，无法恢复。` : '默认全部保留，文件会一直变大。'}文件不会自动变小，要腾出磁盘用上面的「压缩记录文件」。</p>
+              <p className="hint">{keepDays ? `保存后将永久删除 ${keepDays} 天前的记录。` : '默认全部保留，记录文件会持续变大。'}腾出磁盘空间请用上方「压缩记录文件」。</p>
             </section>
             <section className="settings-group settings-memory">
               <h4>实时消息缓存</h4>
@@ -374,7 +374,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                   <p>当前 {memorySample.roomCount} 个房间合计约 <strong>{memoryRange(memory.allRoomsLow, memory.allRoomsHigh)}</strong></p></>}
                 <p>现有 {memorySample.currentMessages.toLocaleString()} 条消息，{memorySample.sampleCount ? `按 ${memorySample.sampleCount} 条实际消息估算` : '暂无样本，按普通文字消息估算'}。<button type="button" disabled={busy} onClick={() => setMemorySample(liveMemorySample())}>重新估算</button></p>
               </div>
-              <p className="hint">只估算消息缓存，不含画面和图片。调低会清掉较早的消息。</p>
+              <p className="hint">仅估算消息缓存，不含画面和图片；调低会清理较早消息。</p>
             </section>
             <HistoryManager keepDays={settings.historyKeepDays ?? 0}/>
           </>}

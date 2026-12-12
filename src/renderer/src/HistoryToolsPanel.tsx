@@ -104,8 +104,8 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
       </select></label>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
-    {result?.indexing && <p className="hint">较早的记录还在后台建立索引，结果可能暂时不全。</p>}
-    {result && !result.hits.length && <p className="hint">没有找到“{result.query.text}”。</p>}
+    {result?.indexing && <p className="hint">较早记录正在后台建立索引，结果可能暂不全。</p>}
+    {result && !result.hits.length && <p className="hint">未找到「{result.query.text}」。</p>}
     <ul className="history-hits">
       {result?.hits.map(hit => <li key={hit.seq}>
         <button type="button" className="history-hit" aria-expanded={context?.seq === hit.seq} onClick={() => void showContext(hit.roomId, hit.seq)}>
@@ -114,7 +114,7 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>
           : <p className="history-context" role="status">读取上下文…</p>)}
-        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在弹幕栏里看这条记录的前后" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={14} aria-hidden/>在弹幕栏查看</button>}
+        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在弹幕栏查看上下文" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={14} aria-hidden/>在弹幕栏查看</button>}
         {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}
@@ -151,7 +151,7 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
   return <>
     <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
     {error && <p className="error" role="alert">{error}</p>}
-    {!sessions && !error && <p className="hint" role="status"><LoaderCircle size={14} className="spin"/> 正在统计，记录多时需要一会儿…</p>}
+    {!sessions && !error && <p className="hint" role="status"><LoaderCircle size={14} className="spin"/> 正在统计，请稍候…</p>}
     {sessions && !sessions.length && <p className="hint">这个直播间没有可统计的记录。</p>}
     {sessions && sessions.length > 0 && <label className="revenue-field">场次<select aria-label="选择场次" value={index} onChange={event => setIndex(Number(event.target.value))}>
       {sessions.map((item, i) => <option key={item.startedAt} value={i}>{dayTime(item.startedAt)} · {duration(item.endedAt - item.startedAt)}</option>)}
@@ -167,19 +167,19 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
       {session.curve.length > 1 && <Curve session={session}/>}
       {(session.moments ?? []).length > 0 && <section className="stats-section"><h3>高能时刻</h3>
         <ul className="stats-moments">{session.moments.map(moment => <li key={moment.seq}>
-          <button type="button" className="stats-moment" title="在弹幕栏里看这一刻的记录" onClick={() => void showInColumn(roomId, moment.seq).then(() => onShown(roomId))}>
+          <button type="button" className="stats-moment" title="在弹幕栏定位到此时刻" onClick={() => void showInColumn(roomId, moment.seq).then(() => onShown(roomId))}>
             <b>{new Date(moment.at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}</b>
             <span>{moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条</span>
             <ArrowUpRight size={14} aria-hidden/>
           </button>
         </li>)}</ul>
-        <p className="hint">弹幕比平时密得多的时段，最多 6 个。点一下从那一刻看起。</p>
+        <p className="hint">弹幕密集时段（最多 6 个），点击跳转回看。</p>
       </section>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
         <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
       </li>)}</ol></section>}
       {session.words.length > 0 && <section className="stats-section"><h3>热词</h3><p className="stats-words">{session.words.map(item => <span key={item.word}>{item.word}<small>{item.count}</small></span>)}</p></section>}
-      <p className="hint">只统计已保存的消息，断线和暂停保存的时段不在内。旧版记录的礼物金额偏低。</p>
+      <p className="hint">仅统计已保存消息，不含断线和暂停时段（旧版记录礼物金额可能偏低）。</p>
     </>}
   </>
 }
@@ -200,7 +200,7 @@ function ExportTab({ rooms }: { rooms: ArchivedRoom[] }) {
   return <>
     <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
     <label className="revenue-field">格式<select aria-label="导出格式" value={format} onChange={event => setFormat(event.target.value as ExportFormat)}>
-      <option value="csv">CSV（可用 Excel 打开）</option><option value="txt">TXT（纯文本）</option><option value="jsonl">JSONL（每行一条 JSON）</option>
+      <option value="csv">CSV（表格）</option><option value="txt">TXT（纯文本）</option><option value="jsonl">JSONL（逐行）</option>
     </select></label>
     <fieldset className="history-kinds"><legend>内容</legend>{HISTORY_KINDS.map(kind => <label key={kind} className="settings-toggle"><input type="checkbox" aria-label={`导出${KIND_LABEL[kind]}`} checked={kinds.includes(kind)}
       onChange={event => setKinds(event.target.checked ? [...kinds, kind] : kinds.filter(item => item !== kind))}/>{KIND_LABEL[kind]}</label>)}</fieldset>
@@ -227,7 +227,7 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
     finally { setBusy(undefined); setAsking(undefined) }
   }
   return <>
-    <p className="hint">只删除本机保存的记录，不影响正在显示的消息。</p>
+    <p className="hint">只删除本地记录，不影响当前弹幕显示。</p>
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
       <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
       {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}
@@ -260,7 +260,7 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
-    {rooms && !rooms.length && <p className="hint">还没有本地记录。点直播间标题栏的数据库图标，或在「工具」里全部开启。</p>}
+    {rooms && !rooms.length && <p className="hint">暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。</p>}
     {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }

@@ -16,7 +16,7 @@ const WRITE_CHUNK = 500
 export const MAX_PENDING = 200_000
 export class ArchiveOverflowError extends Error {
   constructor(readonly dropped: number) {
-    super(`本地记录持续保存失败，已丢弃最早的 ${dropped} 条未保存消息以限制内存占用`)
+    super(`本地记录持续保存失败，已丢弃最早的 ${dropped} 条待存消息`)
     this.name = 'ArchiveOverflowError'
   }
 }

@@ -26,7 +26,7 @@ interface Props {
 }
 
 export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
-const NO_ECHO = '发送成功，但几秒内没有收到回显，可能被屏蔽或有延迟'
+const NO_ECHO = '已发送，暂未收到回显（可能延迟或被屏蔽）'
 const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发个弹幕'
 /** Field width the full placeholder needs at the composer's font, with a little to spare. */
 const PLACEHOLDER_PX = 158
@@ -299,7 +299,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             <button type="button" className="quick-phrase-remove" aria-label={`移除常用语：${value}`} title="移除这条常用语" onClick={() => togglePhrase(value)}><X size={12} aria-hidden/></button>
           </span>)}
         </div>}
-        {!history.length && <p className="sent-history-empty">这个直播间还没有发送过内容。发送后可以在这里把它设为常用语。</p>}
+        {!history.length && <p className="sent-history-empty">暂无发送记录，发送后可在这里设为常用语。</p>}
         <ul ref={historyList} id={historyId} role="listbox" aria-label="本房间最近发送的内容">
           {history.map((value, index) => <li key={value} role="presentation"><button type="button" role="option" id={`${historyId}-${index}`} aria-selected={recall.current?.index === index} tabIndex={recall.current?.index === index ? 0 : -1} onClick={() => selectHistory(value)} onKeyDown={e => {
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
