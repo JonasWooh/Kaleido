@@ -287,9 +287,11 @@ third-party/       随包分发的第三方资源及其许可
 
 推送到 `main` 不等于发布：已安装的应用只从 GitHub Releases 的最新发布取更新。发布一个版本的完整步骤（判断能否只发代码包、版本提交、上传、发布后核对）见 [AGENTS.md](AGENTS.md) 的「发布」。
 
-在 macOS 上运行 `bun run package:mac` 会为 Apple Silicon（`arm64`）和 Intel（`x64`）各生成一份 `dist/LapChatNexus-<版本>-mac-<架构>.dmg` 和 `.zip`。可用 `bun run package:mac --arm64` 或 `bun run package:mac --x64` 只构建一种架构。
+在 macOS 上运行 `bun run package:mac` 会为 Apple Silicon（`arm64`）和 Intel（`x64`）各生成一份 `dist/Kaleido-<版本>-mac-<架构>.dmg` 和 `.zip`。可用 `bun run package:mac --arm64` 或 `bun run package:mac --x64` 只构建一种架构。
 
 双击 DMG 后可将应用拖到「应用程序」。ZIP 先完整解压。测试包使用本地 ad-hoc 签名和 Hardened Runtime。若 Gatekeeper 拦截来源已确认的测试包，尝试打开一次，再到「系统设置 → 隐私与安全性」对该应用选择「仍要打开」。
+
+Mac 的应用内更新和 Windows 用同一个代码包，但各有自己的底层指纹和签名清单：Mac 读 `Kaleido-<版本>-update-mac.json`，用 `bun scripts/release-code.mjs --platforms=win32,darwin` 和 Windows 的清单一起生成。发布里没有这份清单时，Mac 上只显示发布页链接，不会换上只为 Windows 做的代码包。Mac 的图标用 `bun run icons:mac` 生成。做法和边界见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)。
 
 包内只有编译输出和运行依赖，不包含源码、测试结果或本机登录信息。单文件自解压版启动较慢，默认不生成；需要时执行 `bun run package:portable`。
 

@@ -53,4 +53,4 @@
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。
 - 昵称缺失仍是未确认调查：[样本与假设](nickname-anomaly.md)、[按需诊断开关](identity-diagnostics.md)。没有新的根因证据，不因其他修复将其标记为解决。
 
-macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)。平台与发行状态见 [README](../README.md#平台与发行状态)。
+macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)；合入 `main` 1.2.4 的范围、Mac 上的不同做法（更新清单、录像时保持唤醒、图标、菜单）和需要在 Windows 复测的入口见 [macOS 同步记录](dev-macos-sync-2026-12-12.md)。平台与发行状态见 [README](../README.md#平台与发行状态)。
