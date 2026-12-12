@@ -54,8 +54,8 @@ export function AutoSendControl({ roomId, uid, extra, onStateChange }: { roomId:
       <div className="auto-send-actions">{active && <>
         <button type="button" aria-label={state.phase === 'running' ? '暂停独轮车' : '继续独轮车'} disabled={busy || state.replySending || (state.phase !== 'running' && state.sending)}
           onClick={() => { if (state.phase === 'paused' && state.error) setOpen(true); else void control(state.phase === 'running' ? 'pause' : 'resume') }}>
-          {state.phase === 'running' ? <Pause size={13}/> : <Play size={13}/>}</button>
-        <button type="button" aria-label="停止独轮车" disabled={busy} onClick={() => void control('stop')}><Square size={13}/></button>
+          {state.phase === 'running' ? <Pause size={14}/> : <Play size={14}/>}</button>
+        <button type="button" aria-label="停止独轮车" disabled={busy} onClick={() => void control('stop')}><Square size={14}/></button>
       </>}
       {state?.phase === 'stopped' && state.reaction === '等待回复' && <button type="button" onClick={() => void control('stop')}>取消回复</button>}
       {extra}
@@ -198,7 +198,7 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
           <h3>内容</h3>
           {emoticonMode ? <div className="auto-send-emoticon">
             <button ref={pickerButton} type="button" className="auto-send-emoticon-select" aria-label="选择独轮车表情" aria-expanded={pickerOpen} onClick={() => setPickerOpen(value => !value)}>
-              <span className="auto-send-emoticon-tile">{selected ? <img className="auto-send-emoticon-image" src={selected.image} alt=""/> : <Smile size={22}/>}</span>
+              <span className="auto-send-emoticon-tile">{selected ? <img className="auto-send-emoticon-image" src={selected.image} alt=""/> : <Smile size={24}/>}</span>
               <span>{selected?.name ?? '选择表情'}<small>{selected ? '点击更换' : '房间、充电和账号表情'}</small></span>
             </button>
             <EmoticonPicker roomId={roomId} open={pickerOpen} busy={busy || Boolean(active)} selection onCatalog={setCatalog}

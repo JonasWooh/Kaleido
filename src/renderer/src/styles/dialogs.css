@@ -46,14 +46,14 @@
 @starting-style { .modal-dialog[data-origin][open] > .modal { transform: scale(0.86); } }
 .modal {
   width: 340px;
-  padding: 22px 24px;
+  padding: 20px 24px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: var(--surface-3);
   box-shadow: var(--shadow-lg);
   text-align: center;
 }
-.modal h2 { margin: 0 0 14px; font-size: 17px; }
+.modal h2 { margin: 0 0 14px; font-size: 18px; }
 .modal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
 
 /* The payment lock's risk confirmation (paymentLock.tsx): read line by line, so left-aligned and roomy. */
@@ -62,8 +62,8 @@
 .payment-unlock-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .payment-unlock p { margin: 0 0 8px; line-height: 1.6; }
 .payment-unlock-points { display: grid; gap: 6px; margin: 0 0 14px; padding-left: 1.3em; color: var(--text-2); line-height: 1.6; }
-.payment-unlock-agree { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); font-weight: 600; line-height: 1.5; cursor: pointer; }
-.payment-unlock-agree input { flex: none; margin: 3px 0 0; }
+.payment-unlock-agree { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-weight: 600; line-height: 1.5; cursor: pointer; }
+.payment-unlock-agree input { flex: none; margin: 4px 0 0; }
 .payment-unlock .error { margin: 10px 0 0; }
 .payment-unlock .modal-actions { justify-content: flex-end; }
 
@@ -74,13 +74,13 @@
   height: 224px;
   margin: 0 auto;
   padding: 10px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: #fff;
   box-shadow: 0 0 0 1px var(--border), 0 10px 30px var(--brand-glow);
 }
 .qr-box img { width: 100%; height: 100%; animation: fade-in var(--dur-slow); }
 .qr-expired { opacity: 0.12; filter: blur(1px); }
-.qr-placeholder { width: 100%; height: 100%; border-radius: 8px; background: linear-gradient(90deg, #eee 25%, #f6f6f6 37%, #eee 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
+.qr-placeholder { width: 100%; height: 100%; border-radius: var(--radius-sm); background: linear-gradient(90deg, #eee 25%, #f6f6f6 37%, #eee 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
 .qr-state { margin: 14px 0 4px; font-weight: 600; }
 .qr-state.error { color: var(--danger); }
 
@@ -93,7 +93,7 @@
   width: min(460px, calc(100vw - 16px));
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--surface-3);
   box-shadow: var(--shadow-lg);
   animation: pop-in 200ms var(--ease-out);
@@ -101,12 +101,12 @@
 }
 .floating-panel.closing { opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; }
 .floating-panel.dragging { box-shadow: var(--shadow-lg), 0 22px 56px rgb(0 0 0 / 28%); }
-.floating-head { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 10px 10px 18px; border-bottom: 1px solid var(--border); cursor: grab; touch-action: none; user-select: none; }
+.floating-head { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 10px 10px 16px; border-bottom: 1px solid var(--border); cursor: grab; touch-action: none; user-select: none; }
 .floating-panel.dragging .floating-head { cursor: grabbing; }
 .floating-title { flex: 1; min-width: 0; }
-.floating-title h2 { margin: 0; font-size: 15px; }
+.floating-title h2 { margin: 0; font-size: 16px; }
 .floating-title p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floating-close { flex: none; }
-.floating-body { flex: 1 1 auto; min-height: 0; padding: 14px 18px 16px; overflow-y: auto; overscroll-behavior: contain; text-align: left; }
+.floating-body { flex: 1 1 auto; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; overscroll-behavior: contain; text-align: left; }
 
-.revenue-target { margin: 0; color: var(--text-2); font-size: 12.5px; }
+.revenue-target { margin: 0; color: var(--text-2); font-size: 12px; }

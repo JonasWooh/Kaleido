@@ -267,19 +267,19 @@ function Viewer({ viewing: { images, index: first, thumbs }, leaving }: { viewin
     }}>
       {!failed && <img key={url} ref={image} src={url} alt="" draggable={false} data-ready={ready || undefined}
         onLoad={onLoad} onError={() => setFailed(true)} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}/>}
-      {!ready && !failed && slow && <span className="image-viewer-loading" role="status"><LoaderCircle className="spin" size={22}/>加载中…</span>}
+      {!ready && !failed && slow && <span className="image-viewer-loading" role="status"><LoaderCircle className="spin" size={24}/>加载中…</span>}
       {failed && <span className="image-viewer-loading" role="alert">图片没有加载出来，可以点右上角「原图」在浏览器里看</span>}
     </div>
     <header className="image-viewer-bar">
       {many && <span className="image-viewer-count">{index + 1} / {images.length}</span>}
       <button type="button" ref={zoomLabel} className="image-viewer-zoom" title="恢复适应窗口（0）" onClick={() => fit()} hidden={!ready}>100%</button>
-      <a href={url} target="_blank" rel="noreferrer" title="在浏览器打开原图"><ExternalLink size={15} aria-hidden/>原图</a>
+      <a href={url} target="_blank" rel="noreferrer" title="在浏览器打开原图"><ExternalLink size={16} aria-hidden/>原图</a>
       <button type="button" ref={close} className="icon-btn" aria-label="关闭" title="关闭（Esc）" onClick={closeImages}><X size={18}/></button>
     </header>
     {ready && <p className="image-viewer-hint" aria-hidden>滚轮缩放 · 拖动查看 · 双击放大 · 点空白处关闭</p>}
     {many && <>
-      <button type="button" className="image-viewer-nav is-prev" aria-label="上一张" title="上一张（←）" onClick={() => go(-1)}><ChevronLeft size={26}/></button>
-      <button type="button" className="image-viewer-nav is-next" aria-label="下一张" title="下一张（→）" onClick={() => go(1)}><ChevronRight size={26}/></button>
+      <button type="button" className="image-viewer-nav is-prev" aria-label="上一张" title="上一张（←）" onClick={() => go(-1)}><ChevronLeft size={24}/></button>
+      <button type="button" className="image-viewer-nav is-next" aria-label="下一张" title="下一张（→）" onClick={() => go(1)}><ChevronRight size={24}/></button>
     </>}
   </div>
 }

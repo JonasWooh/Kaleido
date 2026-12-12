@@ -102,7 +102,7 @@ export function ScReservationCenter() {
     <div className="reserve-center" ref={root} onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
       <button type="button" className={`chip reserve-chip${urgent.length ? ' is-urgent' : ''}${active.length ? '' : ' is-idle'}`}
         aria-expanded={open} aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
-        <AlarmClock size={13} aria-hidden/><span>预约 {active.length}</span>
+        <AlarmClock size={14} aria-hidden/><span>预约 {active.length}</span>
       </button>
       {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="预约列表" data-closing={presence.closing || undefined} inert={presence.closing}>
         <div className="reserve-popover-head"><strong>预约</strong><span>弹幕和 SC · 保持应用运行时有效</span></div>

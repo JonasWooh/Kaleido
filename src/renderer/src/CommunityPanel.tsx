@@ -16,7 +16,7 @@ const labels = { following: '直播列表', dynamics: '动态', medals: '粉丝�
 const TABS = [['following', Heart], ['dynamics', Newspaper], ['medals', Medal]] as const
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)
 function Empty({ icon: Icon, title, detail }: { icon: typeof Heart; title: string; detail?: string }) {
-  return <div className="community-empty"><span><Icon size={26} /></span><h3>{title}</h3>{detail && <p>{detail}</p>}</div>
+  return <div className="community-empty"><span><Icon size={24} /></span><h3>{title}</h3>{detail && <p>{detail}</p>}</div>
 }
 function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>

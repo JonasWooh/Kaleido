@@ -80,7 +80,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
       title={emoticon.allowed ? `${emoticon.name} · ${selection ? '选用此表情' : emoticon.kind === 'inline' ? '插入到输入框' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
       onClick={() => onSelect(emoticon)}>
       <img src={emoticon.image} alt="" loading="lazy" draggable={false} />
-      {!emoticon.allowed && <span className="emoticon-lock"><LockKeyhole size={11} />{emoticon.unlockText}</span>}
+      {!emoticon.allowed && <span className="emoticon-lock"><LockKeyhole size={12} />{emoticon.unlockText}</span>}
     </button>
   )
   return (
@@ -92,7 +92,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
         <button type="button" className="icon-btn" disabled={loading || busy} aria-label="刷新表情" onClick={() => {
           manualRefresh.current = true
           setRevision(n => n + 1)
-        }}><RefreshCw size={13} className={loading ? 'spin' : undefined} /></button>
+        }}><RefreshCw size={14} className={loading ? 'spin' : undefined} /></button>
         <button type="button" className="icon-btn" aria-label="关闭表情面板" onClick={onClose}><X size={14} /></button>
       </header>
       {error && (

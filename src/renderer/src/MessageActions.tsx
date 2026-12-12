@@ -15,7 +15,7 @@ function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number
   return <>
     <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
       void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
-    }}>{copyState === '已复制' ? <Check size={13} /> : <Copy size={13} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
+    }}>{copyState === '已复制' ? <Check size={14} /> : <Copy size={14} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
     {onRepeat && <button type="button" aria-label="加一发送相同弹幕"
       title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
       disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())}

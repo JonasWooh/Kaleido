@@ -14,7 +14,7 @@
 @keyframes image-viewer-out { to { opacity: 0; } }
 
 .image-viewer-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
-.image-viewer-stage img { position: absolute; top: 50%; left: 50%; max-width: none; max-height: none; transform-origin: 50% 50%; border-radius: 4px;
+.image-viewer-stage img { position: absolute; top: 50%; left: 50%; max-width: none; max-height: none; transform-origin: 50% 50%; border-radius: var(--radius-2xs);
   box-shadow: 0 18px 60px rgb(0 0 0 / 55%); opacity: 0; user-select: none; -webkit-user-drag: none; }
 .image-viewer-stage img[data-ready] { opacity: 1; }
 .image-viewer-stage img.can-pan { cursor: grab; }
@@ -25,12 +25,12 @@
 .image-viewer-bar { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 56px; padding: 0 14px;
   background: linear-gradient(rgb(0 0 0 / 45%), transparent); pointer-events: none; }
 .image-viewer-bar > * { pointer-events: auto; }
-.image-viewer-count { margin-right: auto; padding: 3px 10px; border-radius: 999px; background: rgb(255 255 255 / 12%); font: 600 12px var(--font-num, inherit); }
-.image-viewer-zoom { min-width: 56px; min-height: 30px; padding: 3px 10px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 10%); color: rgb(255 255 255 / 88%);
+.image-viewer-count { margin-right: auto; padding: 4px 10px; border-radius: 999px; background: rgb(255 255 255 / 12%); font: 600 12px var(--font-num, inherit); font-variant-numeric: tabular-nums; }
+.image-viewer-zoom { min-width: 56px; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 10%); color: rgb(255 255 255 / 88%);
   font: 600 12px var(--font-num, inherit); font-variant-numeric: tabular-nums; }
 .image-viewer-zoom:hover:not(:disabled) { background: rgb(255 255 255 / 18%); color: #fff; }
 .image-viewer-zoom[hidden] { display: none; }
-.image-viewer-bar a { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 10px; border-radius: 999px; color: rgb(255 255 255 / 82%); font-size: 12px; text-decoration: none; }
+.image-viewer-bar a { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 4px 10px; border-radius: 999px; color: rgb(255 255 255 / 82%); font-size: 12px; text-decoration: none; }
 .image-viewer-bar a:hover { background: rgb(255 255 255 / 12%); color: #fff; }
 .image-viewer-bar .icon-btn { color: #fff; }
 .image-viewer-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 14%); }
@@ -41,14 +41,14 @@
 .image-viewer-nav.is-prev { left: 14px; }
 .image-viewer-nav.is-next { right: 14px; }
 /* How it works, once: fades away after a few seconds. */
-.image-viewer-hint { position: absolute; bottom: 14px; left: 50%; margin: 0; padding: 5px 12px; border-radius: 999px; background: rgb(0 0 0 / 50%);
+.image-viewer-hint { position: absolute; bottom: 14px; left: 50%; margin: 0; padding: 4px 12px; border-radius: 999px; background: rgb(0 0 0 / 50%);
   color: rgb(255 255 255 / 78%); font-size: 12px; white-space: nowrap; pointer-events: none; transform: translateX(-50%);
   animation: fade-in 200ms var(--ease-out), image-viewer-out 400ms var(--ease-out) 3.2s forwards; }
 
 /* Thumbnails that open the viewer. */
 .dynamic-images button, .reply-pictures button { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: zoom-in; }
 .dynamic-images button:hover:not(:disabled), .reply-pictures button:hover:not(:disabled) { background: none; }
-.reply-pictures button { border-radius: 8px; overflow: hidden; }
+.reply-pictures button { border-radius: var(--radius-sm); overflow: hidden; }
 .reply-pictures button img { display: block; transition: transform 200ms var(--ease-out), filter 200ms; }
 .reply-pictures button:hover img { transform: scale(1.04); filter: brightness(1.05); }
 

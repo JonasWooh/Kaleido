@@ -50,7 +50,7 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
   // The speaker shows the level (the headphones beside it choose which room is heard).
   const Icon = volume.muted || volume.volume === 0 ? VolumeX : volume.volume < 0.5 ? Volume1 : Volume2
   return <div className="player-volume-control">
-    <button type="button" ref={button} className="icon-btn player-volume-trigger" popoverTarget={id} aria-label="调节音量" aria-expanded={open} title={`音量 ${Math.round(volume.volume * 100)}%${volume.muted ? ' · 静音' : ''}`}><Icon size={15}/></button>
+    <button type="button" ref={button} className="icon-btn player-volume-trigger" popoverTarget={id} aria-label="调节音量" aria-expanded={open} title={`音量 ${Math.round(volume.volume * 100)}%${volume.muted ? ' · 静音' : ''}`}><Icon size={16}/></button>
     <div id={id} popover="auto" className={`player-volume-panel${narrow ? ' is-vertical' : ''}`} style={position} aria-label="音量调节" role="group" onBeforeToggle={e => setOpen(e.newState === 'open')}>
       <output>{Math.round(level * 100)}<small>%</small></output>
       <input type="range" className="live-player-volume" min={0} max={1} step={0.01} value={level} aria-label="音量" aria-orientation={narrow ? 'vertical' : 'horizontal'} onChange={e => setLevel(Number(e.target.value))}/>

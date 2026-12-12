@@ -19,10 +19,10 @@
 .empty-state { margin: auto; max-width: 420px; text-align: center; animation: fade-up var(--dur-slow) var(--ease-out); }
 /* Leaving (FADE_EXIT_MS in usePresence.ts): out of the row's layout, in the same place, so the first column can take its slot. */
 .empty-state[data-leaving] { position: absolute; top: 50%; left: 50%; width: min(420px, calc(100% - 28px)); margin: 0; translate: -50% -50%; pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
-.empty-state h1 { margin: 22px 0 8px; font-size: 20px; }
+.empty-state h1 { margin: 20px 0 8px; font-size: 20px; }
 .auto-send-skip { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 10px; color: var(--text); font-size: 13px; line-height: 1.5; }
-.auto-send-skip input { flex: none; margin-top: 3px; }
-.auto-send-skip small { display: block; color: var(--text-3); font-size: 11.5px; }
+.auto-send-skip input { flex: none; margin-top: 4px; }
+.auto-send-skip small { display: block; color: var(--text-3); font-size: 12px; }
 .auto-send-skipped li { overflow-wrap: anywhere; margin: 6px 0; }
 .auto-send-skipped small { display: block; color: var(--text-3); }
 .empty-state p { margin: 0; color: var(--text-2); }
@@ -30,12 +30,12 @@
 .empty-art .bubble {
   position: absolute;
   height: 30px;
-  border-radius: 16px 16px 16px 4px;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-2xs);
   box-shadow: var(--shadow-md);
   animation: float 4.2s ease-in-out infinite;
 }
 .empty-art .b1 { left: 0; top: 8px; width: 110px; background: linear-gradient(135deg, var(--brand), var(--brand-tint)); }
-.empty-art .b2 { right: 0; top: 44px; width: 120px; background: linear-gradient(135deg, #7aa8ff, var(--blue)); border-radius: 16px 16px 4px 16px; animation-delay: -1.4s; }
+.empty-art .b2 { right: 0; top: 44px; width: 120px; background: linear-gradient(135deg, #7aa8ff, var(--blue)); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-2xs) var(--radius-lg); animation-delay: -1.4s; }
 .empty-art .b3 { left: 22px; top: 80px; width: 84px; background: linear-gradient(135deg, var(--gold), #ffd36e); animation-delay: -2.8s; }
 
 .room-column {
@@ -133,7 +133,7 @@
   left: 50%;
   width: 4px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   background: var(--accent);
   transform: translate(-50%, -50%) scaleY(0.6);
   opacity: 0;
@@ -172,8 +172,8 @@
   left: 50%;
   bottom: -7px;
   transform: translateX(-50%);
-  padding: 0 5px;
-  border-radius: 6px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
   background: var(--brand);
   color: var(--accent-fg);
   font-size: 10px;
@@ -188,7 +188,7 @@
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   text-decoration: none;
   text-overflow: ellipsis;
@@ -197,7 +197,7 @@
 }
 .room-name-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .room-name-row .room-name, .room-name-row .focus-name { min-width: 0; }
-.room-open-web { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-3); transition: color var(--dur-fast), background-color var(--dur-fast); }
+.room-open-web { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--text-3); transition: color var(--dur-fast), background-color var(--dur-fast); }
 .room-open-web svg { transition: transform var(--dur-fast) var(--ease-out); }
 .room-open-web:hover, .room-open-web:focus-visible { background: var(--surface-hover); color: var(--accent); }
 .room-open-web:hover svg { transform: translate(1px, -1px); }

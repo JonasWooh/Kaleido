@@ -47,7 +47,7 @@ function useDirectoryScroll(anchor:RefObject<HTMLElement|null>,row?:RefObject<HT
 function DirectoryFooter({shown,live}:{shown:number;live:number}) {
   const bar=useRef<HTMLDivElement>(null),{scrolled}=useDirectoryScroll(bar)
   return <div ref={bar} className="directory-footer"><small>{shown} 个直播间 · {live} 个直播中</small>
-    <button type="button" className={scrolled?'is-scrolled':undefined} disabled={!scrolled} onClick={()=>toTop(bar.current)}><ArrowUpToLine size={13} aria-hidden/>回到顶部</button>
+    <button type="button" className={scrolled?'is-scrolled':undefined} disabled={!scrolled} onClick={()=>toTop(bar.current)}><ArrowUpToLine size={14} aria-hidden/>回到顶部</button>
   </div>
 }
 
@@ -252,16 +252,16 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         { value: 'favorites', label: <><Star size={14}/>我的收藏 <small>{favorites.length}</small></>, title: mode==='favorites'&&scrolled?'回到顶部':undefined },
         { value: 'following', label: <><Heart size={14}/>B 站关注</>, title: mode==='following'&&scrolled?'回到顶部':undefined },
         { value: 'discover', label: <><Search size={14}/>发现</> }]}/>
-      {mode!=='discover' && <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={15} className={loading?'spin':undefined}/></button>}
+      {mode!=='discover' && <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={16} className={loading?'spin':undefined}/></button>}
       {pinned&&onClose&&<button type="button" className="icon-btn directory-close" aria-label="关闭" title="关闭（Esc）" onClick={onClose}><X size={16}/></button>}</div>
     {mode === 'discover' ? <LiveDiscovery key={uid} rooms={rooms} liveRooms={liveRooms} favorites={favorites} onOpen={onDiscoverOpen ?? onAddRoom} preview={preview} /> : <>
-    <label className="community-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
-    {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={13}/>添加收藏</button></div>}
+    <label className="community-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
+    {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={14}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
       <label>直播间号或链接<input aria-label="收藏直播间号或链接" autoFocus value={input} disabled={busy} onChange={e=>setInput(e.target.value)} maxLength={2048}/></label>
       <label>收藏名称<input aria-label="收藏名称" placeholder="留空使用主播昵称" value={name} disabled={busy} onChange={e=>setName(e.target.value)} maxLength={80}/></label>
       <button type="submit" className="primary" disabled={busy||!input.trim()}>{busy?'查询中…':'保存'}</button></form>}
-    {mode==='following' && !uid?<div className="community-empty"><span><Heart size={26}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
+    {mode==='following' && !uid?<div className="community-empty"><span><Heart size={24}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <div className="directory-caption"><small>{items.filter(r=>r.liveStatus===1).length} 个直播中，{notLive} 个未开播</small>
         {/* A switch with one fixed label: on means they are listed. (It was a button whose label named the next action.) */}
         {(notLive>0||offline) && <label className="settings-toggle directory-offline" title="把没在播的关注也列在后面">显示未开播<input type="checkbox" aria-label="显示未开播的关注" checked={!!offline}
@@ -283,16 +283,16 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
           }}>
           <span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
           <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
-            ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><X size={15}/><small>关闭</small></span></span>
-            :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={15}/><small>已打开</small></span><span className="when-hover"><Eye size={15}/><small>预览</small></span></span>
-            :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={15} className="spin"/></span><small>打开中</small></span>
-            :<span className="following-enter">{opened?<Check size={15}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
-        </button><div className="favorite-tools">{mode==='favorites'?<><button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={13}/></button><button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
-            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={13}/>:<Bell size={13}/>}</button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={13}/>:<Trash2 size={13}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={15}/></button>}</div></article>
+            ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><X size={16}/><small>关闭</small></span></span>
+            :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><Eye size={16}/><small>预览</small></span></span>
+            :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={16} className="spin"/></span><small>打开中</small></span>
+            :<span className="following-enter">{opened?<Check size={16}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
+        </button><div className="favorite-tools">{mode==='favorites'?<><button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button><button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
+            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={14}/>:<Trash2 size={14}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
       })}</div>}
       {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'还没有收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
         {!query && mode==='following' && notLive>0 && !offline && <p>打开上面的「显示未开播」查看他们的直播间。</p>}</div>}
-      {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={13} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
+      {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={14} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
     </>}
     {removeId && <p className="community-caption" role="status">再点一次 ✓ 移除收藏（不影响 B 站关注）</p>}
     {error && <div className="community-error" role="alert">{error}</div>}

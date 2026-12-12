@@ -296,7 +296,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         {phrases.length > 0 && <div className="quick-phrases" role="group" aria-label="常用语">
           {phrases.map(value => <span key={value} className="quick-phrase">
             <button type="button" className="quick-phrase-text" title={value} onClick={() => selectHistory(value)}>{value}</button>
-            <button type="button" className="quick-phrase-remove" aria-label={`移除常用语：${value}`} title="移除这条常用语" onClick={() => togglePhrase(value)}><X size={11} aria-hidden/></button>
+            <button type="button" className="quick-phrase-remove" aria-label={`移除常用语：${value}`} title="移除这条常用语" onClick={() => togglePhrase(value)}><X size={12} aria-hidden/></button>
           </span>)}
         </div>}
         {!history.length && <p className="sent-history-empty">这个直播间还没有发送过内容。发送后可以在这里把它设为常用语。</p>}
@@ -308,7 +308,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next])
             ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
           }}>{value}</button><button type="button" className="quick-phrase-pin" aria-pressed={phrases.includes(value)} aria-label={phrases.includes(value) ? `取消常用语：${value}` : `设为常用语：${value}`}
-            title={phrases.includes(value) ? '取消常用语' : '设为常用语，所有直播间通用'} onClick={() => togglePhrase(value)}><Star size={13} aria-hidden/></button></li>)}
+            title={phrases.includes(value) ? '取消常用语' : '设为常用语，所有直播间通用'} onClick={() => togglePhrase(value)}><Star size={14} aria-hidden/></button></li>)}
         </ul>
         <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿 · ☆ 设为常用语</p>
       </div>}
@@ -321,12 +321,12 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
         {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（↑）" disabled={disabled}
-          onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={13} aria-hidden/><span>常用语</span></button>, historySlot)}
+          onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={14} aria-hidden/><span>常用语</span></button>, historySlot)}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
           onFocus={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
-          onClick={() => { closeHistory(); setPickerMounted(true); setPickerOpen((open) => !open) }}><Smile size={17} /></button>
+          onClick={() => { closeHistory(); setPickerMounted(true); setPickerOpen((open) => !open) }}><Smile size={16} /></button>
         <textarea
           ref={input}
           rows={1}

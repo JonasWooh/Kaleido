@@ -168,7 +168,7 @@ export default function App() {
     else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
   }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
-  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
+  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={16}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
@@ -589,15 +589,15 @@ export default function App() {
               else spotlightRoom(roomId)
             }}/>
             <PopMenu className={`icon-btn tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存本地记录）' : '工具'} items={[
-              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={15}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
-              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={15}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
-              { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
-              { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
-            ]}><Wrench size={17} aria-hidden/></PopMenu>
-            <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
+              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
+              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
+              { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
+              { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+            ]}><Wrench size={16} aria-hidden/></PopMenu>
+            <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={16} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
-              <ThemeIcon size={17} />
+              <ThemeIcon size={16} />
             </button>
             {auth === undefined ? null : auth.loggedIn ? (
               <div className="account-chip" title={auth.user.uname}>
@@ -607,7 +607,7 @@ export default function App() {
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
                 <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
                 <button type="button" className="icon-btn" onClick={() => void onLogout()} title="退出登录" aria-label="退出登录">
-                  <LogOut size={15} />
+                  <LogOut size={16} />
                 </button>
               </div>
             ) : (
@@ -637,8 +637,8 @@ export default function App() {
               <h1>还没有打开直播间</h1>
               <p>在上方输入房间号或粘贴直播间链接，可以同时打开多个。</p>
               <div className="empty-actions">
-                <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={15} aria-hidden/>打开直播列表</button>
-                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={15} aria-hidden/>扫码登录</button>}
+                <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={16} aria-hidden/>打开直播列表</button>
+                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={16} aria-hidden/>扫码登录</button>}
               </div>
               <ul className="empty-tips">
                 <li><kbd>Ctrl+L</kbd> 定位到房间号输入框</li>

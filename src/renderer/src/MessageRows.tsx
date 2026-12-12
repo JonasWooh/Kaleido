@@ -141,7 +141,7 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
         <span><strong>以上是之前保存的本地记录</strong>
           <small><span>最后一条：{momentLabel(lastSaved.ts, now)}</span>{live.length > 0 && <span> · 以下是这次打开后的消息</span>}</small></span></span>
     </li>}
-    {!older.length && !live.length && <li className="ev-empty"><MessageSquareDashed size={28} aria-hidden /><span>等待弹幕<span className="dots" /></span></li>}
+    {!older.length && !live.length && <li className="ev-empty"><MessageSquareDashed size={24} aria-hidden /><span>等待弹幕<span className="dots" /></span></li>}
     {liveElements}
   </>
 })

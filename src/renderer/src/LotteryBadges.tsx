@@ -99,7 +99,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
         {icon}<span className="lottery-time">{countdown}</span>
       </button>
       <button type="button" className="lottery-details-button" popoverTarget={detailsId} aria-label={`查看${lottery.title}详情`}
-        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={13}/></button>
+        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={14}/></button>
     </div>
     <div id={detailsId} ref={details} popover="auto" className={`lottery-details kind-${lottery.kind}`} aria-label="抽奖详情"
       onBeforeToggle={event => setExpanded(event.newState === 'open')}>

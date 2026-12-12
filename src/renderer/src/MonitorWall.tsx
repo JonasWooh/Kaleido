@@ -673,9 +673,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   >
     <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
       <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
-      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={15}/><span className="wall-bar-label">直播列表</span></button>
+      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={16}/><span className="wall-bar-label">直播列表</span></button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title="收藏主播的动态（Alt+D）"
-        aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={15}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
+        aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={16}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
       <span className="wall-bar-divider" aria-hidden/>
       <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout}
         onPointerDown={() => { pickedByPointer.current = true }} onKeyDown={() => { pickedByPointer.current = false }} onChange={event => {
@@ -686,16 +686,16 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         }}>
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
-      {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
-      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="恢复成房间栏的直播间，仅监控室的会关闭"><RotateCcw size={15}/><span className="wall-bar-label">按房间栏重置</span></button>}
+      {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={16}/><span className="wall-bar-label">重新排列</span></button>}
+      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="恢复成房间栏的直播间，仅监控室的会关闭"><RotateCcw size={16}/><span className="wall-bar-label">按房间栏重置</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
       }}/>只看开播中</label>
-      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}<span className="wall-bar-label">全部静音</span></button>
+      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">全部静音</span></button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
-        {windowFullscreen ? <Shrink size={15}/> : <Expand size={15}/>}<span className="wall-bar-label">窗口全屏</span>
+        {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
       <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>
@@ -762,8 +762,8 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       {!preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty" role="status">
         <p>监控室里没有画面</p>
         <div className="wall-empty-actions">
-          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={15}/>打开直播列表</button>
-          {changed && <button type="button" onClick={onReset}><RotateCcw size={15}/>按房间栏重置</button>}
+          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={16}/>打开直播列表</button>
+          {changed && <button type="button" onClick={onReset}><RotateCcw size={16}/>按房间栏重置</button>}
         </div>
       </div>}
     </div>

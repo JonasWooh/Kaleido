@@ -96,7 +96,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
   return (
     <section className="sc-board" aria-label="醒目留言">
       <div className="sc-board-head">
-        <span className="sc-board-label"><Zap size={13} aria-hidden />SC</span>
+        <span className="sc-board-label"><Zap size={14} aria-hidden />SC</span>
         <div className="sc-chips" role="list" ref={chipsRef}>
           {shown.length ? shown.map(({ event }) => {
             const leaving = !activeIds.has(event.id)
@@ -127,7 +127,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
           <button type="button" className="sc-history-toggle" aria-expanded={historyOpen} title="本次打开后结束或被删除的 SC"
             onClick={() => setHistoryOpen((v) => !v)}>
             {/* Keyed by the count, so it bumps whenever an SC moves into history. */}
-            <History size={13} aria-hidden />历史<span key={history.length} className="sc-count">{history.length}</span>
+            <History size={14} aria-hidden />历史<span key={history.length} className="sc-count">{history.length}</span>
             <ChevronDown size={14} className="chevron" aria-hidden />
           </button>
         )}

@@ -254,7 +254,7 @@ export function OverlayApp() {
           void window.api.overlay.previewVideoPosition(draft.current).catch(err => { draft.current = undefined; setPositionDraft(undefined); fail(err) })
         }}>调整画面</button>)}
         <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
-          onClick={() => void window.api.overlay.setLocked(true)}><Lock size={13}/>锁定</button>
+          onClick={() => void window.api.overlay.setLocked(true)}><Lock size={14}/>锁定</button>
       </div>
       <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={close}><X size={14}/></button>
     </header>}
@@ -292,8 +292,8 @@ const LineView = memo(function LineView({ line }: { line: Line }) {
 
 function ModeButton({ mode, onChange }: { mode: OverlayMode; onChange: (mode: OverlayMode) => void }) {
   return mode === 'list'
-    ? <button type="button" aria-label="切换为飞过模式" title="当前：列表（点击切换为飞过）" onClick={() => onChange('scroll')}><AlignJustify size={13}/>列表</button>
-    : <button type="button" aria-label="切换为列表模式" title="当前：飞过（点击切换为列表）" onClick={() => onChange('list')}><MoveRight size={13}/>飞过</button>
+    ? <button type="button" aria-label="切换为飞过模式" title="当前：列表（点击切换为飞过）" onClick={() => onChange('scroll')}><AlignJustify size={14}/>列表</button>
+    : <button type="button" aria-label="切换为列表模式" title="当前：飞过（点击切换为列表）" onClick={() => onChange('list')}><MoveRight size={14}/>飞过</button>
 }
 
 /** Resizes through the main process, since a transparent frameless window has no usable system border. */

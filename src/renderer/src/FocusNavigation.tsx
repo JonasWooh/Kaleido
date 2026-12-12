@@ -70,7 +70,7 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
     {reading && <button type="button" className="focus-preview-latest" onClick={() => {
       follow.current = true; setReading(false)
       if (list.current) list.current.scrollTop = list.current.scrollHeight
-    }}><ArrowDown size={13}/>回到最新</button>}
+    }}><ArrowDown size={14}/>回到最新</button>}
   </section>
 }
 
@@ -97,7 +97,7 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
           onKeyDown={e => { if (e.key === 'Enter' && selected) { e.preventDefault(); onFocus(roomId) } }}>{body}</button>}
     <span className="focus-room-end">{current ? <span className="focus-room-tag">聚焦中</span> : <>
       {unseen > 0 && <span className="focus-room-unseen" title="上次查看以来的新消息" aria-label={`${unseen > 999 ? '超过 999' : unseen} 条新消息`}>{unseen > 999 ? '999+' : `+${unseen}`}</span>}
-      <button type="button" className="icon-btn focus-room-go" aria-label={`切换聚焦到 ${name}`} title="切换聚焦" onClick={() => onFocus(roomId)}><ArrowUpRight size={15} aria-hidden/></button>
+      <button type="button" className="icon-btn focus-room-go" aria-label={`切换聚焦到 ${name}`} title="切换聚焦" onClick={() => onFocus(roomId)}><ArrowUpRight size={16} aria-hidden/></button>
     </>}</span>
   </li>
 }
@@ -198,10 +198,10 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     <header className="focus-navigation-header">
       <Segmented className="focus-navigation-tabs" label="直播导航页面" value={tab} onChange={setTab}
         options={[{ value: 'opened', label: <>已打开 <small>{rooms.length}</small></> }, { value: 'directory', label: '直播列表' }]}/>
-      <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={17}/></button>
+      <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={16}/></button>
     </header>
     <form className="focus-navigation-join" onSubmit={e => { e.preventDefault(); submit() }}>
-        <Search size={15}/><input ref={inputRef} aria-label="筛选已打开的直播间，或输入房间号、链接打开" placeholder="房间号、链接，或筛选主播名" value={input} maxLength={2048}
+        <Search size={16}/><input ref={inputRef} aria-label="筛选已打开的直播间，或输入房间号、链接打开" placeholder="房间号、链接，或筛选主播名" value={input} maxLength={2048}
           onChange={e => { setInput(e.target.value); setError('') }}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return

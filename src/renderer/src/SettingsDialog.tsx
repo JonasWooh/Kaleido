@@ -193,7 +193,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                 {PALETTES.map(item => <label key={item.id} className="palette-choice" data-palette-choice={item.id} data-checked={palette === item.id || undefined}>
                   <input type="radio" name="settings-palette" aria-label={item.label} checked={palette === item.id} onChange={() => onPalette(item.id)}/>
                   <span className="palette-swatches" aria-hidden>{item.swatches.map(color => <i key={color} style={{ background: color }}/>)}</span>
-                  {palette === item.id && <span className="palette-check" aria-hidden><Check size={13}/></span>}
+                  {palette === item.id && <span className="palette-check" aria-hidden><Check size={14}/></span>}
                   <span>{item.label}<small>{item.detail}</small></span>
                 </label>)}
               </div>
@@ -234,9 +234,9 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group">
               <h4>弹幕</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>合并重复弹幕与表情</strong><small>相同内容合并为「内容 ×数量」，自己发的不合并</small></span><input type="checkbox" aria-label="合并重复弹幕与表情" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={20}/></span><span><strong>合并重复弹幕与表情</strong><small>相同内容合并为「内容 ×数量」，自己发的不合并</small></span><input type="checkbox" aria-label="合并重复弹幕与表情" checked={merge} disabled={busy} onChange={e=>setMerge(e.target.checked)}/></label>
               {merge && <div className="merge-options"><label>时间窗口（秒）<input type="number" aria-label="重复弹幕合并时间（秒）" value={mergeSeconds} min={1} max={30} disabled={busy} onChange={e=>setMergeSeconds(e.target.value)}/></label><label>至少出现几次<input type="number" aria-label="重复弹幕合并门槛" value={minCount} min={2} max={20} disabled={busy} onChange={e=>setMinCount(e.target.value)}/></label><label>中间最多隔几条<input type="number" aria-label="重复弹幕允许间隔条数" value={maxGap} min={0} max={20} disabled={busy} onChange={e=>setMaxGap(e.target.value)}/></label><p className="hint">填 0 表示必须连续出现。本地记录仍逐条保存。</p>{!validMerge && <p className="error">时间 1–30 秒，次数 2–20，间隔 0–20，均为整数</p>}</div>}
-              <label className="entry-setting"><span className="entry-setting-icon"><Sparkles size={19}/></span><span><strong>进场和关注提示</strong><small>在弹幕区上方显示</small></span><input type="checkbox" aria-label="设置进场与关注提示" checked={hints} disabled={busy} onChange={e=>setHints(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Sparkles size={20}/></span><span><strong>进场和关注提示</strong><small>在弹幕区上方显示</small></span><input type="checkbox" aria-label="设置进场与关注提示" checked={hints} disabled={busy} onChange={e=>setHints(e.target.checked)}/></label>
             </section>
             <section className="settings-group">
               <h4>礼物</h4>
@@ -257,7 +257,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
                   : <p className="hint">{inlineMinGold === 0 ? '他人的礼物全部进入弹幕列表，左上角不再显示。'
                     : `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。`}</p>}
               </div>}
-              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂提示。单个直播间用标题栏的「礼物提示」开关</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={20}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂提示。单个直播间用标题栏的「礼物提示」开关</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
             <PaymentSetting disabled={busy}/>
@@ -294,22 +294,22 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
 
           {section === 'player' && <><section className="settings-group">
             <h4>启动</h4>
-            <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={19}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
+            <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={20}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
             <h4>画面</h4>
-            <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>使用旧版画面</strong><small>新版画面出问题时临时切回，重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
+            <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={20}/></span><span><strong>使用旧版画面</strong><small>新版画面出问题时临时切回，重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
             {nativePictures === inDomPlayers() && <p className="hint">现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。</p>}
             {/* Windows only: elsewhere nothing slows an app for being in the background. */}
             {/Windows/.test(navigator.userAgent) && <>
               <h4>流畅度</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={19}/></span><span><strong>不在前台时保持全速</strong><small>窗口在后台且全部静音时掉帧再开启。更费电，关闭后重启生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={20}/></span><span><strong>不在前台时保持全速</strong><small>窗口在后台且全部静音时掉帧再开启。更费电，关闭后重启生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
             </>}
           </section><RecorderSettings/></>}
 
           {section === 'reminders' && <>
             <section className="settings-group settings-notifications">
               <h4>开播提醒</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Bell size={19}/></span><span><strong>接收开播提醒</strong><small>静音提示，几秒后自动消失</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Bell size={20}/></span><span><strong>接收开播提醒</strong><small>静音提示，几秒后自动消失</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
               <fieldset className="reminder-options" disabled={busy||!reminders.enabled}>
                 <legend>范围与方式</legend>
                 <label className="revenue-field">弹出位置<select aria-label="开播提醒弹出位置" value={reminders.position} onChange={e=>setReminders({...reminders,position:e.target.value as LiveReminderPosition})}>
@@ -325,7 +325,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group settings-dynamics">
               <h4>动态提醒</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={19}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时提醒你。自动查询不会代你点赞或评论</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Newspaper size={20}/></span><span><strong>接收动态提醒</strong><small>收藏的主播发新动态时提醒你。自动查询不会代你点赞或评论</small></span><input type="checkbox" aria-label="启用动态提醒" checked={dynamicReminders.enabled} disabled={busy} onChange={e=>setDynamicReminders({...dynamicReminders,enabled:e.target.checked})}/></label>
               <fieldset className="reminder-options" disabled={busy||!dynamicReminders.enabled}>
                 <legend>范围与方式</legend>
                 <label className="settings-toggle"><input type="checkbox" aria-label="后台系统动态通知" checked={dynamicReminders.system} onChange={e=>setDynamicReminders({...dynamicReminders,system:e.target.checked})}/>窗口不在前台时，同时发送系统通知</label>
@@ -339,7 +339,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group">
               <h4>抽奖</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Timer size={19}/></span><span><strong>抽奖图标</strong><small>天选时刻和红包出现时，在画面右上角显示倒计时</small></span><input type="checkbox" aria-label="抽奖图标" checked={lotteryIcon} disabled={busy} onChange={e=>setLotteryIcon(e.target.checked)}/></label>
+              <label className="entry-setting"><span className="entry-setting-icon"><Timer size={20}/></span><span><strong>抽奖图标</strong><small>天选时刻和红包出现时，在画面右上角显示倒计时</small></span><input type="checkbox" aria-label="抽奖图标" checked={lotteryIcon} disabled={busy} onChange={e=>setLotteryIcon(e.target.checked)}/></label>
               {lotteryIcon && <label className="settings-toggle settings-indent"><input type="checkbox" aria-label="抽奖文字提醒" checked={lotteryPopup} disabled={busy} onChange={e=>setLotteryPopup(e.target.checked)}/>出现时显示文字提示</label>}
             </section>
           </>}

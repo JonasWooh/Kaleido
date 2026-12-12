@@ -113,8 +113,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <div className="live-player-bar">
       {phase === 'playing' || phase === 'loading'
-        ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={15}/></button>
-        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={15}/></button>}
+        ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
+        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={16}/></button>}
       {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       <span className="live-player-spacer"/>
@@ -125,7 +125,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
-      <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={15}/></button>
+      <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={16}/></button>
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
         title={enhancement?.detail ?? '画面增强：放大、锐化或动漫超分'}>
         <EnhancementMenu mode={enhancement?.mode ?? 'off'} strength={enhancement?.strength} disabled={phase !== 'playing' || audioOnly}
@@ -157,11 +157,11 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>
       {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
-        disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => inDomPlayers() ? openPopoutWindow(roomId) : window.api.popout.open(roomId))}><PictureInPicture2 size={15}/></button>}
+        disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => inDomPlayers() ? openPopoutWindow(roomId) : window.api.popout.open(roomId))}><PictureInPicture2 size={16}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（双击画面也可以）'} disabled={!showVideo}
-        onClick={fullscreen}>{inFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}</button>}
-      {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={15}/></button>}
-      <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={15}/></button>
+        onClick={fullscreen}>{inFullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>}
+      {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={16}/></button>}
+      <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={16}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
         setMoreOpen(e.newState === 'open')
         const button = moreButton.current, display = button?.ownerDocument.defaultView
@@ -173,7 +173,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
           top: above ? undefined : Math.max(8, r.bottom + 6),
           maxHeight: Math.max(58, (above ? r.top : display.innerHeight - r.bottom) - 14) })
       }}>
-        <button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={15}/>{audioOnly ? '恢复画面' : '仅听声音'}</button>
+        <button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={16}/>{audioOnly ? '恢复画面' : '仅听声音'}</button>
         {showPictureDanmaku && <PictureDanmakuControls/>}
         <PlayerDiagnostics key={roomId} roomId={roomId} state={state} menuOpen={moreOpen}/>
       </div>

@@ -418,7 +418,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                           <span className="gift-name">{item.name}</span>
                           <small>{source === 'bag' ? `${item.availableQuantity ?? item.maxQuantity} 个` : `${item.unitGold / 100} 电池`}</small>
                           {!!item.variants?.length && !item.disabledReason && <small className="gift-more">{item.variants.length + 1} 款可选</small>}
-                          {official ? <small className="gift-official"><ExternalLink size={11} aria-hidden/>{officialLabel}</small>
+                          {official ? <small className="gift-official"><ExternalLink size={12} aria-hidden/>{officialLabel}</small>
                             : (item.disabledReason ?? item.warning) && <small className="gift-reason">{item.disabledReason ?? item.warning}</small>}
                         </button>
                       })}
@@ -469,7 +469,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         {scEditing ? <div className="modal-actions sc-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
           <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "开播时或定时自动发这条 SC"} disabled={busy || !valid || !!custom}
-            onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={15} aria-hidden/>预约</button>
+            onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={16} aria-hidden/>预约</button>
           <button type="button" className="primary sc-submit" disabled={busy || !valid} onClick={() => void review()}>
             {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
           </button>

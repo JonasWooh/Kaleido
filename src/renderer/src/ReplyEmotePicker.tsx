@@ -130,7 +130,7 @@ export function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: 
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }}>
     <header className="emoticon-picker-head">
       <span>{active === RECENT ? '最近使用' : pack?.name ?? '表情'}</span>
-      <button type="button" className="icon-btn" disabled={loading} aria-label="刷新表情" title="刷新表情" onClick={() => load(true)}><RefreshCw size={13} className={loading ? 'spin' : undefined}/></button>
+      <button type="button" className="icon-btn" disabled={loading} aria-label="刷新表情" title="刷新表情" onClick={() => load(true)}><RefreshCw size={14} className={loading ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label="关闭表情面板" title="关闭（Esc）" onClick={onClose}><X size={14}/></button>
     </header>
     {error && <div className="emoticon-status" role="alert"><p>{error}</p><button type="button" onClick={() => load(true)}>重试</button></div>}
@@ -155,7 +155,7 @@ export function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: 
           {emotes.map(emote => <button type="button" key={emote.code} className={`emoticon-item${emote.locked ? ' locked' : ''}${emote.url ? '' : ' is-text'}`}
             disabled={emote.locked} aria-label={emote.name ?? emote.code} title={emote.locked ? `${emote.name ?? emote.code} · ${emote.unlock ?? '未解锁'}` : emote.name ?? emote.code} onClick={() => pick(emote)}>
             {emote.url ? <img src={emote.url} alt="" loading="lazy" draggable={false}/> : <span>{emote.code}</span>}
-            {emote.locked && <span className="emoticon-lock"><LockKeyhole size={10}/></span>}
+            {emote.locked && <span className="emoticon-lock"><LockKeyhole size={12}/></span>}
           </button>)}
         </div>
         {!emotes.length && <p className="emoticon-status">这一组是空的。</p>}

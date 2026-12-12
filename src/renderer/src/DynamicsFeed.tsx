@@ -27,7 +27,7 @@ const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', {
 const shown = new Set<string>()
 
 function Empty({ title, detail, children }: { title: string; detail?: string; children?: ReactNode }) {
-  return <div className="community-empty dynamic-empty"><span><Newspaper size={26}/></span><h3>{title}</h3>{detail && <p>{detail}</p>}{children}</div>
+  return <div className="community-empty dynamic-empty"><span><Newspaper size={24}/></span><h3>{title}</h3>{detail && <p>{detail}</p>}{children}</div>
 }
 
 /** The shape of the cards to come, while the first check (or a person's dynamics) is loading. */
@@ -223,7 +223,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
 
   if (!state) return <Skeleton/>
   if (state.status === 'off') return <div className="dynamic-intro">
-    <span className="dynamic-intro-icon" aria-hidden><Newspaper size={22}/></span>
+    <span className="dynamic-intro-icon" aria-hidden><Newspaper size={24}/></span>
     <h3>收藏主播的动态</h3>
     <p>收藏的主播发了新视频、图文或专栏，会在角落提醒你。</p>
     <ul>
@@ -233,8 +233,8 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
       <li>转发默认不提醒，可在设置里调整</li>
     </ul>
     <div className="dynamic-intro-actions">
-      <button type="button" className="primary" disabled={busy === 'enable'} onClick={() => void run('enable', onEnable)}><Bell size={15} aria-hidden/>{busy === 'enable' ? '正在开启…' : '开启'}</button>
-      <button type="button" onClick={onOpenSettings}><Settings size={15} aria-hidden/>提醒设置</button>
+      <button type="button" className="primary" disabled={busy === 'enable'} onClick={() => void run('enable', onEnable)}><Bell size={16} aria-hidden/>{busy === 'enable' ? '正在开启…' : '开启'}</button>
+      <button type="button" onClick={onOpenSettings}><Settings size={16} aria-hidden/>提醒设置</button>
     </div>
     {!uid && <p className="community-caption">开启后需要扫码登录。</p>}
     {error && <div className="community-error" role="alert">{error}</div>}
@@ -261,8 +261,8 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
         : <small>{state.checking ? '正在检查…' : state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
       <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
-        <RefreshCw size={15} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
-      <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={15}/></button>
+        <RefreshCw size={16} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
+      <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={16}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">
       {authors.map(a => <AuthorButton key={a.uid} author={a} face={a.face ?? liveRooms[a.roomId]?.anchorFace} selected={author === a.uid} onSelect={pick}/>)}

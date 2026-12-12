@@ -121,7 +121,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
   const hasCodecs = !!diagnostic && (diagnostic.codecs.length > 1 || diagnostic.codec !== 'auto')
 
   return <details className="player-diagnostics" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary><Activity size={15} aria-hidden/><span>播放诊断</span><ChevronDown size={14} aria-hidden/></summary>
+    <summary><Activity size={16} aria-hidden/><span>播放诊断</span><ChevronDown size={14} aria-hidden/></summary>
     {expanded && menuOpen && <div className="player-diagnostics-content">
       <div className="player-diagnostics-status" data-phase={state?.phase}><i aria-hidden/><strong>{phaseName}</strong>{format !== '—' && <span>{format}</span>}</div>
       <dl>{values.filter(([k]) => k !== '状态' && k !== '格式').map(([k, v, note]) =>
@@ -129,7 +129,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
       {!!history.length && <ol aria-label="最近的线路事件">{history.map(([time, name, kind], index) =>
         <li key={index} data-kind={kind}><time>{time}</time>{name}</li>)}</ol>}
       {(diagnostic?.canSwitchLine || hasCodecs) && <div className="player-diagnostics-actions">
-        {diagnostic?.canSwitchLine && <button type="button" disabled={!isAvailable} onClick={() => void change('line')}><RotateCw size={13} aria-hidden/>换一条线路</button>}
+        {diagnostic?.canSwitchLine && <button type="button" disabled={!isAvailable} onClick={() => void change('line')}><RotateCw size={14} aria-hidden/>换一条线路</button>}
         {diagnostic && hasCodecs && <label>编码<select aria-label="播放编码" disabled={!isAvailable} value={diagnostic.codec}
           onChange={event => void change('codec', event.target.value as StreamCodecPreference)}>
           {(['auto', ...diagnostic.codecs] as const).map(codec => <option key={codec} value={codec}>{streamCodecName(codec)}</option>)}
@@ -137,7 +137,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
       </div>}
       {(pending || error || notice) && <p role={error ? 'alert' : 'status'} data-tone={error ? 'error' : undefined}>
         {pending && !error && <LoaderCircle size={12} className="spin" aria-hidden/>}{error || (pending ? '正在切换…' : notice)}</p>}
-      <button type="button" className="player-diagnostics-copy" onClick={() => void copy()}><Copy size={13} aria-hidden/>复制播放诊断</button>
+      <button type="button" className="player-diagnostics-copy" onClick={() => void copy()}><Copy size={14} aria-hidden/>复制播放诊断</button>
     </div>}
   </details>
 }

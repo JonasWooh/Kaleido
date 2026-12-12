@@ -58,7 +58,7 @@ function Detail({ entry }: { entry: LedgerEntry }) {
       <dt>收件主播</dt><dd>{entry.anchorName || '主播'}（UID {entry.anchorUid}）· 房间 {entry.roomId}</dd>
       <dt>付款账号</dt><dd>UID {entry.uid}</dd>
       {entry.orderId && <><dt>订单号</dt><dd><code>{entry.orderId}</code>
-        <button type="button" className="icon-btn" aria-label="复制订单号" title="复制订单号" onClick={() => copy(entry.orderId!)}><Copy size={13}/></button></dd></>}
+        <button type="button" className="icon-btn" aria-label="复制订单号" title="复制订单号" onClick={() => copy(entry.orderId!)}><Copy size={14}/></button></dd></>}
       {entry.balanceBefore !== undefined && <><dt>余额</dt>
         <dd>¥{yuan(entry.balanceBefore)} → {entry.balanceAfter !== undefined ? `¥${yuan(entry.balanceAfter)}` : '未刷新'}</dd></>}
       {!!entry.bagValueGold && <><dt>背包礼物价值</dt><dd>¥{yuan(entry.bagValueGold)}（不扣电池，不计入支出）</dd></>}

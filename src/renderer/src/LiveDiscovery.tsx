@@ -34,11 +34,11 @@ const DiscoveryRow = memo(function DiscoveryRow({ card, id, title, status, entry
       <span className="following-copy"><strong><span className="following-name">{card.name}</span><small>{status === undefined ? '状态未知' : statusNames[status]}</small></strong>
         <span>{title}</span><small>{card.area || '房间 ' + card.roomId}</small></span>
       {opening
-        ? <span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={15}/><LoaderCircle size={15} className="spin"/></span><small>打开中</small></span>
-        : <span className="following-enter"><ArrowUpRight size={15}/><small>{entry}</small></span>}
+        ? <span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={16} className="spin"/></span><small>打开中</small></span>
+        : <span className="following-enter"><ArrowUpRight size={16}/><small>{entry}</small></span>}
     </button>
     <div className="favorite-tools"><button type="button" className="icon-btn favorite-star" aria-label={(saved ? '已收藏 ' : '收藏 ') + card.name}
-      aria-pressed={saved} disabled={acting || saved} onClick={() => addFavorite(card)}><Star size={15}/></button></div>
+      aria-pressed={saved} disabled={acting || saved} onClick={() => addFavorite(card)}><Star size={16}/></button></div>
   </article>
 })
 
@@ -193,12 +193,12 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
   return <section className="live-discovery" aria-label="发现直播">
     <div className="discovery-options discovery-tabs" data-tab={tab}>
       <span className="discovery-tabs-marker" aria-hidden/>
-      <button type="button" aria-pressed={tab === 'search'} onClick={() => selectTab('search')}><Search size={13} aria-hidden/>搜索</button>
-      <button type="button" aria-pressed={tab === 'area'} onClick={() => selectTab('area')}><LayoutGrid size={13} aria-hidden/>分区</button>
+      <button type="button" aria-pressed={tab === 'search'} onClick={() => selectTab('search')}><Search size={14} aria-hidden/>搜索</button>
+      <button type="button" aria-pressed={tab === 'area'} onClick={() => selectTab('area')}><LayoutGrid size={14} aria-hidden/>分区</button>
     </div>
     {tab === 'search' ? <>
       <form className="discovery-form" onSubmit={event => { event.preventDefault(); search('all') }}>
-        <label className="community-search"><Search size={15}/><input value={input} onChange={event => setInput(event.target.value)}
+        <label className="community-search"><Search size={16}/><input value={input} onChange={event => setInput(event.target.value)}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }}
           maxLength={LIVE_SEARCH_LIMIT * 2} aria-label="搜索全站直播" placeholder="主播名或直播标题"/></label>
@@ -241,7 +241,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       {page.cards.length ? renderCards(page.cards) : empty('此页没有直播间', '可以返回上一页，或换一个分区。')}
       {(page.page > 1 || page.hasMore) && <nav className="discovery-options discovery-pagination" aria-label="翻页">
         <button type="button" disabled={loading || page.page <= 1} onClick={() => turnPage(-1)}><ChevronLeft size={14} aria-hidden/>上一页</button>
-        <span role="status">{loading ? <LoaderCircle size={13} className="spin"/> : `第 ${page.page} 页`}</span>
+        <span role="status">{loading ? <LoaderCircle size={14} className="spin"/> : `第 ${page.page} 页`}</span>
         <button type="button" disabled={loading || !page.hasMore} onClick={() => turnPage(1)}>下一页<ChevronRight size={14} aria-hidden/></button>
       </nav>}
     </>}

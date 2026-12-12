@@ -114,7 +114,7 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>
           : <p className="history-context" role="status">读取上下文…</p>)}
-        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在弹幕栏里看这条记录的前后" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={13} aria-hidden/>在弹幕栏查看</button>}
+        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在弹幕栏里看这条记录的前后" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={14} aria-hidden/>在弹幕栏查看</button>}
         {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}
@@ -170,7 +170,7 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
           <button type="button" className="stats-moment" title="在弹幕栏里看这一刻的记录" onClick={() => void showInColumn(roomId, moment.seq).then(() => onShown(roomId))}>
             <b>{new Date(moment.at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}</b>
             <span>{moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条</span>
-            <ArrowUpRight size={13} aria-hidden/>
+            <ArrowUpRight size={14} aria-hidden/>
           </button>
         </li>)}</ul>
         <p className="hint">弹幕比平时密得多的时段，最多 6 个。点一下从那一刻看起。</p>

@@ -276,7 +276,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           <div className="room-heading">
             <div className="room-name-row">
               <span className="room-name" title={`${title} · 房间 ${info.shortId || info.roomId}`}>{title}</span>
-              <a className="room-open-web" href={roomUrl} target="_blank" rel="noreferrer" title="在浏览器中打开" aria-label="在浏览器中打开"><ExternalLink size={13}/></a>
+              <a className="room-open-web" href={roomUrl} target="_blank" rel="noreferrer" title="在浏览器中打开" aria-label="在浏览器中打开"><ExternalLink size={14}/></a>
             </div>
             <div className="room-sub" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</div>
           </div>
@@ -329,7 +329,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       }}>
         <div className="room-fold-bar">
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'rank'} onClick={() => setFold(current => current === 'rank' ? null : 'rank')}>
-            <Trophy size={13} aria-hidden/><span>本场排行</span><ChevronDown size={13} className="chevron" aria-hidden/>
+            <Trophy size={14} aria-hidden/><span>本场排行</span><ChevronDown size={14} className="chevron" aria-hidden/>
           </button>
         </div>
         <div className="room-fold-drawer" data-open={fold !== null || undefined} inert={fold === null} aria-hidden={fold === null}><div className="room-fold-clip">

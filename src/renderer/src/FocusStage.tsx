@@ -46,7 +46,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
       <div className="focus-heading">
         <div className="room-name-row">
           <span className="focus-name" title={`${title} · 房间 ${info.shortId || info.roomId}`}>{title}</span>
-          <a className="room-open-web" href={roomUrl} target="_blank" rel="noreferrer" aria-label="在浏览器中打开" title="在浏览器中打开"><ExternalLink size={13}/></a>
+          <a className="room-open-web" href={roomUrl} target="_blank" rel="noreferrer" aria-label="在浏览器中打开" title="在浏览器中打开"><ExternalLink size={14}/></a>
         </div>
         <span className="focus-title" title={info.title}>{info.title || (live ? '直播中' : '未开播')}</span>
       </div>
@@ -60,7 +60,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
       <button type="button" className="icon-btn" aria-label={fullscreen ? '退出窗口全屏' : '窗口全屏'} title={fullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleFullscreen}>
         {/* Four arrows: the window. The corner brackets are the picture's own full screen (PlayerChrome), on screen at the same time. */}
         {fullscreen ? <Shrink size={16}/> : <Expand size={16}/>}</button>
-      <button type="button" className="focus-exit" aria-label="退出聚焦" title="退出聚焦（Esc）" onClick={onExit}><Minimize2 size={15}/>退出聚焦</button>
+      <button type="button" className="focus-exit" aria-label="退出聚焦" title="退出聚焦（Esc）" onClick={onExit}><Minimize2 size={16}/>退出聚焦</button>
     </header>
 
     <div className="focus-player">

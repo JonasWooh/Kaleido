@@ -235,7 +235,7 @@ export const SuperChatCard = memo(function SuperChatCard({ event, mode = 'inline
         </div>
         <div className="sc-when">
           <time className="sc-sent-time" dateTime={new Date(event.ts).toISOString()} title="发送时间">{formatTime(event.ts)}</time>
-          {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={11} aria-hidden />{formatRemaining(remaining)}</span>}
+          {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={12} aria-hidden />{formatRemaining(remaining)}</span>}
           {mode === 'history' && <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>}
         </div>
       </div>

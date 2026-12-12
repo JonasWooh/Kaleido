@@ -18,7 +18,7 @@ export function DanmakuReservationButton({ room, uid }: { room: RoomInfo; uid: n
   return <>
     <button type="button" className={`reserve-danmaku-trigger${waiting ? ' is-active' : ''}`} aria-label="预约弹幕" disabled={!uid}
       title={uid ? '按条件或定时自动发一条弹幕' : '登录后可预约弹幕'} onClick={(event) => { anchor.current = event.currentTarget.getBoundingClientRect(); setOpen((n) => n || Date.now()) }}>
-      <AlarmClock size={13}/><span>预约{waiting ? ` ${waiting}` : ''}</span>
+      <AlarmClock size={14}/><span>预约{waiting ? ` ${waiting}` : ''}</span>
     </button>
     {open > 0 && uid > 0 && <DanmakuReservationPanel key={open} room={room} anchor={anchor.current} onClose={() => setOpen(0)}/>}
   </>

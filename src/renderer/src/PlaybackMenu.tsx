@@ -55,7 +55,7 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
         void choose(PLAYBACK_MODES[index].value).then(() => requestAnimationFrame(() => group.querySelectorAll<HTMLButtonElement>('[role=radio]')[index]?.focus()))
       }}>{PLAYBACK_MODES.map(mode => {
         const Icon = mode.value === 'single' ? Monitor : mode.value === 'multi-mix' ? AudioLines : PanelsTopLeft
-        return <button type="button" role="radio" aria-checked={state.mode === mode.value} tabIndex={state.mode === mode.value ? 0 : -1} key={mode.value} disabled={busy} onClick={() => void choose(mode.value)}><Icon size={17}/><span>{mode.label}<small>{mode.detail}</small></span>{state.mode === mode.value && <Check size={15}/>}</button>
+        return <button type="button" role="radio" aria-checked={state.mode === mode.value} tabIndex={state.mode === mode.value ? 0 : -1} key={mode.value} disabled={busy} onClick={() => void choose(mode.value)}><Icon size={16}/><span>{mode.label}<small>{mode.detail}</small></span>{state.mode === mode.value && <Check size={16}/>}</button>
       })}</div>
       <label className="playback-limit"><span>同时播放</span><select aria-label="同时播放上限" disabled={busy} value={custom ? 'custom' : state.limit === null ? 'unlimited' : String(state.limit)} onChange={e => {
         if (e.target.value === 'custom') { setCustomLimit(String(state.limit ?? 6)); setEditingLimit(true) }
@@ -67,7 +67,7 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
       {state.limit !== null && playing > state.limit && <p className="playback-limit-hint">已有画面继续播放</p>}
       <div className="playback-sources"><div className="playback-sources-caption"><span>收听</span><small>{audible.length ? `${audible.length} 路` : '未开启声音'}</small></div>
         {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>
-          {room.listening ? <Volume2 size={15}/> : <VolumeX size={15}/>}<span>{room.title}</span>{room.listening && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
+          {room.listening ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{room.title}</span>{room.listening && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
         </button>)}
         {!state.rooms.some(r => r.playing) && <p>打开画面后可选择声音</p>}
       </div>

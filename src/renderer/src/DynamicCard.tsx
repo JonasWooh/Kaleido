@@ -55,7 +55,7 @@ function DynamicMedia({ item, onOpenRoom }: { item: DynamicContent; onOpenRoom: 
   const live = item.live
   if (live?.cover) return <button type="button" className="dynamic-video is-live" aria-label={`打开 ${item.name} 的直播间`} title="打开直播间" onClick={() => onOpenRoom(live.roomId)}>
     <ThumbnailImage src={live.cover} pixels={640} crop={false} alt="" loading="lazy" draggable={false} onLoad={shown}/>
-    <span className="dynamic-video-play" aria-hidden><MonitorPlay size={17}/></span>
+    <span className="dynamic-video-play" aria-hidden><MonitorPlay size={16}/></span>
     <small>直播推荐</small>
   </button>
   if (!item.images.length) return null
@@ -115,8 +115,8 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
     <footer className="dynamic-actions">
       {onComments && <><DynamicLikeButton item={item}/><DynamicCommentButton item={item} onOpen={onComments}/></>}
       <span className="dynamic-actions-end">
-        {liveRoomId !== undefined && <button type="button" className="dynamic-live" onClick={() => onOpenRoom(liveRoomId)}><MonitorPlay size={13} aria-hidden/>进入直播间</button>}
-        <a href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden/>在 B 站打开</a>
+        {liveRoomId !== undefined && <button type="button" className="dynamic-live" onClick={() => onOpenRoom(liveRoomId)}><MonitorPlay size={14} aria-hidden/>进入直播间</button>}
+        <a href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>在 B 站打开</a>
       </span>
     </footer>
   </article>
