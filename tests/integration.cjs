@@ -3,14 +3,16 @@ const { join } = require('node:path')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { spawn } = require('node:child_process')
 const { devServer } = require('./support/ui.cjs')
-const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.LAPLACE_TEST_DIR
-const { suites, repeat } = JSON.parse(process.env.LAPLACE_TEST_OPTIONS)
-const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.LAPLACE_TEST_REPORT, JSON.stringify(report, null, 2))
+const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.KALEIDO_TEST_DIR
+const { suites, repeat } = JSON.parse(process.env.KALEIDO_TEST_OPTIONS)
+const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.KALEIDO_TEST_REPORT, JSON.stringify(report, null, 2))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
-if (process.platform !== 'darwin' || !suites.includes('desktop')) app.disableHardwareAcceleration()
+// KALEIDO_TEST_GPU=1 leaves the graphics card on, for the branches of the player suite that only run when 超分 and 补帧
+// really do (the windows stay unshown either way). Off by default: the checks must not depend on the machine's card.
+if (process.env.KALEIDO_TEST_GPU !== '1' && (process.platform !== 'darwin' || !suites.includes('desktop'))) app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
-protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 if (!suites.includes('desktop')) for (const Window of [BaseWindow, BrowserWindow]) {
   for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => { throw Error(`Desktop operation ${name} belongs in test:desktop`) }
 }
@@ -24,7 +26,7 @@ process.on('uncaughtException', fail); process.on('unhandledRejection', fail)
 async function startup(context) {
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--mute-audio', join(__dirname, 'main-entry-integration.cjs')], {
-      env: { ...process.env, LAPLACE_TEST_DIR: context.dir, LAPLACE_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, KALEIDO_TEST_DIR: context.dir, KALEIDO_SMOKE_URL: context.url }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = '', done = false
     const timer = setTimeout(() => { child.kill(); reject(Error('Main entry timed out\n' + output)) }, 35000)
@@ -37,6 +39,16 @@ async function startup(context) {
 async function run(name, context) {
   if (name === 'storage') { for (const test of ['archive', 'ledger', 'worker']) await require(`./${test}-integration.cjs`)(context); return }
   if (name === 'startup') return startup(context)
+  // A keyframe every 4 s against 1 s segments, as Bilibili's (~4.2 s): three segments in four cannot start a picture.
+  if (name === 'hls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    research: require('./integration/hls.cjs') })
+  // Room 201's FLV holds sound alone and the same quality is there over HLS; room 202 has the sound-only FLV and nothing else.
+  if (name === 'nopicture') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, roomIds: [201, 202], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    soundOnlyFlv: id => id === 201 ? 'hls' : 'alone', research: require('./integration/nopicture.cjs') })
+  if (['stall', 'retry'].includes(name)) {
+    const recovery = require('./integration/recovery.cjs')(name)
+    return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
+  }
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
     showWindow: name === 'desktop' && process.platform === 'darwin',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
@@ -53,7 +65,9 @@ app.whenReady().then(async () => {
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
       active = { name, iteration }; report.cases.push(active); save()
-      const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (45s)`)), 45000)
+      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s.
+      const limit = name === 'tour' ? 240000 : 45000
+      const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })
         session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (request, done) => done({ cancel: !request.url.startsWith(url) }))

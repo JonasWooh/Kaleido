@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { amountMatches, yuan } from '../shared/money'
-import { superChatBlockedReason } from '../shared/superChatEligibility'
+import { superChatBlockedReason, SUPER_CHAT_CLOSED } from '../shared/superChatEligibility'
 import {
   isActiveReservation, isWatchTrigger, MAX_ACTIVE_DANMAKU_RESERVATIONS, MAX_ACTIVE_SC_RESERVATIONS, normalizeScReservationRequest,
   RESERVATION_LATE_TOLERANCE_MS, type ReservationAction, SC_RESERVATION_COUNTDOWN_MS, type ScReservation, type ScReservationPhase,
   type ScReservationRequest, titleMatches,
 } from '../shared/scReservation'
 import type { RevenueCatalog, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, ChatEvent, SendDanmakuResult } from '../shared/types'
+import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../shared/payments'
+import type { RevenueService } from './bili/revenue'
 
 type Timer = ReturnType<typeof setTimeout>
 /** Failed fallback reads back off up to this interval so an outage never turns into a request storm. */
@@ -25,6 +27,25 @@ export interface ScReservationPayment {
   totalGold: number
   amountText: string
   requireLive: boolean
+}
+
+/**
+ * How a reserved SC is paid (the `pay` given to the service in index.ts): the manual SC's own prepare → confirm, so at
+ * trigger time the room is read again and everything decided anew. A room that has closed SC since is refused by that
+ * prepare, before anything is sent. Account, anchor and amount must still be the ones confirmed when it was reserved.
+ */
+export function payThroughRevenue(revenue: Pick<RevenueService, 'prepare' | 'cancel' | 'confirm'>) {
+  return async (payment: ScReservationPayment, beforeSubmit: () => void): Promise<RevenueReceipt> => {
+    const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
+    if (quote.uid !== payment.uid || quote.room.anchorUid !== payment.anchorUid || quote.totalGold !== payment.totalGold) {
+      revenue.cancel(quote.id)
+      throw new Error('账号、主播或金额与预约时不一致')
+    }
+    return revenue.confirm(quote.id, payment.amountText, (fresh) => {
+      if (payment.requireLive && fresh.room.liveStatus !== 1) throw new Error('付款前主播未在直播')
+      beforeSubmit()
+    }, 'reservation')
+  }
 }
 
 type RoomRead = Pick<RoomInfo, 'roomId' | 'anchorUid' | 'liveStatus'> & Partial<Pick<RoomInfo, 'title' | 'anchorName'>>
@@ -77,6 +98,8 @@ export class ScReservationService {
     watch: (room: RoomInfo, onStatus: (status: RoomStatus) => void, onEvent: (event: ChatEvent) => void) => () => void
     /** Calls beforeSubmit immediately before the once-only POST. Throws only before submission. */
     pay: (payment: ScReservationPayment, beforeSubmit: () => void) => Promise<RevenueReceipt>
+    /** The payment lock: an SC can only be reserved while the account has payments switched on. */
+    paymentsAllowed: (uid: number) => boolean
     /** Danmaku: the account's send permission and length limit in the room. */
     danmakuConfig?: (roomId: number) => Promise<RoomSendConfig>
     /** Danmaku: sends once; `beforePost` runs right before the POST. */
@@ -117,8 +140,13 @@ export class ScReservationService {
     const generation = this.generation
     let room: RoomInfo, tierId = 0, price = 0, totalGold = 0, amountText = ''
     if (request.action === 'superchat') {
+      if (!this.deps.paymentsAllowed(uid)) throw new Error(PAYMENTS_LOCKED)
       const catalog = await this.deps.catalog(request.roomId)
       if (this.disposed || generation !== this.generation || this.deps.uid() !== uid) throw new Error('登录状态已变化，未设置预约')
+      if (!this.deps.paymentsAllowed(uid)) throw new Error(PAYMENTS_LOCKED)
+      // A room that has not opened SC has no tiers at all: said as such, not as a tier that went away. At trigger time
+      // the payment's own prepare reads the room again and refuses the same way.
+      if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
       const tier = catalog.tiers.find(item => item.id === request.tierId)
       if (!tier) throw new Error('该 SC 档位已不可用，请刷新')
       const blocked = superChatBlockedReason(tier)
@@ -197,6 +225,16 @@ export class ScReservationService {
     this.generation++
     // Work already being submitted completes on its own and keeps its real result.
     for (const task of [...this.tasks.values()]) if (task.state.phase !== 'sending') this.finish(task, 'cancelled', reason)
+  }
+
+  /**
+   * Payments were switched off for this account: its reserved SCs end, its reserved danmaku stay. One already being
+   * submitted completes and keeps its real result, as with every other cancel.
+   */
+  cancelPayments(uid: number): void {
+    for (const task of [...this.tasks.values()]) {
+      if (task.state.action === 'superchat' && task.state.uid === uid && task.state.phase !== 'sending') this.finish(task, 'cancelled', PAYMENTS_LOCKED_RESERVATION)
+    }
   }
 
   dispose(): void {

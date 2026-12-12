@@ -24,7 +24,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   const state = { status: 'ok', checkedAt: Date.now(), authors, resolving: 0, items, readMark: '103', authorRead: {}, unread: 2, hasMore: true }
   // Closed first: the state arrives in the background and the top bar shows it.
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
-  data.dynamics = state; send('dynamics:changed', state)
+  data.dynamics = state; send('dynamics:changed', state.unread)
   await ui.wait('document.querySelector(".dynamics-trigger").hasAttribute("data-unread")')
   assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger").getAttribute("aria-label")'), '动态，2 条新动态')
   assert.equal(await ui.evaluate('document.querySelector(".dynamics-trigger .dynamics-count").textContent'), '2')
@@ -198,8 +198,53 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".reply-emote-picker").hidden && document.querySelector(".dynamic-detail")')
   await ui.click('.reply-emote-toggle')
   await ui.wait('document.querySelector(".reply-emote-picker [role=tab][aria-label=\\"最近使用\\"]")')
-  assert.equal(data.interactions.filter(call => call[0] === 'emotes').length, 1, 'the panel is read once per window')
+  assert.deepEqual(data.interactions.filter(call => call[0] === 'emotes'), [['emotes']], 'the panel is read once per window, from the cache')
+  // 充电表情 of the UP whose post this is: second group, asked for by the author's uid; a locked one says what unlocks it.
+  const author = await ui.evaluate('Number(document.querySelector(".reply-emote-picker [role=tab][aria-label=\\"充电表情\\"]") ? 0 : 1)')
+  assert.equal(author, 1, 'no 充电表情 group while the UP has none')
+  const asked = data.interactions.filter(call => call[0] === 'charge-emotes')
+  assert.ok(asked.length >= 1 && asked.every(call => Number.isSafeInteger(call[1]) && call[1] > 0), 'the UP is the author of the post')
+  data.replyChargeEmotes = up => ({ id: -up, name: '充电表情', icon: pixel, large: true, emotes: [
+    { code: `[UPOWER_${up}_开心]`, url: pixel, name: '开心' }, { code: `[UPOWER_${up}_高档]`, url: pixel, name: '高档', locked: true, unlock: '需要开通「高档充电」' }] })
   await ui.click('.reply-emote-toggle')
+  await ui.click('.reply-emote-toggle')
+  await ui.wait('document.querySelectorAll(".reply-emote-picker [role=tab]")[2]?.getAttribute("aria-label")==="充电表情"')
+  await ui.click('.reply-emote-picker [role=tab][aria-label="充电表情"]')
+  await ui.wait('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"高档\\"]")?.title==="高档 · 需要开通「高档充电」"')
+  assert.equal(await ui.evaluate('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"高档\\"]").disabled'), true)
+  await ui.click('.reply-emote-picker .emoticon-item[aria-label="开心"]')
+  await ui.wait(`document.querySelector(".reply-input textarea").value.includes("[UPOWER_${asked[0][1]}_开心]")`)
+  assert.ok(data.interactions.every(call => call.at(-1) !== 'refresh'), 'opening the panel uses the caches')
+  // 刷新 reads both past the caches. 最近使用 follows what is read: 开心 locked now (the 充电 lapsed) is locked there
+  // too, and once the UP's pack no longer lists it, it is not offered at all.
+  data.replyChargeEmotes = up => ({ id: -up, name: '充电表情', icon: pixel, large: true, emotes: [
+    { code: `[UPOWER_${up}_开心]`, url: pixel, name: '开心', locked: true, unlock: '需要为 UP 充电' }] })
+  let from = data.interactions.length
+  await ui.click('.reply-emote-picker [aria-label=刷新表情]')
+  await until(() => data.interactions.slice(from).some(call => call[0] === 'emotes' && call[1] === 'refresh')
+    && data.interactions.slice(from).some(call => call[0] === 'charge-emotes' && call[1] === asked[0][1] && call[2] === 'refresh'), '刷新 reads past the caches')
+  await ui.click('.reply-emote-picker [role=tab][aria-label="最近使用"]')
+  await ui.wait('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]")?.title==="开心 · 需要为 UP 充电"')
+  assert.equal(await ui.evaluate('document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]").disabled'), true, 'a recent emote locked now is not offered')
+  assert.equal(await ui.evaluate('!!document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"doge\\"]:not(:disabled)")'), true)
+  data.replyChargeEmotes = () => null
+  from = data.interactions.length
+  await ui.click('.reply-emote-picker [aria-label=刷新表情]')
+  await until(() => data.interactions.slice(from).some(call => call[0] === 'charge-emotes'), '刷新 asks again')
+  await ui.wait('!document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"开心\\"]") && document.querySelector(".reply-emote-picker .emoticon-item[aria-label=\\"doge\\"]")')
+  await ui.fill('.reply-input textarea', '第一次[doge]来', 'HTMLTextAreaElement')
+  await ui.click('.reply-emote-toggle')
+  // In a comment a large emote (a creator's pack, a 充电表情) is drawn about 2.5 times a 小黄脸, which is taller than its line of text.
+  const big = person(30, '充电的人', { text: `来了[UPOWER_${asked[0][1]}_开心]`, emotes: { [`[UPOWER_${asked[0][1]}_开心]`]: { url: pixel, large: true } } })
+  const posted = data.replyPosted
+  data.replyPosted = () => big
+  await ui.fill('.reply-input textarea', '来了', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await ui.wait('document.querySelector(".reply[data-reply-id=\\"30\\"] .reply-emote.is-large")')
+  const sizes = await ui.evaluate('(()=>{const h=s=>document.querySelector(s).getBoundingClientRect().height;return{large:h(".reply[data-reply-id=\\"30\\"] .reply-emote"),small:h(".reply[data-reply-id=\\"2\\"] .reply-emote"),line:parseFloat(getComputedStyle(document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-text")).lineHeight)}})()')
+  assert.ok(sizes.small > sizes.line && sizes.small < 28 && sizes.large >= 48 && sizes.large <= 54, `comment emote sizes ${JSON.stringify(sizes)}`)
+  data.replyPosted = posted
+  await ui.fill('.reply-input textarea', '第一次[doge]来', 'HTMLTextAreaElement')
   await ui.button('.reply-composer', '发布')
   await ui.wait('document.querySelector(".dynamic-detail .reply-list > .reply:nth-child(2)")?.dataset.replyId==="4"')
   assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '第一次[doge]来', null])
@@ -236,7 +281,7 @@ exports.run = async ({ ui, data, send, settingsStore }) => {
 
   // Paused by risk control: said at the top of the tab, not in a toast.
   const paused = { ...fresh, status: 'paused', pausedUntil: Date.now() + 10 * 60_000 }
-  send('dynamics:changed', paused)
+  data.dynamics = paused; send('dynamics:changed', paused.unread)
   // Alt+D opens the tab and closes it again.
   const altD = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"d",code:"KeyD",altKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",shiftKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
   await altD()

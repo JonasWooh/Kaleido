@@ -16,12 +16,62 @@ function generateMp4(fixture, MP4) {
   return Buffer.concat(parts.map(p=>Buffer.from(p)));
 }
 
+/**
+ * A live fMP4 HLS stream from the same samples, shaped like Bilibili's (room 1907445415, 2026-11-28): 1 s segments, an
+ * `#EXT-X-MAP` init segment, a sliding window of 6 segments, `#EXT-X-START:TIME-OFFSET=0`, a moof/mdat pair per track in
+ * each segment, and an `#EXT-BILI-AUX` tag marking the segments that start on a keyframe `K` (the rest `N`; generate the
+ * samples with a `gop` longer than 25 frames for those). It started 10 s before it was built, so segments exist at once.
+ * Returns `serve(path, res)` for `<anything>/index.m3u8`, `<anything>/h0.m4s` and `<anything>/<n>.m4s`, and `requests`.
+ */
+function liveHls(fixture, MP4) {
+  const D = fixture.duration, SEGMENT = 1000, PER_LOOP = D / SEGMENT, WINDOW = 6
+  const video = { id: 1, type: 'video', codec: 'avc1.42001f', timescale: 1000, duration: 0, codecWidth: fixture.width, codecHeight: fixture.height,
+    presentWidth: fixture.width, presentHeight: fixture.height, avcc: Buffer.from(fixture.vdesc, 'base64') }
+  const audio = { id: 2, type: 'audio', codec: 'mp4a.40.2', timescale: 1000, duration: 0, audioSampleRate: 44100, channelCount: 2, config: [...Buffer.from(fixture.adesc, 'base64')] }
+  const init = Buffer.concat([MP4.box(MP4.types.ftyp, MP4.constants.FTYP), MP4.box(MP4.types.moov, MP4.mvhd(1000, 0), MP4.trak(video), MP4.trak(audio),
+    MP4.box(MP4.types.mvex, MP4.trex(video), MP4.trex(audio)))].map(part => Buffer.from(part)))
+  const tracks = [[video, fixture.video], [audio, fixture.audio]].map(([meta, entries]) => [meta, entries.map((s, i) => ({ ts: s.ts, key: s.key,
+    data: Buffer.from(s.d, 'base64'), duration: (entries[i + 1]?.ts ?? D) - s.ts }))])
+  let sequence = 1
+  const segment = n => {
+    const loop = Math.floor(n / PER_LOOP), from = (n % PER_LOOP) * SEGMENT, parts = []
+    for (const [meta, entries] of tracks) {
+      const chosen = entries.filter(s => s.ts >= from && s.ts < from + SEGMENT)
+      if (!chosen.length) continue
+      const samples = chosen.map(s => ({ size: s.data.length, duration: s.duration, cts: 0, flags: { isLeading: 0, dependsOn: meta.type === 'audio' || s.key ? 2 : 1,
+        isDependedOn: 0, hasRedundancy: 0, isNonSync: meta.type === 'audio' || s.key ? 0 : 1 } }))
+      parts.push(MP4.moof({ id: meta.id, sequenceNumber: sequence++, samples }, loop * D + chosen[0].ts), MP4.mdat(Buffer.concat(chosen.map(s => s.data))))
+    }
+    return Buffer.concat(parts.map(part => Buffer.from(part)))
+  }
+  const t0 = Date.now() - 10_000, requests = { playlist: 0, init: 0, segments: 0 }
+  const serve = (path, res) => {
+    const name = path.split('/').at(-1), last = Math.floor((Date.now() - t0) / SEGMENT) - 1
+    if (name === 'index.m3u8') {
+      requests.playlist++
+      const first = Math.max(0, last - WINDOW + 1), lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-START:TIME-OFFSET=0', `#EXT-X-MEDIA-SEQUENCE:${first}`,
+        '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h0.m4s"']
+      for (let n = first; n <= last; n++) {
+        const from = (n % PER_LOOP) * SEGMENT, key = tracks[0][1].find(s => s.ts >= from)?.key
+        lines.push(`#EXT-BILI-AUX:${n.toString(16)}|${key ? 'K' : 'N'}|0|0`, '#EXTINF:1.00,', `${n}.m4s`)
+      }
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }); res.end(lines.join('\n') + '\n'); return
+    }
+    const n = /^(\d+)\.m4s$/.exec(name)?.[1]
+    if (name === 'h0.m4s') { requests.init++; res.writeHead(200, { 'Content-Type': 'video/iso.segment' }); res.end(init); return }
+    if (n !== undefined && Number(n) <= last) { requests.segments++; res.writeHead(200, { 'Content-Type': 'video/iso.segment' }); res.end(segment(Number(n))); return }
+    res.writeHead(404); res.end()
+  }
+  return { serve, requests }
+}
+
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
 // `barcode` adds the frame's number to the picture itself, so two elements showing the stream can be compared frame by
 // frame: 16 blocks along the top, a ninth of the height. Blocks 0–7 are the number's bits (white = 1), blocks 8–15 the
 // same bits inverted, which tells a clean read from a blend of two frames. Numbers repeat every 4 s (100 frames).
-const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false } = {}) => `(async () => {
-  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024, BARCODE = ${barcode ? 'true' : 'false'}
+// `gop`: frames from one keyframe to the next (25 = every second).
+const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false, gop = 25 } = {}) => `(async () => {
+  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024, BARCODE = ${barcode ? 'true' : 'false'}, GOP = ${gop}
   const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   const video = []; let vdesc
   const venc = new VideoEncoder({ error: (e) => { throw e }, output: (chunk, meta) => {
@@ -39,7 +89,7 @@ const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false
       ctx.fillStyle = bit ? '#fff' : '#000'; ctx.fillRect(Math.round(k * W / 16), 0, Math.ceil(W / 16), Math.round(H / 9))
     }
     const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS) })
-    venc.encode(frame, { keyFrame: i % FPS === 0 }); frame.close()
+    venc.encode(frame, { keyFrame: i % GOP === 0 }); frame.close()
   }
   await venc.flush()
   const audio = []; let adesc
@@ -71,12 +121,16 @@ function tag(type, ts, body) {
   return Buffer.concat([head, body, previous])
 }
 
-/** Builds an endless live source from the generated media; returns `serve(res)`. */
-function liveFlv(fixture) {
-  const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, 0x05, 0, 0, 0, 9, 0, 0, 0, 0])
+/**
+ * Builds an endless live source from the generated media; returns `serve(res)`.
+ * `picture: false` leaves the picture out, header flag included: sound alone, as the 原画 FLV of room 24904525 was on
+ * 2026-12-08 (flags 4, no video tag in half a minute).
+ */
+function liveFlv(fixture, { picture = true } = {}) {
+  const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, picture ? 0x05 : 0x04, 0, 0, 0, 9, 0, 0, 0, 0])
   const vdesc = Buffer.from(fixture.vdesc, 'base64'), adesc = Buffer.from(fixture.adesc, 'base64')
   const media = [
-    ...fixture.video.map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
+    ...(picture ? fixture.video : []).map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
     ...fixture.audio.map((a) => ({ type: 8, ts: a.ts, key: false, body: Buffer.concat([Buffer.from([0xaf, 1]), Buffer.from(a.d, 'base64')]) })),
   ].sort((a, b) => a.ts - b.ts || b.type - a.type)
   const D = fixture.duration
@@ -89,7 +143,7 @@ function liveFlv(fixture) {
     let i = 0
     media.forEach((m, index) => { if (m.type === 9 && m.key && m.ts <= pos) i = index })
     res.write(header)
-    res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
+    if (picture) res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
     res.write(tag(8, 0, Buffer.concat([Buffer.from([0xaf, 0]), adesc])))
     const pump = () => {
       const live = Date.now() - t0
@@ -107,4 +161,4 @@ function liveFlv(fixture) {
   }
 }
 
-module.exports = { generate, generateMp4, liveFlv }
+module.exports = { generate, generateMp4, liveFlv, liveHls }

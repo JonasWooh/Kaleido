@@ -2,7 +2,12 @@ import { X } from '@icons'
 import { type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ModalHandle } from './Modal'
-import { anchoredPosition, type PanelPosition as Position, type SavedPosition } from './panelPosition'
+import { anchoredPosition, besidePosition, type PanelPosition as Position, type SavedPosition } from './panelPosition'
+
+export interface FloatingActions {
+  /** Moves the panel off something the user was just sent to look at. Where they dropped the panel stays remembered. */
+  avoid(target: { left: number; right: number }): void
+}
 
 /** Matches the exit transition in styles.css. */
 const EXIT_MS = 160
@@ -37,8 +42,9 @@ function savePosition(key: string, position: SavedPosition): void {
  * A non-modal window inside the app: the page behind stays usable, the title bar drags it, and it closes from its
  * close button (or Esc while focus is inside). It shares `ModalHandle` so content can close it the same way as a Modal.
  */
-export function FloatingPanel({ ref, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, onClose, children }: {
+export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, onClose, children }: {
   ref?: Ref<ModalHandle>
+  actions?: Ref<FloatingActions>
   /** Classes of the scrolling body (for example `revenue-modal`). */
   className: string
   title: ReactNode
@@ -118,6 +124,12 @@ export function FloatingPanel({ ref, className, title, subtitle, titleId, storag
     else setTimeout(run, EXIT_MS)
   }, [])
   useImperativeHandle(ref, () => ({ close }), [close])
+  useImperativeHandle(actions, () => ({ avoid: target => {
+    const current = positionRef.current, width = panel.current?.offsetWidth ?? 0
+    if (!current || drag.current || !width) return
+    const x = besidePosition({ x: current.x, width }, target, innerWidth, MARGIN)
+    if (x !== undefined) place({ ...current, x })
+  } }), [place])
 
   const requestClose = useCallback((): void => { if (latest.current.canClose()) close() }, [close])
   useEffect(() => {

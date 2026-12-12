@@ -1,9 +1,10 @@
 import type { ChatEvent, DanmakuBubble, InlineEmot, LiveStatus, Medal, MedalColors, RoomStatus, SuperChatEvent } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
 import type { LotteryUpdate } from '@shared/lottery'
-import { parseInteraction } from './interactions'
+import { fields, parseInteraction } from './interactions'
 import { giftPaidGold, parseGiftV2 } from './gifts'
 import { parseLotteryCommand } from './lottery'
+import { clockSkew } from './serverClock'
 
 export interface ParsedCommand {
   event?: ChatEvent
@@ -88,14 +89,49 @@ function inlineEmots(extra: unknown, text: string): Record<string, InlineEmot> |
   } catch {
     return undefined
   }
+  return pickEmots(parsed?.emots, text)
+}
+function pickEmots(emots: Raw, text: string): Record<string, InlineEmot> | undefined {
+  if (!emots || typeof emots !== 'object') return undefined
   const result: Record<string, InlineEmot> = {}
-  for (const [token, raw] of Object.entries((parsed?.emots ?? {}) as Record<string, Raw>)) {
+  for (const [token, raw] of Object.entries(emots as Record<string, Raw>)) {
     const url = https(raw?.url)
     // Only tokens that actually occur in the text; caps keep a hostile payload from bloating the UI.
     if (!url || token.length > 32 || !text.includes(token) || Object.keys(result).length >= 20) continue
     result[token] = { url, width: Number(raw?.width) || 20, height: Number(raw?.height) || 20 }
   }
   return Object.keys(result).length ? result : undefined
+}
+
+/**
+ * The server's own id of a danmaku, from `"id_str":"…"` in `info[0][15].extra` (a JSON string of half a kB that is
+ * otherwise only parsed for inline emoticons). The same id is in the list of recent danmaku, which is what lets a
+ * danmaku read from that list and the same one pushed live be told to be one (checked on a live room, 2026-12-04).
+ */
+const ID_STR = /"id_str":"([0-9a-zA-Z_-]{8,64})"/
+export const danmakuId = (idStr: unknown): string | undefined => typeof idStr === 'string' && /^[0-9a-zA-Z_-]{8,64}$/.test(idStr) ? `dm-${idStr}` : undefined
+function pushedDanmakuId(extra: unknown): string | undefined {
+  if (typeof extra !== 'string') return undefined
+  const found = ID_STR.exec(extra)
+  return found ? `dm-${found[1]}` : undefined
+}
+
+const MAX_ENCODED_DANMAKU = 65_536
+const DANMAKU_BIZ_SCENE = 11
+
+// The live site's lottery switch blocks BizSceneLottery (1) and BizSceneSurvive (2).
+function isLotteryDanmaku(info: unknown, dmV2: unknown): boolean {
+  if (dmV2 == null || dmV2 === '') {
+    const scene = Array.isArray(info) && Array.isArray(info[0]) ? info[0][9] : undefined
+    return scene === 1 || scene === 2
+  }
+  if (typeof dmV2 !== 'string' || dmV2.length > MAX_ENCODED_DANMAKU ||
+    dmV2.length % 4 === 1 || (dmV2.endsWith('=') && dmV2.length % 4 !== 0) ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(dmV2)) return false
+  try {
+    const scene = fields(Buffer.from(dmV2, 'base64')).get(DANMAKU_BIZ_SCENE)
+    return scene === 1n || scene === 2n
+  } catch { return false }
 }
 
 function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
@@ -120,7 +156,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
 
   return {
     kind: 'danmaku',
-    id: nextId(roomId),
+    id: pushedDanmakuId(meta[15]?.extra) ?? nextId(roomId),
     roomId,
     ts: typeof meta[4] === 'number' ? meta[4] : Date.now(),
     uid: hidden ? 0 : Number(user[0]) || 0,
@@ -140,15 +176,73 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
   }
 }
 
+/** Recent danmaku older than this are not shown: the list of a room nobody talks in can reach back a long way. */
+export const RECENT_MAX_AGE_MS = 10 * 60_000
+
+/**
+ * The room's last few danmaku as `…/dM/gethistory` lists them (`data.room`), oldest first. Each has the fields of a
+ * pushed danmaku under other names; `user` is the same object as a push's `info[0][15].user`. One without an id is
+ * left out: it could not be told from the same danmaku arriving as a push.
+ */
+export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now()): ChatEvent[] {
+  if (!Array.isArray(list)) return []
+  const events: ChatEvent[] = []
+  for (const item of list.slice(-20) as Raw[]) {
+    const id = danmakuId(item?.id_str)
+    const seconds = Number(item?.check_info?.ts)
+    if (!id || !Number.isFinite(seconds) || seconds <= 0) continue
+    const ts = seconds * 1000
+    if (now - ts > RECENT_MAX_AGE_MS) continue
+    const text = String(item.text ?? '')
+    const hidden = privateIdentity(item.user)
+    const medalRaw = Array.isArray(item.medal) ? item.medal : []
+    const medal = uinfoMedal(item.user?.medal) ?? legacyMedal(medalRaw[1], medalRaw[0], medalRaw[7], medalRaw[8], medalRaw[9], medalRaw[10], medalRaw[11])
+    const emote = item.emoticon && typeof item.emoticon === 'object' && https(item.emoticon.url) ? item.emoticon : undefined
+    const emots = emote ? undefined : pickEmots(item.emots, text)
+    const publicName = typeof item.user?.base?.name === 'string' ? item.user.base.name.trim() : ''
+    const bubbleId = Number(item.bubble_id_v2) || Number(item.bubble) || 0
+    const bubbleColor = typeof item.bubble_color === 'string' ? cssColor(item.bubble_color.split(',')[0]) : undefined
+    const bubble: DanmakuBubble | undefined = bubbleId || bubbleColor ? { ...(bubbleId ? { id: bubbleId } : {}), ...(bubbleColor ? { color: bubbleColor } : {}) } : undefined
+    events.push({
+      kind: 'danmaku', id, roomId, ts, recent: true,
+      uid: hidden ? 0 : Number(item.uid) || 0,
+      uname: publicName || (!hidden && typeof item.nickname === 'string' ? item.nickname.trim() : ''),
+      text,
+      ...(emots ? { emots } : {}),
+      medal,
+      guardLevel: guardLevel(item.guard_level),
+      isAdmin: item.isadmin === 1,
+      emoteUrl: https(emote?.url),
+      ...(typeof emote?.emoticon_unique === 'string' && emote.emoticon_unique && emote.emoticon_unique.length <= 256 ? { emoteId: emote.emoticon_unique } : {}),
+      wealthLevel: Number(item.wealth_level) || 0,
+      ...(cssColor(item.uname_color) ? { nameColor: cssColor(item.uname_color) } : {}),
+      ...(bubble ? { bubble } : {}),
+    })
+  }
+  return events.sort((a, b) => a.ts - b.ts)
+}
+
 /**
  * One SC, from the live `SUPER_CHAT_MESSAGE` data or from `super_chat_info.message_list` in the room info (same
- * shape). `start_time` / `end_time` are in seconds; `time` is the pinned duration.
+ * shape). `start_time` / `end_time` are in seconds and span the whole pinned duration. `time` is the seconds left at
+ * the server's `ts`: about the whole duration in a push, but only what remains in the room info's list. A ¥500 SC
+ * opened partway through came back with end − start 1800 and time 482, in getInfoByRoom and getMessageList alike
+ * (anonymous probe 2026-12-04, tests/research/sc-time-probe.ts).
+ *
+ * `endsAt` is on this computer's clock, which the countdown compares it with: Bilibili's times are moved by `skew`
+ * (see serverClock.ts). `ts`, the time shown on the card, stays Bilibili's like every other message's.
  */
-export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): SuperChatEvent {
+export function parseSuperChat(roomId: number, data: Raw, sendTime?: number, skew = clockSkew()): SuperChatEvent {
   const startedAt = Number(data?.start_time) > 0 ? Number(data.start_time) * 1000 : undefined
+  const endedAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : undefined
   const ts = sendTime ?? startedAt ?? Date.now()
-  const seconds = Number(data?.time) > 0 ? Number(data.time) : undefined
-  const endsAt = Number(data?.end_time) > 0 ? Number(data.end_time) * 1000 : seconds ? (startedAt ?? ts) + seconds * 1000 : undefined
+  const left = Number(data?.time) > 0 ? Number(data.time) : undefined
+  // The bars show the share of the whole duration still left: taking `time` for it drew an SC that was two thirds
+  // through as nearly full.
+  const seconds = startedAt && endedAt && endedAt > startedAt ? (endedAt - startedAt) / 1000 : left
+  // Without end_time, `time` counts from `ts`, when Bilibili answered; with no Bilibili time at all, from now.
+  const base = Number(data?.ts) > 0 ? Number(data.ts) * 1000 : startedAt ?? sendTime
+  const endsAt = endedAt ? endedAt + skew : left ? (base ? base + skew : Date.now()) + left * 1000 : undefined
   return {
     kind: 'superchat',
     // The SC id lets the room connection drop the duplicate copy logged-in users receive.
@@ -173,12 +267,13 @@ export function parseSuperChat(roomId: number, data: Raw, sendTime?: number): Su
   }
 }
 
-export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
+export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = false): ParsedCommand {
   const cmd: string = typeof raw?.cmd === 'string' ? raw.cmd : ''
   const data = raw?.data
 
   // Variants like "DANMU_MSG:4:0:2:2:2:0" carry the same payload. DANMU_MSG_MIRROR comes from other rooms.
   if (cmd === 'DANMU_MSG' || cmd.startsWith('DANMU_MSG:')) {
+    if (blockLotteryDanmaku && isLotteryDanmaku(raw.info, raw.dm_v2)) return {}
     return { event: parseDanmaku(roomId, raw.info) }
   }
 
@@ -191,6 +286,8 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
       const tid = typeof data?.tid === 'string' && data.tid && data.tid.length <= 64 ? data.tid : undefined
       const coinType = data?.coin_type === 'gold' ? 'gold' as const : 'silver' as const
       const num = Number(data?.num) || 1, totalCoin = Number(data?.total_coin) || 0, bag = Boolean(data?.bag_gift)
+      const basicImage = https(data?.gift_info?.img_basic)
+      const giftImage = https(data?.gift_info?.webp) ?? basicImage
       return {
         event: {
           kind: 'gift',
@@ -210,7 +307,8 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
           num,
           coinType,
           totalCoin,
-          giftImage: https(data?.gift_info?.webp) ?? https(data?.gift_info?.img_basic),
+          giftImage,
+          ...(giftImage && giftImage === basicImage ? { giftImageStill: true } : {}),
           face: https(data?.face),
           medal: fansMedalItem(data?.medal_info),
           guardLevel: guardLevel(data?.guard_level),
@@ -266,8 +364,11 @@ export function parseCommand(roomId: number, raw: Raw): ParsedCommand {
     case 'ROOM_CHANGE':
       return { status: { title: String(data?.title ?? '') } }
 
-    case 'WATCHED_CHANGE':
-      return { status: { watched: Number(data?.num) || 0 } }
+    // About every three seconds while anyone is in the room; RoomConnection passes on only some of them.
+    case 'ONLINE_RANK_COUNT': {
+      const audience = Number(data?.online_count)
+      return Number.isSafeInteger(audience) && audience >= 0 ? { status: { audience } } : {}
+    }
 
     case 'WARNING':
       return { event: system(roomId, `直播间被警告：${raw.msg ?? ''}`) }

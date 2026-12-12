@@ -29,6 +29,10 @@
 .enhanced-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .enhancement-control { display: flex; align-items: center; gap: 5px; }
 .enhancement-control > span { font-size: 11px; color: rgb(255 255 255 / 80%); white-space: nowrap; }
+/* The rate read beside 补帧 moves between two and three digits ("98 帧", "119 帧") several times a second. The bar is laid
+   out from its right edge, so a reading that changed width would push every control to its left back and forth: it has
+   the room of three digits always, and the digits are of one width. */
+.interpolation-control > span { min-width: calc(3ch + 1.5em); text-align: right; font-variant-numeric: tabular-nums; }
 .live-player.variant-focus .live-player-bar, .live-player-stage:fullscreen .live-player-bar { flex-wrap: wrap; row-gap: 4px; }
 .room-chip { flex: none; position: relative; gap: 5px; max-width: 170px; min-height: 24px; padding: 1px 9px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; animation: fade-up 200ms var(--ease-out) backwards; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
 .room-chip:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
@@ -77,8 +81,10 @@
 .stats-grid div:nth-child(3) { animation-delay: 80ms; }
 .stats-grid div:nth-child(4) { animation-delay: 120ms; }
 .stats-grid div:nth-child(5) { animation-delay: 160ms; }
-.stats-curve polyline { stroke-dasharray: 1; stroke-dashoffset: 1; animation: stats-draw 700ms var(--ease-out) forwards; }
-@keyframes stats-draw { to { stroke-dashoffset: 0; } }
+/* Drawn from left to right by uncovering it. A dash the length of the path did the same until the curve was stretched:
+   with its non-scaling stroke the dash was measured in the stretched line, so it stopped about 60 % of the way across. */
+.stats-curve svg { animation: stats-draw 700ms var(--ease-out) backwards; }
+@keyframes stats-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* First run. */
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; animation: fade-up 320ms var(--ease-out) 90ms backwards; }
 .empty-tips { display: grid; gap: 6px; margin: 20px 0 0; padding: 0; color: var(--text-3); font-size: 12.5px; list-style: none; }
@@ -87,15 +93,14 @@
 .empty-tips li:nth-child(2) { animation-delay: 230ms; }
 .empty-tips li:nth-child(3) { animation-delay: 290ms; }
 @media (prefers-reduced-motion: reduce) {
-  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve polyline, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
-  .stats-curve polyline { stroke-dasharray: none; stroke-dashoffset: 0; }
+  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve svg, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
 }
 .settings-about section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .settings-about h3 { margin: 0 0 8px; font-size: 14px; }
 .about-head { display: flex; align-items: center; gap: 14px; }
 .about-head h3 { margin: 0; font-size: 17px; }
 .about-head p { margin: 2px 0 0; color: var(--text-2); font-size: 13px; }
-.about-mark { flex: none; width: 56px; height: 56px; filter: drop-shadow(0 5px 10px rgb(70 120 30 / 26%)); animation: about-mark-in 420ms var(--ease-spring); }
+.about-mark { flex: none; width: 56px; height: 56px; filter: drop-shadow(0 5px 10px rgb(40 30 80 / 26%)); animation: about-mark-in 420ms var(--ease-spring); }
 @keyframes about-mark-in { from { opacity: 0; transform: scale(0.8) rotate(-6deg); } }
 .about-facts > div, .about-notes li, .about-licenses li { animation: fade-up 220ms var(--ease-out) backwards; }
 .about-facts > div:nth-child(2), .about-notes li:nth-child(2) { animation-delay: 30ms; }
@@ -111,32 +116,64 @@
 .about-actions button, .about-link { font-size: 12.5px; }
 .about-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); text-decoration: none; }
 .about-link:hover { background: var(--surface-3); border-color: var(--text-3); }
+/* The download of an update: a thin bar under the line that says how far it is. */
+.about-progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-3); appearance: none; }
+.about-progress::-webkit-progress-bar { background: var(--surface-3); }
+.about-progress::-webkit-progress-value { border-radius: 999px; background: var(--brand-strong); transition: width 120ms linear; }
+.about-update .about-pending { margin-bottom: 0; }
 .about-notes { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.7; }
 .about-licenses { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin: 0; padding: 0; font-size: 12.5px; list-style: none; }
 .about-licenses li { display: flex; justify-content: space-between; gap: 8px; }
 .about-licenses a { color: var(--accent); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .about-licenses a:hover { text-decoration: underline; }
 .about-licenses span { flex: none; color: var(--text-3); }
+/* Narrow: the categories go above the content and wrap onto more rows, so every one stays in sight. (A row that scrolled
+   sideways cut the later ones off at the edge, and the sliding marker, made for the column, landed under the row.) */
 @media (max-width: 640px) {
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-nav { padding: 10px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .settings-nav { padding: 8px 10px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--border); }
   .settings-nav h2 { display: none; }
-  .settings-nav [role='tablist'] { flex-direction: row; overflow-x: auto; }
-  .settings-nav [role='tab'] { flex: none; width: auto; }
+  .settings-nav [role='tablist'] { flex-direction: row; flex-wrap: wrap; gap: 2px 4px; }
+  .settings-nav-marker { display: none; }
+  .settings-nav [role='tab'] { flex: none; width: auto; min-height: 30px; padding: 4px 9px; }
+  .settings-nav [role='tab'][aria-selected='true'], .settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled) { background: var(--accent-soft); }
 }
 .reminder-options { min-width: 0; margin: 12px 0; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .reminder-options legend { padding: 0 5px; color: var(--text-3); font-size: 11px; }
 .reminder-options:disabled { opacity: .5; }
 .reminder-options .settings-toggle { flex-wrap: wrap; }
 .reminder-options small { color: var(--text-3); font-size: 11px; }
-.shortcut-list { display: grid; gap: 6px; margin: 0; font-size: 12px; }
-.shortcut-list > div { display: flex; align-items: center; gap: 12px; }
-.shortcut-list dt { flex: 0 0 96px; }
+/* One column as wide as the longest key, so every description starts on the same line (a fixed 96 px let the 监控室 keys push theirs aside). */
+.shortcut-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 14px; margin: 0; font-size: 12px; }
+.shortcut-list > div { display: contents; }
 .shortcut-list dd { margin: 0; color: var(--text-2); }
 kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--text); font: 600 11px/1.5 var(--font-num); white-space: nowrap; }
 .merge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px; margin-top: 10px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
 .merge-options label { display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--text-2); }
 .merge-options label.settings-toggle { flex-direction: row; align-self: end; margin: 0 0 9px; font-size: 12px; }
+/* Gift display: two radio cards (as the theme choices), then the amount that splits the list from the corner hint. */
+.gift-mode-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.gift-mode-choice { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.gift-mode-choice:hover { border-color: var(--text-3); }
+.gift-mode-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.gift-mode-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.gift-mode-choice > svg { flex: none; margin-top: 1px; }
+.gift-mode-choice > span { min-width: 0; display: grid; gap: 3px; }
+.gift-mode-choice strong { color: var(--text); font-size: 13px; font-weight: 600; }
+.gift-mode-choice small { color: var(--text-3); font-size: 11.5px; line-height: 1.5; }
+.gift-mode-choice[data-checked] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.gift-mode-choice[data-checked] strong { color: var(--accent); }
+.gift-mode-choice:has(:disabled) { opacity: 0.6; cursor: not-allowed; }
+.gift-threshold { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; margin-top: 8px; padding: 12px 14px; border-radius: 13px; background: var(--surface-2); animation: fade-up 140ms var(--ease-out); }
+.gift-threshold > label { min-width: 0; display: grid; gap: 3px; }
+.gift-threshold > label strong { font-size: 13px; font-weight: 600; }
+.gift-threshold > label small { color: var(--text-3); font-size: 11.5px; line-height: 1.5; }
+.gift-threshold-field { display: flex; align-items: center; width: 116px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-1); transition: border-color var(--dur), box-shadow var(--dur); }
+.gift-threshold-field:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.gift-threshold-field[data-invalid] { border-color: var(--danger); box-shadow: 0 0 0 4px var(--danger-soft); }
+.gift-threshold-field i { flex: none; color: var(--text-3); font: 600 13px var(--font-num); }
+.gift-threshold-field input { width: 100%; min-width: 0; padding: 8px 0 8px 6px; border: 0; outline: none; background: transparent; color: var(--text); font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }
+.gift-threshold > p { grid-column: 1 / -1; margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--border); }
 .merge-options input:not([type='checkbox']), .favorite-editor input, .archive-search { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
 .merge-options p { grid-column: 1 / -1; margin: 0; }
 .settings-section-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
@@ -148,24 +185,28 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .archive-room > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .archive-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .archive-room small { color: var(--text-3); font-size: 11px; }
+.archive-room .archive-keep { flex: none; max-width: 168px; min-height: 28px; padding: 3px 7px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-2); color: var(--text-2); font-size: 11px; }
+.archive-room .archive-keep:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .archive-room button { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }
 .archive-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 15px; color: var(--text-3); font-size: 12px; }
 .archive-confirm { display: flex; align-items: center; gap: 8px; padding: 10px; margin-top: 8px; border-radius: 10px; color: var(--danger); background: var(--danger-soft); font-size: 11px; line-height: 1.7; }
 .archive-confirm button { flex: none; font-size: 11px; }
 /* Pinned to the top of whatever scrolls the directory, as a solid bar across its full width. It sticks one pixel past
    the edge: being above the edge is how the script knows it is pinned. Its size never changes, so pinning shifts nothing. */
-.directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; gap: 6px; margin: -14px -22px 6px; padding: 11px 22px 8px; background: var(--surface-1); }
+.directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; align-items: center; gap: 6px; margin: -14px -22px 6px; padding: 11px 22px 8px; background: var(--surface-1); }
 .directory-modes.is-pinned { box-shadow: 0 1px 0 var(--border), 0 10px 14px -12px rgb(0 0 0 / 45%); }
 .directory-close { animation: fade-in 160ms; }
 /* This box scrolls itself and has padding, which sticky offsets do not include. */
 .focus-navigation-directory .directory-modes { --directory-stick: -13px; margin-inline: -12px; padding-inline: 12px; }
-.directory-modes button { flex: 1; gap: 6px; font-size: 11px; padding: 7px; border-radius: 10px; }
+.directory-modes .segmented { flex: 1; min-width: 0; }
+.directory-modes .segmented button { gap: 5px; padding: 0 6px; font-size: 12px; }
 .directory-modes .icon-btn { flex: none; }
-.directory-modes [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
-.directory-modes small { font-family: var(--font-num); }
 .directory-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
 .directory-caption small { color: var(--text-3); font-size: 11px; }
 .directory-caption button { gap: 4px; min-height: 26px; padding: 3px 8px; color: var(--accent); font-size: 11px; }
+.directory-caption small { font-variant-numeric: tabular-nums; }
+.directory-caption .directory-offline { flex: none; gap: 7px; margin: 0; color: var(--text-2); font-size: 11px; cursor: pointer; }
+.directory-more { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: 34px; margin-top: 10px; color: var(--accent); font-size: 12px; }
 .directory-row { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
 .directory-row .following-card { flex: 1; min-width: 0; border: 0; background: transparent; gap: 9px; padding: 12px 8px 12px 12px; }
 .directory-row .following-card:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--surface-hover); }
@@ -186,3 +227,15 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-empty p { font-size: 11px; line-height: 1.8; }
 .community-empty > button { margin-top: 20px; gap: 6px; font-size: 12px; }
 
+
+/* A chip held and dragged: it follows the pointer above the others, which slide aside (RoomStrip.tsx). */
+.room-strip.reordering { cursor: grabbing; user-select: none; }
+.room-strip.reordering .room-chip { animation: none; }
+.room-chip.is-dragging { z-index: 1; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-md); cursor: grabbing; transition: none; }
+
+/* 设置 → 记录与缓存 → 磁盘占用 (StorageUsage.tsx); the facts list and buttons are the About page's. */
+.about-facts dd small { margin-left: 8px; color: var(--text-3); font-size: 11.5px; }
+.about-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; }
+.about-pending button { min-height: 26px; padding: 2px 10px; font-size: 12px; }
+.settings-disk .about-facts { margin-top: 4px; }
+.settings-disk .error { margin: 10px 0 0; font-size: 12.5px; }

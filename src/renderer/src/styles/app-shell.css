@@ -25,6 +25,9 @@
   align-items: center;
   gap: 8px;
   flex: 1;
+  /* Without a floor of its own the box could not go below the input's built-in width (about 280 px in all), and a full
+     top bar (a 预约 chip, a long account name) ran past the window instead. */
+  min-width: 200px;
   max-width: 460px;
   height: 38px;
   padding: 3px 3px 3px 36px;
@@ -35,7 +38,7 @@
 }
 .join-form:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); background: var(--surface-1); }
 .join-icon { position: absolute; left: 13px; color: var(--text-3); }
-.join-form input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; outline: none; }
+.join-form input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; outline: none; text-overflow: ellipsis; }
 .join-form input::placeholder { color: var(--text-3); }
 .join-form button { height: 30px; min-height: 30px; padding: 0 14px; font-size: 13px; }
 .join-form .join-paste { flex: 0 0 30px; width: 30px; padding: 0; border-radius: 50%; }

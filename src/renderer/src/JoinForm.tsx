@@ -49,7 +49,7 @@ export const JoinForm = memo(function JoinForm({ inputRef, onJoin }: Props) {
       <Search size={16} className="join-icon" aria-hidden />
       <input
         ref={inputRef}
-        title={`${keyLabel('join')}`}
+        title={`直播间号或链接（${keyLabel('join')}）`}
         value={roomInput}
         onChange={(e) => setRoomInput(e.target.value)}
         placeholder="直播间号或链接"

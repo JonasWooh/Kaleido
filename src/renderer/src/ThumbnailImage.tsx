@@ -1,5 +1,7 @@
 import type { ComponentPropsWithoutRef } from 'react'
 
+const GIFT_STILL_SOURCE = /^https:\/\/[a-z0-9.-]+\.hdslb\.com\/bfs\/live\/[a-f0-9]{40}\.(?:jpe?g|png)$/i
+
 /**
  * Request a smaller copy only for plain still images on Bilibili's image CDN: avatars and covers (face, live) and the
  * dynamics' pictures and video covers (new_dyn, archive — the directories seen in the B0 samples). `crop` asks for a
@@ -21,4 +23,14 @@ export function ThumbnailImage({ src, pixels, crop = true, onError, decoding = '
     }
     onError?.(event)
   }} />
+}
+
+/** Use the current artwork URL as the image identity, including for changes to an existing gift. */
+export function GiftImage({ src, still, pixels, decoding = 'async', ...props }: ComponentPropsWithoutRef<'img'> & {
+  src: string; still?: boolean; pixels: number
+}) {
+  if (still && GIFT_STILL_SOURCE.test(src)) {
+    return <ThumbnailImage key={src} {...props} src={src} pixels={pixels} crop={false} decoding={decoding} />
+  }
+  return <img key={src} {...props} src={src} decoding={decoding} />
 }

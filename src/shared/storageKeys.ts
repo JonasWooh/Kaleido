@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   playerVolume: 'player.volume.v1',
   playerQuality: 'player.qn.v1',
   playerHeight: 'player.height.v1',
+  /** 超分: the strength last chosen, for every room (never the mode: that is off until chosen again). Belongs to this computer's graphics card, so the settings transfer does not carry it. */
   wallLayout: 'wall.layout.v1',
   wallMain: 'wall.main.v1',
   wallLiveOnly: 'wall.liveOnly.v1',
@@ -19,4 +20,6 @@ export const STORAGE_KEYS = {
   transferJournal: 'settingsTransfer.pending.v1',
   /** Belongs to this install, so the settings transfer does not carry it. */
   onboarding: 'onboarding.seen.v1',
+  /** Belongs to this install too: the follow card shows once. */
+  followEgg: 'followEgg.seen.v1',
 } as const

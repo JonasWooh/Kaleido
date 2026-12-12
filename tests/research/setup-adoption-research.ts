@@ -33,10 +33,10 @@ let executable = process.platform === 'darwin' ? join(source, 'Electron.app/Cont
 if (process.platform === 'win32') {
   const version = (await readFile(join(source, 'version'), 'utf8')).trim()
   if (!/^[\w.-]+$/.test(version)) throw Error('Unexpected Electron version')
-  const previous = join(tmpdir(), 'lapchat-research-electron-45')
+  const previous = join(tmpdir(), 'kaleido-research-electron-45')
   const hash = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex')
   const same = await exists(join(previous, 'electron.exe')) && await hash(join(previous, 'electron.exe')) === await hash(executable)
-  const runtime = same ? previous : join(tmpdir(), 'lapchat-adoption-electron-' + version)
+  const runtime = same ? previous : join(tmpdir(), 'kaleido-adoption-electron-' + version)
   if (!same) await cp(source, runtime, { recursive: true })
   // Public test binaries only. Preserve Chromium sandboxing instead of adding --no-sandbox.
   const acl = Bun.spawnSync(['icacls', runtime, '/grant', '*S-1-15-2-1:(OI)(CI)(RX)', '/T', '/Q'])

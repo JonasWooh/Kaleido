@@ -1,9 +1,17 @@
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences, type InteractionNotice } from './community'
 import type { ChatEvent } from '@shared/types'
+import { DEFAULT_GIFT_INLINE_GOLD } from './giftDisplay'
 
 export const DEFAULT_DISPLAY: DisplayPreferences = { selfBubbleColor: null, blockedKeywords: [], blockedUsers: [], entryHints: false, mergeRepeated: false, mergeWindowSeconds: 5, mergeMinCount: 3, mergeMaxGap: 0,
-  giftTicker: true, giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
-  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false }
+  giftDisplayMode: 'threshold', giftInlineMinGold: DEFAULT_GIFT_INLINE_GOLD, giftTicker: true, giftHiddenRooms: [], giftTickerFree: false, giftTickerSeconds: GIFT_TICKER_SECONDS.fallback, lotteryIcon: true, lotteryPopup: false, highlightKeywords: [], highlightUsers: [],
+  chatFontSize: CHAT_FONT_SIZE.fallback, chatCompact: false, showMessageTime: true, sentHistoryLimit: SENT_HISTORY_LIMIT.fallback, scHistorySort: 'price', restorePlayers: false, highlightMentions: true, highlightAlerts: false }
+const GIFT_HIDDEN_ROOMS_LIMIT = 500
+export const giftsHidden = (preferences: Pick<DisplayPreferences, 'giftHiddenRooms'>, roomId: number): boolean => preferences.giftHiddenRooms.includes(roomId)
+/** One room's own switch; the other rooms keep theirs. */
+export function withGiftsHidden<T extends Pick<DisplayPreferences, 'giftHiddenRooms'>>(preferences: T, roomId: number, hidden: boolean): T {
+  const others = preferences.giftHiddenRooms.filter(id => id !== roomId)
+  return { ...preferences, giftHiddenRooms: (hidden ? [...others, roomId] : others).slice(-GIFT_HIDDEN_ROOMS_LIMIT) }
+}
 export const validBubbleColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 export function bubbleTextColor(background: string): string {
   const channels = [1, 3, 5].map(i => Number.parseInt(background.slice(i, i + 2), 16) / 255)
@@ -19,7 +27,11 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     blockedUsers: normalizedUsers(value.blockedUsers),
     highlightKeywords: normalizedKeywords(value.highlightKeywords),
     highlightUsers: normalizedUsers(value.highlightUsers),
+    giftDisplayMode: value.giftDisplayMode === 'compact' ? 'compact' : 'threshold',
+    giftInlineMinGold: integer(value.giftInlineMinGold, 0, Number.MAX_SAFE_INTEGER, DEFAULT_GIFT_INLINE_GOLD),
     giftTicker: value.giftTicker !== false,
+    // The latest choices are kept when the list is full: a room hidden long ago and never opened again goes first.
+    giftHiddenRooms: [...new Set((Array.isArray(value.giftHiddenRooms) ? value.giftHiddenRooms : []).filter(id => Number.isSafeInteger(id) && id > 0))].slice(-GIFT_HIDDEN_ROOMS_LIMIT),
     giftTickerFree: value.giftTickerFree === true,
     giftTickerSeconds: integer(value.giftTickerSeconds, GIFT_TICKER_SECONDS.min, GIFT_TICKER_SECONDS.max, GIFT_TICKER_SECONDS.fallback),
     lotteryIcon: value.lotteryIcon !== false,
@@ -30,6 +42,8 @@ export function normalizeDisplay(value: Partial<DisplayPreferences>): DisplayPre
     sentHistoryLimit: integer(value.sentHistoryLimit, SENT_HISTORY_LIMIT.min, SENT_HISTORY_LIMIT.max, SENT_HISTORY_LIMIT.fallback),
     scHistorySort: value.scHistorySort === 'time' ? 'time' : 'price',
     restorePlayers: value.restorePlayers === true,
+    highlightMentions: value.highlightMentions !== false,
+    highlightAlerts: value.highlightAlerts === true,
     entryHints: typeof value.entryHints === 'boolean' ? value.entryHints : false,
     mergeRepeated: value.mergeRepeated === true,
     mergeWindowSeconds: integer(value.mergeWindowSeconds, 1, 30, 5),
@@ -43,10 +57,14 @@ const normalizedUsers = (value: unknown): { uid: number; name: string }[] => [..
   .filter(u => u && Number.isSafeInteger(u.uid) && u.uid > 0).map(u => [u.uid, { uid: u.uid as number, name: String(u.name ?? '').slice(0, 80) }])).values()].slice(0, 200)
 
 /** Message tints; a row hidden by a block rule never reaches this. */
-export function highlightMatcher(preferences: DisplayPreferences) {
-  const words = preferences.highlightKeywords.map(word => word.toLowerCase()), users = new Set(preferences.highlightUsers.map(user => user.uid))
+export function highlightMatcher(preferences: DisplayPreferences, selfName = '') {
+  // "提到我": the account's own name counts as one more word, at the cost of one more substring test per new row.
+  // A one-character name would match half the chat, so it needs at least two.
+  const mention = preferences.highlightMentions && selfName.trim().length >= 2 ? selfName.trim() : undefined
+  const marked = mention && !preferences.highlightKeywords.some(word => word.toLowerCase() === mention.toLowerCase()) ? [...preferences.highlightKeywords, mention] : preferences.highlightKeywords
+  const words = marked.map(word => word.toLowerCase()), users = new Set(preferences.highlightUsers.map(user => user.uid))
   return {
-    words: preferences.highlightKeywords,
+    words: marked,
     event(event: ChatEvent): boolean {
       if (event.kind !== 'danmaku' && event.kind !== 'superchat') return false
       if (event.uid && users.has(event.uid)) return true

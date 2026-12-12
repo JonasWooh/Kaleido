@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
@@ -8,16 +8,67 @@ import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
 const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 const SEARCH_PAGE = 50
+/** Most records on each side of a hit that one read returns. */
+const MAX_CONTEXT = 60
+/** Fewer removed records than this are never worth a pass over the search index. */
+const TIDY_MIN = 20_000
 /** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
 const SEARCH_SCAN_LIMIT = 20_000
+const EVENT_TIME = "CASE WHEN json_valid(payload) THEN COALESCE(json_extract(payload, '$.ts'), 0) ELSE 0 END"
 const EXPORT_CHUNK = 2000
+const SESSION_CACHE_ROOMS = 8
+const LATEST_ROOM_SEQUENCE = 'SELECT MAX(seq) AS seq FROM events WHERE room = ?'
 
 /** Lazy, indexed local storage. Arrival sequence (not remote timestamps) defines paging. */
 export class ArchiveStore {
   private db?: DatabaseSync
   private appendStatements?: { insert: StatementSync; index: StatementSync }
-  private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync }
-  constructor(private readonly file: string) {}
+  private pageStatements?: { first: StatementSync; byId: StatementSync; page: StatementSync; newer: StatementSync }
+  private latestRoomSequence?: StatementSync
+  /** Every record is in `room_totals`; false until that has been read from the database or reached by counting. */
+  private totalsReady = false
+  private tidying?: { steps: number; idle?: number }
+  /** Least recently used room first. Only the finished summaries are kept. */
+  private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[]; builder: SessionBuilder }>()
+  private deletionGeneration = 0
+  private readonly leftovers: string[]
+  /** `absorb`: databases of runs that could not reach this one (storage.ts), oldest first. */
+  constructor(private readonly file: string, absorb: readonly string[] = []) { this.leftovers = [...absorb] }
+
+  /**
+   * Takes in the messages of each left-over database in the order they arrived, then removes it. This runs when the
+   * database opens, before anything new is saved, so they come after what was here and before what follows. A message
+   * already here is skipped; a file that cannot be read is kept as it is and tried again at the next start.
+   */
+  private absorb(db: DatabaseSync): void {
+    for (const file of this.leftovers.splice(0)) {
+      if (!existsSync(file)) continue
+      try {
+        const other = new DatabaseSync(file)
+        try {
+          const tables = new Set(other.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name)))
+          if (tables.has('events')) {
+            const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
+            const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
+            const name = db.prepare('INSERT INTO room_names(room,name) VALUES (?,?) ON CONFLICT(room) DO UPDATE SET name=excluded.name')
+            db.exec('BEGIN')
+            try {
+              for (const row of other.prepare('SELECT room, id, payload FROM events ORDER BY seq').iterate()) {
+                const saved = insert.run(Number(row.room), String(row.id), String(row.payload))
+                if (!saved.changes) continue
+                let fields
+                try { fields = indexedFields(JSON.parse(String(row.payload)) as ChatEvent) } catch { continue } // Damaged record: kept, not indexed.
+                if (fields) index.run(Number(saved.lastInsertRowid), fields.text, fields.name)
+              }
+              if (tables.has('room_names')) for (const row of other.prepare('SELECT room, name FROM room_names').all()) name.run(Number(row.room), String(row.name))
+              db.exec('COMMIT')
+            } catch (error) { db.exec('ROLLBACK'); throw error }
+          }
+        } finally { other.close() }
+        for (const part of ['', '-wal', '-shm']) rmSync(file + part, { force: true })
+      } catch (error) { console.error('[archive] could not take in', file, error) }
+    }
+  }
 
   private database(): DatabaseSync {
     if (this.db) return this.db
@@ -28,11 +79,30 @@ export class ArchiveStore {
         seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,
         UNIQUE(room, id));
       CREATE INDEX IF NOT EXISTS events_room_seq ON events(room, seq);
+      CREATE INDEX IF NOT EXISTS events_expiry ON events(${EVENT_TIME});
+      CREATE INDEX IF NOT EXISTS events_room_expiry ON events(room, ${EVENT_TIME});
       CREATE TABLE IF NOT EXISTS room_names (room INTEGER PRIMARY KEY, name TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(body, sender, content='', contentless_delete=1, tokenize='unicode61');
-      CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS fts_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_totals (room INTEGER PRIMARY KEY, count INTEGER NOT NULL, bytes INTEGER NOT NULL, latest INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS totals_backfill (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS index_debt (id INTEGER PRIMARY KEY CHECK (id = 1), removed INTEGER NOT NULL);
+      INSERT OR IGNORE INTO index_debt(id, removed) VALUES (1, 0);
+      CREATE TRIGGER IF NOT EXISTS events_totals AFTER INSERT ON events BEGIN
+        INSERT OR IGNORE INTO room_totals(room, count, bytes, latest) VALUES (NEW.room, 0, 0, 0);
+        UPDATE room_totals SET count = count + 1, bytes = bytes + length(CAST(NEW.payload AS BLOB)), latest = max(latest, NEW.seq) WHERE room = NEW.room;
+      END;`)
     // Records from before the index existed are indexed newest first, in the background; new ones as they are saved.
     db.exec('INSERT OR IGNORE INTO fts_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
+    // The same for each room's totals (the list of saved rooms): the trigger above counts every record saved from now
+    // on, in the transaction that saves it and whichever statement does the saving; the ones already here are counted
+    // in steps (`backfillTotals`). A record a duplicate insert skips fires no trigger, so it is not counted twice.
+    db.exec('INSERT OR IGNORE INTO totals_backfill(id, cursor) SELECT 1, COALESCE(MAX(seq), 0) FROM events')
+    // Left to itself the index rewrites a whole segment, inside the transaction that removes records, once a tenth of
+    // it is gone: 0.2-0.5 s at 300 thousand records and more as it grows, with saving and paging waiting behind it.
+    // Switched off; what removing leaves behind is cleared in short steps instead (`tidyIndex`).
+    if (Number(db.prepare("SELECT v FROM events_fts_config WHERE k = 'deletemerge'").get()?.v ?? -1) !== 0) db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 0)")
+    this.absorb(db)
     this.db = db
     return db
   }
@@ -56,6 +126,29 @@ export class ArchiveStore {
       db.exec('COMMIT')
       return next > 0
     } catch (error) { db.exec('ROLLBACK'); throw error }
+  }
+
+  /**
+   * Counts one stretch of the records that were here before the totals existed, newest first. Returns false when
+   * nothing is left. Each step is one short transaction, so saving and paging go on between them.
+   */
+  backfillTotals(span = 10_000): boolean {
+    if (this.totalsReady) return false
+    const db = this.database()
+    const cursor = Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0)
+    // Straight to the next record that exists: cleared rooms leave long empty stretches of sequence numbers.
+    const top = cursor > 0 ? Number(db.prepare('SELECT MAX(seq) AS seq FROM events WHERE seq <= ?').get(cursor)?.seq ?? 0) : 0
+    const next = Math.max(0, top - span)
+    db.exec('BEGIN')
+    try {
+      if (top > 0) db.prepare(`INSERT INTO room_totals(room, count, bytes, latest)
+        SELECT room, COUNT(*), SUM(length(CAST(payload AS BLOB))), MAX(seq) FROM events WHERE seq > ? AND seq <= ? GROUP BY room
+        ON CONFLICT(room) DO UPDATE SET count = count + excluded.count, bytes = bytes + excluded.bytes, latest = max(latest, excluded.latest)`).run(next, top)
+      db.prepare('UPDATE totals_backfill SET cursor = ? WHERE id = 1').run(next)
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+    this.totalsReady = next <= 0
+    return !this.totalsReady
   }
 
   search(query: HistorySearchQuery): HistorySearchResult {
@@ -88,31 +181,52 @@ export class ArchiveStore {
     this.checkRoom(roomId)
     if (!Number.isSafeInteger(seq) || seq < 1) throw new Error('无效的记录位置')
     const db = this.database()
+    around = Number.isSafeInteger(around) ? Math.max(1, Math.min(MAX_CONTEXT, around)) : 8
     const read = (rows: Record<string, unknown>[]) => rows.map(r => JSON.parse(String(r.payload)) as ChatEvent)
-    const older = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq <= ? ORDER BY seq DESC LIMIT ?').all(roomId, seq, around + 1)).reverse()
+    const before = db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq <= ? ORDER BY seq DESC LIMIT ?').all(roomId, seq, around + 1).reverse()
+    const older = read(before)
     const newer = read(db.prepare('SELECT payload FROM events WHERE room = ? AND seq > ? ORDER BY seq LIMIT ?').all(roomId, seq, around))
-    return { events: [...older, ...newer], hitId: older.at(-1)?.id ?? '' }
+    // `before`: where paging further back continues (the column showing a search hit, see useRoomTimeline).
+    return { events: [...older, ...newer], hitId: Number(before.at(-1)?.seq) === seq ? older.at(-1)!.id : '', before: Number(before[0]?.seq ?? seq) }
   }
 
-  /** Use one WAL snapshot and yield between chunks so paging and recording can continue. */
+  /** Reuse unchanged summaries, or scan one WAL snapshot and yield so paging and recording can continue. */
   async sessions(roomId: number): Promise<HistorySession[]> {
     this.checkRoom(roomId)
-    this.database()
+    const db = this.database()
+    const generation = this.deletionGeneration
+    const cached = this.sessionCache.get(roomId)
+    if (cached && cached.seq === this.lastSequence(roomId)) {
+      this.sessionCache.delete(roomId)
+      this.sessionCache.set(roomId, cached)
+      return structuredClone(cached.sessions)
+    }
     const reader = new DatabaseSync(this.file, { readOnly: true })
-    const builder = new SessionBuilder()
-    let scanned = 0
+    const builder = cached?.builder.fork() ?? new SessionBuilder()
+    let seq: number, sessions: HistorySession[]
     try {
-      for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(roomId)) {
-        try { builder.add(JSON.parse(String(row.payload)) as ChatEvent) } catch { /* damaged record */ }
+      // The version and the rows must describe the same snapshot, including when an append or clear
+      // runs while the scan is yielding. Closing the read connection ends the transaction.
+      reader.exec('BEGIN')
+      seq = Number(reader.prepare(LATEST_ROOM_SEQUENCE).get(roomId)?.seq ?? 0)
+      let scanned = 0
+      for (const row of reader.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq > ? ORDER BY seq').iterate(roomId, cached?.seq ?? 0)) {
+        try { builder.add(JSON.parse(String(row.payload)) as ChatEvent, Number(row.seq)) } catch { /* damaged record */ }
         if (++scanned === 1024) {
           scanned = 0
           await yieldToWorker()
         }
       }
-      return builder.finish()
+      sessions = builder.snapshot()
     } finally {
       reader.close()
     }
+    if (generation === this.deletionGeneration && this.db === db && seq === this.lastSequence(roomId)) {
+      this.sessionCache.delete(roomId)
+      this.sessionCache.set(roomId, { seq, builder, sessions })
+      if (this.sessionCache.size > SESSION_CACHE_ROOMS) this.sessionCache.delete(this.sessionCache.keys().next().value!)
+    }
+    return structuredClone(sessions)
   }
 
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
@@ -156,8 +270,12 @@ export class ArchiveStore {
 
   boundary(roomId: number): number {
     this.checkRoom(roomId)
-    const row = this.database().prepare('SELECT MAX(seq) AS seq FROM events WHERE room = ?').get(roomId)
-    return Number(row?.seq ?? 0) + 1
+    return this.lastSequence(roomId) + 1
+  }
+
+  private lastSequence(roomId: number): number {
+    const query = this.latestRoomSequence ??= this.database().prepare(LATEST_ROOM_SEQUENCE)
+    return Number(query.get(roomId)?.seq ?? 0)
   }
 
   remember(roomId: number, name: string): void {
@@ -166,10 +284,15 @@ export class ArchiveStore {
   }
 
   rooms(): ArchivedRoom[] {
+    const db = this.database()
+    this.totalsReady ||= Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0) <= 0
+    // One row per room from the kept totals. Until the older records are all counted, the totals are read from the
+    // records themselves: right, and as slow as the database is large (every payload is read to measure it).
+    const totals = this.totalsReady ? 'SELECT room, count, bytes, latest FROM room_totals WHERE count > 0'
+      : 'SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes, MAX(seq) AS latest FROM events GROUP BY room'
     // One statement: the newest payload per room is joined back by its seq instead of queried per room.
-    return this.database().prepare(`SELECT g.room, g.count, g.bytes, g.latest, n.name, l.payload AS latestPayload FROM (
-        SELECT room, COUNT(*) AS count, SUM(length(CAST(payload AS BLOB))) AS bytes, MAX(seq) AS latest FROM events GROUP BY room
-      ) g JOIN events l ON l.seq = g.latest LEFT JOIN room_names n ON n.room = g.room
+    return db.prepare(`SELECT g.room, g.count, g.bytes, g.latest, n.name, l.payload AS latestPayload FROM (${totals}) g
+      JOIN events l ON l.seq = g.latest LEFT JOIN room_names n ON n.room = g.room
       ORDER BY g.latest DESC`).all().map(row=>{
         let lastTs=0
         try { lastTs=Number(JSON.parse(String(row.latestPayload)).ts)||0 } catch { /* old or damaged timestamp */ }
@@ -204,6 +327,14 @@ export class ArchiveStore {
       first: db.prepare('SELECT MIN(seq) AS seq FROM events WHERE room = ? AND id IN (SELECT value FROM json_each(?))'),
       byId: db.prepare('SELECT seq FROM events WHERE room = ? AND id = ?'),
       page: db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq < ? ORDER BY seq DESC LIMIT ?'),
+      newer: db.prepare('SELECT seq, payload FROM events WHERE room = ? AND seq > ? ORDER BY seq LIMIT ?'),
+    }
+    const count = Math.max(1, Math.min(100, Math.trunc(limit)))
+    if (typeof query.afterId === 'string') {
+      const from = statements.byId.get(roomId, query.afterId)
+      if (!from) return { events: [], before: query.before!, hasMore: false }
+      const rows = statements.newer.all(roomId, Number(from.seq), count + 1)
+      return { events: rows.slice(0, count).map((r) => JSON.parse(String(r.payload)) as ChatEvent), before: Number(from.seq), hasMore: rows.length > count }
     }
     let before = query.before!
     const ids = Array.isArray(query.windowIds) ? query.windowIds.filter((id) => typeof id === 'string').slice(0, MAX_WINDOW_IDS) : []
@@ -216,7 +347,6 @@ export class ArchiveStore {
       const matched = statements.byId.get(roomId, query.beforeId)
       if (matched) before = Number(matched.seq)
     }
-    const count = Math.max(1, Math.min(100, Math.trunc(limit)))
     const rows = statements.page.all(roomId, before, count + 1)
     const selected = rows.slice(0, count)
     return { events: selected.map((r) => JSON.parse(String(r.payload)) as ChatEvent).reverse(),
@@ -229,9 +359,141 @@ export class ArchiveStore {
     db.exec('BEGIN')
     try {
       db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT seq FROM events WHERE room = ?)').run(roomId)
-      db.prepare('DELETE FROM events WHERE room = ?').run(roomId)
+      const gone = Number(db.prepare('DELETE FROM events WHERE room = ?').run(roomId).changes)
+      db.prepare('UPDATE index_debt SET removed = removed + ? WHERE id = 1').run(gone)
+      // Nothing of the room is left, counted yet or not, so its totals simply go; what it saves next starts them again.
+      db.prepare('DELETE FROM room_totals WHERE room = ?').run(roomId)
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
+    this.deletionGeneration++
+    this.sessionCache.delete(roomId)
+  }
+
+  /** Remove at most one batch, including late arrivals interleaved with newer records. */
+  private removeExpired(cutoff: number, limit: number, room?: number): number {
+    const db = this.database()
+    const where = room === undefined ? '' : 'room = ? AND '
+    const rows = db.prepare(`SELECT seq, room, length(CAST(payload AS BLOB)) AS bytes FROM events
+      WHERE ${where}${EVENT_TIME} < ? LIMIT ?`).all(...(room === undefined ? [] : [room]), cutoff, limit)
+    if (!rows.length) return 0
+    const ids = JSON.stringify(rows.map(row => Number(row.seq)))
+    const cursor = Number(db.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor ?? 0)
+    const removed = new Map<number, { count: number; bytes: number }>()
+    for (const row of rows) {
+      const id = Number(row.room), delta = removed.get(id) ?? { count: 0, bytes: 0 }
+      if (Number(row.seq) > cursor) { delta.count++; delta.bytes += Number(row.bytes) }
+      removed.set(id, delta)
+    }
+    db.exec('BEGIN')
+    try {
+      db.prepare('DELETE FROM events_fts WHERE rowid IN (SELECT value FROM json_each(?))').run(ids)
+      db.prepare('DELETE FROM events WHERE seq IN (SELECT value FROM json_each(?))').run(ids)
+      const less = db.prepare('UPDATE room_totals SET count = count - ?, bytes = bytes - ?, latest = COALESCE((SELECT MAX(seq) FROM events WHERE room = ? AND seq > ?), 0) WHERE room = ?')
+      for (const [id, delta] of removed) less.run(delta.count, delta.bytes, id, cursor, id)
+      db.prepare('UPDATE index_debt SET removed = removed + ? WHERE id = 1').run(rows.length)
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+    this.deletionGeneration++
+    for (const id of removed.keys()) this.sessionCache.delete(id)
+    return rows.length
+  }
+
+  prune(cutoff: number, limit = 2000): boolean {
+    if (!this.db && !existsSync(this.file)) return false
+    return this.removeExpired(cutoff, limit) === limit
+  }
+
+  /** Where `pruneRooms` carries on: rooms before this one were found to hold nothing old in this pass. */
+  private pruneFrom = 0
+
+  /**
+   * `prune` for rooms that do not all share one limit: one stretch of one room's oldest records a step. `cutoffOf`
+   * gives the time before which a room's records go, or nothing for a room that keeps everything. `only`: the rooms to
+   * look at, when the others keep everything anyway. Returns true while more may be left.
+   *
+   * Timestamp indexes also cover messages imported or received out of time order.
+   */
+  /** The limits changed: the next step looks at every room again. */
+  restartPrune(): void { this.pruneFrom = 0 }
+
+  pruneRooms(cutoffOf: (roomId: number) => number | undefined, only?: readonly number[], limit = 2000): boolean {
+    if (!this.db && !existsSync(this.file)) return false
+    const db = this.database()
+    // Each room is one seek in the room index, instead of a walk over every record.
+    const rooms = only ? [...only].sort((a, b) => a - b) : db.prepare(`WITH RECURSIVE r(room) AS (SELECT MIN(room) FROM events
+      UNION ALL SELECT (SELECT MIN(room) FROM events WHERE room > r.room) FROM r WHERE r.room IS NOT NULL)
+      SELECT room FROM r WHERE room IS NOT NULL`).all().map(row => Number(row.room))
+    for (const room of rooms) {
+      if (room < this.pruneFrom) continue
+      const cutoff = cutoffOf(room)
+      if (cutoff === undefined) continue
+      const removed = this.removeExpired(cutoff, limit, room)
+      if (!removed) continue
+      this.pruneFrom = removed === limit ? room : room + 1
+      return true
+    }
+    this.pruneFrom = 0
+    return false
+  }
+
+  /**
+   * One short step of clearing removed records out of the search index. Returns true while more is left. Nothing is
+   * done until what was removed since the last time is a fair share of the records (a tenth, and at least
+   * `TIDY_MIN`); until then the removed entries only cost space, and searching skips them.
+   *
+   * The index's own clean-up is switched on for the length of one bounded `merge` and off again: asked for this way it
+   * rewrites the segments that lost records a few pages at a time and carries on where the last step stopped, and new
+   * records may be saved in between. (A negative page count, SQLite's "optimize in steps", is not usable here: with
+   * records arriving between the steps it never finishes and piles up segments until saving fails.)
+   */
+  tidyIndex(pages = 8): boolean {
+    if (!this.db && !existsSync(this.file)) return false
+    const db = this.database()
+    if (!this.tidying) {
+      const debt = Number(db.prepare('SELECT removed FROM index_debt WHERE id = 1').get()?.removed ?? 0)
+      const span = Number(db.prepare('SELECT COALESCE(MAX(seq) - MIN(seq) + 1, 0) AS n FROM events').get()?.n ?? 0)
+      if (debt < TIDY_MIN || debt < span / 10) return false
+      // Far more steps than the clean-up needs (under 100 at 300 thousand records): a stop for a pass that would
+      // otherwise go on with the small merges every newly saved record leaves to do.
+      this.tidying = { steps: 200 + Math.ceil(span / 500) }
+    }
+    const changes = (): number => Number(db.prepare('SELECT total_changes() AS n').get()?.n ?? 0)
+    const step = (merge: boolean): number => {
+      const before = changes()
+      db.exec('BEGIN')
+      try {
+        db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 10)")
+        if (merge) db.prepare("INSERT INTO events_fts(events_fts, rank) VALUES('merge', ?)").run(pages)
+        db.exec("INSERT INTO events_fts(events_fts, rank) VALUES('deletemerge', 0)")
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+      return changes() - before
+    }
+    // SQLite's test for "the merge found nothing to do" is fewer than two changes; the two switches count as well.
+    this.tidying.idle ??= step(false)
+    if (step(true) - this.tidying.idle >= 2 && --this.tidying.steps > 0) return true
+    db.prepare('UPDATE index_debt SET removed = 0 WHERE id = 1').run()
+    this.tidying = undefined
+    return false
+  }
+
+  /**
+   * Rewrites the file without the space that removed records left behind. Asked for by the user: it reads and writes
+   * the whole database (seconds for hundreds of MB, and as much free disk space again), and nothing else is saved or
+   * read meanwhile. Returns the bytes given back.
+   */
+  compact(): number {
+    if (!this.db && !existsSync(this.file)) return 0
+    const db = this.database()
+    const size = (): number => Number(db.prepare('PRAGMA page_count').get()?.page_count ?? 0) * Number(db.prepare('PRAGMA page_size').get()?.page_size ?? 0)
+    const before = size()
+    // Prepared statements are made again afterwards; none may be in use while the file is rewritten.
+    this.appendStatements = undefined; this.pageStatements = undefined; this.latestRoomSequence = undefined
+    db.exec("INSERT INTO events_fts(events_fts) VALUES('optimize')")
+    db.exec('UPDATE index_debt SET removed = 0 WHERE id = 1'); this.tidying = undefined
+    db.exec('VACUUM')
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    return Math.max(0, before - size())
   }
 
   close(): void {
@@ -239,6 +501,9 @@ export class ArchiveStore {
     this.db = undefined
     this.appendStatements = undefined
     this.pageStatements = undefined
+    this.latestRoomSequence = undefined
+    this.totalsReady = false
+    this.sessionCache.clear()
   }
   private checkRoom(id: number): void {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('无效的房间号')

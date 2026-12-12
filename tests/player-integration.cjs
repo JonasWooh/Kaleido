@@ -4,10 +4,13 @@ const { createServer } = require('node:http')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
 const { page, until, trapErrors } = require('./support/ui.cjs')
-const { generate, generateMp4, liveFlv } = require('./flv-fixture.cjs')
+const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `inDom` runs the page with pictures in the page (option B of docs/plan-video-in-dom-2026-11-26.md) and hands over to
 // `research` once the first room plays; the scenario below is the native mode's.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, round = false, roundFixture = false, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+// `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
+// `soundOnlyFlv(roomId)`: that room's FLV holds sound alone; 'hls' also offers the same quality over HLS (needs
+// `hlsFixture`), 'alone' offers nothing else. Other rooms are untouched.
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
@@ -28,27 +31,33 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const roomConnections = new Map()
   const sourceReads = new Map()
   const channels = [], checks = [], upstream = createServer((req, response) => {
-    const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.split('/').at(-1))
+    const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.startsWith('/hls') ? path.split('/')[2] : path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
     connections++; active++; response.once('close', () => active--)
     if (upstreamHook?.(req, response, roomId)) return
+    if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
     if(path.startsWith('/round/')) {
       const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
       response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
     }
-    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); serve(response)
+    liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
+    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
   })
-  let win, views, popout, overlay, overlayWindow, serve, mp4, port, connections = 0, active = 0
+  let win, views, popout, overlay, overlayWindow, serve, serveSound, mp4, hls, port, connections = 0, active = 0
+  const hlsHosts = [], hlsLog = [], liveReads = new Map()
   let popoutOpenFails = false, popoutCloseFails = false
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
   let domHost, popoutChild
   const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
   const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
-  const proxy = new StreamProxy({ userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
+  const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
-    playInfo: async (roomId, qn) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn) : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
+    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
+      ? { roomId, qn: 10000, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], codec: 'avc', urls: [`http://127.0.0.1:${port}/live/${roomId}`],
+        ...(soundOnlyFlv(roomId) === 'hls' ? { segmented: [{ format: 'hls', container: 'fmp4', codec: 'avc', urls: [`http://127.0.0.1:${port}/hls/${roomId}/index.m3u8`] }] } : {}) } : hlsFixture
+      ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
   const handle = (channel, fn) => {
     channels.push(channel)
     ipcMain.handle(channel, async (event, ...args) => {
@@ -58,11 +67,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   }
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
-    'settings:get': () => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
+    'settings:get': () => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
     // The settings dialog saves through here (E6 switches the picture mode the way a user does).
-    'settings:update': (_event, patch) => ({ saveDanmaku: false, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
+    'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
     'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
+    'recorder:get': () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings: [] }),
     'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
@@ -80,13 +90,17 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       joinFlags.push([id, wallOnly === true])
       joins++; return rooms.get(id)
     }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) },
-    'room:send-config': () => ({ canSend: true, maxLength: 20 }),
+    'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
+    // Payments switched on for the fixture account, so the gift and SC buttons behave as they did before the lock.
+    'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
-    'player:info': (_event, id, qn) => proxy.info(id, qn),
+    'player:info': (_event, id, qn, decoders, options) => proxy.info(id, qn, decoders, options),
+    'player:diagnostics': (_event, id, revision) => proxy.diagnostics(id, revision),
+    'player:signal': (_event, id, owner, kind) => proxy.signal(id, owner, kind),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
     'player:host': (event, wanted) => domHost.declare(event.sender, inDom ? wanted : false),
     'player:claim': (event, owner, id) => {
@@ -119,8 +133,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const watch = contents => { checks.push(trapErrors(contents)) }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
-    protocol.handle('laplace-stream', request => {
-      const id = Number(new URL(request.url).pathname.slice(1))
+    protocol.handle('kaleido-stream', request => {
+      const id = Number(new URL(request.url).pathname.split('/')[1])
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
     })
@@ -144,9 +158,25 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
-    // With occlusion detection disabled by the caller, show without taking focus. On macOS, native-view tests focus
-    // the window after load and DOM tests keep the window above ordinary windows so the page keeps drawing.
-    if (showWindow && behind) win.showInactive()
+    // hls.js's own recoveries (logged by LivePlayer at debug level) tell a clean start from one that had to retry.
+    win.webContents.on('console-message', event => { if (event.message.startsWith('[player] hls')) hlsLog.push(event.message.slice(0, 200)) })
+    // On a desktop the window must stay drawn, and Chromium stops drawing a window that is covered entirely (E1 lost runs
+    // to it on 2026-11-27). `behind`: the caller has turned that detection off (video-in-dom.cjs does by default), so the
+    // window opens without taking the focus and stays wherever the user's own windows leave it, drawn even when covered.
+    // Otherwise it is kept above ordinary windows; the picture window and the overlay stay above it.
+    // Shown without activation a window still opens above the others, and E3's is nearly the size of the screen
+    // (2026-12-01: it covered what the user was working in). `away` places it beyond the right edge of every display
+    // before it is shown, and keeps it there when a scenario resizes or centres it: drawn, never seen.
+    if (showWindow && behind && !away) win.showInactive()
+    else if (showWindow && behind) {
+      const { screen } = require('electron')
+      const beyond = () => { const edge = Math.max(...screen.getAllDisplays().map(display => display.bounds.x + display.bounds.width)); win.setPosition(edge + 200, 0) }
+      win.center = beyond
+      beyond()
+      win.showInactive()
+      beyond()
+    }
+    // On macOS, native-view tests focus the window after load instead; DOM tests keep it above ordinary windows.
     else if (desktop && showWindow && (process.platform !== 'darwin' || inDom)) win.setAlwaysOnTop(true, 'floating')
     const { createDomPlayerHost } = load('player-dom')
     domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
@@ -167,6 +197,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       await until(() => win.isVisible() && win.isFocused(), 'visible and focused macOS desktop fixture window')
       win.webContents.focus()
     }
+    // The follow card would pop out over the players in the top-right corner; it reads this after the guide closes.
+    await ui.evaluate('localStorage.setItem("followEgg.seen.v1","1");void 0')
     if (inDom) {
       // The page reads the switch once, when it starts.
       await ui.evaluate('localStorage.setItem("player.inDom.v1","on");void 0')
@@ -177,14 +209,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector(".account-name")')
     await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
     await ui.evaluate('document.startViewTransition=undefined;void 0')
+    // What follows checks one voice among several pictures; a new install starts with independent voices.
+    assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')
+    await ui.evaluate('window.api.player.setMode("multi-single").then(()=>true)')
     const encoded=await ui.evaluate(generate(fixture))
-    serve = liveFlv(encoded)
+    serve = liveFlv(encoded); serveSound = liveFlv(encoded, { picture: false })
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
+    if (hlsFixture) hls = liveHls(encoded, require(join(built, 'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
     await ui.wait('document.querySelector(".player-toggle")')
     if (inDom) {
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
-        roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built }
+        roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
+        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)
@@ -252,8 +289,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     const [fullscreenWidth, fullscreenHeight] = win.getContentSize()
     assert.deepEqual(views.contentsView(201).getBounds(), { x:0, y:0, width:fullscreenWidth, height:fullscreenHeight }, 'fullscreen picture fills the native content view')
     await same('column fullscreen')
+    // The rest of the page is hidden under a fullscreen picture, by a class on the root (playerFullscreen.ts) rather than
+    // a `:has()` on the body; the picture and its controls stay visible.
+    const pageHiddenUnder = () => ui.evaluate(`[document.documentElement.classList.contains('player-fullscreen'),getComputedStyle(document.querySelector('#root')).visibility,getComputedStyle(document.fullscreenElement??document.querySelector('.live-player-stage')).visibility]`)
+    assert.deepEqual(await pageHiddenUnder(), [true, 'hidden', 'visible'], 'the page is hidden under the fullscreen picture')
     await ui.click('[aria-label="退出画面全屏"]')
     await ui.wait('!document.fullscreenElement && !document.querySelector("[aria-label=画面增强]")')
+    assert.deepEqual(await pageHiddenUnder(), [false, 'visible', 'visible'], 'the page is back after fullscreen')
     await until(() => views.state(201).fullscreen === false, 'column fullscreen exit protocol')
     await same('column fullscreen exit')
     if (!desktop) {
@@ -261,6 +303,197 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       assert.deepEqual(win.getBounds(), columnWindowBounds, 'background fullscreen leaves OS window bounds unchanged')
     }
     await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus'); await same('focus')
+    // 超分: a menu in two levels. The first names the ways of enhancing (and off); opening one shows that way's own three
+    // strengths beside it, so the strength of one says nothing about the other. Off until chosen, off again after leaving
+    // focus, and nothing is kept. Whether the graphics card can do it is its own question: either it runs and says
+    // what it does, or the original picture stays.
+    const enhancement = () => views.uiState()?.enhancement
+    const menu = 'button[aria-label=画面增强]', outer = '.enhancement-menu:not(.enhancement-submenu):popover-open', inner = '.enhancement-submenu:popover-open'
+    const press = async keyCode => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); await new Promise(done => setTimeout(done, 30)) }
+    const inside = selector => ui.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight })()`)
+    const pickEnhancement = async value => {
+      if (!await ui.evaluate(`!!document.querySelector('${outer}')`)) await ui.click(menu)
+      await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+      if (value === 'off') { await ui.click(`${outer} > [data-enhance=off]`); return }
+      await ui.click(`${outer} > [data-enhance-way=${value.split(':')[0]}]`)
+      await ui.wait(`document.querySelector('${inner}')?.dataset.positioned === '' && document.querySelector('${inner} [data-enhance="${value}"]')`)
+      await ui.click(`${inner} [data-enhance="${value}"]`)
+      await ui.wait(`!document.querySelector('${outer}') && !document.querySelector('${inner}')`)
+    }
+    await ui.wait(`document.querySelector("${menu}")?.dataset.value === "off" && document.querySelector("${menu}").textContent === "超分：关"`)
+    assert.equal(await ui.evaluate('!!document.querySelector("[aria-label=增强强度]") || !!document.querySelector("select[aria-label=画面增强]")'), false, 'no second control for the strength')
+    // The first level: off, and the two ways, each saying what it is. Nothing is chosen by opening it.
+    await ui.click(menu); await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${outer} > button')].map(b => [b.getAttribute('role'), b.textContent, b.getAttribute('aria-checked'), b.getAttribute('aria-haspopup')])`), [
+      ['menuitemradio', '关', 'true', null], ['menuitem', '轻量增强放大加锐化，显卡负担小', null, 'menu'], ['menuitem', '动漫超分先修复噪点和糊边，需要时再放大', null, 'menu']])
+    assert.equal(await ui.evaluate(`!!document.querySelector('${inner}')`), false, 'the strengths are not there until a way is opened')
+    assert.equal(await inside(outer), true, 'the menu is inside the window')
+    // Opening a way shows its own three strengths beside it; opening the other replaces them with that one's.
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner}')?.dataset.positioned === ''`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => [b.dataset.enhance, b.textContent, b.getAttribute('aria-checked')])`), [
+      ['anime:low', '弱柔和修复，模型最小', 'false'], ['anime:medium', '中修复', 'false'], ['anime:high', '强高质量修复，模型最大，显卡负担最重', 'false']])
+    assert.equal(await inside(inner), true, 'the second level is inside the window')
+    assert.equal(await ui.evaluate(`(() => { const a = document.querySelector('${outer}').getBoundingClientRect(), b = document.querySelector('${inner}').getBoundingClientRect(); return b.left >= a.right - 1 || b.right <= a.left + 1 })()`), true, 'beside the first level, not over it')
+    assert.equal(enhancement()?.mode ?? 'off', 'off', 'nothing is chosen by opening the levels')
+    // The control's own description stays away while its menu is open: over the control it would cover the items.
+    // The pointer on an item is inside the described element in the page, and somewhere else on screen.
+    const tipOpen = () => ui.evaluate('!!document.querySelector(".app-tooltip:popover-open")')
+    const centre = selector => ui.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+    for (const selector of [`${outer} > [data-enhance-way=clarity]`, `${inner} > button`, menu]) {
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 }); await ui.frames()
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(selector) }); await new Promise(done => setTimeout(done, 500))
+      assert.equal(await tipOpen(), false, `no description over the open menu (pointer on ${selector})`)
+      assert.equal(await ui.evaluate(`document.querySelector('${menu}').closest('.enhancement-control').hasAttribute('title')`), false, 'and the browser gets no title to draw its own bubble from')
+    }
+    await ui.wait(`document.querySelector('${outer}') && document.querySelector('${inner}')`, 'moving over the items closes nothing')
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner} [data-enhance="anime:low"]')`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
+    if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-menu')
+    await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]')`)
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${inner} > button')].map(b => b.dataset.enhance)`), ['clarity:low', 'clarity:medium', 'clarity:high'])
+    // With a real mouse: pointing at a way opens its strengths, and clicking it then leaves them open with the focus
+    // inside, however often. The press light-dismisses the inner level (the item's nearest open popover is the outer
+    // one), which el.click() above never does: each click used to close or open the strengths in turn.
+    const mouseClick = async selector => {
+      const point = await centre(selector)
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); await ui.frames()
+      win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+      win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+      await ui.frames(); await ui.frames()
+    }
+    await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${outer} > [data-enhance-way=anime]`) })
+    await ui.wait(`document.querySelector('${inner} [data-enhance="anime:low"]')`, 'pointing at a way opens its strengths')
+    assert.equal(await ui.evaluate(`document.activeElement?.dataset.enhanceWay`), 'anime', 'pointing does not take the focus')
+    for (const round of [1, 2]) {
+      await mouseClick(`${outer} > [data-enhance-way=anime]`)
+      assert.equal(await ui.evaluate(`!!document.querySelector('${inner} [data-enhance="anime:low"]') && document.querySelector('${inner}').contains(document.activeElement)`), true,
+        `a real click on a way leaves its strengths open with the focus inside (click ${round})`)
+    }
+    // Pointing at the other way afterwards shows its strengths; the menu stays open.
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${outer} > [data-enhance-way=clarity]`) })
+    await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:low"]') && document.querySelector('${outer}')`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
+    // The keyboard: Esc closes the second level and leaves the first; → opens it again with the focus inside; ← goes back.
+    await press('Escape'); await ui.wait(`!document.querySelector('${inner}') && document.querySelector('${outer}')`)
+    await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
+    await press('Right'); await ui.wait(`document.querySelector('${inner}')?.contains(document.activeElement)`)
+    await press('Left'); await ui.wait(`!document.querySelector('${inner}') && document.activeElement?.dataset.enhanceWay === 'anime'`)
+    await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
+    assert.equal(enhancement()?.mode ?? 'off', 'off', 'closing it chooses nothing')
+    await pickEnhancement('anime:medium')
+    await until(() => enhancement()?.mode === 'anime' && enhancement()?.strength === 'medium' && ['active', 'unavailable'].includes(enhancement()?.status), 'the enhancement settled')
+    await ui.wait(`document.querySelector("${menu}").dataset.value === "anime:medium" && document.querySelector("${menu}").textContent === "动漫超分 · 中"`)
+    // Opened again it says what is on: the way carries its strength, and that strength is the checked one inside.
+    await ui.click(menu); await ui.wait(`document.querySelector('${outer}')?.dataset.positioned === ''`)
+    assert.equal(await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').textContent`), '动漫超分当前：中')
+    await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner} [data-enhance="anime:medium"]')?.getAttribute('aria-checked') === 'true'`)
+    await ui.click(`${outer} > [data-enhance-way=clarity]`); await ui.wait(`document.querySelector('${inner} [data-enhance="clarity:medium"]')?.getAttribute('aria-checked') === 'false'`)
+    await press('Escape'); await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
+    const ran = enhancement().status === 'active'
+    if (ran) {
+      assert.match(enhancement().message, /^(已降档：)?(柔和修复|修复|高质量修复|锐化|放大 \+ 锐化)( \+ 2 倍放大)?$/, 'the bar says what is being done, not what it costs')
+      assert.match(enhancement().detail, /修复.*\d+×\d+/, 'what is being done and at which size, for the hover text')
+      const shown = () => host.evaluate('[getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility, getComputedStyle(document.querySelector("video")).visibility]')
+      await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+      // Held down, the original picture shows and says so; let go, the processed one is back without being set up again.
+      const compare = '.variant-focus .compare-original'
+      await ui.wait(`document.querySelector('${compare}')?.getAttribute('aria-pressed') === 'false'`)
+      const point = await ui.evaluate(`(() => { const r = document.querySelector('${compare}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); win.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+      await until(() => views.uiState()?.comparing === true, 'holding the control shows the original')
+      await ui.wait(`document.querySelector('${compare}').getAttribute('aria-pressed') === 'true' && document.querySelector('.variant-focus .compare-tag')?.textContent === '原画'`)
+      assert.deepEqual(await shown(), ['hidden', 'visible'], 'the original picture is on screen while held')
+      assert.equal(enhancement().status, 'active', 'the enhancement goes on behind it')
+      if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'enhancement-compare')
+      win.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+      await until(() => !views.uiState()?.comparing, 'letting go ends it')
+      await ui.wait(`document.querySelector('${compare}').getAttribute('aria-pressed') === 'false' && !document.querySelector('.variant-focus .compare-tag')`)
+      assert.deepEqual(await shown(), ['visible', 'hidden'], 'the processed picture is back')
+    } else {
+      await ui.wait('document.querySelector(".enhancement-control [role=status]")?.textContent === "已回退原画"')
+      assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
+    }
+    if (!ran) assert.match(enhancement().detail, /原因：.+。重新选择/, 'says why')
+    console.log(`PASS: 超分 ${ran ? `ran on this graphics card: ${enhancement().message}` : `is not available in this session and the original picture stayed (${enhancement().detail})`}`)
+    await pickEnhancement('anime:high')
+    await until(() => enhancement()?.strength === 'high' && ['active', 'unavailable'].includes(enhancement()?.status), 'the strength applies')
+    if (ran) assert.match(enhancement().detail, /高质量修复|已自动降了一档/)
+    assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with the way, its strength and the status shown')
+    if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'enhancement-controls') }
+    // The other way is chosen with a strength of its own: 强 of the one is not carried over.
+    await pickEnhancement('clarity:low')
+    await until(() => enhancement()?.mode === 'clarity' && enhancement()?.strength === 'low', 'each way has its own strength')
+    // Leaving focus switches it off, and coming back does not start it again: nothing heavy loads during the move.
+    await ui.click('.focus-exit'); await until(() => views.state().variant === 'column' && enhancement()?.mode === 'off', 'leaving focus stops the enhancement')
+    await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus again')
+    await ui.wait(`document.querySelector("${menu}")?.dataset.value === "off"`)
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.deepEqual([enhancement()?.mode, enhancement()?.status], ['off', 'off'], 'still off in focus until chosen again')
+    assert.equal(await ui.evaluate('localStorage.getItem("player.enhancementStrength.v1")'), null, 'nothing about it is stored')
+    await pickEnhancement('clarity:medium')
+    await until(() => enhancement()?.mode === 'clarity' && enhancement()?.strength === 'medium', 'on again')
+    await pickEnhancement('off')
+    await until(() => enhancement()?.status === 'off' && enhancement()?.mode === 'off', 'switched off')
+    await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+    // 补帧 (experimental): off until chosen, runs together with 超分 as one chain, off again after leaving focus. Whether the
+    // graphics card can do it is its own question, as with 超分.
+    const interpolation = () => views.uiState()?.interpolation
+    await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
+    assert.match(await ui.evaluate('document.querySelector(".interpolation-control").title'), /晚半帧.*可以和超分一起开/, 'the price is in the hover text before it is switched on')
+    await pickEnhancement('clarity:medium')
+    await until(() => enhancement()?.mode === 'clarity', '超分 on first')
+    await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement')
+    // Running, both report the one chain; once it has failed, 超分 reports for itself.
+    await until(() => interpolation()?.on && enhancement()?.mode === 'clarity' && (interpolation()?.status === 'active' ? enhancement()?.status === 'active'
+      : interpolation()?.status === 'unavailable' && ['active', 'unavailable'].includes(enhancement()?.status)), '补帧 settled with 超分 still chosen')
+    await ui.wait('document.querySelector("button[aria-label=画面增强]").dataset.value === "clarity:medium"')
+    const interpolated = interpolation().status === 'active'
+    if (interpolated) {
+      assert.match(interpolation().detail, /^补帧 ×2（实验）：\d+×\d+.*每张画面再做超分/)
+      assert.match(enhancement().detail, /^(锐化|Lanczos).*接在补帧后面/, 'the hover text of 超分 is about 超分, not a copy of the one of 补帧')
+      await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+    } else {
+      // The chain could not run: 补帧 says why, and 超分 is handed back to run by itself. Without a graphics card that
+      // fails for its own reason and the original picture stays; when it runs (a 60-frame stream on a 60 Hz display),
+      // its picture is the one on screen and 对比 is offered, by one rule, and 补帧 does not claim the original is back.
+      assert.match(interpolation().detail, /^补帧不可用，超分改为单独运行。原因：.+。重新选择一次补帧或超分可以再试/, 'says why, and that 超分 is handed back')
+      if (enhancement().status === 'active') {
+        assert.match(enhancement().detail, /^(锐化|Lanczos)/, '超分 reports for itself again')
+        await host.wait('getComputedStyle(document.querySelector("canvas.enhanced-video")).visibility === "visible" && getComputedStyle(document.querySelector("video")).visibility === "hidden"')
+        await ui.wait('document.querySelector(".variant-focus .compare-original")')
+        await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "不可用"')
+      } else {
+        assert.match(enhancement().detail, /^增强不可用/, '超分 reports for itself again')
+        await ui.wait('document.querySelector(".interpolation-control [role=status]")?.textContent === "已回退原画"')
+        await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+        assert.equal(await ui.evaluate('!!document.querySelector(".compare-original")'), false, 'nothing to compare when nothing is processed')
+      }
+    }
+    console.log(`PASS: 补帧 ${interpolated ? `ran on this graphics card: ${interpolation().message}` : `is not available in this session and the original picture stayed (${interpolation().detail})`}`)
+    assert.equal(await ui.evaluate(`(()=>{const bar=document.querySelector('.variant-focus .live-player-bar'),bounds=bar.getBoundingClientRect();return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).every(el=>{const r=el.getBoundingClientRect();return r.left>=bounds.left-.5 && r.right<=bounds.right+.5})})()`), true, 'the controls still fit the bar with 补帧 and its status shown')
+    // The rate beside 补帧 goes between two and three digits while it runs: nothing to its left may move with it.
+    const lefts = await ui.evaluate(`(()=>{const status=document.querySelector('.variant-focus .interpolation-control [role=status]'),was=status.textContent,bar=status.closest('.live-player-bar')
+      const read=text=>{status.textContent=text;return [...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length).map(el=>el.getBoundingClientRect().left)}
+      const out=['8 帧','98 帧','111 帧','119 帧','240 帧'].map(read);status.textContent=was;return out})()`)
+    assert.ok(lefts[0].length > 5 && lefts.every(row => row.every((left, index) => Math.abs(left - lefts[0][index]) < 0.01)), `a rate of one, two or three digits leaves every control where it was: ${JSON.stringify(lefts.map(row => row[0]))}`)
+    if (process.env.KALEIDO_UI_SHOTS) { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 320, y: 420 }); await require('./support/shots.cjs')(ui, 'interpolation-controls') }
+    // Either can be switched off by itself; the other goes on.
+    await pickEnhancement('off')
+    await until(() => enhancement()?.mode === 'off' && enhancement()?.status === 'off' && interpolation()?.on === true && ['active', 'unavailable'].includes(interpolation()?.status), '超分 off, 补帧 goes on alone')
+    if (!interpolated) assert.match(interpolation().detail, /^补帧不可用/)
+    await pickEnhancement('clarity:medium'); await until(() => enhancement()?.mode === 'clarity' && interpolation()?.on === true, 'both again')
+    await ui.fill('[aria-label=补帧]', 'off', 'HTMLSelectElement')
+    await until(() => interpolation()?.on === false && interpolation()?.status === 'off' && enhancement()?.mode === 'clarity' && ['active', 'unavailable'].includes(enhancement()?.status), '补帧 off, 超分 goes on alone')
+    await ui.fill('[aria-label=补帧]', 'on', 'HTMLSelectElement'); await until(() => interpolation()?.on === true, 'both once more')
+    await ui.click('.focus-exit'); await until(() => views.state().variant === 'column' && interpolation()?.on === false && enhancement()?.mode === 'off', 'leaving focus stops both')
+    assert.equal(await ui.evaluate('!!document.querySelector("[aria-label=补帧]")'), false, 'no 补帧 control on a column')
+    await ui.click('.focus-toggle'); await until(() => views.state().variant === 'focus', 'focus once more')
+    await ui.wait('document.querySelector("[aria-label=补帧]")?.value === "off"')
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.deepEqual([interpolation()?.on, interpolation()?.status], [false, 'off'], '补帧 stays off in focus until chosen again')
+    await host.wait('getComputedStyle(document.querySelector("video")).visibility === "visible"')
+    await same('focus')
     const escapePopover = async () => {
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
       win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
@@ -296,10 +529,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-trigger").getBoundingClientRect().width'), 28)
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 600, y: 180 })
     await ui.wait('getComputedStyle(document.querySelector(".focus-navigation-trigger")).opacity==="0"')
-    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
+    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
     await ui.click('.focus-navigation-toolbar')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
-    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
+    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
     await ui.fill('.focus-navigation-join input', 'https://live.bilibili.com/202')
     await ui.evaluate('document.querySelector(".focus-navigation-join").requestSubmit()')
     await ui.wait(`document.querySelector('[data-preview-room="202"][aria-pressed=true]')`)
@@ -316,12 +549,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.click('.focus-preview-latest')
     await ui.fill('.focus-navigation-join input', 'bad-address'); await ui.evaluate('document.querySelector(".focus-navigation-join").requestSubmit()')
     await ui.wait('document.querySelector(".focus-navigation [role=alert]")')
-    await ui.button('.focus-navigation-tabs', '收藏与关注'); await ui.button('.directory-modes', 'B 站关注')
+    await ui.button('.focus-navigation-tabs', '直播列表'); await ui.button('.directory-modes', 'B 站关注')
     await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
     const joined = joins
     await ui.click('.focus-navigation .following-card'); await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-120]")')
     assert.equal(joins, joined, 'already opened preview reuses connection')
-    await ui.button('.focus-navigation-tabs', '收藏与关注'); await ui.button('.directory-modes', 'B 站关注')
+    await ui.button('.focus-navigation-tabs', '直播列表'); await ui.button('.directory-modes', 'B 站关注')
     await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
     await ui.evaluate('document.querySelectorAll(".focus-navigation .following-card")[1].click()')
     // A room opened from the directory leaves the directory showing, so several can be opened in a row.
@@ -343,18 +576,53 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait(`document.querySelector('[data-preview-room="202"][aria-pressed=true]')`)
     await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowUp",bubbles:true}))')
     await ui.wait(`document.querySelector('[data-preview-room="203"][aria-pressed=true]')`)
+    // The same keys work with the keyboard on the panel, which is where opening it leaves it; starting to type goes to the input.
+    const panelKey = key => ui.evaluate(`(()=>{const panel=document.querySelector(".focus-navigation");panel.focus();panel.dispatchEvent(new KeyboardEvent("keydown",{key:${JSON.stringify(key)},bubbles:true}))})();void 0`)
+    await panelKey('ArrowDown'); await ui.wait(`document.querySelector('[data-preview-room="202"][aria-pressed=true]')`)
+    await panelKey('ArrowUp'); await ui.wait(`document.querySelector('[data-preview-room="203"][aria-pressed=true]')`)
+    assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".focus-navigation")'), true, 'the arrow keys leave the keyboard on the panel')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".focus-navigation")).outlineStyle'), 'none', 'the panel draws no frame for it')
+    await panelKey('2'); await ui.wait('document.activeElement===document.querySelector(".focus-navigation-join input")')
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".focus-navigation-join input")).outlineStyle'), 'none', 'the box shows the focus, not a second frame inside it')
+    if (process.env.KALEIDO_NAV_SHOTS) {
+      const { mkdirSync, writeFileSync } = require('node:fs')
+      mkdirSync(process.env.KALEIDO_NAV_SHOTS, { recursive: true }); await new Promise(resolve => setTimeout(resolve, 400))
+      writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, 'nav-input-focused.png'), (await ui.capture({ x: 0, y: 0, width: 480, height: 300 })).toPNG())
+      // The whole focus view with the player's controls showing: the window's and the picture's full-screen buttons together.
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 620, y: 400 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: 640, y: 420 })
+      await new Promise(resolve => setTimeout(resolve, 500))
+      writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, 'focus-controls.png'), (await ui.capture()).toPNG())
+    }
+    await ui.evaluate('document.querySelector(".focus-navigation").focus();void 0')
     assert.equal(await ui.evaluate('document.querySelector(".room-slot.is-focused").dataset.roomId'), '201', 'preview preserves main room')
     assert.equal(views.state().effect, 'clear', 'sidebar does not blur or conceal playback')
     await same('sidebar preview')
     // Nonmodal sidebar paints above the native video while leaving its remainder transparent.
-    assert.equal((await ui.capture({ x: 10, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
+    assert.equal((await ui.capture({ x: 60, y: 400, width: 1, height: 1 })).toBitmap()[3], 255)
+    // Design previews, on request only: KALEIDO_NAV_SHOTS=<folder>.
+    if (process.env.KALEIDO_NAV_SHOTS) {
+      const { mkdirSync, writeFileSync } = require('node:fs')
+      mkdirSync(process.env.KALEIDO_NAV_SHOTS, { recursive: true })
+      const before = await ui.evaluate('document.documentElement.dataset.theme')
+      for (const theme of ['dark', 'light', before]) {
+        await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};void 0`); await new Promise(resolve => setTimeout(resolve, 500))
+        writeFileSync(require('node:path').join(process.env.KALEIDO_NAV_SHOTS, `nav-${theme}.png`), (await ui.capture({ x: 0, y: 0, width: 480, height: 820 })).toPNG())
+      }
+    }
+    // A press inside the panel keeps it open; a press anywhere else in the window puts it away, still in focus mode.
+    await ui.evaluate('document.querySelector(".focus-navigation-rooms").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0'); await ui.frames()
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".focus-navigation:not([data-leaving])"))'), true, 'a press inside keeps the sidebar')
+    await ui.evaluate('document.querySelector(".focus-stage").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0')
+    await ui.wait('!document.querySelector(".focus-navigation")')
+    assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'a press outside only closes the sidebar')
+    await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
     await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
     assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",bubbles:true}))')
     await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
     // With nothing typed, Enter takes the previewed room into focus.
-    assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").textContent.startsWith("切换聚焦到")'), true)
+    assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").getAttribute("aria-label").startsWith("切换聚焦到")'), true)
     await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')
     await ui.wait('document.querySelector(".room-slot.is-focused").dataset.roomId==="202" && !document.querySelector(".focus-navigation")')
     await until(() => views.state().roomId === 202, 'explicit focus switch changes player room')
@@ -447,6 +715,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await host2.wait('document.querySelector("video").volume>0.6')
     const secondVolume = await host2.evaluate('document.querySelector("video").volume')
     await escapePopover()
+    // The quality's name carries the picture's height (`1080P 原画`): the bar still holds every control in the narrowest column.
+    for (let step = 0; step < 12; step++) { await resizeSecond('ArrowLeft'); await ui.frames() }
+    const narrowBar = await ui.evaluate(`(()=>{const bar=document.querySelector('${second} .live-player-bar'),bounds=bar.getBoundingClientRect(),items=[...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length&&!el.closest('[popover]')).map(el=>({name:el.getAttribute('aria-label')||el.textContent,left:Math.round(el.getBoundingClientRect().left-bounds.left),right:Math.round(el.getBoundingClientRect().right-bounds.left)})).sort((a,b)=>a.left-b.left);return {width:Math.round(bounds.width),quality:bar.querySelector('select[aria-label="清晰度"]').selectedOptions[0]?.textContent,items}})()`)
+    assert.ok(narrowBar.width <= 340, 'the column is at its narrowest'); assert.equal(narrowBar.quality, '1080P 原画')
+    assert.ok(narrowBar.items[0].left >= 0 && narrowBar.items.at(-1).right <= narrowBar.width && narrowBar.items.every((item, index) => !index || item.left >= narrowBar.items[index - 1].right), `the controls fit the bar of the narrowest column: ${JSON.stringify(narrowBar)}`)
     await resizeSecond('Home')
     await ui.click(second + ' .listen-toggle')
     await host.wait('document.querySelector("video").muted'); await host2.wait('!document.querySelector("video").muted')
@@ -713,7 +986,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   finally {
     views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
-    protocol.unhandle('laplace-stream')
+    protocol.unhandle('kaleido-stream')
     upstream.closeAllConnections()
     await new Promise(resolve => upstream.close(resolve))
     for (const channel of channels) ipcMain.removeHandler(channel)

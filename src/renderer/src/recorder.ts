@@ -1,0 +1,78 @@
+import { useSyncExternalStore } from 'react'
+import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
+import { errorMessage, toast } from './toasts'
+
+/**
+ * 录像 as the pages see it: one copy of the main process's state, read when the first part of the page asks and kept
+ * up to date by its pushes (at most one a second while files grow).
+ */
+let snapshot: RecorderSnapshot | undefined
+let started = false
+const listeners = new Set<() => void>()
+const failed = new Map<number, string>()
+const announced = new Set<string>()
+/**
+ * What a recording that stopped with an error was asked to use, by room, so trying again is one click. Kept until a
+ * recording of that room starts, not with the error note: any change of the 录像 settings clears those notes, and a new
+ * save location is the usual answer to a full disk.
+ */
+const retry = new Map<number, RecordOptions>()
+/** Rooms seen waiting for their next broadcast: the recording that wait leads to begins with nobody pressing anything. */
+const awaited = new Set<number>()
+const FRESH_MS = 15_000
+const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
+
+function accept(next: RecorderSnapshot): void {
+  if (next.waitingSaveError && snapshot?.waitingSaveError !== next.waitingSaveError) toast(next.waitingSaveError, 'error')
+  // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
+  for (const item of next.recordings) {
+    // The broadcast a room waited for has come and is being saved: said once, wherever the user is looking, since the
+    // start was asked for perhaps hours ago. Not while it only connects: that may still come to nothing.
+    if (item.phase === 'waiting') awaited.add(item.roomId)
+    else if (item.phase === 'error') awaited.delete(item.roomId)
+    else if (item.phase === 'recording' && awaited.delete(item.roomId)) toast(`${item.name || `直播间 ${item.roomId}`} 开播了，已开始录像，画质${savedQuality(item, next.settings.qn)}`, 'ok', { duration: 6000 })
+    if (item.phase !== 'error') { failed.delete(item.roomId); retry.delete(item.roomId); continue }
+    if (item.qn !== undefined || item.splitMinutes !== undefined) retry.set(item.roomId, { ...(item.qn !== undefined ? { qn: item.qn } : {}), ...(item.splitMinutes !== undefined ? { splitMinutes: item.splitMinutes } : {}) })
+    else retry.delete(item.roomId)
+    const message = item.message ?? '录像失败'
+    if (failed.get(item.roomId) === message) continue
+    failed.set(item.roomId, message)
+    // What was saved before it stopped is still there: one click away, like the file of a recording that ended well.
+    toast(`${item.name || `直播间 ${item.roomId}`} 的录像：${message}`, 'error', item.ms > 0 ? { action: reveal(item.roomId) } : {})
+  }
+  // A recording that ended with picture saved is said once too, with the way to its file: an automatic one ends with
+  // nobody watching. Only what ended just now: a page opened later does not announce the past.
+  for (const item of next.finished ?? []) {
+    const key = `${item.roomId}:${item.endedAt}`
+    if (announced.has(key)) continue
+    announced.add(key)
+    if (Date.now() - item.endedAt > FRESH_MS) continue
+    toast(`${item.name || `直播间 ${item.roomId}`} 的录像已保存：${clock(item.ms)} · ${megabytes(item.bytes)}${item.files > 1 ? `，${item.files} 个文件` : ''}`, 'ok', { duration: 8000, action: reveal(item.roomId) })
+  }
+  for (const key of announced) if (!next.finished?.some(item => `${item.roomId}:${item.endedAt}` === key)) announced.delete(key)
+  for (const roomId of [...failed.keys()]) if (!next.recordings.some(item => item.roomId === roomId)) failed.delete(roomId)
+  for (const roomId of [...awaited]) if (!next.recordings.some(item => item.roomId === roomId)) awaited.delete(roomId)
+  snapshot = next
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  if (!started) {
+    started = true
+    window.api.recorder.onChanged(accept)
+    window.api.recorder.get().then(accept).catch(() => { started = false })
+  }
+  return () => { listeners.delete(listener) }
+}
+
+export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
+export function useRecording(roomId: number): RecordingState | undefined { return useRecorder()?.recordings.find(item => item.roomId === roomId) }
+/** The quality and splitting the last recording of this room was asked to use, if it stopped with an error (see `retry`). */
+export const retryOptions = (roomId: number): RecordOptions | undefined => retry.get(roomId)
+
+/** Runs a recorder request and takes its answer as the new state; a failure is shown. */
+export async function recorderAct(action: () => Promise<RecorderSnapshot | null | void>): Promise<boolean> {
+  try { const next = await action(); if (next) accept(next); return true }
+  catch (error) { toast(errorMessage(error)); return false }
+}

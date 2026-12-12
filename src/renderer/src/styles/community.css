@@ -20,7 +20,7 @@
 .community-heading.has-tabs .community-tabs { flex: 1; margin: 0; }
 .community-toolbar { display: flex; align-items: flex-end; gap: 8px; }
 .community-toolbar .community-room-select { flex: 1; min-width: 0; }
-.community-toolbar > .icon-btn { flex-shrink: 0; margin-bottom: 3px; }
+.community-toolbar > .icon-btn { flex-shrink: 0; margin-bottom: 5px; }
 .community-tabs { position: relative; display: flex; gap: 3px; margin: 0 20px 8px; padding: 4px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2); }
 .community-tabs button { position: relative; z-index: 1; flex: 1; min-width: 0; gap: 6px; padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; transition: color var(--dur-fast); }
 .community-tabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
@@ -49,9 +49,6 @@
 .following-card:disabled { opacity: 0.72; cursor: default; }
 .following-avatar { flex-shrink: 0; position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 18px; font-weight: 700; }
 .following-avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-/* A card's avatar on its way to the column being opened for it (flyToNewColumn.ts). Above the drawer and its backdrop. */
-.avatar-ghost { position: fixed; z-index: 40; margin: 0; pointer-events: none; box-shadow: var(--shadow-md); }
-.avatar-ghost i { display: none; }
 .following-avatar i { position: absolute; width: 10px; height: 10px; right: 0; bottom: 0; border: 2px solid var(--surface-2); border-radius: 50%; background: var(--directory-status); }
 .following-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .following-copy strong { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 13px; }
@@ -107,7 +104,8 @@
 .medal-action { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--accent); white-space: nowrap; }
 .community-more { width: 100%; margin-top: 12px; border-radius: 11px; font-size: 11px; }
 .display-setting-section { margin-top: 22px; }
-.display-setting-section > label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
+/* Not the switches: stacked and centred, a switch sat above its own words in the middle of the page. */
+.display-setting-section > label:not(.settings-toggle) { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
 .display-setting-section label small { color: var(--text-3); font-size: 11px; font-weight: 400; }
 .display-setting-section textarea { width: 100%; resize: vertical; min-height: 72px; max-height: 180px; margin-top: 10px; padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); font-size: 12px; line-height: 1.8; }
 .display-setting-section textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -138,8 +136,9 @@
 .profile-stats strong { font: 650 19px var(--font-num); }
 .profile-stats span { font-size: 11px; color: var(--text-3); }
 .profile-description { margin: 18px 0; max-height: 140px; overflow-y: auto; color: var(--text-2); font-size: 12px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
-.profile-actions { display: flex; gap: 10px; }
-.profile-actions > * { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
+/* Equal columns: as flex items the link and the button each kept their own padding out of the split and came out 12 px apart. */
+.profile-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.profile-actions > * { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
 .profile-actions a { padding: 9px; border-radius: 999px; color: var(--accent-fg); background: linear-gradient(135deg, var(--brand), var(--brand-tint)); text-decoration: none; }
 .profile-actions .is-blocked { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .entry-hint-anchor { position: relative; z-index: 4; flex: none; height: 0; pointer-events: none; }
@@ -160,20 +159,46 @@
 .gift-ticker-name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .gift-ticker-rest { flex: none; }
 .gift-ticker-rest b, .gift-ticker-count { color: var(--gift-color); font-weight: 700; }
-.gift-ticker-count { display: inline-block; font-family: var(--font-num); animation: count-bump 280ms var(--ease-spring); }
+.gift-ticker-count { display: inline-block; font-family: var(--font-num); }
+.gift-ticker-count:where(:not([data-static-count])) { animation: count-bump 280ms var(--ease-spring); }
+.gift-ticker[data-burst] .gift-ticker-line { transition-property: opacity; }
 .entry-hint-anchor:has(.gift-ticker) .entry-hint { top: 26px; }
-.entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 84px; }
+.entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 96px; }
 /* Lottery: a small official icon with a countdown at the corner of the picture. */
 .lottery-badges { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
 .lottery-badges.placement-chat { top: 3px; }
 .lottery-badge-row { display: flex; align-items: center; gap: 6px; }
-.lottery-badge { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px 2px 2px; border: 0; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: auto; cursor: pointer; }
-.lottery-badge:hover { background: rgb(0 0 0 / 72%); }
-.lottery-icon { display: grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; }
+/* One dark pill over the picture or the chat: the countdown (opens Bilibili) and, past a hairline, the ⓘ (details here). */
+.lottery-pill { position: relative; display: inline-flex; align-items: stretch; border-radius: 999px; background: rgb(12 14 20 / 68%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; pointer-events: auto; }
+.lottery-badge, .lottery-details-button { min-height: 26px; border: 0; background: transparent; color: inherit; cursor: pointer; transition: background-color var(--dur-fast); }
+.lottery-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 2px; border-radius: 999px 0 0 999px; font: 600 11.5px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.lottery-details-button { display: grid; place-items: center; width: 26px; padding: 0 2px 0 0; border-left: 1px solid rgb(255 255 255 / 14%); border-radius: 0 999px 999px 0; color: rgb(255 255 255 / 78%); }
+.lottery-badge:hover:not(:disabled), .lottery-details-button:hover:not(:disabled) { border-color: rgb(255 255 255 / 14%); background: rgb(255 255 255 / 14%); color: #fff; }
+.lottery-badge:disabled { opacity: 0.6; }
+.lottery-badge.kind-red .lottery-time { color: #ffb4a8; }
+.lottery-badge.kind-anchor .lottery-time { color: #ffe0a3; }
+.lottery-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; }
 .lottery-icon img { width: 100%; height: 100%; object-fit: contain; }
-.lottery-badge.is-new::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
+.lottery-pill:has(> .is-new)::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
 @keyframes lottery-ring { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
-.lottery-popup { padding: 3px 8px; border-radius: 6px; background: rgb(0 0 0 / 62%); color: #fff; font-size: 11px; white-space: nowrap; animation: lottery-popup 6s ease both; }
+.lottery-details { --lottery: var(--gold); position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(264px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 50px)); overflow: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.lottery-details.kind-red { --lottery: var(--danger); }
+.lottery-details:popover-open { animation: fade-up 150ms var(--ease-out); }
+.lottery-details header { display: flex; align-items: center; gap: 10px; padding: 13px 14px 12px; background: linear-gradient(120deg, color-mix(in srgb, var(--lottery) 16%, transparent), transparent 80%); border-bottom: 1px solid var(--border); }
+.lottery-details header .lottery-icon { width: 36px; height: 36px; border-radius: 11px; background: color-mix(in srgb, var(--lottery) 18%, var(--surface-1)); color: color-mix(in srgb, var(--lottery) 70%, var(--text)); }
+.lottery-details header > div { min-width: 0; display: grid; gap: 2px; }
+.lottery-details header small { color: color-mix(in srgb, var(--lottery) 60%, var(--text-2)); font-size: 11px; font-weight: 600; }
+.lottery-details header strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.lottery-details dl { display: grid; gap: 9px; margin: 0; padding: 12px 14px 4px; }
+.lottery-details dl > div { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.lottery-details dt { color: var(--text-3); font-size: 11.5px; }
+.lottery-details dd { min-width: 0; margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.lottery-details ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.lottery-countdown { color: color-mix(in srgb, var(--lottery) 65%, var(--text)); font: 700 15px/1.3 var(--font-num); font-variant-numeric: tabular-nums; }
+.lottery-countdown[data-ended] { color: var(--text-3); font: inherit; }
+.lottery-details > button { display: flex; width: calc(100% - 28px); margin: 10px 14px 0; gap: 6px; font-size: 12px; }
+.lottery-details > p { margin: 8px 14px 12px; color: var(--text-3); font-size: 11px; line-height: 1.6; text-align: center; }
+.lottery-popup { padding: 4px 9px; border-radius: 8px; background: rgb(12 14 20 / 92%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; font-size: 11px; white-space: nowrap; animation: lottery-popup 6s ease both; }
 @keyframes lottery-popup { 0% { opacity: 0; translate: 6px 0; } 5%, 92% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 /* Official and local rankings, collapsed under the room header. */
 .session-rank { max-height: min(35vh, 280px); min-height: 0; overflow-y: auto; color: var(--text-2); font-size: 12px; }
@@ -194,33 +219,47 @@ button.rank-name:hover { color: var(--accent); }
 /* Highlight rules. */
 .ev-highlight { box-shadow: inset 2px 0 0 var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
 .text-mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--gold) 34%, transparent); color: inherit; }
-/* Local history tools. */
-.history-tools { width: min(560px, calc(100vw - 32px)); }
+/* Local history tools. The width is the panel's: set on the scrolling body (.history-tools) it made the body 560 px wide
+   inside a 460 px panel that hides overflow, and every tab was cut off on the right. */
+.floating-panel:has(> .history-tools) { width: min(560px, calc(100vw - 16px)); }
 .history-search { display: flex; gap: 6px; margin-top: 10px; }
-.history-search input { flex: 1; min-width: 0; }
-.history-search button, .history-tools .modal-actions button { display: inline-flex; align-items: center; gap: 4px; }
-.history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+/* The same field as the selects under it (it used to be the browser's bare input). */
+.history-search input { flex: 1; min-width: 0; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); text-overflow: ellipsis; transition: border-color var(--dur), box-shadow var(--dur); }
+.history-search input::placeholder { color: var(--text-3); }
+.history-search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.history-search button, .history-tools .modal-actions button { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; }
 .history-hits { margin: 10px 0 0; padding: 0; list-style: none; }
 .history-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
 .history-hit:hover { background: var(--surface-hover); }
 .history-hit small { color: var(--text-3); font-size: 11px; }
 .history-context { margin: 2px 8px 8px; padding: 6px 8px; border-left: 2px solid var(--border-strong); color: var(--text-2); font-size: 12px; list-style: none; overflow-wrap: anywhere; }
+.history-show { display: inline-flex; align-items: center; gap: 4px; margin: 2px 8px 4px; padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; }
+.history-show:hover, .history-show:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .history-context .is-hit { color: var(--text); font-weight: 600; }
 .history-context small { color: var(--text-3); }
 .history-kinds { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 12px 0 0; padding: 0; border: 0; }
 .history-kinds legend { padding: 0; color: var(--text-2); font-size: 13px; }
 .history-kinds .settings-toggle { margin: 6px 0; }
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin: 12px 0 0; }
-.stats-grid div { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr)); gap: 6px; margin: 12px 0 0; }
+.stats-grid div { min-width: 0; padding: 8px 9px; border-radius: 8px; background: var(--surface-2); }
 .stats-grid dt { color: var(--text-3); font-size: 11px; }
-.stats-grid dd { margin: 2px 0 0; font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }
+/* A six-figure sum breaks before it would leave its card. */
+.stats-grid dd { margin: 2px 0 0; font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stats-grid small { display: block; color: var(--text-3); font-size: 10.5px; font-weight: 400; }
 .stats-curve { margin: 12px 0 0; color: var(--accent); }
 .stats-curve svg { display: block; width: 100%; height: 72px; }
 .stats-curve figcaption { color: var(--text-3); font-size: 11px; }
+.stats-curve-moment { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+.stats-moments { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stats-moment { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: transparent; color: var(--text); font-size: 12px; text-align: left; cursor: pointer; }
+.stats-moment b { font: 600 13px var(--font-num); }
+.stats-moment span { flex: 1; min-width: 0; color: var(--text-2); }
+.stats-moment svg { flex: none; color: var(--accent); }
+.stats-moment:hover, .stats-moment:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .stats-section h3 { margin: 12px 0 4px; font-size: 12.5px; }
 .stats-words { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
-.stats-words span { padding: 1px 7px; border-radius: 999px; background: var(--surface-2); font-size: 12px; }
+.stats-words span { max-width: 100%; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); font-size: 12px; overflow-wrap: anywhere; }
 .stats-words small { margin-left: 4px; color: var(--text-3); font-size: 10.5px; }
 /* The picture inside the always-on-top window: under the messages, which stay readable through their own shadow. */
 .overlay.has-video { background: transparent; }
@@ -232,7 +271,7 @@ button.rank-name:hover { color: var(--accent); }
 .overlay.has-video .overlay-lines { pointer-events: none; }
 .overlay.is-locked .live-player-bar, .overlay.is-locked .player-hit-area { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .gift-ticker, .gift-ticker-count, .lottery-badge.is-new::after { animation: none; }
+  .gift-ticker, .gift-ticker-count, .lottery-pill::after, .lottery-details:popover-open { animation: none; }
   .gift-ticker-line { transition: none; }
   .lottery-popup { animation: none; }
 }
@@ -261,6 +300,20 @@ button.rank-name:hover { color: var(--accent); }
   .layout-chip { max-width: 96px; }
   .history-setting { width: 30px; padding: 0; justify-content: center; }
 }
+/* The narrowest windows (the app allows 720 px): the words next to icons that say the same (监控室, the layout's name,
+   the account name, which is the chip's title) give way, so the top bar never runs past the window and the menus opened
+   from it stay inside. Before, it needed about 710 px and pushed the account and the 布局 menu off the right edge.
+   After the 1000 px and 980 px steps (messages.css), which it narrows further. */
+@media (max-width: 760px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .account { gap: 4px; }
+  .wall-trigger > span, .layout-chip-label, .account-name { display: none; }
+  .join-form { min-width: 132px; }
+  /* Their popovers hang from the bar's right edge rather than from their chip: the 400 px 布局 menu under a chip about
+     400 px from the left ran out of the window on the left. */
+  .topbar .layout-center, .topbar .reserve-center { position: static; }
+  .topbar .layout-popover, .topbar .reserve-popover { right: 8px; }
+}
 @media (max-height: 600px) {
   .community-heading { padding-top: 16px; padding-bottom: 12px; }
   .community-body { padding-top: 12px; }
@@ -268,3 +321,59 @@ button.rank-name:hover { color: var(--accent); }
   .profile-hero { padding-bottom: 12px; }
 }
 
+
+/* Live discovery: one segmented switch (search or areas), then the query's own controls, then the same cards as the lists. */
+.live-discovery { display: grid; gap: 10px; min-width: 0; padding-bottom: 10px; }
+.discovery-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.discovery-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.discovery-tabs > button { position: relative; z-index: 1; gap: 5px; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-size: 12px; }
+.discovery-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.discovery-tabs > button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
+/* The pressed tab's background: one element that slides (two equal tabs, 3px padding, 3px gap). */
+.discovery-tabs-marker { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 9px) / 2); border-radius: 9px; background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 240ms var(--ease-out); }
+.discovery-tabs[data-tab='area'] .discovery-tabs-marker { transform: translateX(calc(100% + 3px)); }
+.discovery-form { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.discovery-form .community-search { flex: 1; min-width: 0; margin: 0; }
+.discovery-form > button { flex: none; min-height: 0; padding: 0 16px; border-radius: 12px; font-size: 12px; }
+.discovery-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 26px; }
+.live-discovery .chip { min-height: 26px; height: 26px; padding: 0 11px; max-width: 100%; font-size: 12px; }
+.discovery-areas { gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); animation: fade-in 160ms; }
+.discovery-areas .chip { background: var(--surface-1); }
+.discovery-areas .chip[aria-pressed='true'] { background: var(--accent-soft); font-weight: 600; }
+.discovery-sub-area { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.discovery-sub-area select { min-width: 0; max-width: 190px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.discovery-sub-area select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A quiet way out to Bilibili, pushed to the far end of its row. */
+.discovery-external { display: inline-flex; align-items: center; gap: 4px; min-height: 0; margin-left: auto; padding: 4px 2px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 11px; text-decoration: none; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast); }
+.discovery-external:hover:not(:disabled) { background: transparent; color: var(--accent); }
+.discovery-heading { display: flex; align-items: baseline; gap: 6px; margin: 6px 2px -2px; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.discovery-heading small { color: var(--text-3); font: 500 11px var(--font-num); }
+.live-discovery .following-list { transition: opacity var(--dur) var(--ease-out); }
+.live-discovery .following-list[aria-busy='true'] { opacity: 0.55; }
+.discovery-hint { display: flex; flex-direction: column; align-items: center; padding: 34px 16px 26px; text-align: center; }
+.discovery-hint > span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--accent-soft); color: var(--accent); }
+.discovery-hint strong { margin-top: 14px; color: var(--text-2); font-size: 13px; }
+.discovery-hint p { max-width: 280px; margin: 6px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.8; }
+.discovery-error { display: flex; align-items: center; gap: 10px; margin-top: 0; }
+.discovery-error > span { flex: 1; min-width: 0; }
+.discovery-error > button { flex: none; gap: 4px; border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: transparent; color: var(--danger); }
+.discovery-notice { margin-top: 0; }
+.discovery-pagination { justify-content: center; gap: 4px; margin-top: 2px; }
+.discovery-pagination > button { gap: 2px; min-height: 28px; padding: 3px 10px; border-color: transparent; background: transparent; color: var(--text-2); font-size: 12px; }
+.discovery-pagination > button:hover:not(:disabled) { border-color: transparent; background: var(--surface-hover); color: var(--accent); }
+.discovery-pagination > span { display: grid; place-items: center; min-width: 64px; min-height: 26px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .discovery-tabs-marker { transition: none; } }
+
+/* Opening a room from a card is answered on the card: it gives under the press, its arrow leaves for a spinner, then the
+   check is drawn and one ring leaves the avatar. Transforms and opacity only; the card itself never changes colour. */
+.directory-row .following-card:active:not(:disabled) { transform: scale(0.985); transition: transform 90ms var(--ease-out); }
+.following-enter .enter-icons { display: grid; place-items: center; }
+.following-enter .enter-icons > svg { grid-area: 1 / 1; }
+.following-enter .enter-icons > svg:first-child { animation: enter-arrow-away 200ms var(--ease-out) forwards; }
+.following-enter .enter-icons > .spin { opacity: 0; animation: spin 0.9s linear infinite, fade-in 160ms var(--ease-out) 120ms forwards; }
+@keyframes enter-arrow-away { to { opacity: 0; transform: translate(8px, -8px); } }
+.following-card.just-opened .when-idle svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: enter-check-draw 320ms var(--ease-out) 60ms forwards; }
+@keyframes enter-check-draw { to { stroke-dashoffset: 0; } }
+.following-card.just-opened .when-idle small { animation: fade-up 240ms var(--ease-out) 160ms backwards; }
+.following-card.just-opened .following-avatar::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; animation: enter-avatar-ring 520ms var(--ease-out) forwards; }
+@keyframes enter-avatar-ring { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }

@@ -4,7 +4,7 @@ import { DEFAULT_DISPLAY, normalizeDisplay, readDisplay, saveDisplay } from '../
 import { normalizeFavorites, readFavorites, saveFavorites } from '../src/renderer/src/favorites'
 import type { ChatEvent } from '../src/shared/types'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, LIVE_RENDER_LIMIT, estimateMessageMemory, liveMessageLimit, sampleMessageMemory, validLiveMessageLimit } from '../src/shared/messageMemory'
-import { bufferedPage, historyWindowIds, liveWindow, MAX_READING_EVENTS, prependBuffered } from '../src/renderer/src/chatWindow'
+import { appendHistory, bufferedPage, historyWindowIds, liveWindow, MAX_READING_EVENTS, prependBuffered } from '../src/renderer/src/chatWindow'
 const event=(i:number,text='相同弹幕',ts=i*1000):ChatEvent=>({kind:'danmaku',id:`d${i}`,roomId:1,ts,uid:i+1,uname:`观众${i}`,text,guardLevel:0,isAdmin:false})
 const prefs=normalizeDisplay({mergeRepeated:true,mergeWindowSeconds:5,mergeMinCount:3})
 
@@ -75,6 +75,19 @@ test('combo gifts merge into one row at the latest send, even with chat in betwe
   expect(rows.map(r=>r.event.id)).toEqual(['d1','g0'])
   expect(rows[1]).toMatchObject({lastId:'g3',endTs:2000,gift:{num:4,totalCoin:400,sends:3}})
 })
+test('a combo keeps its row and latest known artwork when the same gift id changes image',()=>{
+  const original = 'https://s1.hdslb.com/bfs/live/old.png'
+  const updated = 'https://i0.hdslb.com/bfs/live/new.webp'
+  const first = gift(0, 0, { giftImage: original, giftImageStill: true })
+  const missing = gift(1, 500)
+  const changed = gift(2, 1000, { giftImage: updated })
+  expect(foldRepeated([first, missing], DEFAULT_DISPLAY)[0].gift)
+    .toMatchObject({ image: original, imageIsStill: true, num: 2 })
+  const rows = foldRepeated([first, missing, changed, gift(3, 2000)], DEFAULT_DISPLAY)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ event: { id: 'g0' }, lastId: 'g3', gift: { image: updated, num: 4, sends: 4 } })
+  expect(rows[0].gift?.imageIsStill).toBeUndefined()
+})
 test('combo merging stops at a gap, a different combo id, another sender, a hidden sender or when disabled',()=>{
   expect(foldRepeated([gift(0,0),gift(1,6000)],DEFAULT_DISPLAY)).toHaveLength(2)
   expect(foldRepeated([gift(0,0,{comboId:'a'}),gift(1,500,{comboId:'b'})],DEFAULT_DISPLAY)).toHaveLength(2)
@@ -120,4 +133,20 @@ test('sticker ids merge changing CDN urls and labels, while different stickers a
   expect(normalizeDisplay({ mergeMaxGap: 21 }).mergeMaxGap).toBe(0)
   expect(normalizeDisplay({ mergeMaxGap: -1 }).mergeMaxGap).toBe(0)
   expect(normalizeDisplay({ mergeMaxGap: 2 }).mergeMaxGap).toBe(2)
+})
+
+test('reading on from saved records adds below and gives up the oldest rows of a full window', () => {
+  const row = (n: number) => ({ kind: 'danmaku', id: `r${n}`, roomId: 1, ts: n, uid: 1, uname: 'u', text: String(n), guardLevel: 0, isAdmin: false }) as ChatEvent
+  const start = { events: [row(1), row(2), row(3)], historicalCount: 3, lastOrdinal: 10 }
+  // Rows already there are not added twice; the ones that stay keep their places (the last place moves on by what was added).
+  const next = appendHistory(start, [row(3), row(4), row(5)])
+  expect(next.events.map(event => event.id)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5'])
+  expect(next).toMatchObject({ historicalCount: 5, lastOrdinal: 12 })
+  expect(appendHistory(start, [])).toMatchObject({ historicalCount: 3, lastOrdinal: 10 })
+  const full = { events: Array.from({ length: MAX_READING_EVENTS }, (_, i) => row(i)), historicalCount: MAX_READING_EVENTS, lastOrdinal: MAX_READING_EVENTS - 1 }
+  const slid = appendHistory(full, [row(MAX_READING_EVENTS), row(MAX_READING_EVENTS + 1)])
+  expect(slid.events).toHaveLength(MAX_READING_EVENTS)
+  expect([slid.events[0].id, slid.events.at(-1)!.id]).toEqual(['r2', `r${MAX_READING_EVENTS + 1}`])
+  // Row r2 was at place 2 and still is: last place minus the rows after it.
+  expect(slid.lastOrdinal! - (slid.events.length - 1)).toBe(2)
 })

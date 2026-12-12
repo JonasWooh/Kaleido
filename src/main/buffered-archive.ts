@@ -28,6 +28,7 @@ export class BufferedArchive {
   private active?: Promise<void>
   private clearing?: Promise<void>
   private retryAfter = 0
+  private pausedRooms = new Map<number | undefined, number>()
   private cancelTimer?: () => void
   /** Each flush gets a number; a room clear discards retries from flushes started before it. */
   private flushes = 0
@@ -41,11 +42,25 @@ export class BufferedArchive {
     this.cancelTimer = this.every(() => { void this.flush().catch(this.onError) }, seconds * 1000)
   }
   enqueue(batches: RoomEventBatch[]): void {
-    const retained = batches.map((b) => ({ roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
+    if (this.pausedRooms.has(undefined)) return
+    const retained = batches.filter(({ roomId }) => !this.pausedRooms.has(roomId))
+      .map((b) => ({ roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
     for (const batch of retained) this.pending.push(batch)
     this.count += retained.reduce((sum, b) => sum + b.events.length, 0)
     this.limit()
     if (this.count >= PRESSURE_LIMIT && !this.active && !this.clearing && Date.now() >= this.retryAfter) void this.flush().catch(this.onError)
+  }
+  /** Flush records accepted before the switch. Keep accepting other rooms during a single-room switch. */
+  async withRecordingPaused<T>(roomId: number | undefined, update: () => Promise<T>): Promise<T> {
+    this.pausedRooms.set(roomId, (this.pausedRooms.get(roomId) ?? 0) + 1)
+    try {
+      await this.sync()
+      return await update()
+    } finally {
+      const remaining = this.pausedRooms.get(roomId)! - 1
+      if (remaining) this.pausedRooms.set(roomId, remaining)
+      else this.pausedRooms.delete(roomId)
+    }
   }
   private limit(): void {
     let excess = this.count - MAX_PENDING

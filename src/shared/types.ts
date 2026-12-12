@@ -1,22 +1,41 @@
 import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
-import type { CommunityUser, FollowingList, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
+import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
 import type { LotteryState } from './lottery'
+import type { RecordOptions, RecordPreview, RecorderSnapshot } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type {
   DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
-  ReplyChildPage, ReplyEmoteCatalog, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
+  ReplyChildPage, ReplyEmoteCatalog, ReplyEmotePack, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
 } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
+/** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
+/** latest and url are set only when a newer version than current is published. */
+export interface UpdateInfo {
+  current: string; latest?: string; url?: string; checkedAt: number
+  attemptedAt?: number
+  /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
+  code?: { size: number; tag: string }
+  /** A version that is downloaded and takes over at the next start. */
+  staged?: string
+  /** A downloaded version that could not start; the app went back to `current`. */
+  failed?: string
+}
+export interface UpdateProgress { received: number; total: number }
+
+export interface StorageInfo {
+  cacheBytes: number; recordsBytes: number; otherBytes: number
+  recordsFolder: string; recordsCustom: boolean; recordsPending?: string; recordsProblem?: string
+}
 
 export interface UserInfo {
   uid: number
@@ -66,9 +85,24 @@ export interface RoomInfo {
 export interface AppSettings {
   /** Save every room's messages, unless `recordRooms` says otherwise for that room. */
   saveDanmaku: boolean
+  blockLotteryDanmaku: boolean
   /** Rooms that differ from `saveDanmaku` (room id → saved or not); changing `saveDanmaku` clears them. */
   recordRooms?: Record<string, boolean>
   saveIntervalSeconds: number; liveReminders: LiveReminderSettings; dynamicReminders: DynamicReminderSettings; liveMessageLimit: number; playbackMode?: PlaybackMode; playbackLimit?: number | null
+  /**
+   * Windows only: keep the app at full speed while it has neither the foreground window nor sound (src/main/full-speed.ts).
+   * Off unless switched on (the slowdown did not show in the 2026-12-01 measurements, docs/low-frames-2026-12-01.md); a
+   * property of this computer, so settings transfer leaves it alone.
+   */
+  backgroundFullSpeed?: boolean
+  /** Saved messages older than this many days are removed; absent or 0 keeps everything. */
+  historyKeepDays?: number
+  /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
+  historyKeepRooms?: Record<string, number>
+  /** Ask GitHub once a day whether a newer version is published; absent means off (on by default until 2026-12-06). */
+  checkUpdates?: boolean
+  /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
+  scAnyAmount?: boolean
 }
 export interface HistoryQuery {
   before?: number
@@ -78,6 +112,12 @@ export interface HistoryQuery {
    * or at the newest record when none of them were stored (for example while recording was paused).
    */
   windowIds?: string[]
+  /**
+   * The other direction: the records saved after this one, oldest first (a column reading on from a saved record).
+   * By id and not by sequence number, so it stays right when the window it belongs to has dropped rows at either end.
+   * An id that is no longer saved (cleared, past the keep-for limit) gives an empty page with nothing more.
+   */
+  afterId?: string
 }
 export interface HistoryPage { events: ChatEvent[]; before: number; hasMore: boolean }
 export interface ArchivedRoom { roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
@@ -89,8 +129,8 @@ export interface RoomStatus {
   state: ConnState
   /** Popularity value from heartbeat replies. */
   online?: number
-  /** "N 人看过" counter from WATCHED_CHANGE. */
-  watched?: number
+  /** 房间观众, the number on the web's audience tab (ONLINE_RANK_COUNT.online_count). */
+  audience?: number
   liveStatus?: LiveStatus
   title?: string
   message?: string
@@ -158,6 +198,8 @@ export interface DanmakuEvent extends EventBase {
   onlineRank?: 1 | 2 | 3
   nameColor?: string
   bubble?: DanmakuBubble
+  /** Read from the server's list of recent danmaku when the room was joined or reconnected, not pushed as it was sent. */
+  recent?: true
 }
 
 export interface GiftEvent extends EventBase {
@@ -180,6 +222,8 @@ export interface GiftEvent extends EventBase {
   /** 金瓜子 actually paid for this send (0 for free and backpack gifts). Absent on records saved by older versions. */
   paidGold?: number
   giftImage?: string
+  /** The provider supplied this URL as the still artwork. */
+  giftImageStill?: boolean
   face?: string
   medal?: Medal
   guardLevel?: number
@@ -197,9 +241,9 @@ export interface SuperChatEvent extends EventBase {
   guardLevel?: number
   /** Official card colors from the SC payload. */
   colors?: { header: string; body: string; price: string; text: string }
-  /** Display duration in seconds. */
+  /** The whole pinned duration in seconds, from its start; not the time left. */
   seconds?: number
-  /** When Bilibili stops pinning it (ms). */
+  /** When Bilibili stops pinning it (ms), on this computer's clock: corrected by how far it is from Bilibili's. */
   endsAt?: number
 }
 
@@ -288,6 +332,7 @@ export interface GiftOption {
   availableQuantity?: number
   presets?: number[]
   disabledReason?: string
+  officialAction?: 'guard' | 'special'
   guardDescription?: string
   /** Corner badge from the web panel, e.g. 秋日 / 舰长 / Lv.10. */
   corner?: string
@@ -295,6 +340,15 @@ export interface GiftOption {
   warning?: string
   /** Side effect worth knowing before paying, e.g. 粉丝团灯牌 joins the fan club. */
   notice?: string
+  /** Other gifts the web offers under this card (the entry's `upgrade_gift`), in server order. */
+  variants?: GiftVariant[]
+}
+
+/** A sub-option of a gift card. It is a gift of its own (own ID, price and limits) that sits on no page. */
+export interface GiftVariant {
+  giftId: number
+  /** The short name the web shows for it, e.g. 贴贴. */
+  label: string
 }
 
 /** One page of the web gift panel (礼物 / 粉丝团 / 航海 …), in server order. */
@@ -305,7 +359,7 @@ export interface GiftTab {
 }
 
 export interface GiftPanel {
-  /** Deduplicated by gift ID; a gift restricted on any page is restricted everywhere. */
+  /** Deduplicated by gift ID; a gift restricted on any page is restricted everywhere. Sub-options are in here too. */
   gifts: GiftOption[]
   tabs: GiftTab[]
 }
@@ -333,11 +387,17 @@ export interface RevenueCatalog {
   /** Only for source 'gold'; empty otherwise. */
   tabs: GiftTab[]
   tiers: SuperChatTier[]
+  /** Source 'superchat': whether the room takes an amount typed in by hand (the official page's `custom_gold`). */
+  customAmount?: boolean
+  /** Source 'superchat': B 站 says this room has not opened 醒目留言. Not an error: there is nothing to send, and no tiers. */
+  superChatClosed?: boolean
 }
 
 export type RevenueRequest =
   | { source: 'gold' | 'bag'; roomId: number; giftId: number; quantity: number; bagId?: number }
   | { source: 'superchat'; roomId: number; tierId: number; text: string }
+  /** An amount typed in by hand, in 电池; the tier it is sent as follows from it (shared/superChatEligibility.ts). */
+  | { source: 'superchat'; roomId: number; customBatteries: number; text: string }
 
 export interface RevenueQuote {
   id: string
@@ -424,7 +484,8 @@ export interface BiliApi {
   /** Favorites' dynamics. Polling is read-only; `like` only runs from a click. */
   dynamics: {
     state(): Promise<DynamicsState>
-    onChanged(listener: (state: DynamicsState) => void): () => void
+    watch(open: boolean): Promise<DynamicsState | number>
+    onChanged(listener: (state: DynamicsState | number) => void): () => void
     onNotice(listener: (notice: DynamicNotice) => void): () => void
     /** A system notification was clicked: show the 动态 tab. */
     onOpen(listener: () => void): () => void
@@ -448,12 +509,17 @@ export interface BiliApi {
     like(target: ReplyTarget, rpid: string, liked: boolean): Promise<void>
     /** `reply` answers a comment. Resolves with the new comment when Bilibili sends it back, otherwise null. */
     post(target: ReplyTarget, message: string, reply?: { root: string; parent: string }): Promise<ReplyItem | null>
-    /** The account's comment emote panel (the default packs when it cannot be read). */
-    emotes(): Promise<ReplyEmoteCatalog>
+    /** The account's comment emote panel (the default packs when it cannot be read). `refresh` reads past the cache. */
+    emotes(refresh?: boolean): Promise<ReplyEmoteCatalog>
+    /** The 充电表情 of the UP being commented on; null when the UP has none. `refresh` reads past the cache. */
+    chargeEmotes(up: number, refresh?: boolean): Promise<ReplyEmotePack | null>
   }
   community: {
+    discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
+    cancelDiscovery(scope: string, intent: number): Promise<void>
     room(input: string, refresh?: boolean): Promise<RoomInfo>
     following(refresh?: boolean): Promise<FollowingList>
+    followingPage(page: number): Promise<FollowingPage>
     user(roomId: number, uid: number): Promise<CommunityUser>
     medals(roomId: number, page?: number, refresh?: boolean): Promise<MedalPage>
     wear(roomId: number, medalId: number | null): Promise<MedalPage>
@@ -464,11 +530,38 @@ export interface BiliApi {
     state(roomId: number): Promise<LotteryState>
     onChanged(listener: (state: LotteryState) => void): () => void
   }
+  /** 录像: saving a room's live stream to files on this computer. */
+  recorder: {
+    get(): Promise<RecorderSnapshot>
+    /**
+     * `options`: what this one recording uses in place of the settings. A room with no broadcast to record is not
+     * refused: it is left `waiting`, and its next broadcast is recorded once with these options.
+     */
+    start(roomId: number, options?: RecordOptions): Promise<RecorderSnapshot>
+    /** Stops a recording, ends a room's wait for its next broadcast, or dismisses the note about one that failed. */
+    stop(roomId: number): Promise<RecorderSnapshot>
+    /**
+     * Puts the room on the automatic list or takes it off. `fromNext`: switched on beside the room's own start button,
+     * so a broadcast that is on now is left to that button and the list takes the room from its next one.
+     */
+    auto(roomId: number, on: boolean, fromNext?: boolean): Promise<RecorderSnapshot>
+    configure(patch: { qn?: number; splitMinutes?: number }): Promise<RecorderSnapshot>
+    /** `null` when the dialog was cancelled. */
+    chooseFolder(): Promise<RecorderSnapshot | null>
+    resetFolder(): Promise<RecorderSnapshot>
+    /** Shows the room's current file in its folder, or opens the recordings folder. */
+    reveal(roomId?: number): Promise<void>
+    /** Whether the room is live and how much room the save location has: read before a recording is started. */
+    preview(roomId: number): Promise<RecordPreview>
+    onChanged(listener: (snapshot: RecorderSnapshot) => void): () => void
+  }
   settings: {
     get(): Promise<AppSettings>
     update(patch: Partial<AppSettings>): Promise<AppSettings>
     /** Save (or stop saving) one room's messages; the other rooms are untouched. */
     recordRoom(roomId: number, on: boolean): Promise<AppSettings>
+    /** One room's keep-for limit in days (0: for good); `null` follows the limit for every room again. */
+    keepRoom(roomId: number, days: number | null): Promise<AppSettings>
   }
   preferences: {
     exportFile(file: import('./preferences').PreferenceFile): Promise<string | null>
@@ -482,7 +575,8 @@ export interface BiliApi {
     page(roomId: number, query: HistoryQuery): Promise<HistoryPage>
     clear(roomId: number): Promise<void>
     search(query: HistorySearchQuery): Promise<HistorySearchResult>
-    context(roomId: number, seq: number): Promise<HistoryContext>
+    /** The records around one saved record; round on each side (8 by default, 60 at most). */
+    context(roomId: number, seq: number, around?: number): Promise<HistoryContext>
     sessions(roomId: number): Promise<HistorySession[]>
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
@@ -519,6 +613,12 @@ export interface BiliApi {
     prepare(request: RevenueRequest): Promise<RevenueQuote>
     confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
+  }
+  /** The payment lock, per account: when payments were switched on, or null while they are locked. */
+  payments: {
+    get(uid: number): Promise<number | null>
+    /** Only for the account signed in now. Switching off also cancels that account's reserved SCs. */
+    set(uid: number, on: boolean): Promise<number | null>
   }
   scReservations: {
     list(): Promise<ScReservation[]>
@@ -560,8 +660,14 @@ export interface BiliApi {
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
-    /** Live status and qualities for the room; the stream itself is read from `streamUrl()`. */
-    info(roomId: number, qn: number): Promise<StreamInfo>
+    /**
+     * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
+     * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
+     */
+    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfo>
+    /** null means the last received revision is still current. */
+    diagnostics(roomId: number, knownRevision?: number): Promise<import('./player').StreamDiagnostics | null | undefined>
+    signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): Promise<void>
     /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
     declareHost(inDom: boolean): Promise<PlayerHostState>
   }
@@ -572,8 +678,29 @@ export interface BiliApi {
     fullscreen(on: boolean): Promise<boolean>
     /** Bilibili's own page for the room, in the system browser. */
     openRoomPage(roomId: number): Promise<void>
+    openLiveSearch(keyword: string): Promise<void>
     info(): Promise<AppInfo>
     openDataFolder(): Promise<void>
+    storage(): Promise<StorageInfo>
+    /** Something about where the records are that the user should hear at startup, if anything. */
+    storageProblem(): Promise<string | undefined>
+    /** Empties what can be fetched or built again. Records, settings and the login stay. */
+    clearCache(): Promise<StorageInfo>
+    /** Rewrites the records file without the space removed records left; may take seconds on a large file. */
+    compactRecords(): Promise<StorageInfo>
+    /** Asks for a folder; resolves with null when the dialog was cancelled. The move happens at the next start. */
+    chooseRecordsFolder(): Promise<StorageInfo | null>
+    resetRecordsFolder(): Promise<StorageInfo>
+    relaunch(): Promise<void>
+    /** The newest published version, from GitHub. Asked at most once a day unless `force`; only `force` reports a failure. */
+    checkUpdate(repository: string, force?: boolean): Promise<UpdateInfo>
+    /**
+     * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
+     * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.
+     */
+    downloadUpdate(repository: string, tag: string): Promise<Pick<UpdateInfo, 'staged' | 'failed'>>
+    cancelUpdate(): Promise<void>
+    onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void
   }
   popout: {
     state(): Promise<PopoutState>

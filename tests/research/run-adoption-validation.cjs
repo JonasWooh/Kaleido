@@ -3,7 +3,7 @@ const { resolve } = require('node:path')
 const root = resolve(__dirname, '../..')
 const runtime = require('./runtime-path.cjs')()
 function run(executable, args) {
-  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit', env: { ...process.env, LAPCHAT_RESEARCH_ELECTRON: runtime } })
+  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit', env: { ...process.env, KALEIDO_RESEARCH_ELECTRON: runtime } })
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(`${executable} exited with ${result.status}`)
 }

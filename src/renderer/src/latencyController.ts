@@ -13,6 +13,12 @@ export interface LatencyTargets {
   sync: number
   /** Above this many seconds behind, jump. */
   chase: number
+  /**
+   * HLS only: how far the buffer swings between segment arrivals (the segment length). Playback then slows down as soon
+   * as the buffer is half a swing under the target, not only when nearly empty, so it settles around the target instead
+   * of wherever start-up left it.
+   */
+  swing?: number
 }
 
 export interface LatencyState {
@@ -49,6 +55,17 @@ export const MAX_START_HOLD_MS = 2500
 
 export const createLatencyState = (now: number): LatencyState => ({ startedAt: now, stalls: [], started: false })
 
+/**
+ * HLS arrives a whole segment at a time, a moment after a playlist reload notices it, so the buffer swings by about one
+ * segment between arrivals. Keep at least 1.5 segments, and only speed up once the buffer is a whole segment above the
+ * target, or every arrival would trigger a burst of 1.1×. FLV (`segment` 0) keeps the targets as they are.
+ */
+export function segmentedTargets(targets: LatencyTargets, segment: number): LatencyTargets {
+  if (!(segment > 0)) return targets
+  const target = Math.max(targets.target, 1.5 * segment)
+  return { target, sync: target + Math.max(targets.sync - targets.target, segment), chase: Math.max(targets.chase, target + 2 * segment), swing: segment }
+}
+
 /** True while playback should stay paused at start-up; flips `started` once enough is buffered or the cap passes. */
 export function holdAtStart(state: LatencyState, buffer: number, now: number): boolean {
   if (state.started) return false
@@ -66,12 +83,37 @@ export function effectiveTarget(state: LatencyState, targets: LatencyTargets, no
   return now - state.startedAt < WARMUP_MS ? Math.max(boosted, WARMUP_TARGET) : boosted
 }
 
-export function decide(state: LatencyState, targets: LatencyTargets, buffer: number, now: number): LatencyDecision {
+/**
+ * How much buffer a jump keeps. HLS lands half a segment above the target: the buffer only drains after a jump until the
+ * next segment lands, so landing on the target itself leaves it about half a segment short on average (a start-up jump
+ * on room 1907445415 was followed by a brief stall, 2026-11-28).
+ */
+export const jumpLead = (targets: LatencyTargets, target: number): number => target + (targets.swing ?? 0) / 2
+
+/** The lead can cross gaps. Only the range containing the playhead counts as playable buffer. */
+export function playbackBuffer(ranges: TimeRanges, time: number): { continuous: number; lead: number } {
+  const lead = ranges.length ? Math.max(0, ranges.end(ranges.length - 1) - time) : 0
+  for (let index = ranges.length - 1; index >= 0; index--) {
+    if (ranges.start(index) <= time) return { continuous: Math.max(0, ranges.end(index) - time), lead }
+  }
+  return { continuous: 0, lead }
+}
+
+export function bufferedSeekTime(ranges: TimeRanges, time: number, keep: number, useShortRange = false): number | undefined {
+  if (!ranges.length) return
+  const start = ranges.start(ranges.length - 1), end = ranges.end(ranges.length - 1)
+  const target = end - keep
+  if (target < start && !useShortRange) return
+  const seek = Math.max(start, target)
+  if (seek > time && seek < end) return seek
+}
+
+export function decide(state: LatencyState, targets: LatencyTargets, buffer: number, now: number, lead = buffer): LatencyDecision {
   const target = effectiveTarget(state, targets, now)
   // Never jump closer than twice the target: right after a jump the buffer must still cover a little jitter.
   const chase = Math.max(targets.chase, target * 2)
-  if (buffer > chase) return { rate: 1, jumpTo: target, target }
+  if (lead > chase) return { rate: 1, jumpTo: jumpLead(targets, target), target }
   if (buffer > target + Math.max(0.2, targets.sync - targets.target)) return { rate: FAST, target }
-  if (buffer < target * 0.4) return { rate: SLOW, target }
+  if (buffer < Math.max(target * 0.4, targets.swing ? target - targets.swing / 2 : 0)) return { rate: SLOW, target }
   return { rate: 1, target }
 }

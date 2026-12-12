@@ -40,7 +40,7 @@ if (!process.versions.electron) {
   const modules = ['archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies', 'ledger', 'ledger-db', 'risk-planner', 'risk-worker',
     'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue', 'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'session-rank']
   for (const [command, list] of [['bun', ['tests/build-integration.ts', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)]],
-    [process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename, ...process.argv.slice(2)]]]) {
+    [process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', __filename, ...process.argv.slice(2)]]]) {
     const result = spawnSync(command, list, { cwd: root, stdio: 'inherit' })
     if (result.error) throw result.error
     if (result.status !== 0) process.exit(result.status ?? 1)
@@ -55,12 +55,12 @@ const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const built = join(root, 'test-results/integration'), load = name => require(join(built, `main/${name}.js`))
 const { devServer, until } = require(join(root, 'tests/support/ui.cjs'))
-const dir = mkdtempSync(join(tmpdir(), 'lapchat-stress-'))
+const dir = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-stress-')))
 app.setPath('userData', dir); app.setPath('sessionData', dir)
 if (!options.gpu) app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
-protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 for (const Window of [BaseWindow, BrowserWindow]) for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => {}
 
 // ---- Deterministic mixed traffic -------------------------------------------------------------------------------
@@ -274,7 +274,10 @@ app.whenReady().then(async () => {
         if (after !== before) throw Error(`the chat list changed height during a send: ${before} -> ${after}`)
       },
       async plusOne(id) {
-        if (!await ui.evaluate(`(()=>{const b=[...document.querySelectorAll('${slot(id)} .event-list [data-event-id] [aria-label=加一发送相同弹幕]')].at(-1);if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
+        // The +1 button exists for the row the pointer is on (MessageActions.tsx): point at the newest danmaku first.
+        if (!await ui.evaluate(`(async()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list .ev-danmaku[data-event-id]')].at(-1);if(!row)return false
+          row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+          const b=row.querySelector('[aria-label=加一发送相同弹幕]');if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
         await ui.wait(`document.querySelector('${slot(id)} .send-feedback')`)
       },
       async read(id) {
@@ -311,7 +314,7 @@ app.whenReady().then(async () => {
         await ui.click(`${slot(id)} .gift-ticker-toggle`); await ui.wait(`document.querySelector('${slot(id)} .gift-ticker-toggle').getAttribute('aria-pressed')==='${before}'`)
       },
       async reorder(id) {
-        if (!await ui.evaluate(`!!document.querySelector('${slot(id)} .drag-grip')`)) throw skip('a single room has no order to change')
+        if (!await ui.evaluate(`!!document.querySelector('${slot(id)} .drag-grip:not([inert])')`)) throw skip('a single room has no order to change')
         const before = await order(), move = arrow => ui.evaluate(`document.querySelector('${slot(id)} .drag-grip').dispatchEvent(new KeyboardEvent('keydown',{key:'${arrow}',bubbles:true,cancelable:true}));void 0`)
         const first = before.split(',')[0] === String(id)
         await move(first ? 'ArrowRight' : 'ArrowLeft'); await until(async () => await order() !== before, 'column order changed'); await delay(400)

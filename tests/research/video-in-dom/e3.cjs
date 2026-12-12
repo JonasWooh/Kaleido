@@ -22,12 +22,24 @@ const { writeFileSync } = require('node:fs')
 const TRACE_CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame',
   'v8.execute', 'v8', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'media', 'ipc', 'mojom']
 
+/** The main process's event-loop delay over a window's samples: the worst of their p99s and the longest single delay, ms. */
+const loopDelay = samples => { const seen = samples.map(sample => sample.mainLoop).filter(Boolean); return seen.length ? { p99: Math.max(...seen.map(item => item.p99)), max: Math.max(...seen.map(item => item.max)) } : null }
+
 module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
+  // Resolution 2 ms; the histogram reports the delay beyond it.
+  const loop = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 2 })
   const mode = option('mode', 'b'), streams = Number(option('streams', 4)), seed = Number(option('seed', 20261127))
   const traceSeconds = Number(option('trace', 0)), throttle = Number(option('throttle', 1))
   const variants = (option('variant', '') || '').split(',').filter(Boolean)
-  const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id],.event-chunk{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}' }
-  for (const name of variants) if (!VARIANT_CSS[name]) throw new Error(`Unknown --variant ${name}; known: ${Object.keys(VARIANT_CSS).join(', ')}`)
+  const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id],.event-chunk{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}',
+    // The copy and +1 buttons at the end of every row, as if they were not there (no style, no boxes).
+    'no-actions': '.message-actions{display:none!important}',
+    // The gift hints above the chat without their floating and sliding.
+    'no-float': '.gift-ticker,.gift-ticker-line,.gift-ticker-count{animation:none!important;transition:none!important}' }
+  // Variants that take style rules away instead of adding some: every rule whose selector matches is deleted from the
+  // page's style sheets (2026-12-01: what `:has()` costs each style pass). The page may then look wrong; only its speed is read.
+  const VARIANT_DROP = { 'no-has': ':has\\(', 'no-body-has': '^body:has\\(' }
+  for (const name of variants) if (!VARIANT_CSS[name] && !VARIANT_DROP[name]) throw new Error(`Unknown --variant ${name}; known: ${[...Object.keys(VARIANT_CSS), ...Object.keys(VARIANT_DROP)].join(', ')}`)
   const settleSeconds = Number(option('settle', 30)), sampleSeconds = Number(option('seconds', 180)), burstSeconds = Math.min(15, Math.floor(sampleSeconds / 4))
   const sustainedRate = Number(option('rate', 80)), burstRate = Number(option('burst', 500))
   const ids = real ? roomIds.slice(0, streams) : [201, 202, 203, 204, 205, 206].slice(0, streams)
@@ -50,8 +62,20 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
       const width=Math.floor((inner-gap*(${streams}-1))/${streams})-2,style=document.createElement('style')
       style.textContent='.rooms{overflow:hidden!important}.room-slot{flex:0 0 '+width+'px!important;width:'+width+'px!important;min-width:0!important}.room-slot .room-column{width:100%!important;min-width:0!important}.room-slot .col-resizer{display:none!important}';document.head.append(style)})()`)
     if (variants.length) {
-      await ui.evaluate(`(()=>{const style=document.createElement('style');style.textContent=${JSON.stringify(variants.map(name => VARIANT_CSS[name]).join('\n'))};document.head.append(style)})()`)
+      await ui.evaluate(`(()=>{const style=document.createElement('style');style.textContent=${JSON.stringify(variants.map(name => VARIANT_CSS[name] ?? '').join('\n'))};document.head.append(style)})()`)
       report.setup.variants = variants
+      const drops = variants.map(name => VARIANT_DROP[name]).filter(Boolean)
+      if (drops.length) report.setup.droppedRules = await ui.evaluate(`(()=>{const pattern=new RegExp(${JSON.stringify(drops.join('|'))}),dropped=[]
+        const walk=owner=>{let rules;try{rules=owner.cssRules}catch{return}
+          for(let i=rules.length-1;i>=0;i--){const rule=rules[i];if(rule.selectorText!==undefined&&pattern.test(rule.selectorText)){dropped.push(rule.selectorText);owner.deleteRule(i)}else if(rule.cssRules)walk(rule)}}
+        for(const sheet of document.styleSheets)walk(sheet);return dropped})()`)
+    }
+    // `--pace=N`: milliseconds of a frame spent telling columns of new messages (useRooms.ts); 0 tells all at once.
+    // `--pace-share=K`: instead, the part of a frame's own cost its columns may take (the budget adapts; the app's is 0.5).
+    if (option('pace') !== undefined || option('pace-share') !== undefined) {
+      const pace = { ...(option('pace') !== undefined ? { budgetMs: Number(option('pace')) } : {}), ...(option('pace-share') !== undefined ? { share: Number(option('pace-share')) } : {}) }
+      await ui.evaluate(`window.__roomPace=${JSON.stringify(pace)};void 0`)
+      report.setup.pace = pace
     }
     await ab.delay(400)
     for (const roomId of ids) await ab.playing(roomId)
@@ -109,7 +133,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
           // (Electron's contentTracing writes Perfetto's binary format.)
           const session = win.webContents.debugger
           if (!session.isAttached()) session.attach('1.3')
-          await session.sendCommand('Tracing.start', { traceConfig: { includedCategories: TRACE_CATEGORIES, recordMode: 'recordAsMuchAsPossible' }, transferMode: 'ReturnAsStream', streamFormat: 'json' })
+          // `--trace-style`: per-selector matching time (DevTools' "selector stats") and what invalidated style, instead of
+          // the JS profiler; both at once would time each other.
+          const categories = option('trace-style') ? ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink', 'blink_style', 'disabled-by-default-blink.debug', 'disabled-by-default-devtools.timeline.invalidationTracking'] : TRACE_CATEGORIES
+          await session.sendCommand('Tracing.start', { traceConfig: { includedCategories: categories, recordMode: 'recordAsMuchAsPossible' }, transferMode: 'ReturnAsStream', streamFormat: 'json' })
           await ab.delay(traceSeconds * 1000)
           const complete = new Promise(resolve => {
             const listen = (_event, method, params) => { if (method === 'Tracing.tracingComplete') { session.off('message', listen); resolve(params.stream) } }
@@ -135,6 +162,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
       }
       for (const roomId of ids) await ab.countWaiting(roomId)
       report.samples = []
+      loop.enable(); loop.reset()
       const started = performance.now(), burstFrom = (sampleSeconds - 2 * burstSeconds) * 1000, burstTo = (sampleSeconds - burstSeconds) * 1000
       console.log(`E3 ${mode.toUpperCase()} ${streams} streams: sampling ${sampleSeconds} s`)
       while (performance.now() - started < sampleSeconds * 1000) {
@@ -152,7 +180,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         const lists = Object.fromEntries(state.map(room => [room.id, { rows: shown[room.id]?.rows ?? null, chunks: shown[room.id]?.chunks ?? null, ordered: shown[room.id]?.ordered ?? null, behind: shown[room.id]?.last == null ? null : room.seq - shown[room.id].last }]))
         // Seconds since the last keyboard or mouse input anywhere: someone using the machine makes a sample noisier.
         const userIdle = require('electron').powerMonitor.getSystemIdleTime()
-        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, totals: ab.totals(processes) })
+        // How late the main process's event loop ran since the last sample (it batches the chat and carries the streams).
+        const mainLoop = { p50: +(loop.percentile(50) / 1e6).toFixed(1), p99: +(loop.percentile(99) / 1e6).toFixed(1), max: +(loop.max / 1e6).toFixed(1) }
+        loop.reset()
+        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, mainLoop, totals: ab.totals(processes) })
         // Kept as it goes: an overloaded page (a throttled CPU, say) can stall a sample for minutes, and `--timeout` then
         // ends the run without the summary below.
         save()
@@ -163,7 +194,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
 
     // Per window: drop rate, waits and lowest buffer per room; the page's frame gaps, long tasks and answers; processes.
     report.windows = {}
-    for (const name of ['sustained', 'burst']) {
+    for (const name of ['sustained', 'burst', 'after burst']) {
       const samples = report.samples.filter(sample => sample.window === name)
       if (samples.length < 2) continue
       const first = samples[0], last = samples.at(-1)
@@ -175,6 +206,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
       const types = Object.keys(first.totals.byType)
       report.windows[name] = {
         seconds: +((last.t - first.t) / 1000).toFixed(0), samples: samples.length, perRoom,
+        // Low frames: every sampled second's frame gaps pooled (ab.lows), and the long tasks (over 50 ms) per sampled second.
+        lows: ab.lows(samples.map(sample => sample.ui.gaps ?? [])),
+        longTasks: { perSecond: +ab.mean(samples.map(sample => sample.ui.longTasks)).toFixed(2), msPerSecond: Math.round(ab.mean(samples.map(sample => sample.ui.longTaskTotal ?? 0))) },
+        mainLoop: loopDelay(samples),
         ui: { frameP95Median: ab.percentile(p95s, 0.5), frameP95Worst: Math.max(...p95s), frameMax: Math.max(...samples.map(sample => sample.ui.frameMax ?? 0)), longTaskMax: Math.max(...samples.map(sample => sample.ui.longTaskMax)),
           answerMsMedian: ab.percentile(samples.map(sample => sample.ui.answerMs), 0.5), answerMsMax: Math.max(...samples.map(sample => sample.ui.answerMs)) },
         cpuMean: +ab.mean(samples.map(sample => sample.totals.cpu)).toFixed(2), workingSetMeanMB: Math.round(ab.mean(samples.map(sample => sample.totals.workingSetKB)) / 1024), workingSetMaxMB: Math.round(Math.max(...samples.map(sample => sample.totals.workingSetKB)) / 1024),
@@ -184,6 +219,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     save()
     const w = report.windows.sustained
     if (!w) { console.log(`E3 ${mode.toUpperCase()} ${streams}: too short a run for a summary`); return }
+    for (const [name, window] of Object.entries(report.windows)) if (window.lows) console.log(`E3 lows ${name}: ${window.lows.fps} fps, 1% low ${window.lows.low1}, 0.1% low ${window.lows.low01}, gap p99 ${window.lows.p99} ms, max ${window.lows.max} ms, stutters ${window.lows.stuttersPerSecond}/s, long tasks ${window.longTasks.perSecond}/s (${window.longTasks.msPerSecond} ms/s), main loop p99 ${window.mainLoop?.p99} max ${window.mainLoop?.max} ms`)
     console.log(`E3 ${mode.toUpperCase()} ${streams}: sustained frame p95 ${w.ui.frameP95Median} ms, long task max ${w.ui.longTaskMax} ms, cpu ${w.cpuMean}, memory ${w.workingSetMeanMB} MB, drop ${JSON.stringify(Object.values(w.perRoom).map(room => +(room.dropRate * 100).toFixed(2)))} %`)
   } })
 }

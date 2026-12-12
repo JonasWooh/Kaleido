@@ -4,7 +4,11 @@ import { OVERLAY_PICTURE_WINDOW_NAME } from '../src/shared/overlay'
 import { POPOUT_WINDOW_NAME } from '../src/shared/player'
 
 // player-dom.ts marks the picture window through layered-window.ts, which imports Electron at run time.
-mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {} }))
+// Every test file shares one process and one module record for `electron`: the names it exports are fixed by whichever
+// file is loaded first, and that order follows the file system (alphabetical on NTFS, not on APFS). So this stand-in
+// lists `ipcMain` as well, which only ipc-handler.test.ts uses; loaded after this file, it could not add the name.
+mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {},
+  ipcMain: { handle: () => {} } }))
 let createDomPlayerHost: typeof import('../src/main/player-dom').createDomPlayerHost
 beforeAll(async () => { ({ createDomPlayerHost } = await import('../src/main/player-dom')) })
 

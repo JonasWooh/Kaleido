@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { ipcMain } = require('electron')
 const { page, until } = require('../support/ui.cjs')
 exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join, settingsStore }) => {
   const column = '.room-slot[data-room-id="456"]'
@@ -8,6 +9,44 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const gift = (id, extra = {}) => ({ roomId: 456, id, ts: Date.now(), kind: 'gift', uid: 5, uname: '送礼的观众', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100, paidGold: 100, comboId: id, ...extra })
   await join()
   assert.equal(await ui.evaluate(columnWidth(456)), 500, 'a single room starts at the default column width')
+  const queries = []
+  const areaRooms = [456, 457].map((roomId, index) => ({ roomId, name: `分区房间 ${index + 1}`, title: '测试直播', area: '测试分区' }))
+  ipcMain.handle('community:discover', (_event, _scope, _intent, query) => {
+    queries.push(query)
+    if (query.kind === 'search') return { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ ...areaRooms[0], name: '搜索结果主播' }] } }
+    if (query.kind === 'areas') return { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [{ id: 744, name: '子分区' }] }] } }
+    if (query.areaId === 744) return { ok: false, error: '请稍后重试或先登录' }
+    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[query.page - 1]], hasMore: query.page === 1 } } }
+  })
+  ipcMain.handle('community:cancel-discovery', () => ({ ok: true }))
+  try {
+    await ui.click('[aria-label=打开关注直播]'); await ui.button('.directory-modes', '发现')
+    await ui.fill('[aria-label=搜索全站直播]', '测试直播'); await ui.button('.discovery-form', '搜索')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("定位")')
+    await ui.click('.live-discovery .following-card'); await ui.wait('!document.querySelector(".live-discovery .following-card").disabled')
+    assert.deepEqual(data.joins, [456], 'locating a discovered room keeps its existing connection')
+    await ui.button('.live-discovery .discovery-options', '分区')
+    await ui.wait('document.querySelectorAll("[aria-label=一级直播分区] button").length === 1')
+    await ui.button('[aria-label=一级直播分区]', '测试分区')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
+    await ui.button('.discovery-pagination', '下一页')
+    await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 2")')
+    assert.equal(await ui.evaluate('document.querySelector(".discovery-pagination button:last-child").disabled'), true)
+    await ui.fill('[aria-label=二级直播分区]', '744', 'HTMLSelectElement')
+    await ui.wait('document.querySelector(".live-discovery [role=alert]")?.textContent.includes("请稍后重试或先登录")')
+    assert.equal(await ui.evaluate('new URL(document.querySelector(".live-discovery a").href).searchParams.get("parentAreaId")'), '9')
+    assert.equal(await ui.evaluate('new URL(document.querySelector(".live-discovery a").href).searchParams.get("areaId")'), '744')
+    assert.deepEqual(queries, [
+      { kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' },
+      { kind: 'area', parentId: 9, areaId: 0, page: 1 }, { kind: 'area', parentId: 9, areaId: 0, page: 2 },
+      { kind: 'area', parentId: 9, areaId: 744, page: 1 },
+    ])
+    await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));void 0')
+    await ui.wait('!document.querySelector(".live-discovery")')
+  } finally {
+    ipcMain.removeHandler('community:discover')
+    ipcMain.removeHandler('community:cancel-discovery')
+  }
   send('room:events', [{ roomId: 456, events: [said('keep-layout')] }]); await ui.wait('document.querySelector("[data-event-id=keep-layout]")')
   await ui.click('[aria-label=布局方案]'); await ui.fill('[aria-label=新方案名称]', '只保留原房间')
   await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.click('[aria-label=布局方案]')
@@ -63,13 +102,83 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=g1]')`), false)
   assert.equal((await memory()).currentMessages, 1)
   send('room:events', [{ roomId: 456, events: [gift('combo', { comboId: 'g1', num: 2 })] }]); await ui.wait(`${lines}[0].textContent.endsWith("×5")`)
-  send('room:events', [{ roomId: 456, events: [gift('g2'), gift('g3'), gift('g4')] }]); await ui.wait(`${lines}.length===3`)
-  send('room:events', [{ roomId: 456, events: [gift('free', { coinType: 'silver', paidGold: 0, giftName: '辣条' }), gift('mine', { uid: 123 })] }])
+  send('room:events', [{ roomId: 456, events: [gift('g2'), gift('g3'), gift('g4')] }])
+  const burst = "document.querySelector('" + column + " .gift-ticker[data-burst]')"
+  await ui.wait(burst)
+  await ui.wait(`${lines}.length===3`)
+  const staticCounts = "document.querySelectorAll('" + column + " .gift-ticker-count[data-static-count]')"
+  await ui.wait(staticCounts + '.length>0')
+  await ui.wait('!' + burst + ' && ' + lines + '.length===3')
+  const replayingCounts = "[..." + staticCounts + "].some(count=>count.getAnimations().some(a=>a.animationName==='count-bump'))"
+  assert.equal(await ui.evaluate(replayingCounts), false, 'ending a burst does not replay counts already on screen')
+  send('room:events', [{ roomId: 456, events: [gift('free', { coinType: 'silver', paidGold: 0, giftName: '辣条' }), gift('mine', { uid: 123, uname: '测试账号', coinType: 'silver', totalCoin: 0, paidGold: 0 })] }])
   await ui.wait(`document.querySelector('${column} [data-event-id=mine]')`)
   assert.equal(await ui.evaluate(`[...${lines}].some(el=>el.textContent.includes('辣条'))`), false)
   await ui.click(`${column} .gift-ticker-toggle`); await ui.wait(`!document.querySelector('${column} .gift-ticker')`)
-  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), false)
+  // The chip is this room's own switch for every gift from other viewers: the corner hints and the rows.
+  const hiddenRooms = 'JSON.stringify(JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms)'
+  assert.equal(await ui.evaluate(hiddenRooms), '[456]')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), true, 'the corner hints of the other rooms stay on')
+  assert.equal(await ui.evaluate(`document.querySelector('${column} .gift-ticker-toggle').getAttribute('aria-pressed')`), 'false')
+  assert.equal(await ui.evaluate(`[...document.querySelectorAll('.room-slot:not([data-room-id="456"]) .gift-ticker-toggle')].every(chip=>chip.getAttribute('aria-pressed')==='true')`), true, 'the other rooms keep their own switch')
+  send('room:events', [{ roomId: 456, events: [gift('hid-big', { totalCoin: 5000, paidGold: 5000 }), gift('hid-small'), gift('hid-mine', { uid: 123, uname: '测试账号' })] }])
+  await ui.wait(`document.querySelector('${column} [data-event-id=hid-mine]')`)
+  assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=hid-big]') || !!document.querySelector('${column} .gift-ticker')`), false, 'no gift of another viewer is shown while the room hides them')
   await ui.click(`${column} .gift-ticker-toggle`)
+  await ui.wait(`document.querySelector('${column} [data-event-id=hid-big]')`)
+  assert.equal(await ui.evaluate(hiddenRooms), '[]')
+
+  const giftRow = id => "document.querySelector('" + column + " [data-event-id=" + id + "]')"
+  const tickerHas = name => "[..." + lines + "].some(line=>line.textContent.includes(" + JSON.stringify(name) + "))"
+  const giftMode = value => '[name=gift-display-mode][value=' + value + ']'
+  const amount = '[aria-label="他人礼物进入弹幕区的最低金额（元）"]'
+  const giftSettings = async () => { await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]') }
+  const saveGiftSettings = async () => { await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")') }
+
+  send('room:events', [{ roomId: 456, events: [
+    gift('under', { totalCoin: 999, giftName: '低于阈值' }),
+    gift('exact', { totalCoin: 1000, giftName: '刚好一元' }),
+    gift('bundle', { num: 3, totalCoin: 1200, giftName: '同次多件' }),
+  ] }])
+  await ui.wait(giftRow('exact') + '?.querySelector(".price-pill")?.textContent === "¥1"')
+  await ui.wait(giftRow('bundle') + '?.querySelector(".gift-count")?.textContent === "×3"')
+  await ui.wait(tickerHas('低于阈值'))
+  assert.equal(await ui.evaluate('Boolean(' + giftRow('under') + ') || ' + tickerHas('刚好一元')), false)
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.dataset.giftSender'), 'self')
+  assert.equal(await ui.evaluate(giftRow('exact') + '?.dataset.giftSender'), 'other')
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.querySelector("[data-user-uid]")?.dataset.userUid'), '123')
+  assert.equal(await ui.evaluate(giftRow('mine') + '?.textContent.includes("我送的")'), false)
+  const initialImage = 'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22/%3E'
+  const changedImage = initialImage.replace('height=%221', 'height=%222')
+  const combo = (id, extra) => gift(id, { uid: 701, giftId: 701, comboId: 'artwork-refresh', totalCoin: 1000, ...extra })
+  send('room:events', [{ roomId: 456, events: [combo('artwork-start', { giftImage: initialImage })] }])
+  const imageSource = giftRow('artwork-start') + '?.querySelector(".gift-thumb")?.getAttribute("src")'
+  await ui.wait(imageSource + '===' + JSON.stringify(initialImage))
+  send('room:events', [{ roomId: 456, events: [combo('artwork-changed', { giftImage: changedImage })] }])
+  send('room:events', [{ roomId: 456, events: [{ ...said('artwork-chat'), text: '连击期间的一条弹幕' }] }])
+  send('room:events', [{ roomId: 456, events: [combo('artwork-omitted')] }])
+  await ui.wait(giftRow('artwork-chat'))
+  await ui.wait(imageSource + '===' + JSON.stringify(changedImage) + ' && ' +
+    giftRow('artwork-start') + '?.querySelector(".gift-count")?.textContent==="×3"')
+  for (const theme of ['light', 'dark']) {
+    await ui.evaluate('document.documentElement.dataset.theme=' + JSON.stringify(theme))
+    const lookup = id => 'getComputedStyle(' + giftRow(id) + '.querySelector(".gift-name")).color'
+    assert.notEqual(await ui.evaluate(lookup('mine')), await ui.evaluate(lookup('exact')))
+  }
+
+  await giftSettings()
+  assert.equal(await ui.evaluate('document.querySelector("[name=gift-display-mode]:checked").value'), 'threshold')
+  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '1')
+  await ui.fill(amount, '0.50')
+  await saveGiftSettings()
+  send('room:events', [{ roomId: 456, events: [gift('custom', { totalCoin: 500, giftName: '自定阈值' })] }])
+  await ui.wait(giftRow('custom') + '?.querySelector(".price-pill")?.textContent === "¥0.5"')
+  assert.equal(await ui.evaluate(tickerHas('自定阈值')), false)
+  await giftSettings()
+  await ui.click(giftMode('compact'))
+  await ui.wait('!document.querySelector(' + JSON.stringify(amount) + ')')
+  await saveGiftSettings()
+  await ui.wait('!document.querySelector("[data-event-id=exact]")')
 
   send('room:events', [{ roomId: 456, events: [gift('rose', { totalCoin: 1_000_000 }), gift('gold', { totalCoin: 100_000 }), gift('purple', { totalCoin: 10_000 })] }])
   await ui.wait(`${lines}.length===3 && [...${lines}].every(el=>el.dataset.priceTier!=='cyan')`)
@@ -96,6 +205,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
   await ui.fill('[aria-label="礼物提示消隐时间（秒）"]', '2')
+  await ui.click(giftMode('threshold'))
+  assert.equal(await ui.evaluate('document.querySelector(' + JSON.stringify(amount) + ').value'), '0.5')
+  await ui.fill(amount, '1')
   await ui.click('[aria-label=合并重复弹幕与表情]'); await ui.fill('[aria-label=重复弹幕合并门槛]', '2'); await ui.fill('[aria-label=重复弹幕允许间隔条数]', '1')
   await ui.click('[aria-label=紧凑模式]')
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
@@ -150,11 +262,257 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => settingsStore.get().recordRooms?.[456] === undefined, 'turning it off again drops the exception')
   await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='false' && !document.querySelector(".tools-trigger.is-recording")`)
 
+  // 录像: the chip beside it starts nothing by itself. It opens a panel that asks what this recording is to be and has
+  // the button that starts it; while one runs the panel says what is being saved and has the button that stops it.
+  const video = `${column} .video-record-toggle`, shots = process.env.KALEIDO_UI_SHOTS && require('../support/shots.cjs')
+  const videoChip = () => ui.evaluate(`(() => { const el = document.querySelector('${video}'); return [el.getAttribute('aria-pressed'), el.getAttribute('aria-label'), el.textContent, el.className.split(' ').filter(name => name.startsWith('is-')).join(' ')] })()`)
+  const panelOpen = '.record-panel:popover-open', panelButton = text => `[...document.querySelectorAll('${panelOpen} button')].find(b => b.textContent.trim() === '${text}')`
+  const started = () => data.recorder.calls.filter(call => call[0] === 'start').length
+  await ui.wait(`document.querySelector('${video}')`)
+  assert.deepEqual(await videoChip(), ['false', '录像', '', ''])
+  await ui.click(video)
+  await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.equal(started(), 0, 'opening the panel records nothing')
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, document.querySelector('${panelOpen} .record-panel-folder code').textContent, document.querySelector('${panelOpen} .record-panel-check input').checked]`),
+    ['10000', '0', 'C:\\Users\\测试\\Videos\\Kaleido', false], 'it starts from the settings')
+  // Before anything is pressed it says whether there is a broadcast to record and room to save it.
+  // Each line as it reads: what stands, then (on a line of its own) what to do about it.
+  const facts = () => ui.evaluate(`[...document.querySelectorAll('${panelOpen} .record-panel-facts li')].map(li => [li.innerText, li.className])`)
+  await ui.wait(`document.querySelectorAll('${panelOpen} .record-panel-facts li').length === 2`)
+  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the whole panel is inside the window')
+  if (shots) await shots(ui, 'record-video-panel')
+  // 取消 closes it and nothing has happened.
+  await ui.evaluate(`${panelButton('取消')}.click()`)
+  await ui.wait(`!document.querySelector('${panelOpen}')`)
+  assert.deepEqual([started(), await videoChip()], [0, ['false', '录像', '', '']])
+  // Chosen for this recording alone: the settings stay as they were.
+  // Not live, and too little room: both are said where the button is, and read anew each time the form opens. Not
+  // live is no warning: the button then says that it waits for the broadcast.
+  const autoSwitch = `${panelOpen} .record-panel-check input`, switched = on => `document.querySelector('${autoSwitch}').checked === ${on} && !document.querySelector('${autoSwitch}').disabled && document.querySelector('${video}').classList.contains('has-auto') === ${on}`
+  data.recorder.preview = { liveStatus: 0, freeBytes: 300 * 1048576 }
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await facts(), [['还没有开播\n点「开播后录像」，开播时自动开始录这一场', 'is-early'], ['保存位置只剩 300 MB\n不足 1 GB 不录，请更改保存位置', 'is-warn']])
+  assert.deepEqual(await ui.evaluate(`[!!${panelButton('开播后录像')}, !!${panelButton('开始录像')}]`), [true, false], 'the button says what it will do')
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with its warnings')
+  if (shots) await shots(ui, 'record-video-panel-warnings')
+  // A read that fails says so and blocks nothing.
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  data.recorder.preview = 'fail'
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li')?.textContent === '没有读到直播状态'`)
+  assert.equal(await ui.evaluate(`${panelButton('开始录像')}.disabled`), false)
+  data.recorder.preview = { liveStatus: 1, freeBytes: 256 * 1073741824 }
+  await ui.fill(`${panelOpen} [aria-label="这次录像的画质"]`, '250', 'HTMLSelectElement')
+  await ui.fill(`${panelOpen} [aria-label="这次录像的分段"]`, '60', 'HTMLSelectElement')
+  // The automatic list is a switch that works at once and by itself: on and off again, with nothing started, the
+  // panel still open and what was chosen in it left alone. Asked from here it is "from the next broadcast".
+  await ui.click(autoSwitch)
+  await until(() => data.recorder.settings.autoRooms.includes(456), 'the switch put the room on the automatic list at once')
+  assert.deepEqual(data.recorder.calls.at(-1), ['auto', 456, true, true])
+  await ui.wait(switched(true))
+  if (shots) await shots(ui, 'record-video-panel-auto-on')
+  await ui.click(autoSwitch)
+  await until(() => !data.recorder.settings.autoRooms.includes(456), 'and took it off again')
+  assert.deepEqual(data.recorder.calls.at(-1), ['auto', 456, false, true])
+  await ui.wait(switched(false))
+  assert.deepEqual([started(), await ui.evaluate(`document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), await videoChip()], [0, '250', ['false', '录像', '', '']], 'the switch starts nothing and changes nothing else')
+  data.recorder.refuse = '最多同时录 8 个直播间'
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("最多同时录 8 个直播间"))')
+  assert.deepEqual(await videoChip(), ['false', '录像', '', ''], 'a refused start changes nothing')
+  assert.equal(await ui.evaluate(`!!document.querySelector('${panelOpen}') && document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), '250', 'the panel stays, with what was chosen')
+  data.recorder.refuse = ''
+  await ui.wait(`!${panelButton('开始录像')}.disabled`)
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='true' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual(await videoChip(), ['true', '录像中', '连接中', 'is-connecting'])
+  assert.deepEqual(data.recorder.calls.filter(call => call[0] === 'start').at(-1), ['start', 456, { qn: 250, splitMinutes: 60 }])
+  assert.deepEqual([data.recorder.settings.qn, data.recorder.settings.splitMinutes], [10000, 0], 'the settings were not changed')
+  assert.equal(data.recorder.settings.autoRooms.includes(456), false, 'a start does not put the room on the automatic list')
+  // Nothing says "started" while it is only connecting: an offline room or a full disk answers a moment later.
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质"))'), false)
+  // The main process reports the file growing.
+  // The room has no 超清: what it gave is said, in the line that says it started and in the panel.
+  // Where it is saved is the folder its file is in, not the save location of the settings (a new one not yet looked at).
+  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 88 * 1048576, ms: 754_000, files: 1, file: 'D:\\旧位置\\主播456_456\\a.flv', actualQn: 150, actualName: '高清' })
+  data.recorderPush()
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质高清（选的是超清，这个直播间没有），保存到 D:\\\\旧位置\\\\主播456_456"))')
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("以后这个直播间开播时自动录"))'), false, 'the automatic list is the switch\'s to speak of, not the start\'s')
+  await ui.wait(`document.querySelector('${video}').textContent === '12:34'`)
+  assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
+  assert.match(await ui.evaluate(`document.querySelector('${video}').title`), /正在录像 12:34 · 88\.0 MB，点开查看或停止/)
+  if (shots) await shots(ui, 'record-video-chip')
+  // While it runs the chip opens what is being saved; it does not stop anything by itself.
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'a click on the chip stops nothing')
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '高清（选的是超清，这个直播间没有）', '每 1 小时', 'a.flv'])
+  if (shots) await shots(ui, 'record-video-panel-running')
+  // The automatic list is switched from here too while it records: nothing is stopped by it.
+  await ui.click(autoSwitch)
+  await until(() => data.recorder.settings.autoRooms.includes(456), 'switched on while recording')
+  await ui.wait(switched(true))
+  assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'the switch stops nothing')
+  assert.deepEqual(await videoChip(), ['true', '录像中', '12:34', 'is-recording'])
+  // The stream being saved turned out to be sound alone, with nothing else at that quality: the panel says so.
+  Object.assign(data.recorder.recordings[0], { soundOnly: true }); data.recorderPush()
+  await ui.wait(`document.querySelector('${panelOpen} .record-sound-only')?.textContent.includes('只有声音，没有画面')`)
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with the note')
+  if (shots) await shots(ui, 'record-video-panel-sound-only')
+  delete data.recorder.recordings[0].soundOnly; data.recorderPush()
+  await ui.wait(`!document.querySelector('${panelOpen} .record-sound-only')`)
+  Object.assign(data.recorder.recordings[0], { phase: 'reconnecting', message: '直播流中断' })
+  data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '重连中' && document.querySelector('${panelOpen} .record-panel-status').textContent.startsWith('直播流中断，正在重新连接')`)
+  await ui.evaluate(`${panelButton('在文件夹中显示')}.click()`)
+  await until(() => data.recorder.calls.at(-1)?.[0] === 'reveal' && data.recorder.calls.at(-1)[1] === 456, 'the file is shown in its folder')
+  await ui.evaluate(`${panelButton('停止录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').getAttribute('aria-pressed')==='false' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // Over with picture saved: said once with the way to the file, and kept in the panel until the room is recorded again.
+  data.recorder.finished = [{ roomId: 456, name: '主播456', auto: false, endedAt: Date.now(), bytes: 88 * 1048576, ms: 754_000, files: 2, file: 'C:\\x\\a.flv' }]
+  data.recorderPush(); data.recorderPush()
+  const savedToast = `[...document.querySelectorAll('.toast')].filter(t => t.textContent.includes('主播456 的录像已保存：12:34 · 88.0 MB，2 个文件'))`
+  await ui.wait(`${savedToast}.length === 1`)
+  if (shots) await shots(ui, 'record-video-saved')
+  data.recorder.calls.length = 0
+  await ui.evaluate(`${savedToast}[0].querySelector('.toast-action').click()`)
+  await until(() => data.recorder.calls.some(call => call[0] === 'reveal' && call[1] === 456), 'the line that says it was saved shows the file')
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-last') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.match(await ui.evaluate(`document.querySelector('${panelOpen} .record-panel-last').innerText`), /^上一次录像已保存\n12:34 · 88\.0 MB，2 个文件\n在文件夹中显示$/)
+  if (shots) await shots(ui, 'record-video-panel-last')
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  // A page that hears of a recording that ended long ago does not announce it.
+  data.recorder.finished = [{ roomId: 999, name: '很久以前', auto: true, endedAt: Date.now() - 60_000, bytes: 1048576, ms: 5000, files: 1 }]
+  data.recorder.recordings = [{ roomId: 998, name: '标记', phase: 'connecting', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0 }]
+  data.recorderPush()
+  data.recorder.recordings = []; data.recorder.finished = []
+  data.recorderPush()
+  await new Promise(done => setTimeout(done, 150))
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("很久以前"))'), false)
+  // A failure the user did not cause: said once, kept on the chip and in the panel until dismissed.
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'error', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, qn: 250, splitMinutes: 60, message: '磁盘已满，录像已停止' }]
+  data.recorderPush(); data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '录像出错'`)
+  assert.deepEqual((await videoChip()).slice(0, 2), ['false', '录像'])
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：磁盘已满，录像已停止")).length'), 1)
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-error')?.textContent === '上一次录像已停止：磁盘已满，录像已停止'`)
+  // After a failure the form starts from what that recording was asked to use, and says so; the switch shows that the room is on the list.
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent === '画质和分段沿用了上一次选的。'), document.querySelector('${autoSwitch}').checked]`), ['250', '60', true, true])
+  await ui.evaluate(`${panelButton('关闭提示')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
+  // The note is gone (dismissed here; a change of the settings, a new save location say, clears it too): the next try
+  // still starts from what the failed one was asked to use, until the room is recorded again.
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent === '画质和分段沿用了上一次选的。'), !!document.querySelector('${panelOpen} .record-panel-error')]`), ['250', '60', true, false])
+  // A start whose answer is already a failure says only the failure, and nothing is left over to be said for a later
+  // recording of the room.
+  data.recorder.startAs = { phase: 'error', message: '磁盘剩余空间不足 1 GB，没有开始录像' }
+  await ui.evaluate(`${panelButton('开始录像')}.click()`)
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("主播456 的录像：磁盘剩余空间不足 1 GB，没有开始录像"))')
+  delete data.recorder.startAs
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: false, startedAt: Date.now() + 1, bytes: 1048576, ms: 5000, files: 1, file: 'C:\\x\\d.flv', actualQn: 400, actualName: '蓝光' }]
+  data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '0:05'`)
+  await new Promise(done => setTimeout(done, 150))
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质蓝光"))'), false, 'no late announcement')
+  data.recorder.recordings = []; data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === ''`)
+  // Not live: 开播后录像 is no error. The room waits for its next broadcast, which the chip and the panel say; the
+  // main process starts that recording by itself, and the page says so when picture is being saved.
+  data.recorder.preview = { liveStatus: 0, freeBytes: 256 * 1073741824 }
+  await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await facts(), [['还没有开播\n自动录像已开启，开播时会录。要让下一场用这里选的画质和分段，点「开播后录像」', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value]`), ['10000', '0'], 'back to the settings once the room was recorded again')
+  if (shots) await shots(ui, 'record-video-panel-early')
+  const errors = () => ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：")).length'), errorsBefore = await errors()
+  data.recorder.startAs = { phase: 'waiting' }
+  await ui.evaluate(`${panelButton('开播后录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '等开播' && !document.querySelector('${panelOpen}')`)
+  delete data.recorder.startAs
+  assert.deepEqual(await videoChip(), ['false', '录像：等待开播', '等开播', 'is-waiting'], 'waiting is not recording: the chip is not pressed')
+  assert.deepEqual(data.recorder.calls.filter(call => call[0] === 'start').at(-1), ['start', 456, { qn: 10000, splitMinutes: 0 }])
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("还没有开播：开播时自动开始录这一场（原画，不分段）"))')
+  assert.ok(await errors() <= errorsBefore, 'a start before the broadcast is not said as a failure')
+  if (shots) await shots(ui, 'record-video-chip-waiting')
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-status')?.textContent === '等待开播' && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await ui.evaluate(`[[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent), [...document.querySelectorAll('${panelOpen} .record-panel-actions button')].map(b => b.textContent.trim()), document.querySelector('${autoSwitch}').checked]`), [['原画', '不分段'], ['关闭', '取消等待'], true])
+  assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the waiting panel is inside the window')
+  if (shots) await shots(ui, 'record-video-panel-waiting')
+  // The broadcast begins with the panel open: it shows the recording, with no word about the automatic list, which
+  // did not start this one, and its last button still means "not this one".
+  Object.assign(data.recorder.recordings[0], { phase: 'connecting', startedAt: Date.now() + 5 }); data.recorderPush()
+  await ui.wait(`document.querySelector('${video}').textContent === '连接中' && !!${panelButton('取消录像')}`)
+  assert.deepEqual(await ui.evaluate(`[[...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent.includes('开播自动录像刚刚开始了这一场')), ${panelButton('取消录像')}.disabled]`), [false, false])
+  Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 1048576, ms: 5000, files: 1, file: 'C:\\x\\e.flv', actualQn: 10000, actualName: '原画' }); data.recorderPush()
+  await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("主播456 开播了，已开始录像，画质原画"))')
+  await ui.evaluate(`${panelButton('停止录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  // A wait is ended from its panel, and nothing is left on the chip but that the room is on the automatic list.
+  data.recorder.startAs = { phase: 'waiting' }
+  await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  await ui.evaluate(`${panelButton('开播后录像')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '等开播' && !document.querySelector('${panelOpen}')`)
+  delete data.recorder.startAs
+  await ui.click(video); await ui.wait(`!!${panelButton('取消等待')}`)
+  await ui.evaluate(`${panelButton('取消等待')}.click()`)
+  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  assert.deepEqual([data.recorder.calls.at(-1), (await videoChip()).slice(0, 2), await ui.evaluate(`document.querySelector('${video}').classList.contains('has-auto')`)], [['stop', 456], ['false', '录像'], true])
+  data.recorder.preview = { liveStatus: 1, freeBytes: 256 * 1073741824 }
+  // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
+  data.recorder.recordings = [{ roomId: 456, name: '主播456', phase: 'recording', auto: true, startedAt: Date.now(), bytes: 300 * 1048576, ms: 3_725_000, files: 2, file: 'C:\\x\\b.flv' },
+    { roomId: 999, name: '另一个主播', phase: 'recording', auto: false, startedAt: Date.now(), bytes: 5 * 1048576, ms: 65_000, files: 1, file: 'C:\\x\\c.flv', soundOnly: true },
+    { roomId: 998, name: '还没开播的主播', phase: 'waiting', auto: false, startedAt: Date.now(), bytes: 0, ms: 0, files: 0, qn: 250 }]
+  await ui.click('[aria-label=打开设置]')
+  await ui.click('[data-settings-tab=player]')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "C:\\\\Users\\\\测试\\\\Videos\\\\Kaleido（默认）"')
+  data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="456"] small\')?.textContent === "房间 456 · 录像中 1:02:05 · 300 MB"')
+  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="手动开始的录像"] small\').textContent'), '房间 999 · 录像中 1:05 · 5.0 MB · 这条直播流只有声音')
+  // A room that waits for its broadcast is in the same list, with what it will be recorded at and the way to end the wait.
+  assert.deepEqual(await ui.evaluate('(() => { const row = document.querySelector(\'[data-recorder-room="998"]\'); return [row.querySelector("small").textContent, [...row.querySelectorAll("button")].map(b => b.getAttribute("aria-label"))] })()'),
+    ['房间 998 · 等待开播 · 手动开始的，只录下一场 · 超清 · 不分段', ['取消等待 998']])
+  await ui.evaluate('[...document.querySelectorAll(".settings-recorder .about-actions button")].find(b=>b.textContent.includes("更改保存位置")).click()')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent === "E:\\\\直播录像"')
+  if (shots) { await ui.evaluate('document.querySelector(".settings-recorder").scrollIntoView({block:"start"})'); await shots(ui, 'record-video-settings') }
+  await ui.evaluate('[...document.querySelectorAll(".settings-recorder .about-actions button")].find(b=>b.textContent==="恢复默认位置").click()')
+  await ui.wait('document.querySelector(".settings-recorder .about-path")?.textContent.endsWith("（默认）")')
+  const pick = (label, value) => ui.evaluate(`(() => { const el = document.querySelector('[aria-label="${label}"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "${value}"); el.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await pick('录像画质', 400); await until(() => data.recorder.settings.qn === 400, 'quality applies at once')
+  await pick('录像分段', 60); await until(() => data.recorder.settings.splitMinutes === 60, 'splitting applies at once')
+  await ui.wait('document.querySelector(\'[aria-label="录像分段"]\').selectedOptions[0].textContent === "每 1 小时"')
+  // A room number or a link adds a room; anything else leaves the button off.
+  await ui.fill('[aria-label="要自动录像的房间号"]', '不是房间号')
+  assert.equal(await ui.evaluate('document.querySelector(".recorder-add button").disabled'), true)
+  await ui.fill('[aria-label="要自动录像的房间号"]', 'https://live.bilibili.com/7777?spm=1')
+  await ui.click('.recorder-add button')
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播"')
+  assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="要自动录像的房间号"]\').value'), '')
+  await ui.click('[aria-label="不再自动录像 7777"]')
+  await ui.wait('!document.querySelector(\'[data-recorder-room="7777"]\')')
+  await ui.click('[aria-label="取消等待 998"]')
+  await ui.wait('!document.querySelector(\'[data-recorder-room="998"]\')')
+  assert.deepEqual(data.recorder.calls.at(-1), ['stop', 998])
+  await ui.click('[aria-label="停止录像 999"]')
+  await ui.wait('!document.querySelector(\'[aria-label="手动开始的录像"]\')')
+  await ui.click('[aria-label="在文件夹中显示 456 的录像"]')
+  await until(() => data.recorder.calls.at(-1)?.[0] === 'reveal' && data.recorder.calls.at(-1)[1] === 456, 'the file is shown in its folder')
+  data.recorder.recordings = []; data.recorder.settings.autoRooms = []
+  data.recorderPush()
+  await ui.button('.settings-modal', '取消')
+  await ui.wait('!document.querySelector(".settings-modal")')
+
   const lottery = { kind: 'anchor', id: 77, roomId: 456, endsAt: Date.now() + 90_000, title: '天选时刻', requirement: '关注主播', icon: image }
   send('lottery:changed', { roomId: 456, lotteries: [lottery], icon: true, popup: false })
   await ui.wait(`document.querySelector('${column} .lottery-badge')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} .lottery-popup')`), false)
-  await ui.click(`${column} .lottery-badge`); await until(() => data.openedPages.includes(456), 'lottery opens the official page')
+  assert.equal(await ui.evaluate('document.querySelector(".lottery-details").childElementCount'), 0)
+  await ui.click(`${column} .lottery-details-button`)
+  await ui.wait(`document.querySelector('${column} .lottery-details:popover-open')?.textContent.includes('关注主播')`)
+  await ui.button('.lottery-details:popover-open', '去 B 站参与')
+  await until(() => data.openedPages.includes(456), 'lottery details open the official page')
+  await ui.evaluate('document.querySelector(".lottery-details:popover-open").hidePopover()')
+  await ui.wait('document.querySelector(".lottery-details")?.childElementCount === 0')
   send('lottery:changed', { roomId: 456, lotteries: [{ ...lottery, id: 78 }], icon: true, popup: true })
   await ui.wait(`document.querySelector('${column} .lottery-popup')`)
   send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false })
@@ -167,12 +525,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const menu = async id => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   await menu('hl'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=hl]")')
   await ui.evaluate('window.firstUndo=document.querySelector(".toast-action");void 0')
-  const beforeTicker = await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker')
+  const giftsHiddenNow = () => ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms.includes(456)')
+  const beforeTicker = await giftsHiddenNow()
   await ui.click(`${column} .gift-ticker-toggle`)
   send('room:events', [{ roomId: 456, events: [said('block2', 901, '第二位观众')] }]); await ui.wait('document.querySelector("[data-event-id=block2]")')
   await menu('block2'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=block2]")')
   await ui.evaluate('window.firstUndo.click();void 0'); await ui.wait('document.querySelector("[data-event-id=hl]")')
-  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftTicker'), !beforeTicker)
+  assert.equal(await giftsHiddenNow(), !beforeTicker)
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).blockedUsers.some(u=>u.uid===901)'), true)
 
   await ui.click(`${column} .overlay-toggle`); await until(() => picture() && !picture().isDestroyed(), 'hidden overlay')
@@ -212,7 +571,13 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await view.wait('document.querySelectorAll(".overlay-line").length===2')
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
-  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  // The message list's highlight rules mark lines here too: a keyword, and the signed-in account's own name.
+  overlay.setDisplay({ blockedUsers: [], blockedKeywords: [], highlightKeywords: ['上舰'], highlightUsers: [], highlightMentions: true })
+  overlay.forward([{ roomId: 456, events: [said('mark-word', 3, '今天上舰了'), said('mark-name', 4, '测试账号 你好'), said('mark-none', 5, '路过')] }])
+  await view.wait('document.querySelectorAll(".overlay-line").length===4')
+  assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好'])
+  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }, { uid: 3, name: '' }, { uid: 4, name: '' }, { uid: 5, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
+  overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] })
   const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   for (const mode of ['list', 'scroll']) {
     overlay.update({ mode, showDanmaku: true, showSuperChat: true, showGift: true })
@@ -338,6 +703,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(favorites))});void 0`)
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory')
   // The directory scrolls the whole drawer. Its 收藏 / B 站关注 row replaces the heading at the top and brings a close
   // button with it; pressing the page you are on goes back to the top, like the footer's button.
   const drawer = 'document.querySelector(".community-panel.scrolls-heading")', scrollDown = () => ui.evaluate(`${drawer}.scrollTop=400;void 0`)
@@ -353,20 +719,112 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.directory-modes [aria-pressed=true]'); await ui.wait(`${drawer}.scrollTop===0`)
   assert.equal(await ui.evaluate('document.querySelector(".directory-modes [aria-pressed=true]").textContent.includes("我的收藏")'), true, 'pressing the current page does not leave it')
   // Switching pages while pinned keeps the row pinned and starts the other list from its first card.
-  const { ipcMain } = require('electron')
-  ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 0,
-    rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: 1, area: '分区' })) } }))
+  ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 22,
+    rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: i === 1 ? 0 : i === 2 ? 2 : 1, area: '分区' })) } }))
   try {
     await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
     await ui.click('.directory-modes [aria-pressed=false]'); await ui.wait('document.querySelector(".following-name")?.textContent==="关注0"')
     assert.deepEqual(await pinnedRow(), [0, true], 'the row stays pinned across the switch')
+    assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".following-name")].map(e=>e.textContent).filter((_,i)=>i<2||i>27)'), ['关注0', '关注3', '关注2', '关注1'],
+      '直播中 first in the order given, then 轮播中, then 未开播')
+    // 显示未开播 reads the pages of every followed room: the first repeats the live list, so it reads on until 18 new rooms are in.
+    const pages = []
+    ipcMain.handle('community:following-page', async (_event, page) => { pages.push(page); return { ok: true, data: { page, hasMore: page < 4,
+      rooms: Array.from({ length: page === 4 ? 3 : 9 }, (_, i) => page === 1 ? { roomId: 97000 + i, uid: 1, name: '关注' + i, title: '', liveStatus: 1 }
+        : { roomId: 96000 + page * 10 + i, uid: 1, name: `没播${page}-${i}`, title: '', liveStatus: 0 }) } } })
+    try {
+      const names = '[...document.querySelectorAll(".following-name")].map(e=>e.textContent)', press = selector => ui.evaluate(`document.querySelector('${selector}').click();void 0`)
+      assert.match(await ui.evaluate('document.querySelector(".directory-caption small").textContent'), /28 个直播中，22 个未开播/)
+      const shows = 'document.querySelector(".directory-offline input").checked'
+      assert.deepEqual(await ui.evaluate(`[${shows},document.querySelector(".directory-offline").textContent]`), [false, '显示未开播'], 'off until asked for')
+      if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate('document.querySelector(".directory-offline").scrollIntoView({block:"center"});void 0'); await require('../support/shots.cjs')(ui, 'following-offline-off') }
+      await press('.directory-offline input'); await ui.wait('document.querySelectorAll(".following-card").length===48')
+      assert.deepEqual(pages, [1, 2, 3])
+      assert.deepEqual((await ui.evaluate(names)).slice(28, 32), ['关注2', '关注1', '没播2-0', '没播2-1'], 'the rooms that are not live follow the live list')
+      assert.deepEqual(await ui.evaluate(`[${shows},document.querySelector(".directory-offline").textContent]`), [true, '显示未开播'], 'the same label, switched on')
+      if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'following-offline-on')
+      await press('.directory-more'); await ui.wait('document.querySelectorAll(".following-card").length===51 && !document.querySelector(".directory-more")')
+      assert.deepEqual(pages, [1, 2, 3, 4])
+      await press('.directory-offline input'); await ui.wait(`document.querySelectorAll(".following-card").length===30 && !document.querySelector(".directory-more") && !${shows}`)
+    } finally { ipcMain.removeHandler('community:following-page') }
     assert.equal(await ui.evaluate(`(()=>{const row=document.querySelector('.directory-modes').getBoundingClientRect(),search=document.querySelector('.community-search').getBoundingClientRect();return Math.round(search.top-row.bottom)})()`), 6,
       'the other list starts right under the pinned row')
+    await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned .directory-close")')
     await ui.click('.directory-close'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
   } finally { ipcMain.removeHandler('community:following') }
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
   await ui.click('.following-card'); await ui.wait('document.querySelector(".following-card.is-opened")')
   await ui.click('.following-card.is-opened'); await ui.wait('!document.querySelector(".room-slot[data-room-id=\\"98000\\"]")')
+  // Opening a room does not hold the list back: the next card is pressed while the first is still opening, each card
+  // shows its own progress, and the columns come in the order they were pressed although the rooms answer the other way round.
+  const gates = new Map(), card = name => `[...document.querySelectorAll(".following-card")].find(card=>card.querySelector(".following-name").textContent==="${name}")`
+  const pressCard = name => ui.evaluate(`${card(name)}.click();void 0`)
+  const row = () => ui.evaluate('[...document.querySelectorAll(".room-slot,.room-placeholder")].map(e=>e.dataset.roomId??e.getAttribute("aria-label"))')
+  const savedRooms = () => ui.evaluate('localStorage.getItem("openRooms")')
+  data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
+  const shown = await row(), kept = JSON.parse(await savedRooms()), saved = (...ids) => JSON.stringify([...kept, ...ids])
+  try {
+    await pressCard('收藏1'); await ui.wait(`${card('收藏1')}.textContent.includes("打开中")`)
+    assert.equal(await ui.evaluate('[...document.querySelectorAll(".following-card,.directory-modes button,.favorite-tools button")].some(button=>button.disabled)'), false,
+      'nothing in the list waits for the room that is opening')
+    await pressCard('收藏2'); await ui.wait(`${card('收藏2')}.textContent.includes("打开中")`)
+    await pressCard('收藏1')
+    await until(() => gates.has(98001) && gates.has(98002), 'both rooms are being opened at once')
+    assert.deepEqual(data.joins.slice(-2), [98001, 98002], 'a second press on a room that is still opening asks for nothing')
+    assert.deepEqual(await row(), [...shown, '正在打开98001', '正在打开98002'])
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory-opening-two')
+    gates.get(98002).resolve(); await ui.wait(`${card('收藏2')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '正在打开98001', '98002'], 'the room that answered first does not move ahead of the one pressed first')
+    assert.equal(await ui.evaluate(`${card('收藏1')}.textContent.includes("打开中")`), true)
+    gates.get(98001).resolve(); await ui.wait(`${card('收藏1')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '98001', '98002'])
+    assert.equal(await savedRooms(), saved(98001, 98002))
+    // A room that cannot be opened says so by name and gives its place in the row back.
+    await pressCard('收藏3'); await until(() => gates.has(98003), 'the third room is asked for')
+    assert.equal(await savedRooms(), saved(98001, 98002, 98003), 'its place is kept from the press on')
+    gates.get(98003).reject(Error('房间不存在'))
+    await ui.wait('document.querySelector(".community-panel .community-error")?.textContent.includes("收藏3 打开失败：房间不存在")')
+    await ui.wait('!document.querySelector(".room-placeholder")')
+    assert.equal(await savedRooms(), saved(98001, 98002))
+    assert.equal(await ui.evaluate(`${card('收藏3')}.textContent.includes("打开中")`), false)
+  } finally { data.joinGate = undefined }
+  await pressCard('收藏1'); await pressCard('收藏2')
+  await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
+  // A room asked for again before it has answered (pressed in the list, then typed in the top bar) is opened once.
+  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinLabel = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-label")'
+  data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
+  try {
+    await pressCard('收藏4'); await until(() => gates.has(98004), 'the fourth room is asked for')
+    await ui.click('.community-heading .icon-btn'); await ui.wait(drawerClosed)
+    const asked = data.joins.length
+    await ui.fill('[aria-label=直播间号或链接]', 'https://live.bilibili.com/98004'); await ui.evaluate('document.querySelector(".join-form").requestSubmit();void 0')
+    await ui.wait(`${joinLabel}==="正在添加直播间"`)
+    assert.equal(data.joins.length, asked, 'the room that is already opening is not asked for again')
+    assert.deepEqual(await row(), [...shown, '正在打开98004'], 'and gets no second placeholder')
+    gates.get(98004).resolve(); await ui.wait(`${joinLabel}==="添加直播间"`)
+    assert.deepEqual(await row(), [...shown, '98004'])
+    assert.equal(data.joins.length, asked)
+    // A room that failed to open with a layout keeps its place; pressing its card tries again there, not in a second column.
+    await ui.evaluate(`(() => {
+      const layouts = JSON.parse(localStorage.getItem('layouts.v1'))
+      layouts.push({ ...layouts[0], id: 'with-failure', name: '有一间打不开', widths: {}, players: [],
+        rooms: [...${JSON.stringify(shown)}.map(id => ({ roomId: Number(id), label: id })), { roomId: 98005, label: '收藏5' }, { roomId: 98004, label: '收藏4' }] })
+      localStorage.setItem('layouts.v1', JSON.stringify(layouts))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'layouts.v1' }))
+    })()`)
+    data.joinGate = () => Promise.reject(Error('房间不存在'))
+    await switchLayout(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1")).length'))
+    await ui.wait('document.querySelector(".room-placeholder.is-error")')
+    assert.deepEqual(await row(), [...shown, '打开失败：收藏5', '98004'])
+    data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject })); gates.clear()
+    await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+    await pressCard('收藏5'); await until(() => gates.has(98005), 'the failed room is asked for again')
+    assert.deepEqual(await row(), [...shown, '正在打开收藏5', '98004'], 'in the place it already has')
+    gates.get(98005).resolve(); await ui.wait(`${card('收藏5')}.classList.contains("is-opened")`)
+    assert.deepEqual(await row(), [...shown, '98005', '98004'])
+  } finally { data.joinGate = undefined }
+  await pressCard('收藏4'); await pressCard('收藏5')
+  await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
   await ui.click('.community-heading .icon-btn')
   await ui.click(`${column} [aria-label=关闭直播间]`); await until(() => !overlay.state().open, 'closing its room closes the overlay')
 }

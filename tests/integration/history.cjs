@@ -1,12 +1,14 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
-exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
+exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsStore }) => {
   room.historyBefore = 200; await join()
   await require('../room-timeline-integration.cjs')({ ui, data, send, setHistoryRead: read => { data.historyRead = read } })
   await reload()
   await require('../native-history-scroll-integration.cjs')({ ui, data, send, win })
   await reload()
   await require('../history-scroll-integration.cjs')({ ui, data, send, win, image })
+  await reload()
+  await require('../history-marks-integration.cjs')({ ui, data, send })
   room.historyBefore = 1
   await reload()
   await require('../timeline-visibility-integration.cjs')({ ui, data, send, win })
@@ -51,11 +53,150 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image }) => {
     await ui.wait('document.querySelectorAll(".history-hit").length===1 && document.querySelector(".history-hit").textContent.includes("房间456")')
   } finally { releaseSearch() }
   await ui.frames(); assert.equal(await ui.evaluate('document.querySelectorAll(".history-hit").length'), 1)
+
+  // A hit shown in its column: the list becomes the records around it, with the hit in the middle; paging further up
+  // continues from there, and 回到最新 returns to the live list.
+  const shown = []
+  const saved = n => ({ id: 'saved-' + n, roomId: 456, kind: 'danmaku', uid: 6, uname: '当时的观众', text: '当时的弹幕 ' + n, ts: n })
+  data.historyContext = (roomId, seq, around) => {
+    shown.push([roomId, seq, around])
+    return { hitId: 'saved-' + seq, before: seq - 50, events: Array.from({ length: 101 }, (_, i) => saved(seq - 50 + i)) }
+  }
+  const pages = []
+  // 30 records were saved after the ones around the hit: a page of 20 with more to come, then the last 10.
+  let newerLeft = 30
+  data.historyRead = (roomId, query) => {
+    pages.push(query)
+    if (query.afterId) {
+      const from = Number(query.afterId.split('-')[1]), count = Math.min(20, newerLeft)
+      newerLeft -= count
+      return { events: Array.from({ length: count }, (_, i) => saved(from + 1 + i)), before: from, hasMore: newerLeft > 0 }
+    }
+    return { events: Array.from({ length: 20 }, (_, i) => saved(query.before - 20 + i)), before: query.before - 20, hasMore: true }
+  }
+  await ui.click('.history-hits li:first-child .history-hit')
+  await ui.wait('document.querySelector(".history-show")')
+  const hitSeq = shown[0][1]
+  assert.equal(JSON.stringify(shown), JSON.stringify([[456, hitSeq, null]]))
+  const liveRows = await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length')
+  await ui.click('.history-show')
+  const hitRow = `document.querySelector('.event-list [data-event-id="saved-${hitSeq}"]')`
+  await ui.wait(hitRow); await ui.frames()
+  assert.deepEqual(shown[1], [456, hitSeq, 50])
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 101)
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length'), 101, 'only the records around the hit are in the list')
+  const placed = await ui.evaluate(`(()=>{const l=document.querySelector(".event-list").getBoundingClientRect(),r=${hitRow}.getBoundingClientRect();return {middle:(r.top+r.bottom)/2-(l.top+l.bottom)/2,height:l.height}})()`)
+  assert.ok(Math.abs(placed.middle) < Math.max(24, placed.height * 0.15), `the hit is in the middle of the list (${JSON.stringify(placed)})`)
+  // New messages do not move it, and are counted on the button.
+  send('room:events', [{ roomId: 456, events: [{ id: 'while-shown', roomId: 456, kind: 'danmaku', uid: 9, uname: '现在的观众', text: '现在的弹幕', ts: Date.now() }] }])
+  await ui.wait('[...document.querySelectorAll(".room-column button")].some(b=>b.textContent.includes("1 条新消息"))')
+  assert.equal(await ui.evaluate('!!document.querySelector(\'.event-list [data-event-id="while-shown"]\')'), false)
+  // Scrolling to the top pages on from the oldest record shown.
+  await ui.evaluate('(()=>{const l=document.querySelector(".event-list");l.dispatchEvent(new WheelEvent("wheel",{deltaY:-120,bubbles:true,cancelable:true}));l.scrollTop=0})()')
+  await until(() => pages.length >= 1, 'a page before the shown records')
+  assert.equal(pages[0].before, hitSeq - 50)
+  await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq - 70}"]')`)
+  // Scrolling to the end reads on: the records saved after the stretch, a page at a time, without moving what is on
+  // screen. Past the newest saved record, scrolling on returns to the live list.
+  const toEnd = () => ui.evaluate('(()=>{const l=document.querySelector(".event-list");l.dispatchEvent(new WheelEvent("wheel",{deltaY:120,bubbles:true,cancelable:true}));l.scrollTop=l.scrollHeight;return Math.round(l.scrollTop)})()')
+  const firstOnScreen = () => ui.evaluate('(()=>{const l=document.querySelector(".event-list"),top=l.getBoundingClientRect().top;const row=[...l.querySelectorAll("[data-event-id]")].find(r=>r.getBoundingClientRect().bottom>top+1);return [row.dataset.eventId,Math.round(row.getBoundingClientRect().top-top),Math.round(l.scrollTop)]})()')
+  const endedAt = await toEnd(), held = await firstOnScreen()
+  assert.equal(held[2], endedAt)
+  await until(() => pages.some(query => query.afterId), 'a page after the shown records')
+  assert.equal(pages.find(query => query.afterId).afterId, `saved-${hitSeq + 50}`)
+  await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq + 70}"]')`); await ui.frames()
+  assert.deepEqual(await firstOnScreen(), held, 'the rows on screen stay where they were when newer records are added below')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 141)
+  assert.equal(await ui.evaluate('!!document.querySelector(\'.event-list [data-event-id="while-shown"]\')'), false, 'still reading the records')
+  await toEnd()
+  await ui.wait(`document.querySelector('.event-list [data-event-id="saved-${hitSeq + 80}"]')`); await ui.frames()
+  assert.equal(pages.filter(query => query.afterId).at(-1).afterId, `saved-${hitSeq + 70}`)
+  // Paging up still continues from the first row of the window.
+  assert.equal(await ui.evaluate(`!!${hitRow}`), true)
+  await toEnd()
+  await ui.wait(`!${hitRow} && document.querySelector('.event-list [data-event-id="while-shown"]')`)
+  assert.equal(pages.filter(query => query.afterId).length, 2, 'the newest saved record was reached: no further page is asked for')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id^=saved-]").length'), 0, 'the live list is back, without the shown records')
+  assert.ok(await ui.evaluate('document.querySelectorAll(".event-list [data-event-id]").length') >= liveRows)
+  if (process.env.KALEIDO_UI_SHOTS) {
+    await ui.click('.history-show'); await ui.wait(hitRow); await ui.frames(); await ui.frames()
+    await require('../support/shots.cjs')(ui, 'jump-open-room')
+    await ui.evaluate('[...document.querySelectorAll(".room-column button")].find(b=>b.textContent.includes("回到最新")||b.textContent.includes("条新消息")).click()')
+    await ui.wait(`!${hitRow}`)
+  }
+
+  // A hit of a room that is not open: the room is opened first, and its new column shows the record once it is there.
+  await ui.fill('[aria-label=选择直播间]', '457', 'HTMLSelectElement'); await ui.fill('[aria-label=消息类型]', '', 'HTMLSelectElement')
+  await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
+  await ui.wait('document.querySelectorAll(".history-hit").length===1 && document.querySelector(".history-hit").textContent.includes("房间457")')
+  shown.length = 0
+  data.historyContext = (roomId, seq, around) => {
+    shown.push([roomId, seq, around])
+    return { hitId: 'other-' + seq, before: seq - 50, events: Array.from({ length: 101 }, (_, i) => ({ ...saved(seq - 50 + i), id: 'other-' + (seq - 50 + i), roomId })) }
+  }
+  await ui.click('.history-hits li:first-child .history-hit'); await ui.wait('document.querySelector(".history-show")')
+  const otherSeq = shown[0][1]
+  assert.equal(await ui.evaluate('!!document.querySelector(\'.room-slot[data-room-id="457"]\')'), false)
+  await ui.click('.history-show')
+  const otherRow = `document.querySelector('.room-slot[data-room-id="457"] .event-list [data-event-id="other-${otherSeq}"]')`
+  await ui.wait(otherRow); await ui.frames(); await ui.frames()
+  assert.equal(data.joins.filter(id => id === 457).length, 1, 'the room was opened once')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[457, otherSeq, null], [457, otherSeq, 50]]))
+  assert.equal(await ui.evaluate('document.querySelectorAll(\'.room-slot[data-room-id="457"] .event-list [data-event-id^=other-]\').length'), 101)
+  assert.equal(await ui.evaluate('document.querySelectorAll(\'.room-slot[data-room-id="456"] .event-list [data-event-id^=other-]\').length'), 0, 'the other column is left alone')
+  const placedOther = await ui.evaluate(`(()=>{const l=document.querySelector('.room-slot[data-room-id="457"] .event-list').getBoundingClientRect(),r=${otherRow}.getBoundingClientRect();return {middle:(r.top+r.bottom)/2-(l.top+l.bottom)/2,height:l.height}})()`)
+  assert.ok(Math.abs(placedOther.middle) < Math.max(24, placedOther.height * 0.15), `the hit is in the middle of the new column (${JSON.stringify(placedOther)})`)
+  // The search panel was over that column: it has stepped aside, and the record is not under it.
+  await ui.wait(`(()=>{const r=${otherRow}.getBoundingClientRect(),at=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);return ${otherRow}.contains(at)})()`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'jump-new-room')
+  // 高能时刻: a session's busy stretches are listed under its curve, and one click shows that moment in the column.
+  const sessionStart = new Date('2026-11-20T20:00').getTime()
+  data.historySessions = roomId => roomId !== 456 ? [] : [{ startedAt: sessionStart, endedAt: sessionStart + 90 * 60_000, danmaku: 5000, senders: 300, gifts: 0, giftGold: 0, superChats: 0, superChatGold: 0, guards: 0, guardGold: 0,
+    curve: Array.from({ length: 91 }, (_, i) => i === 30 || i === 31 ? 240 : 40), bucketMinutes: 1, payers: [], words: [],
+    moments: [{ at: sessionStart + 30 * 60_000, seq: 4321, minutes: 2, peak: 240 }, { at: sessionStart + 70 * 60_000, seq: 6000, minutes: 1, peak: 130 }] }]
+  await ui.button('.history-tools [role=tablist]', '单场统计')
+  await ui.wait('document.querySelectorAll(".stats-moment").length===2')
+  assert.equal(await ui.evaluate('document.querySelector(".stats-moment").textContent'), '20:30持续 2 分钟 · 最高每分钟 240 条')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".stats-curve-moment").length'), 2)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'moments')
+  shown.length = 0
+  await ui.click('.stats-moment')
+  await ui.wait('document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-4321"]\')')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[456, 4321, 50]]))
+  // Asked for over the monitor wall, which has no message list: the wall is left and the record shows in its column.
+  await ui.evaluate('[...document.querySelectorAll(".topbar button")].find(b=>b.textContent.includes("监控室")).click()')
+  await ui.wait('document.querySelector(".monitor-wall")')
+  shown.length = 0
+  await ui.evaluate('document.querySelectorAll(".stats-moment")[1].click()')
+  await ui.wait('!document.querySelector(".monitor-wall") && document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-6000"]\')')
+  assert.equal(JSON.stringify(shown), JSON.stringify([[456, 6000, 50]]))
+  assert.equal(data.joins.filter(id => id === 456).length, data.joins.filter(id => id === 457).length + 4, 'no room was joined again for it')
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('!document.querySelector(".floating-panel")')
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
   await ui.click('[aria-label=打开设置]')
   await ui.click('[data-settings-tab=storage]')
+  // A room's own keep-for limit: lengthening applies at once, a change that removes records is asked about first.
+  const keepOf = roomId => `[aria-label="房间 ${roomId} 的保留期限"]`
+  await ui.wait(`document.querySelector('${keepOf(456)}')?.value === "-1"`)
+  assert.match(await ui.evaluate(`document.querySelector('${keepOf(456)}').selectedOptions[0].textContent`), /跟随全局（全部保留）/)
+  const choose = (roomId, value) => ui.evaluate(`(() => { const el = document.querySelector('${keepOf(roomId)}'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "${value}"); el.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await choose(456, 30)
+  await ui.wait('document.querySelector(".archive-confirm")?.textContent.includes("房间 456 早于 30 天的记录会被删除")')
+  assert.equal(settingsStore.get().historyKeepRooms, undefined, 'nothing changes before the answer')
+  await ui.evaluate('[...document.querySelectorAll(".archive-confirm button")].find(b=>b.textContent==="取消").click()')
+  await ui.wait('!document.querySelector(".archive-confirm")')
+  assert.equal(await ui.evaluate(`document.querySelector('${keepOf(456)}').value`), '-1')
+  await choose(456, 30)
+  if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate('document.querySelector(".archive-room").scrollIntoView({block:"center"})'); await require('../support/shots.cjs')(ui, 'keep-room-ask') }
+  await ui.click('.archive-confirm .danger')
+  await until(() => settingsStore.get().historyKeepRooms?.[456] === 30, 'the room gets its own limit')
+  await ui.wait(`document.querySelector('${keepOf(456)}').value === "30"`)
+  await choose(456, 0)
+  await until(() => settingsStore.get().historyKeepRooms?.[456] === 0, 'keeping for good needs no question')
+  assert.equal(await ui.evaluate('!!document.querySelector(".archive-confirm")'), false)
+  await choose(456, -1)
+  await until(() => settingsStore.get().historyKeepRooms === undefined, 'back to the limit for every room')
   await ui.fill('.archive-search', '461')
   await ui.wait('document.querySelectorAll(".archive-room").length === 1')
   data.archivedRooms.pop()

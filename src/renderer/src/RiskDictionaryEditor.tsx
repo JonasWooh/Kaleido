@@ -38,7 +38,7 @@ export function RiskDictionaryEditor({ value, onSaved }: { value: RiskDictionary
       }}/></label>
       <button type="button" onClick={() => {
         const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob)
-        const a = document.createElement('a'); a.href = url; a.download = 'lapchat-nexus-risk-dictionary.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+        const a = document.createElement('a'); a.href = url; a.download = 'kaleido-risk-dictionary.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
       }}>导出已保存词典</button>
       <button type="button" disabled={busy} onClick={async () => {
         setBusy(true)

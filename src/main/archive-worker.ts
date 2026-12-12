@@ -1,22 +1,67 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { ArchiveStore } from './archive'
 
-const store = new ArchiveStore(workerData.file)
+const store = new ArchiveStore(workerData.file, workerData.absorb)
 const BACKFILL_DELAY_MS = 5000
 const BACKFILL_PAUSE_MS = 50
 let backfillTimer: ReturnType<typeof setTimeout> | undefined
 let exportsDone: Promise<void> = Promise.resolve()
 let statsDone: Promise<void> = Promise.resolve()
 
-/** Older records are indexed in small steps, so saving and paging never wait long behind it. */
+/**
+ * Older records are counted (the saved rooms' totals) and indexed (search) in small steps, so saving and paging never
+ * wait long behind either. The totals first: they are quick, and the list of saved rooms is slow until they are done.
+ */
 function scheduleBackfill(delay: number): void {
   backfillTimer = setTimeout(() => {
-    try { if (store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
+    try { if (store.backfillTotals() || store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
     catch (error) { console.error('[archive] search index failed', error) } // Saving and paging do not depend on it.
   }, delay)
   backfillTimer.unref?.()
 }
 scheduleBackfill(BACKFILL_DELAY_MS)
+
+const PRUNE_DELAY_MS = 30_000
+const PRUNE_INTERVAL_MS = 60 * 60_000
+const DAY_MS = 86_400_000
+let keepDays = 0
+/** Rooms with a limit of their own (0: kept for good). */
+let keepRooms = new Map<number, number>()
+const limited = (): boolean => keepDays > 0 || [...keepRooms.values()].some(days => days > 0)
+let pruneTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * With a keep-for limit set, records older than it are removed in small steps: soon after start, then once an hour.
+ * A check that finds nothing old reads one row, so the hourly timer costs nothing to speak of.
+ */
+function schedulePrune(delay: number): void {
+  clearTimeout(pruneTimer)
+  if (!limited()) return
+  pruneTimer = setTimeout(() => {
+    let more = false
+    const now = Date.now(), cutoff = (days: number): number | undefined => days > 0 ? now - days * DAY_MS : undefined
+    // Without exceptions the old records are simply the start of the table; with them each room is looked at by itself.
+    try { more = keepRooms.size ? store.pruneRooms(room => cutoff(keepRooms.get(room) ?? keepDays), keepDays > 0 ? undefined : [...keepRooms.keys()]) : store.prune(now - keepDays * DAY_MS) }
+    catch (error) { console.error('[archive] removing old records failed', error) }
+    schedulePrune(more ? BACKFILL_PAUSE_MS : PRUNE_INTERVAL_MS)
+    if (!more) scheduleTidy(BACKFILL_PAUSE_MS)
+  }, delay)
+  pruneTimer.unref?.()
+}
+
+let tidyTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * What removing records leaves in the search index is cleared in small steps too: after old records were removed,
+ * after a room was cleared, and soon after start for a pass the last run did not finish.
+ */
+function scheduleTidy(delay: number): void {
+  clearTimeout(tidyTimer)
+  tidyTimer = setTimeout(() => {
+    try { if (store.tidyIndex()) scheduleTidy(BACKFILL_PAUSE_MS) }
+    catch (error) { console.error('[archive] tidying the search index failed', error) }
+  }, delay)
+  tidyTimer.unref?.()
+}
+scheduleTidy(PRUNE_DELAY_MS)
 
 parentPort!.on('message', async ({ id, method, args }) => {
   try {
@@ -25,11 +70,11 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'append': data = store.append(args[0]); break
       case 'boundary': data = store.boundary(args[0]); break
       case 'page': data = store.page(args[0], args[1]); break
-      case 'clear': data = store.clear(args[0]); break
+      case 'clear': data = store.clear(args[0]); scheduleTidy(BACKFILL_DELAY_MS); break
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
-      case 'context': data = store.context(args[0], args[1]); break
+      case 'context': data = store.context(args[0], args[1], args[2]); break
       case 'sessions': {
         const task = statsDone.then(() => store.sessions(args[0]))
         statsDone = task.then(() => {}, () => {})
@@ -42,7 +87,17 @@ parentPort!.on('message', async ({ id, method, args }) => {
         data = await task
         break
       }
-      case 'close': clearTimeout(backfillTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
+      case 'retention': {
+        const days = (value: unknown): number => Number.isSafeInteger(value) && (value as number) > 0 ? value as number : 0
+        keepDays = days(args[0])
+        keepRooms = new Map(Object.entries(args[2] ?? {}).map(([room, value]) => [Number(room), days(value)]))
+        store.restartPrune()
+        schedulePrune(args[1] ? 1000 : PRUNE_DELAY_MS)
+        break
+      }
+      // Exports and summaries read through connections of their own; the rewrite needs the file to itself.
+      case 'compact': await Promise.all([exportsDone, statsDone]); data = store.compact(); break
+      case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); clearTimeout(tidyTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     parentPort!.postMessage({ id, ok: true, data })

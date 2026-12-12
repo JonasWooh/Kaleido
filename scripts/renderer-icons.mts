@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 /** Cache the curated icon entry, but invalidate it when its exports change, including between dev runs. */
 export function rendererIcons(entry: string, cacheDir: string): Plugin {
   return {
-    name: 'laplace:icons',
+    name: 'kaleido:icons',
     apply: 'serve',
     config() {
       const revision = createHash('sha256').update(readFileSync(entry)).digest('hex').slice(0, 12)

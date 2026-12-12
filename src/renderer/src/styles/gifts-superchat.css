@@ -3,6 +3,8 @@
 .ev-gift .uname { margin-right: 4px; }
 .gift-action { color: var(--text-3); margin-right: 4px; }
 .gift-name { color: var(--text); font-weight: 600; }
+.ev-gift[data-gift-sender='self'] .gift-name { color: var(--accent); }
+.ev-gift[data-gift-sender='other'] .gift-name { color: color-mix(in srgb, var(--gold) 45%, var(--text)); }
 .gift-count { display: inline-block; margin-left: 3px; color: var(--text-2); font: 700 12px var(--font-num); }
 .ev-gift.is-combo .gift-count { color: var(--gold); }
 .gift-count.bump:where(:not([data-entered])) { animation: count-bump 280ms var(--ease-spring); }
@@ -171,15 +173,7 @@
 .sc-history-panel { display: flex; flex-direction: column; max-height: 34vh; overflow: hidden; border-top: 1px dashed var(--border); }
 .sc-history-list { flex: 1 1 auto; min-height: 0; }
 .sc-detail .ev-sc, .sc-history-list .ev-sc { margin: 6px 2px; }
-.sc-sort-row { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 10px 0; color: var(--text-3); font-size: 11px; }
 /* One sliding thumb, so switching the order moves together with the cards. */
-.sc-sort { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 999px; background: var(--surface-hover); }
-.sc-sort i { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 220ms var(--ease-spring); }
-.sc-sort[data-order='time'] i { transform: translateX(100%); }
-.sc-sort button { position: relative; min-width: 38px; min-height: 20px; padding: 0 8px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; transition: color var(--dur-fast); }
-.sc-sort button:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--text); }
-.sc-sort button:active:not(:disabled) { transform: none; }
-.sc-sort button[aria-pressed='true'], .sc-sort button[aria-pressed='true']:hover:not(:disabled) { color: var(--accent); font-weight: 600; }
 .sc-head .ev-avatar { box-shadow: 0 0 0 2px #fff; }
 .sc-body { padding: 10px 12px 12px; background: var(--sc-body); color: var(--sc-text); white-space: pre-wrap; line-height: 1.6; }
 
@@ -197,7 +191,9 @@
 .ev-guard.guard-1 { --guard-color: var(--guard-1); }
 .guard-icon { flex-shrink: 0; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
 .guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #fff; font-weight: 800; }
-.guard-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Start-aligned: a name that is a button stretched across the card and centred its own text above the left-aligned line below. */
+.guard-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.guard-copy > * { max-width: 100%; }
 .guard-copy .uname { color: var(--text); }
 .guard-text { color: var(--text-2); font-size: 12.5px; }
 .guard-text b { color: var(--guard-color); }

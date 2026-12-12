@@ -1,7 +1,7 @@
 import type { LiveStatus } from './types'
 
 /** Custom scheme served by the main process; the renderer never sees the signed CDN address. */
-export const STREAM_SCHEME = 'laplace-stream'
+export const STREAM_SCHEME = 'kaleido-stream'
 export const streamUrl = (roomId: number, qn: number, nonce: number | string, owner = ''): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}&owner=${encodeURIComponent(owner)}`
 
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
@@ -10,13 +10,19 @@ export const DEFAULT_QN = 10000
 export interface StreamQuality { qn: number; name: string }
 export type PlayerVariant = 'column' | 'focus' | 'wall' | 'popout' | 'overlay'
 export type EnhancementMode = 'off' | 'clarity' | 'anime'
+/** 轻量增强: how hard it sharpens. 动漫超分: which restore network runs (the stronger, the heavier). */
+export type EnhancementStrength = 'low' | 'medium' | 'high'
+export const ENHANCEMENT_MODES: readonly EnhancementMode[] = ['off', 'clarity', 'anime']
+export const ENHANCEMENT_STRENGTHS: readonly EnhancementStrength[] = ['low', 'medium', 'high']
 /** Keep enhancement off ordinary multi-column pictures; one column's fullscreen picture may opt in. */
 export const canEnhancePlayer = (variant: PlayerVariant, fullscreen = false): boolean => variant === 'focus' || (variant === 'column' && fullscreen)
 export type PlaybackMode = 'single' | 'multi-single' | 'multi-mix'
+/** What a new install plays with. A saved choice always wins. */
+export const DEFAULT_PLAYBACK_MODE: PlaybackMode = 'multi-mix'
 export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: string }[] = [
   { value: 'single', label: '单画面', detail: '省资源' },
-  { value: 'multi-single', label: '多画面 · 单声音', detail: '推荐' },
-  { value: 'multi-mix', label: '多画面 · 多声音', detail: '独立收听' },
+  { value: 'multi-single', label: '多画面 · 单声音', detail: '同一时间只听一个' },
+  { value: 'multi-mix', label: '多画面 · 多声音', detail: '默认 · 各房间独立收听' },
 ]
 export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAYBACK_MODES.some(mode => mode.value === value)
 export const DEFAULT_PLAYING_LIMIT = 3
@@ -67,19 +73,33 @@ export interface PlayerUiState {
   message?: string
   qualities: StreamQuality[]
   current?: number
+  requestedQuality?: number
   audioOnly: boolean
   volume: { volume: number; muted: boolean }
   latency: 'low' | 'normal' | 'stable'
   buffer?: { ahead: number; target: number }
   starting: boolean
   round?: boolean
-  enhancement?: { mode: EnhancementMode; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string }
+  /** The stream being played, for tooltips (HLS rooms run a little further behind). */
+  stream?: Pick<StreamInfo, 'format' | 'codec'>
+  /** The stream at this quality holds no picture and nothing else stands in for it: the sound plays, and the player says so. */
+  soundOnly?: boolean
+  /** `message`: a few words next to the control. `detail`: the hover text (what is done, the sizes, the cost of a frame). */
+  enhancement?: { mode: EnhancementMode; strength?: EnhancementStrength; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
+  /** 补帧 (experimental): a picture between each two frames of the stream. With `enhancement` on too, the two are one chain. */
+  interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
+  /** The original picture is on screen for as long as the compare control is held, with 超分 or 补帧 going on behind it. */
+  comparing?: boolean
 }
 export type PlayerCommand = { roomId: number } & (
   { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
-  | { action: 'enhancement'; value: EnhancementMode }
+  | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
+  | { action: 'interpolation'; value: boolean }
+  | { action: 'compare'; value: boolean }
+  | { action: 'switch-line'; source: string; host?: string }
+  | { action: 'codec'; source: string; value: StreamCodecPreference }
 )
 
 /** The always-on-top picture window (our own, replacing Chromium's picture-in-picture). One at a time. */
@@ -102,7 +122,7 @@ export const IN_DOM_KEY = 'player.inDom.v1'
  */
 export interface PlayerHostState { inDom: boolean; hidden: boolean; popout?: number }
 /** `window.open` target of the picture window the main page opens for itself in option B. */
-export const POPOUT_WINDOW_NAME = 'lapchat-popout'
+export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
 
@@ -112,7 +132,67 @@ export interface StreamInfo {
   liveStatus: LiveStatus
   qn: number
   qualities: StreamQuality[]
-  /** Round-play is a finite archive video, not an FLV live edge. Seconds on the server's current item. */
-  format?: 'mp4'
+  /**
+   * How the picture arrives. Absent: HTTP-FLV, one long response (lowest delay). `hls`: playlists of short segments, for
+   * rooms that offer nothing else. `mp4`: round-play, a finite archive video rather than a live edge.
+   */
+  format?: 'mp4' | 'hls'
+  /** Video codec of a live stream (round-play leaves it out). */
+  codec?: StreamCodec
+  /** Segment container of an HLS stream. */
+  container?: 'fmp4' | 'ts'
+  /** Seconds on the server's current round-play item. */
   round?: { id?: number; position: number; syncedAt: number; duration: number }
+  /**
+   * The stream was found to hold sound alone (see `flvHasPicture` in stream-readiness.ts) and the room offers nothing
+   * with a picture at this quality. The player then asks for the sound only, instead of waiting for a video track.
+   */
+  soundOnly?: boolean
+}
+/**
+ * What the proxy answers a player that wants a picture when the stream turns out to have none. The player asks again
+ * at once, and is then given the same quality over HLS, or told `soundOnly`. Not a failure of the connection.
+ */
+export const NO_PICTURE_STATUS = 415
+export type StreamCodec = 'avc' | 'hevc' | 'av1'
+export type StreamCodecPreference = 'auto' | StreamCodec
+export interface StreamAttemptOptions {
+  owner: string
+  codec?: StreamCodecPreference
+  avoidHost?: string
+  /** The player decodes no picture (仅听声音): a stream of sound alone is all it needs. */
+  audioOnly?: boolean
+}
+export interface StreamDiagnosticEvent {
+  at: number
+  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
+}
+export interface StreamDiagnostics {
+  revision: number
+  source: string
+  host?: string
+  segmentHost?: string
+  lineChanged?: boolean
+  canSwitchLine: boolean
+  codec: StreamCodecPreference
+  codecs: StreamCodec[]
+  firstFrame: boolean
+  events: StreamDiagnosticEvent[]
+}
+export const streamCodecName = (codec: StreamCodecPreference): string =>
+  ({ auto: '自动', avc: 'H.264', hevc: 'H.265', av1: 'AV1' })[codec]
+/**
+ * Codecs beyond H.264 this computer decodes through MediaSource, as the page reports them with each `info` call. H.265
+ * needs a hardware decoder (Chromium has no software one), so it differs between computers.
+ */
+export interface VideoDecoders { hevc: boolean; av1: boolean }
+export const NO_EXTRA_DECODERS: VideoDecoders = { hevc: false, av1: false }
+export const validDecoders = (value: unknown): VideoDecoders => {
+  const v = value as Partial<VideoDecoders> | null | undefined
+  return { hevc: v?.hevc === true, av1: v?.av1 === true }
+}
+/** "FLV · H.264", "HLS · H.265"…, for the player's tooltips. */
+export function streamLabel(stream: Pick<StreamInfo, 'format' | 'codec'>): string {
+  const format = stream.format === 'hls' ? 'HLS' : stream.format === 'mp4' ? 'MP4' : 'FLV'
+  return stream.format === 'mp4' ? `轮播 ${format}` : `${format} · ${stream.codec === 'hevc' ? 'H.265' : stream.codec === 'av1' ? 'AV1' : 'H.264'}`
 }

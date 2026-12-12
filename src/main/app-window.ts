@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createLayeredWindow, type UiWindow } from './layered-window'
 import type { DomPlayerHost } from './player-dom'
 import { prepareStartup, traceStartup } from './startup'
+import { samePage } from './reconnect'
 import { readWindowState, restoredBounds, trackWindowState } from './window-state'
 
 const MIN_WINDOW = { width: 720, height: 480 }
@@ -18,10 +19,11 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
     ...bounds,
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
-    title: 'LapChat Nexus',
+    title: 'Kaleido',
     backgroundColor: '#14151a',
     // The packaged exe carries its own icon; while developing, the window would show Electron's.
-    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
+    // On Windows the .ico has hand-rendered small sizes for the title bar and taskbar.
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build', process.platform === 'win32' ? 'icon.ico' : 'icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -42,6 +44,9 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
     return { action: 'deny' }
   })
   if (pictures) win.webContents.on('did-create-window', (child, details) => pictures.adopt(child, details))
+  // The window only ever shows the app's own page. A file dropped on it, or a link that slipped past the open handler,
+  // would otherwise replace the page (ending reservations and 独轮车) and hand that document the preload's API.
+  win.webContents.on('will-navigate', (event, url) => { if (!samePage(win.webContents.getURL(), url)) event.preventDefault() })
 
   loadRenderer(win)
   return win

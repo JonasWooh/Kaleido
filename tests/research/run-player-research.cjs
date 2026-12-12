@@ -17,16 +17,16 @@ if (!process.versions.electron) {
 } else {
   const { app, protocol, BaseWindow, BrowserWindow, session } = require('electron')
   const { devServer } = require('../support/ui.cjs')
-  const dir = mkdtempSync(join(tmpdir(), 'lapchat-player-research-'))
+  const dir = require('../support/temp-dir.cjs').removeAfterExit(mkdtempSync(join(tmpdir(), 'kaleido-player-research-')))
   app.setPath('userData', dir); app.setPath('sessionData', dir); app.on('window-all-closed', () => {})
-  protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+  protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   for (const Window of [BaseWindow, BrowserWindow]) for (const name of ['show', 'showInactive', 'focus', 'minimize', 'restore', 'setFullScreen']) Window.prototype[name] = () => { throw Error(`No desktop operation: ${name}`) }
   const timeout = setTimeout(() => { console.error('Player research timeout'); app.exit(1) }, 180000)
   app.whenReady().then(async () => {
     let server, code = 0
     try {
       mkdirSync(join(root, 'test-results/player-research'), { recursive: true })
-      const baseline = mode === 'client-revision' && process.env.LAPCHAT_CLIENT_BASELINE
+      const baseline = mode === 'client-revision' && process.env.KALEIDO_CLIENT_BASELINE
       const overrides = new Map()
       if (baseline) {
         const { execFileSync } = require('node:child_process')
@@ -45,7 +45,7 @@ if (!process.versions.electron) {
             'export function displayFilter(preferences: DisplayPreferences) { window.__filterCompiles = (window.__filterCompiles ?? 0) + 1;')
         },
       }
-      server = process.env.LAPCHAT_RESEARCH_PRODUCTION === '1' && !revisionProbe ? await require('./renderer-server.cjs')(root)
+      server = process.env.KALEIDO_RESEARCH_PRODUCTION === '1' && !revisionProbe ? await require('./renderer-server.cjs')(root)
         : await devServer(root, revisionProbe)
       const url = server.resolvedUrls.local[0]
       session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (r, done) => done({ cancel: !r.url.startsWith(url) }))

@@ -1,6 +1,7 @@
 import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
-import { LoaderCircle, SendHorizontal, Smile, X } from '@icons'
+import { History, LoaderCircle, SendHorizontal, Smile, Star, X } from '@icons'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
 import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
@@ -9,6 +10,7 @@ import type { ComposerInputState } from './RoomComposer'
 import { errorMessage } from './errorText'
 import { useDismissable } from './dismissStack'
 import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
+import { MAX_QUICK_PHRASES, toggleSavedPhrase, useQuickPhrases } from './quickPhrases'
 
 interface Props {
   roomId: number
@@ -19,6 +21,8 @@ interface Props {
   onStateChange?: (state: ComposerInputState) => void
   /** The result of a +1 sent from the message list; shown in the same places as this input's own results. */
   notice?: Feedback
+  /** An element in the row above the input (beside 独轮车 and 预约) that the 常用语 button is drawn into. */
+  historySlot?: HTMLElement | null
 }
 
 export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
@@ -28,7 +32,7 @@ const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发�
 const PLACEHOLDER_PX = 158
 const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [configError, setConfigError] = useState<string>()
@@ -53,6 +57,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const upStreak = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const pickerButton = useRef<HTMLButtonElement>(null)
+  const historyButton = useRef<HTMLButtonElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const sendLock = useRef(false)
   const alive = useRef(true)
@@ -61,9 +66,15 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   /** Position while walking through earlier messages with ↑ / ↓; the unsent draft waits in `draft`. */
   const recall = useRef<{ index: number; draft: string } | undefined>(undefined)
   const history = sentHistory(roomId)
+  const phrases = useQuickPhrases()
+  const togglePhrase = (value: string): void => {
+    if (!toggleSavedPhrase(value)) setFeedback({ tone: 'warn', text: `常用语最多 ${MAX_QUICK_PHRASES} 条，每条不超过 200 字` }, SEND_PROBLEM_MS)
+  }
   useEffect(() => { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false) }, [roomId, historyLimit])
   useLayoutEffect(() => {
     if (historyOpen && recall.current) historyList.current?.children[recall.current.index]?.scrollIntoView({ block: 'nearest' })
+    // Opened from its button, with nothing recalled: the newest lines are at the end of the list.
+    else if (historyOpen && historyList.current) historyList.current.scrollTop = historyList.current.scrollHeight
   }, [historyOpen, text, historyPosition.maxHeight])
   const closeHistory = (restoreDraft = false): void => {
     if (restoreDraft && recall.current) editDraft(recall.current.draft)
@@ -112,16 +123,19 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (!historyOpen || !panel || !anchor) return
     // Top-layer popovers stay above the native video and escape the column's overflow clipping.
     panel.showPopover()
+    // The list opens above the row its own button sits in (独轮车 / 常用语 / 预约), so the button that closes it stays in view.
+    const tools = historySlot?.closest<HTMLElement>('.auto-send-toolbar')
     const position = (): void => {
       const r = anchor.getBoundingClientRect(), width = Math.min(r.width, innerWidth - 16)
-      const next = { left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - r.top + 8, width, maxHeight: Math.max(60, Math.min(320, innerHeight * 0.4, r.top - 16)) }
+      const top = Math.min(r.top, tools?.getBoundingClientRect().top ?? r.top)
+      const next = { left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - top + 6, width, maxHeight: Math.max(60, Math.min(320, innerHeight * 0.4, top - 16)) }
       setHistoryPosition(old => Object.keys(next).every(key => old[key as keyof typeof old] === next[key as keyof typeof next]) ? old : next)
     }
     position()
     const observer = new ResizeObserver(position); observer.observe(anchor)
     window.addEventListener('resize', position); window.addEventListener('scroll', position, true)
     return () => { observer.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); if (panel.matches(':popover-open')) panel.hidePopover() }
-  }, [historyOpen])
+  }, [historyOpen, historySlot])
   useLayoutEffect(() => {
     const field = input.current
     if (!field || CSS.supports('field-sizing', 'content')) return
@@ -141,7 +155,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   useEffect(() => { alive.current = true; return () => { alive.current = false; sendSeq.current++ } }, [])
   useEffect(() => {
     if (!pickerOpen && !historyOpen) return
-    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node)) { setPickerOpen(false); closeHistory() } }
+    // The 常用语 button is drawn outside the form: a press on it is its own toggle, not a press elsewhere.
+    const outside = (event: PointerEvent) => { if (!form.current?.contains(event.target as Node) && !historyButton.current?.contains(event.target as Node)) { setPickerOpen(false); closeHistory() } }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [pickerOpen, historyOpen])
@@ -171,12 +186,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }, [roomId, selfUid, configAttempt])
 
   const length = [...text.trim()].length
-  const maxLength = config?.maxLength ?? 20
-  const tooLong = length > maxLength
   // The shared per-room interval (text, +1 and stickers) shows on the button instead of failing a send.
   const cooldownEndsAt = useSendCooldown(roomId)
   const cooling = cooldownEndsAt > 0
-  const canSend = Boolean(config?.canSend) && length > 0 && !tooLong && !sending && !cooling
+  const canSend = Boolean(config?.canSend) && length > 0 && !sending && !cooling
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
@@ -216,7 +229,6 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       const start = field?.selectionStart ?? text.length, end = field?.selectionEnd ?? text.length
       const token = emoticon.text ?? ''
       const next = text.slice(0, start) + token + text.slice(end)
-      if ([...next.trim()].length > maxLength) { setFeedback({ tone: 'error', text: `插入后将超过 ${maxLength} 字上限` }, SEND_PROBLEM_MS); return }
       editDraft(next)
       setFeedback(undefined)
       setPickerOpen(false)
@@ -255,7 +267,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     const atEdge = e.key === 'ArrowUp' ? field.selectionStart === 0 && field.selectionEnd === 0 || !text : field.selectionStart === text.length
     if (!atEdge && !walking) { upStreak.current = 0; return }
     if (e.key === 'ArrowUp') {
-      if (!history.length) return
+      // Nothing sent here yet: the list still has the phrases.
+      if (!history.length) { if (phrases.length) { setPickerOpen(false); setHistoryOpen(true); e.preventDefault() } return }
       const index = walking ? Math.max(0, walking.index - 1) : history.length - 1
       recall.current = { index, draft: walking?.draft ?? text }
       editDraft(history[index])
@@ -279,7 +292,14 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       }
     }}>
       {historyPresence.mounted && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition} inert={historyPresence.closing}>
-        <div className="sent-history-head"><strong>最近发送 <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>
+        <div className="sent-history-head"><strong>{phrases.length ? '常用语与最近发送' : '最近发送'} <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>
+        {phrases.length > 0 && <div className="quick-phrases" role="group" aria-label="常用语">
+          {phrases.map(value => <span key={value} className="quick-phrase">
+            <button type="button" className="quick-phrase-text" title={value} onClick={() => selectHistory(value)}>{value}</button>
+            <button type="button" className="quick-phrase-remove" aria-label={`移除常用语：${value}`} title="移除这条常用语" onClick={() => togglePhrase(value)}><X size={11} aria-hidden/></button>
+          </span>)}
+        </div>}
+        {!history.length && <p className="sent-history-empty">这个直播间还没有发送过内容。发送后可以在这里把它设为常用语。</p>}
         <ul ref={historyList} id={historyId} role="listbox" aria-label="本房间最近发送的内容">
           {history.map((value, index) => <li key={value} role="presentation"><button type="button" role="option" id={`${historyId}-${index}`} aria-selected={recall.current?.index === index} tabIndex={recall.current?.index === index ? 0 : -1} onClick={() => selectHistory(value)} onKeyDown={e => {
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
@@ -287,9 +307,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             const next = Math.max(0, Math.min(history.length - 1, index + (e.key === 'ArrowUp' ? -1 : 1)))
             recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next])
             ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
-          }}>{value}</button></li>)}
+          }}>{value}</button><button type="button" className="quick-phrase-pin" aria-pressed={phrases.includes(value)} aria-label={phrases.includes(value) ? `取消常用语：${value}` : `设为常用语：${value}`}
+            title={phrases.includes(value) ? '取消常用语' : '设为常用语：在所有直播间都能调出，重启后保留'} onClick={() => togglePhrase(value)}><Star size={13} aria-hidden/></button></li>)}
         </ul>
-        <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿</p>
+        <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿 · ☆ 设为常用语</p>
       </div>}
       {pickerMounted && loggedIn && <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />}
       {configError && <div className="send-feedback error">
@@ -297,8 +318,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
       </div>}
       {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
-      <div className={`send-row ${tooLong ? 'over' : ''}`}>
+      <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
+        {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（输入框里按 ↑ 也可以）" disabled={disabled}
+          onClick={() => { setPickerOpen(false); if (historyOpen) closeHistory(); else setHistoryOpen(true) }}><History size={13} aria-hidden/><span>常用语</span></button>, historySlot)}
         <button type="button" ref={pickerButton} className="icon-btn emoticon-toggle" aria-label="打开直播表情" aria-expanded={pickerOpen}
           disabled={!loggedIn || disabled || sending} title={loggedIn ? '表情' : '登录后可用'}
           onPointerEnter={() => { if (loggedIn && !disabled) setPickerMounted(true) }}
@@ -325,7 +348,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           aria-label="弹幕内容"
           title="回车发送，Shift+回车换行，↑ 调出最近发送，连续三次 ↑ 展开列表"
         />
-        {!disabled && <span className={`send-count ${tooLong ? 'over' : ''}`}>{`${length}/${maxLength}`}</span>}
+        {/* A count only: how long a danmaku may be differs per account and no API says it reliably, so B 站 decides on sending. */}
+        {!disabled && <span className="send-count" title="已输入的字数">{length}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"
           title={cooling ? '同一直播间两次发送至少间隔 1.5 秒' : undefined}>
           {sending ? <LoaderCircle size={16} className="spin" aria-hidden />

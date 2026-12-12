@@ -161,6 +161,6 @@ bun run test
 bun run dev
 ```
 
-后台集成检查在需要独立运行时的环境下，可将 `LAPCHAT_TEST_ELECTRON` 设为 `test-results/adoption-validation/runtime.json` 中的 executable 后运行 `bun run test:integration`；普通环境仍沿用原入口。
+后台集成检查在需要独立运行时的环境下，可将 `KALEIDO_TEST_ELECTRON` 设为 `test-results/adoption-validation/runtime.json` 中的 executable 后运行 `bun run test:integration`；普通环境仍沿用原入口。
 
 首轮合入本文标为“已接入”的主进程改动，随后按用户要求完成设置搬运；该轮没有执行生产构建或打包。后续已实现基于 SQLite FTS5 的搜索、统计和文件导出，见 [阅读与本地记录](reading.md)。虚拟列表及跨平台发行配置仍不能按本文视为已接入。

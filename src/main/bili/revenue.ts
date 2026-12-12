@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
-import { integer, parseReceipt, type RevenueGateway } from './revenue-api'
+import { integer, parseReceipt, superChatNotOpened, type RevenueGateway } from './revenue-api'
 import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
-import { superChatBlockedReason } from '../../shared/superChatEligibility'
+import { customSuperChat, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../../shared/superChatEligibility'
 import type { LedgerOrigin } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
+import { PAYMENTS_LOCKED } from '../../shared/payments'
 
 interface Session { uid: number; csrf: string }
 interface Prepared {
@@ -22,6 +23,11 @@ export class RevenueService {
   isAnyPaying(): boolean { return this.busy }
   isPaying(roomId: number): boolean { return this.busyRoom === roomId }
   private generation = 0
+  private confirmationGeneration = 0
+  /** Counts rooms being closed, and remembers each room's last time: closing one room never touches another's payment. */
+  private leaves = 0
+  private readonly leftAt = new Map<number, number>()
+  private leftSince(mark: number, ...roomIds: number[]): boolean { return roomIds.some(id => (this.leftAt.get(id) ?? 0) > mark) }
   private spentGold = 0
   private unsettledGold = 0
 
@@ -31,13 +37,22 @@ export class RevenueService {
     private readonly now: () => number = Date.now,
     /** Local ledger; it records, it never decides whether a payment goes ahead. */
     private readonly recorder?: PaymentRecorder,
+    /** The payment lock (payment-consent.ts). Without one, nothing is ever paid. */
+    private readonly allowed: (uid: number) => boolean = () => false,
+    /** 设置 → 弹幕与礼物: an SC amount typed in by hand need not be a multiple of ten 电池 (experimental). */
+    private readonly anyAmount: () => boolean = () => false,
   ) {}
 
-  reset(): void { this.generation++; this.quotes.clear(); this.reads.clear() }
+  private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
+
+  /** Discard the old page's quotes and any payment that has yet to leave the app. */
+  invalidateConfirmations(): void { this.confirmationGeneration++; this.quotes.clear() }
+
+  reset(): void { this.generation++; this.invalidateConfirmations(); this.reads.clear() }
 
   leave(roomId: number): void {
     for (const [id, value] of this.quotes) if (value.quote.room.roomId === roomId) this.quotes.delete(id)
-    this.generation++
+    this.leftAt.set(roomId, ++this.leaves)
   }
 
   catalog(roomId: number, source: RevenueSource, fresh = false): Promise<RevenueCatalog> {
@@ -61,21 +76,27 @@ export class RevenueService {
       source === 'gold' ? this.api.gifts(room)
         : source === 'bag' ? this.api.bag(room).then((gifts) => ({ gifts, tabs: [] }))
         : Promise.resolve({ gifts: [], tabs: [] }),
-      source === 'superchat' ? this.api.tiers(room) : Promise.resolve([]),
+      // A room that has not opened SC is a state of the room, told as one: no tiers, and nothing reported as failed.
+      source === 'superchat' ? this.api.tiers(room).catch((error) => { if (superChatNotOpened(error)) return undefined; throw error }) : Promise.resolve([]),
     ])
     integer(wallet.gold, '余额')
-    return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers }
+    if (!tiers) return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers: [], customAmount: false, superChatClosed: true }
+    return { room, source, wallet, gifts: panel.gifts, tabs: panel.tabs, tiers: [...tiers],
+      ...(source === 'superchat' ? { customAmount: (tiers as { customAmount?: boolean }).customAmount !== false } : {}) }
   }
 
   async prepare(input: RevenueRequest): Promise<RevenueQuote> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
-    const generation = this.generation
+    const generation = this.generation, leaves = this.leaves
+    const confirmationGeneration = this.confirmationGeneration
     const session = await this.session()
+    this.unlocked(session.uid)
     // Copy only the supported request fields; never accept a price or recipient UID from the renderer.
     const request = this.validate(input)
     const prepared = await this.build(request, session)
     const current = await this.session()
-    if (generation !== this.generation || current.uid !== session.uid) throw new Error('账号或房间状态已变化，请重新确认')
+    if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
+    if (generation !== this.generation || current.uid !== session.uid || this.leftSince(leaves, request.roomId, prepared.quote.room.roomId)) throw new Error('账号或房间状态已变化，请重新确认')
     for (const [id, value] of this.quotes) {
       if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
     }
@@ -91,6 +112,7 @@ export class RevenueService {
     const prepared = this.quotes.get(id)
     if (!prepared) throw new Error('确认已失效或已使用，请重新核对赠送信息')
     this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
+    this.unlocked(prepared.quote.uid)
     if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
     if (prepared.quote.requiresAmountInput && (typeof amountText !== 'string' || !amountMatches(amountText, prepared.quote.totalGold))) {
       throw new Error('请输入本次人民币合计金额以确认大额支付')
@@ -98,7 +120,10 @@ export class RevenueService {
     this.busy = true
     this.busyRoom = prepared.quote.room.roomId
     this.reads.clear()
-    const generation = this.generation
+    const generation = this.generation, leaves = this.leaves
+    const confirmationGeneration = this.confirmationGeneration
+    /** This payment's own room was closed after the confirmation; any other room closing is none of its business. */
+    const roomLeft = (): boolean => this.leftSince(leaves, prepared.request.roomId, prepared.quote.room.roomId)
     try {
       const session = await this.session()
       if (session.uid !== prepared.quote.uid) throw new Error('登录账号已变化，请重新确认')
@@ -108,9 +133,10 @@ export class RevenueService {
         throw new Error('礼物、价格或收件主播发生变化，请重新确认')
       }
       const current = await this.session()
-      if (generation !== this.generation || current.uid !== session.uid || current.csrf !== session.csrf) {
+      if (generation !== this.generation || roomLeft() || current.uid !== session.uid || current.csrf !== session.csrf) {
         throw new Error('登录或房间状态已变化，请重新确认')
       }
+      if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
       if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
       let submitted = false
       let entry: string | undefined
@@ -118,7 +144,10 @@ export class RevenueService {
       try {
         // This POST is deliberately sent exactly once. Never retry a payment after a timeout.
         receipt = parseReceipt(prepared.request.source, await this.api.post(fresh.quote.room, fresh.path, fresh.form, () => {
-          if (generation !== this.generation || prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          if (generation !== this.generation || roomLeft() || confirmationGeneration !== this.confirmationGeneration ||
+            prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
+          // Switched off while this order was being checked: the last moment it can still be stopped.
+          this.unlocked(session.uid)
           beforeSubmit?.(fresh.quote)
           // Written before the request leaves, so a crash during it still leaves a record to check.
           entry = this.recorder?.begin(fresh.quote, origin)
@@ -139,7 +168,7 @@ export class RevenueService {
       await Promise.all([
         (async () => {
           try {
-            if (generation === this.generation) {
+            if (generation === this.generation && !roomLeft()) {
               receipt.wallet = await this.api.wallet(fresh.quote.room)
               if (entry) this.recorder!.balance(entry, receipt.wallet.gold)
               if (prepared.request.source === 'bag') {
@@ -152,10 +181,10 @@ export class RevenueService {
           } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
         })(),
         (async () => {
-          if (prepared.request.source !== 'superchat' || generation !== this.generation) return
+          if (prepared.request.source !== 'superchat' || generation !== this.generation || roomLeft()) return
           try {
             const tiers = await this.api.tiers(fresh.quote.room)
-            if (generation === this.generation) receipt.superChatTiers = tiers
+            if (generation === this.generation && !roomLeft()) receipt.superChatTiers = tiers
           } catch {
             receipt.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准'
           }
@@ -170,7 +199,11 @@ export class RevenueService {
     const roomId = integer(input.roomId, '房间号', 1)
     if (input.source === 'superchat') {
       if (typeof input.text !== 'string' || !input.text.trim()) throw new Error('SC 内容不能为空')
-      return { source: input.source, roomId, tierId: integer(input.tierId, 'SC 档位', 1), text: input.text.trim() }
+      if ('customBatteries' in input && input.customBatteries !== undefined) {
+        if ('tierId' in input && (input as { tierId?: unknown }).tierId !== undefined) throw new Error('无效的赠送请求')
+        return { source: input.source, roomId, customBatteries: integer(input.customBatteries, 'SC 金额', 1), text: input.text.trim() }
+      }
+      return { source: input.source, roomId, tierId: integer((input as { tierId?: unknown }).tierId, 'SC 档位', 1), text: input.text.trim() }
     }
     if (input.source !== 'gold' && input.source !== 'bag') throw new Error('无效的赠送类型')
     return { source: input.source, roomId, giftId: integer(input.giftId, '礼物 ID', 1),
@@ -185,18 +218,38 @@ export class RevenueService {
     let bagRemaining: number | undefined
     let bagValueGold: number | undefined
     const notices: string[] = []
+    /** An amount the official page would not let through: always typed in again before it is paid. */
+    let experimental = false
     const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
     let form: Record<string, string | number>
     if (request.source === 'superchat') {
-      const tier = catalog.tiers.find((t) => t.id === request.tierId)
-      if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
-      const blocked = superChatBlockedReason(tier)
-      if (blocked) throw new Error(blocked)
+      let tier: RevenueCatalog['tiers'][number] | undefined
+      if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
+      if ('customBatteries' in request) {
+        // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
+        // lowest and the highest amount, the multiple of ten (unless the experiment is on) and the tier it is sent as.
+        if (catalog.customAmount === false) throw new Error('这个直播间不支持自定义 SC 金额')
+        const custom = customSuperChat(catalog.tiers, request.customBatteries, this.anyAmount())
+        if ('error' in custom) throw new Error(custom.error)
+        tier = custom.tier
+        totalGold = integer(custom.totalGold, 'SC 总价', 1)
+        description = `醒目留言 SC · 自定义 ${request.customBatteries} 电池`
+        notices.push(`自定义金额按 ¥${tier.price} 档位发送：最多 ${tier.maxLength} 字，展示时长与该档位相同。`)
+        if (request.customBatteries % 10 !== 0) {
+          experimental = true
+          notices.push('实验性功能：这个金额不是整十电池，B 站网页端不允许这样输入。服务器可能拒绝，也可能照此扣款或按别的金额处理，结果未知，请到 B 站核对订单和余额。')
+        }
+      } else {
+        tier = catalog.tiers.find((t) => t.id === request.tierId)
+        if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
+        const blocked = superChatBlockedReason(tier)
+        if (blocked) throw new Error(blocked)
+        totalGold = integer(tier.price * 1000, 'SC 总价', 1)
+        description = `醒目留言 SC · ¥${tier.price}`
+      }
       if (tier.eligibility?.description) notices.push(`B 站档位说明：${tier.eligibility.description}`)
       if (request.text.length > tier.maxLength) throw new Error(`SC 内容过长（${request.text.length}/${tier.maxLength}）`)
-      totalGold = integer(tier.price * 1000, 'SC 总价', 1)
       unitGold = totalGold
-      description = `醒目留言 SC · ¥${tier.price}`
       quantity = 1
       path = '/xlive/revenue/v1/order/createOrder'
       form = { ...common, context_id: room.roomId, context_type: 1, ruid: room.anchorUid, goods_id: 12,
@@ -228,7 +281,7 @@ export class RevenueService {
     return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
       ...(bagValueGold ? { bagValueGold } : {}), ...(ledger ? { ledger } : {}),
       uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
-      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
+      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD || experimental, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
       text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }
   }
 }

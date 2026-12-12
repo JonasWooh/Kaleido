@@ -11,6 +11,35 @@ module.exports = async ({ ui, data, send, setHistoryRead }) => {
     return reads === 1 ? { events: old, before: 100, hasMore: true }
       : new Promise(resolve => { release = () => resolve({ events: [event('timeline-stale', 0)], before: 1, hasMore: false }) })
   })
+  // Joining a room: the danmaku read from the server's recent list, and what was pushed meanwhile, arrive as one batch
+  // and come in one row after another instead of all at once.
+  const joinedAt = Date.now()
+  const texts = ['晚上好', '来了来了', '今天播什么', '这个好看', '哈哈哈哈哈', '主播辛苦了', '第一次来', '前排', '好听', '再来一首']
+  const recent = texts.map((text, i) => ({ ...event(`recent-${i}`, joinedAt - 30_000 + i * 2000), uname: `观众${i + 1}`, text, recent: true }))
+  const pushedMeanwhile = [{ ...event('pushed-0', joinedAt), uname: '刚到的观众', text: '刚发的一条' }, { ...event('pushed-1', joinedAt), uname: '另一位观众', text: '又一条' }]
+  const shots = process.env.KALEIDO_UI_SHOTS
+  // For a picture of the middle of it: hold every row's entrance at one moment as soon as the rows exist.
+  if (shots) await ui.evaluate(`new MutationObserver((_, observer) => { const rows = document.querySelectorAll('.ev-cascade'); if (!rows.length) return; observer.disconnect()
+    window.__held = rows.length; for (const animation of document.getAnimations()) if (animation.animationName === 'ev-in') { animation.pause(); animation.currentTime = 200 } }).observe(document.querySelector('.event-list'), { childList: true, subtree: true });void 0`)
+  send('room:events', [{ roomId: 456, events: [...recent, ...pushedMeanwhile] }])
+  await ui.wait('document.querySelector("[data-event-id=pushed-1]")')
+  const joined = await ui.evaluate(`[...document.querySelectorAll('.event-list [data-event-id]')].map(row => ({ id: row.dataset.eventId, cascade: row.classList.contains('ev-new') && row.classList.contains('ev-cascade'), place: row.style.getPropertyValue('--n'), delay: getComputedStyle(row).animationDelay }))`)
+  assert.deepEqual(joined.map(row => row.id), [...recent, ...pushedMeanwhile].map(item => item.id), 'recent danmaku first, in order')
+  assert(joined.every((row, index) => row.cascade && Number(row.place) === index), `every row has its place in the cascade: ${JSON.stringify(joined)}`)
+  assert.deepEqual(joined.map(row => Math.round(parseFloat(row.delay) * 1000)), joined.map((_, index) => index * 30), 'each row waits 30 ms longer than the one above it')
+  if (shots) {
+    await ui.wait('window.__held > 0')
+    await require('./support/shots.cjs')(ui, 'recent-cascade-middle')
+    await ui.evaluate(`for (const animation of document.getAnimations()) if (animation.animationName === 'ev-in') animation.play();void 0`)
+  }
+  // Each entrance plays once and leaves the row as any other; the list stays on the latest message.
+  await ui.wait(`[...document.querySelectorAll('.event-list .ev-cascade')].every(row => row.hasAttribute('data-entered') && getComputedStyle(row).opacity === '1')`)
+  await ui.wait(`(()=>{const e=document.querySelector('.event-list');return e.scrollHeight-e.scrollTop-e.clientHeight<2})()`)
+  if (shots) await require('./support/shots.cjs')(ui, 'recent-cascade-done')
+  // What comes after is an ordinary arrival (with or without its own entrance: within a second of the batch the column counts as busy).
+  send('room:events', [{ roomId: 456, events: [event('after-join', joinedAt + 1500)] }])
+  await ui.wait('document.querySelector("[data-event-id=after-join]")')
+  assert.equal(await ui.evaluate(`(()=>{const row=document.querySelector('[data-event-id=after-join]');return !row.classList.contains('ev-cascade') && !row.style.getPropertyValue('--n')})()`), true, 'a later message does not join the cascade')
   send('room:events', [{ roomId: 456, events: live }])
   await ui.wait('document.querySelector("[data-event-id=timeline-live-44]")')
   // Paging retains the first visible row's position rather than jumping with the newly inserted history.

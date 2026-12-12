@@ -8,14 +8,30 @@ exports.run = async context => {
   // One real worker/planner/sender route; segmentation and scheduling permutations belong in logic tests.
   await ui.click('[aria-label=打开独轮车]')
   await ui.fill('[aria-label=独轮车发送内容]', '美国 assistant 刷单返利', 'HTMLTextAreaElement')
-  await ui.fill('[aria-label=独轮车发送次数]', '0')
+  await ui.wait('document.querySelector("[aria-label=独轮车持续发送]")')
+  // The length of one danmaku is typed, never detected: it starts at the basic 20 whatever the API reports.
+  assert.deepEqual(await ui.evaluate('[document.querySelector("[aria-label=独轮车每条字数]").value,Boolean(document.querySelector("[aria-label=独轮车字数设置]")),document.querySelector(".auto-send-room").textContent.includes("上限")]'), ['20', false, false])
+  await ui.evaluate('(()=>{const el=document.querySelector("[aria-label=独轮车持续发送]");if(!el.checked)el.click()})()')
+  await ui.wait('!document.querySelector("[aria-label=独轮车发送次数]")')
   await ui.wait('document.querySelector(".risk-matches")?.textContent.includes("刷单返利 → ***")')
+  if (process.env.KALEIDO_UI_SHOTS) {
+    const shot = require('../support/shots.cjs')
+    await ui.evaluate('document.querySelector(".auto-send-body").scrollTop=0;void 0'); await shot(ui, 'auto-send-text')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=split]'); await ui.frames(); await shot(ui, 'auto-send-split')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=emoticon]'); await ui.frames(); await shot(ui, 'auto-send-emoticon')
+    await ui.click('[aria-label=独轮车发送方式] [data-value=repeat]'); await ui.wait('document.querySelector(".risk-matches")')
+  }
   await ui.button('.auto-send-modal', '开始发送'); await until(() => data.sends.length === 1, 'worker-planned send')
   await ui.button('.auto-send-modal', '关闭面板'); await ui.wait('!document.querySelector(".auto-send-modal")')
   const originalSlotStyle = await ui.evaluate('document.querySelector(".room-slot").getAttribute("style")')
   for (const width of [340, 500]) {
     await ui.evaluate(`document.querySelector('.room-slot').style.flex='0 0 ${width}px';void 0`); await ui.frames()
-    assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...root.querySelectorAll('.auto-send-toolbar button')].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
+    assert.equal(await ui.evaluate(`(()=>{const root=document.querySelector('.composer'),grip=root.querySelector('.composer-toggle'),g=grip.getBoundingClientRect();return [grip,...[...root.querySelectorAll('.auto-send-toolbar button')].filter(el=>el.getClientRects().length)].every(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el.contains(hit) && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})})()`), true, `${width}px: running controls and centered grip share a row without covering one another`)
+    // 常用语 is in this row too: with its words where there is room, and out of the way of pause and stop in the narrowest column.
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('.composer .auto-send-toolbar'),button=row.querySelector('.sent-history-toggle'),label=button.querySelector('span'),right=row.querySelector('.auto-send-actions')
+      return{button:button.getClientRects().length>0,label:label.getClientRects().length>0,fits:right.scrollWidth<=right.clientWidth+1,stop:Boolean(row.querySelector('[aria-label=停止独轮车]'))}})()`),
+      { button: width > 340, label: width > 340, fits: true, stop: true }, `${width}px: 常用语 beside the running controls`)
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, `tool-row-running-${width}`)
   }
   // An empty field stays one line at any width (its placeholder used to wrap and size it several lines tall). A narrow
   // row hides 0/20 until the first character, a narrower one the send button's label. 260 px is below the narrowest
@@ -60,10 +76,18 @@ exports.run = async context => {
   win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -120, canScroll: true })
   await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs").scrollLeft>0')
   await ui.click('[aria-label=关闭表情面板]')
-  await ui.click('[aria-label=打开独轮车]'); await ui.fill('[aria-label=独轮车发送方式]', 'emoticon', 'HTMLSelectElement')
-  await ui.click('[aria-label=选择独轮车表情]'); await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
+  await ui.click('[aria-label=打开独轮车]'); await ui.click('[aria-label=独轮车发送方式] [data-value=emoticon]')
+  await ui.click('[aria-label=选择独轮车表情]'); await ui.wait('document.querySelector(".auto-send-emoticon .emoticon-grid [aria-label=房间表情]")')
+  // The picker stays inside its card, and a sticker is a thumb, not a poster.
+  assert.deepEqual(await ui.evaluate(`(()=>{const card=document.querySelector('.auto-send-emoticon').closest('.auto-send-card').getBoundingClientRect(),picker=document.querySelector('.auto-send-emoticon .emoticon-picker').getBoundingClientRect(),item=document.querySelector('.auto-send-emoticon .emoticon-grid:not(.recent) .emoticon-item').getBoundingClientRect()
+    return {inside:picker.left>=card.left&&picker.right<=card.right,small:item.width>=44&&item.width<=96}})()`), { inside: true, small: true })
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'auto-send-picker')
+  await ui.click('.auto-send-emoticon .emoticon-grid [aria-label=房间表情]')
   assert.deepEqual(data.stickers, [], 'selecting a scheduled sticker never sends early')
+  // 持续发送 is still on from the text task above; a count needs it off.
+  await ui.evaluate('(()=>{const el=document.querySelector("[aria-label=独轮车持续发送]");if(el.checked)el.click()})()')
   await ui.fill('[aria-label=独轮车发送次数]', '1'); await ui.button('.auto-send-modal', '开始发送')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'auto-send-done')
   await until(() => data.stickers.length === 1, 'scheduled sticker uses its sender')
   await ui.wait('document.querySelector(".auto-send-status")?.textContent.includes("已完成")')
   await ui.button('.auto-send-modal', '关闭面板')
@@ -193,11 +217,44 @@ exports.run = async context => {
       if (exit === 'fold') { await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`) }
     }
     assert.equal(data.sentDanmaku.length, before)
+    // 常用语: a sent line is kept from the list, shows above it, fills the field in one click, survives a reload, and
+    // is offered where nothing was sent yet. The button opens the same list.
+    await ui.fill(field, '', 'HTMLTextAreaElement')
+    await ui.click(` .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".quick-phrase").length'), 0)
+    // The button sits in the row above the field (独轮车 / 预约), not in the field, and the list opens above that row:
+    // the button that closes it stays in view.
+    assert.deepEqual(await ui.evaluate(`(()=>{const button=document.querySelector('.sent-history-toggle'),row=button.closest('.auto-send-toolbar'),list=document.querySelector('.sent-history-picker').getBoundingClientRect()
+      return{inRow:Boolean(row),inField:Boolean(button.closest('.danmaku-input, form')),clear:list.bottom<=row.getBoundingClientRect().top,label:button.textContent.trim()}})()`),
+      { inRow: true, inField: false, clear: true, label: '常用语' })
+    await ui.click('.sent-history-picker li:last-child .quick-phrase-pin')
+    await ui.wait('document.querySelector(".quick-phrase-text")?.textContent==="历史弹幕 129" && document.querySelector(".sent-history-picker li:last-child .quick-phrase-pin").getAttribute("aria-pressed")==="true"')
+    assert.equal(await ui.evaluate('localStorage.getItem("quickPhrases.v1")'), JSON.stringify(['历史弹幕 129']))
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'quick-phrases')
+    await ui.click('.quick-phrase-text'); await ui.wait('!document.querySelector(".sent-history-picker")')
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '历史弹幕 129')
+    assert.equal(data.sentDanmaku.length, before, 'choosing a phrase fills the field and sends nothing')
+    await ui.fill(field, '', 'HTMLTextAreaElement')
 
     // +1 uses its own feedback and also rejects a late older echo.
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
-    await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    // A row's copy and +1 buttons exist only while the pointer or the keyboard is on it; its text must not move for
+    // them, so the place they go into is as wide empty as filled, and holds nothing in the other rows.
+    await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
+    const actionsWidth = () => ui.evaluate('document.querySelector("[data-event-id=repeat] .message-actions").getBoundingClientRect().width')
+    const emptyWidth = await actionsWidth()
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .message-actions button").length'), 0, 'no row carries buttons until one is pointed at')
+    // The real pointer, not a made-up event: moved over the row's text, the buttons come and can be seen and clicked.
+    await ui.settled('.room-slot')
+    const onRow = await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...onRow })
+    await ui.wait('document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]")')
+    assert.equal(await actionsWidth(), emptyWidth, 'the buttons take exactly the room kept for them')
+    assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
+    await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
+    assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
+    await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
@@ -216,4 +273,22 @@ exports.run = async context => {
   await ui.button(`${column} .danmaku-input`, '重试读取')
   await ui.wait(`!document.querySelector('${field}').disabled`)
   assert.equal(data.sentDanmaku.length, beforeRetry)
+  // 高亮提醒: off until switched on; then a message that names the account, in a room that is not being looked at
+  // (this window never has the focus), raises one notice that opens the room. The same room is quiet for half a minute.
+  const named = (id, text) => ({ kind: 'danmaku', roomId: 456, id, ts: Date.now(), uid: 99, uname: '路人', guardLevel: 0, isAdmin: false, text })
+  send('room:events', [{ roomId: 456, events: [named('alert-off', '测试账号 在吗')] }])
+  await ui.wait('document.querySelector(\'[data-event-id="alert-off"]\')'); await ui.frames()
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(el=>el.textContent.includes("在吗"))'), false, 'no notice while the switch is off')
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
+  assert.equal(await ui.evaluate('document.querySelector("[aria-label=高亮的弹幕不在眼前时提醒]").checked'), false)
+  await ui.click('[aria-label=高亮的弹幕不在眼前时提醒]'); await ui.button('.settings-modal', '保存')
+  await ui.wait('!document.querySelector(".settings-modal")')
+  send('room:events', [{ roomId: 456, events: [named('alert-own', '我自己提到 测试账号'), named('alert-1', '测试账号 来一下')].map((item, i) => i ? item : { ...item, uid: 123 }) }])
+  await ui.wait('[...document.querySelectorAll(".toast")].some(el=>el.textContent.includes("测试主播 · 路人：测试账号 来一下"))')
+  send('room:events', [{ roomId: 456, events: [named('alert-2', '测试账号 第二次')] }])
+  await ui.wait('document.querySelector(\'[data-event-id="alert-2"]\')'); await ui.frames()
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].filter(el=>el.textContent.includes("测试账号")).length'), 1, 'one notice a room in half a minute')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'highlight-alert')
+  await ui.evaluate('[...document.querySelectorAll(".toast")].find(el=>el.textContent.includes("来一下")).querySelector(".toast-action").click()')
+  await ui.wait('![...document.querySelectorAll(".toast:not(.is-leaving)")].some(el=>el.textContent.includes("来一下"))')
 }

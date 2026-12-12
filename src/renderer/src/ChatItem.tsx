@@ -1,14 +1,16 @@
 import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
-import { Check, Copy, Gift, Info, Timer } from '@icons'
+import { Gift, Info, Timer } from '@icons'
+import { isOwnGift } from '@shared/giftDisplay'
 import { type CSSProperties, memo, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
-import { useTransient } from './useTransient'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 import { highlightParts } from './displayPreferences'
-import { ThumbnailImage } from './ThumbnailImage'
+import { GiftImage, ThumbnailImage } from './ThumbnailImage'
+import type { GiftTotals } from './foldRepeated'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const giftAmount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
 const fullTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const formatTime = (ts: number): string => timeFormat.format(ts)
 
@@ -116,21 +118,29 @@ function UserName({ uid, name, color }: { uid: number; name: string; color?: str
 /** What +1 resends: plain text, or a standalone sticker by its unique id. */
 export interface RepeatMessage { text: string; emoteId?: string }
 
-function DanmakuItem({ event, fresh, selfUid, onRepeat, mergedCount=1, mergedEndTs, highlighted, highlightWords }: {
+/**
+ * Where a row's copy and +1 buttons go while the pointer or the keyboard is on it (MessageActions.tsx renders them for
+ * one row at a time). Empty otherwise, at the buttons' width, so the row's text wraps the same either way. A row whose
+ * name is not a button (an anonymous sender) has nothing else to tab to, so its place takes the focus itself.
+ */
+const ActionsPlace = ({ focusable }: { focusable: boolean }) => focusable
+  ? <span className="message-actions" tabIndex={0} role="group" aria-label="弹幕操作"/>
+  : <span className="message-actions"/>
+
+function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndTs, highlighted, highlightWords }: {
   event: Extract<ChatEvent, { kind: 'danmaku' }>; fresh: boolean; selfUid: number
-  onRepeat?: (message: RepeatMessage) => void; mergedCount?: number; mergedEndTs?: number
+  /** Its place among rows that arrive together and come in one after another (the recent danmaku on joining). */
+  stagger?: number
+  mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   const bubble = useBubble(event.bubble)
-  // The check mark and its text clear themselves; a failure stays until the next attempt.
-  const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   const self = selfUid !== 0 && event.uid === selfUid
-  // A sticker's text is only its description; repeating it must resend the sticker itself.
   const sticker = Boolean(event.emoteUrl)
   return (
     <li
-      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${highlighted ? 'ev-highlight' : ''}`}
-      style={bubble.style}
+      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${fresh && stagger !== undefined ? 'ev-cascade' : ''} ${highlighted ? 'ev-highlight' : ''}`}
+      style={fresh && stagger !== undefined ? { ...bubble.style, '--n': stagger } as CSSProperties : bubble.style}
       data-event-id={event.id}
     >
       <span className="ev-line">
@@ -145,15 +155,7 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, mergedCount=1, mergedEnd
           : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}
         {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
         <span className="message-end">
-          <span className="message-actions">
-            <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
-              void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
-            }}>{copyState === '已复制' ? <Check size={13} /> : <Copy size={13} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
-            {onRepeat && <button type="button" aria-label="加一发送相同弹幕"
-              title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别这个表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
-              disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())}
-              onClick={() => onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>}
-          </span>
+          <ActionsPlace focusable={event.uid <= 0}/>
           <Time ts={event.ts} />
         </span>
       </span>
@@ -161,18 +163,18 @@ function DanmakuItem({ event, fresh, selfUid, onRepeat, mergedCount=1, mergedEnd
   )
 }
 
-type GiftTotals = { num: number; totalCoin: number; sends: number }
-
 /** A combo row shows the running totals; its count bumps when a new send joins it. */
-function GiftItem({ event, fresh, bump, totals, endTs }: {
-  event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number
+function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
+  event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number; selfUid: number
 }) {
   const paid = event.coinType === 'gold'
   const num = totals?.num ?? event.num
   const cny = (totals?.totalCoin ?? event.totalCoin) / 1000
   const combo = (totals?.sends ?? 1) > 1
+  const image = totals ? totals.image : event.giftImage
+  const still = totals ? totals.imageIsStill : event.giftImageStill
   return (
-    <li data-event-id={event.id} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
+    <li data-event-id={event.id} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
@@ -182,10 +184,10 @@ function GiftItem({ event, fresh, bump, totals, endTs }: {
         {/* Keyed by the total, so a bump replays on every new send. */}
         <span key={num} className={`gift-count ${bump ? 'bump' : ''}`} title={combo ? `连击 ${totals!.sends} 次` : undefined}>×{num}</span>
       </span>
-      {event.giftImage
-        ? <img className="gift-thumb" src={event.giftImage} alt="" loading="lazy" draggable={false} />
+      {image
+        ? <GiftImage className="gift-thumb" src={image} still={still} pixels={cny >= 100 ? 80 : 60} alt="" loading="lazy" draggable={false} />
         : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
-      {paid && <span className="price-pill">{formatCny(cny)}</span>}
+      {paid && <span className="price-pill">¥{giftAmount.format(cny)}</span>}
       <Time ts={endTs ?? event.ts} />
     </li>
   )
@@ -268,13 +270,13 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, bump = false, gift, selfUid, onRepeat, mergedCount, mergedEndTs, highlighted, highlightWords }: {
-  event: ChatEvent; fresh?: boolean; bump?: boolean; gift?: GiftTotals; selfUid: number; onRepeat?: (message: RepeatMessage) => void; mergedCount?: number; mergedEndTs?: number
+export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
+  event: ChatEvent; fresh?: boolean; stagger?: number; bump?: boolean; gift?: GiftTotals; selfUid: number; mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   switch (event.kind) {
-    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} selfUid={selfUid} onRepeat={onRepeat} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
-    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} />
+    case 'danmaku': return <DanmakuItem event={event} fresh={fresh} stagger={stagger} selfUid={selfUid} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
+    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} selfUid={selfUid} />
     case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />

@@ -1,5 +1,5 @@
 import { keyLabel } from './keyLabel'
-import { DEFAULT_DISPLAY, displayFilter } from '@shared/display'
+import { DEFAULT_DISPLAY, displayFilter, highlightMatcher } from '@shared/display'
 import './styles.css'
 import { OVERLAY_LIMITS, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
@@ -15,6 +15,7 @@ import { FADE_EXIT_MS, usePresence } from './usePresence'
 /** Matches the `.overlay[data-leaving]` fade in styles/overlay.css. */
 const OVERLAY_EXIT_MS = 140
 import { useDraftValue } from './useDraftValue'
+import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
 
 interface Line {
   event: ChatEvent
@@ -25,8 +26,10 @@ interface Line {
   price?: number
   emote?: string
   at: number
+  /** The highlight rules of the message list match it (a keyword, a marked user, the account's own name). */
+  highlighted?: boolean
   /** Scroll mode only. */
-  flight?: { lane: number; start: number; width: number; at: number; duration: number }
+  flight?: ScrollingFlight
 }
 
 const MAX_LIST = 50
@@ -64,11 +67,20 @@ export function OverlayApp() {
   const [motion] = useState(() => matchMedia(REDUCED_MOTION))
   const [reduced, setReduced] = useState(() => motion.matches)
   const matchesDisplay = useRef<ReturnType<typeof displayFilter>['event']>(() => true)
+  const highlights = useRef<(event: ChatEvent) => boolean>(() => false)
   const prefs = useRef<OverlayPreferences>(undefined)
   const locked = useRef<boolean>(undefined)
 
   useEffect(() => {
-    let rules = '', changed = false, alive = true
+    let rules = '', marks = '', changed = false, alive = true, selfName = '', display = DEFAULT_DISPLAY
+    const mark = (): void => {
+      const next = JSON.stringify([display.highlightKeywords, display.highlightUsers.map(user => user.uid), display.highlightMentions, selfName])
+      if (next === marks) return
+      marks = next
+      highlights.current = highlightMatcher(display, selfName).event
+    }
+    // This window has no account of its own to ask about; the name only changes when the user signs in or out.
+    void window.api.auth.status().then(status => { if (alive && status.loggedIn) { selfName = status.user.uname; mark() } }).catch(() => {})
     const receiveState = (next: OverlayState): void => {
       if (locked.current === false && next.locked) {
         setHint(next.shortcutRegistered ? `已锁定，鼠标会穿透这个窗口。按 ${keyLabel('lock')} 解锁` : '已锁定，鼠标会穿透这个窗口。在主窗口的直播间里再点一次「置顶弹幕窗」可以解锁')
@@ -77,7 +89,8 @@ export function OverlayApp() {
       const previous = prefs.current
       prefs.current = next.preferences
       if (!next.videoPositionPreview) { cancelAnimationFrame(previewFrame.current); draft.current = undefined; setPositionDraft(undefined) }
-      const display = next.display ?? DEFAULT_DISPLAY
+      display = { ...DEFAULT_DISPLAY, ...next.display }
+      mark()
       const nextRules = JSON.stringify([display.blockedKeywords, display.blockedUsers.map(user => user.uid)])
       const displayChanged = rules !== nextRules
       if (displayChanged) { rules = nextRules; matchesDisplay.current = displayFilter(display).event }
@@ -103,6 +116,7 @@ export function OverlayApp() {
       if (removed.size) setLines(list => list.filter(line => line.event.kind !== 'superchat' || !removed.has(line.event.id)))
       const incoming = events.filter(e => overlayShowsEvent(e, p) && matchesDisplay.current(e) &&
         (e.kind !== 'superchat' || !removed.has(e.id))).map(e => toLine(e, now)).filter((l): l is Line => !!l)
+      for (const line of incoming) if (highlights.current(line.event)) line.highlighted = true
       if (!incoming.length) return
       if (p.mode === 'scroll' && !motion.matches) {
         setLines(list => list.filter(line => line.flight).concat([...list.filter(line => !line.flight), ...incoming].slice(-MAX_FLYING)))
@@ -133,15 +147,10 @@ export function OverlayApp() {
     const placed: Line[] = []
     for (const line of lines) {
       if (line.flight) { placed.push(line); continue }
-      let lane = 0
-      for (; lane < count; lane++) {
-        const tail = lanes.current[lane]
-        if (!tail || tail.start + tail.width - FLY_SPEED * (now - tail.at) / 1000 + FLY_GAP <= start) break
-      }
+      const lane = nextScrollingLane(lanes.current, count, start, now, FLY_GAP)
       const node = measuring.get(line.key)
-      if (lane === count || !node) continue
-      const width = node.getBoundingClientRect().width
-      const flight = { lane, start, width, at: now, duration: (start + width) / FLY_SPEED }
+      if (lane < 0 || !node) continue
+      const flight = scrollingFlight(lane, start, node.getBoundingClientRect().width, now, FLY_SPEED)
       lanes.current[lane] = flight
       placed.push({ ...line, flight })
     }
@@ -272,11 +281,11 @@ const FlyingLine = memo(function FlyingLine({ line }: { line: Line }) {
 
 const LineView = memo(function LineView({ line }: { line: Line }) {
   if (line.kind === 'superchat') {
-    return <div className="overlay-line overlay-sc" style={superChatTierStyle(line.price ?? 0)}>
+    return <div className={line.highlighted ? 'overlay-line overlay-sc is-highlight' : 'overlay-line overlay-sc'} style={superChatTierStyle(line.price ?? 0)}>
       <span className="overlay-sc-head">{line.uname}<b>¥{line.price}</b></span><span className="overlay-sc-body">{line.text}</span>
     </div>
   }
-  return <div className={`overlay-line kind-${line.kind}`}>
+  return <div className={`overlay-line kind-${line.kind}${line.highlighted ? ' is-highlight' : ''}`}>
     <span className="overlay-name">{line.uname}</span>
     {line.emote ? <img className="overlay-emote" src={line.emote} alt={line.text} draggable={false}/> : <span className="overlay-text">{line.text}</span>}
   </div>

@@ -7,7 +7,7 @@
 PowerShell 在项目目录启动：
 
 ```powershell
-$env:LAPLACE_TRACE_SELF_DANMAKU = '1'
+$env:KALEIDO_TRACE_SELF_DANMAKU = '1'
 bun run dev
 ```
 
@@ -27,7 +27,7 @@ bun run dev 2>&1 | Tee-Object -FilePath .\test-results\identity-session.log
 退出开发程序后关闭开关：
 
 ```powershell
-Remove-Item Env:LAPLACE_TRACE_SELF_DANMAKU
+Remove-Item Env:KALEIDO_TRACE_SELF_DANMAKU
 ```
 
 检查命令：`bun run typecheck`、`bun test tests/parse.test.ts tests/rooms.test.ts`。旧安装包不包含此开关。

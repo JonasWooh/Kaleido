@@ -1,5 +1,5 @@
 import { keyLabel } from './keyLabel'
-import { Columns3, Heart, LayoutGrid, Maximize, Minimize, Newspaper, RotateCcw, Volume2, VolumeX, X } from '@icons'
+import { Columns3, Expand, Heart, LayoutGrid, Newspaper, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
@@ -696,7 +696,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}<span className="wall-bar-label">全部静音</span></button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
-        {windowFullscreen ? <Minimize size={15}/> : <Maximize size={15}/>}<span className="wall-bar-label">窗口全屏</span>
+        {windowFullscreen ? <Shrink size={15}/> : <Expand size={15}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
       <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>

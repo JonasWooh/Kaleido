@@ -56,6 +56,17 @@
 .modal h2 { margin: 0 0 14px; font-size: 17px; }
 .modal-actions { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
 
+/* The payment lock's risk confirmation (paymentLock.tsx): read line by line, so left-aligned and roomy. */
+.modal.payment-unlock { width: 460px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow-y: auto; text-align: left; }
+.payment-unlock h2 { display: flex; align-items: center; gap: 10px; }
+.payment-unlock-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.payment-unlock p { margin: 0 0 8px; line-height: 1.6; }
+.payment-unlock-points { display: grid; gap: 6px; margin: 0 0 14px; padding-left: 1.3em; color: var(--text-2); line-height: 1.6; }
+.payment-unlock-agree { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); font-weight: 600; line-height: 1.5; cursor: pointer; }
+.payment-unlock-agree input { flex: none; margin: 3px 0 0; }
+.payment-unlock .error { margin: 10px 0 0; }
+.payment-unlock .modal-actions { justify-content: flex-end; }
+
 .qr-box {
   display: grid;
   place-items: center;

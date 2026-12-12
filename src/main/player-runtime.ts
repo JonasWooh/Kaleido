@@ -1,7 +1,7 @@
 import { ipcMain, protocol, webContents } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import { STREAM_SCHEME, type PlaybackMode, type PlayerShortcut, type PlayerSurfaceSpec, type PlayerCommand, type PlayerUiState } from '../shared/player'
+import { STREAM_SCHEME, type PlaybackMode, type PlayerShortcut, type PlayerSurfaceSpec, type PlayerCommand, type PlayerUiState, type StreamAttemptOptions } from '../shared/player'
 import type { RoomInfo } from '@shared/types'
 import { uiWindow, uiWindows, type UiWindow } from './layered-window'
 import { PlayerViewService } from './player-view'
@@ -30,6 +30,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     publish: state => { for (const win of uiWindows()) win.webContents.send(IPC.playerViewChanged, state) },
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
   })
+  const switchInFlight = new Map<number, string>()
   ipcMain.handle(IPC.playerKey, (event, key: PlayerShortcut) => {
     const shortcut = playerView.shortcut(event.sender, key)
     if (shortcut) mainWindow()?.webContents.send(IPC.playerShortcut, shortcut)
@@ -40,8 +41,27 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     playerView.report(event.sender, state); return { ok: true, data: undefined }
   })
   ipcMain.handle(IPC.playerCommand, (event, command: PlayerCommand) => {
-    try { playerView.command(event.sender, command); return { ok: true, data: undefined } }
-    catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+    try {
+      if (command?.action === 'switch-line' || command?.action === 'codec') {
+        const { roomId, source } = command
+        const diagnostic = streams.diagnostics(roomId)
+        if (!uiWindow(event.sender) || !diagnostic?.firstFrame || diagnostic.source !== source ||
+          !playback.canPlay(roomId, source) || !playerView.canStream(roomId) || switchInFlight.get(roomId) === source)
+          throw new Error('播放状态已变化，请刷新诊断后再试')
+        if (command.action === 'switch-line') {
+          const host = streams.switchHost(roomId, source)
+          if (!host) throw new Error('当前没有可切换的备用线路')
+          command = { ...command, host }
+        } else if (diagnostic.codec === command.value) {
+          return { ok: true, data: undefined }
+        } else if (command.value !== 'auto' && !diagnostic.codecs.includes(command.value)) {
+          throw new Error('当前清晰度没有该编码')
+        }
+        switchInFlight.set(roomId, source)
+      }
+      playerView.command(event.sender, command)
+      return { ok: true, data: undefined }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   ipcMain.handle(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
@@ -76,6 +96,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   const playback = new PlaybackCoordinator(leases => {
     const owners = leases.map(lease => lease.owner)
     streams.retainOwners(owners)
+    for (const [roomId, source] of switchInFlight) if (!owners.includes(source)) switchInFlight.delete(roomId)
     for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(IPC.playerChanged, owners)
   })
   const playbackClients = new Set<number>()
@@ -96,7 +117,25 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
-  const streams = new StreamProxy({ canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: getPlayInfo, fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  ipcMain.handle(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
+    try {
+      await sessionReady
+      if (!playerView.hosts(event.sender, roomId) || !options || !playback.canPlay(roomId, options.owner) ||
+        options.codec !== undefined && !['auto', 'avc', 'hevc', 'av1'].includes(options.codec) ||
+        options.avoidHost !== undefined && (typeof options.avoidHost !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(options.avoidHost)))
+        throw new Error('播放已停止或选流参数无效')
+      return { ok: true, data: await streams.info(roomId, qn, decoders, options) }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
+  ipcMain.handle(IPC.playerDiagnostics, (event, roomId: number, knownRevision?: number) => ({
+    ok: true, data: uiWindow(event.sender) ? streams.diagnostics(roomId, knownRevision) : undefined,
+  }))
+  ipcMain.handle(IPC.playerSignal, (event, roomId: number, owner: string, kind: 'first-frame' | 'media-error') => {
+    if (playerView.hosts(event.sender, roomId) && playback.canPlay(roomId, owner) && (kind === 'first-frame' || kind === 'media-error'))
+      streams.signal(roomId, owner, kind)
+    return { ok: true, data: undefined }
+  })
   protocol.handle(STREAM_SCHEME, async (request) => { await sessionReady; return streams.handle(request) })
   return { playerView, playback, streams }
 }

@@ -181,7 +181,7 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections, overlay, o
   })`)
   assert.equal(preview.retained, original.count, 'geometry updates keep every flight running')
   const overlaySample = { activeFlights: original.count, previews: 30, filterCompiles: preview.compiles - original.compiles }
-  const label = process.env.LAPCHAT_CLIENT_BASELINE ? 'before' : 'after'
+  const label = process.env.KALEIDO_CLIENT_BASELINE ? 'before' : 'after'
   if (label === 'after') assert.equal(overlaySample.filterCompiles, 0)
   const output = join(__dirname, '../../test-results/player-research', `client-revision-${label}.json`)
   writeFileSync(output, JSON.stringify({ samples: result, overlay: overlaySample, gpu: app.getGPUFeatureStatus(),

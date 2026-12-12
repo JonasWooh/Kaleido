@@ -38,6 +38,14 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await one(457, 'tip-4')
   await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
 
+  // Labels and controls cannot be selected by a drag or a double click; what a viewer would copy still can.
+  const selectable = selector => ui.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).userSelect`)
+  for (const selector of [`${slot(456)} .room-name`, `${slot(456)} .room-sub`, `${slot(456)} .room-meta .chip`, '[aria-label="打开设置"]', `${newest(457)} .ev-time`])
+    assert.equal(await selectable(selector), 'none', `${selector} is not text to select`)
+  assert.equal(await selectable(`${newest(457)} .text`), 'text', 'a message can be selected and copied')
+  assert.notEqual(await selectable(`${slot(456)} textarea`), 'none', 'a text field keeps its selection')
+  await ui.frames()
+
   // The browser draws its own bubble for any `title` under the pointer. Ours keeps the title held until the pointer
   // leaves: through a press, while the text changes, and when a scroll brings another row under a resting pointer.
   const at = selector => ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
@@ -61,15 +69,15 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.equal(await ui.evaluate('!!document.querySelector(".app-tooltip:popover-open")'), false, 'a dismissed bubble stays away until the pointer leaves')
   move(rest); await ui.wait(`document.querySelector('${toggle}').title===${JSON.stringify(toggleTitle)}`)
 
-  send('room:status', { roomId: 456, state: 'connected', watched: 5000 })
-  await ui.wait(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='5,000 人看过')`)
-  await ui.evaluate(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].find(chip=>chip.title==='5,000 人看过').id='watched-chip';void 0`)
+  send('room:status', { roomId: 456, state: 'connected', audience: 5000 })
+  await ui.wait(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='房间观众 5,000')`)
+  await ui.evaluate(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].find(chip=>chip.title==='房间观众 5,000').id='watched-chip';void 0`)
   const chipPoint = await at('#watched-chip')
-  move(chipPoint); await ui.wait(`${shownText}==='5,000 人看过'`)
-  send('room:status', { roomId: 456, state: 'connected', watched: 5001 })
-  await ui.wait(`${shownText}==='5,001 人看过'`)
+  move(chipPoint); await ui.wait(`${shownText}==='房间观众 5,000'`)
+  send('room:status', { roomId: 456, state: 'connected', audience: 5001 })
+  await ui.wait(`${shownText}==='房间观众 5,001'`)
   assert.equal(await nativeTitle(chipPoint), null, 'a title that changes while hovered stays with the styled bubble')
-  move(rest); await ui.wait(`document.querySelector('#watched-chip').title==='5,001 人看过'`)
+  move(rest); await ui.wait(`document.querySelector('#watched-chip').title==='房间观众 5,001'`)
 
   const namePoint = await at(`${newest(456)} .user-link`)
   move(namePoint); await ui.wait(`${shownText}?.startsWith('查看')`)
@@ -92,10 +100,15 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // +1 in flight is a state of the list: no row is touched, so none re-renders.
   let releaseRepeat
   data.sendOutcome = new Promise(resolve => { releaseRepeat = resolve })
-  await ui.evaluate(`(()=>{window.__rowChanges=0;window.__rowObserver=new MutationObserver(list=>{window.__rowChanges+=list.filter(m=>m.target.closest('[data-event-id]')).length});
+  // The buttons themselves belong to the list and move to the row pointed at (MessageActions.tsx): that is not a row
+  // being rewritten, so what happens inside their place is not counted.
+  await ui.evaluate(`(()=>{window.__rowChanges=0;window.__rowObserver=new MutationObserver(list=>{window.__rowChanges+=list.filter(m=>m.target.closest('[data-event-id]')&&!m.target.closest('.message-actions')).length});
     window.__rowObserver.observe(document.querySelector('${slot(456)} .event-list'),{subtree:true,attributes:true,childList:true})})()`)
+  await ui.hover(`${slot(456)} [data-event-id="a-59"]`)
   await ui.click(`${slot(456)} [data-event-id="a-59"] [aria-label=加一发送相同弹幕]`)
   await ui.wait(`document.querySelector('${slot(456)} .event-list[data-repeating]')`)
+  await ui.hover(`${slot(456)} [data-event-id="a-58"]`)
+  await ui.wait(`document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')`)
   assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')).pointerEvents`), 'none')
   releaseRepeat({}); await ui.wait(`!document.querySelector('${slot(456)} .event-list[data-repeating]')`)
   assert.equal(await ui.evaluate('window.__rowObserver.disconnect();window.__rowChanges'), 0, '+1 must not rewrite message rows')
@@ -167,9 +180,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // The top bar is out of sight in focus mode, but its input is still there and still reacts.
   const typeRoom = text => ui.evaluate(`(()=>{const el=document.querySelector('.join-form input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(text)});el.dispatchEvent(new Event('input',{bubbles:true}));return document.querySelector('.join-form [type=submit]').disabled})()`)
   assert.deepEqual([await typeRoom('45'), await typeRoom('')], [false, true], 'the join box keeps its own text')
-  send('room:status', { roomId: 456, state: 'connected', watched: 5021 }); await ui.wait(`${meta(456)}.includes('5,021')`); await ui.frames()
+  send('room:status', { roomId: 456, state: 'connected', audience: 5021 }); await ui.wait(`${meta(456)}.includes('5,021')`); await ui.frames()
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=asleep-1]")'), false, 'typing in the top bar and another room\'s status must not render a column')
-  send('room:status', { roomId: 457, state: 'connected', watched: 7043 }); await ui.wait(`${meta(457)}.includes('7,043')`, 'a hidden column still follows its own room status')
+  send('room:status', { roomId: 457, state: 'connected', audience: 7043 }); await ui.wait(`${meta(457)}.includes('7,043')`, 'a hidden column still follows its own room status')
   // Hidden columns that kept receiving catch up in order and at the bottom when they come back.
   for (let i = 0; i < 600; i += 100) send('room:events', [{ roomId: 458, events: Array.from({ length: 100 }, (_, k) => said(458, `late-${i + k}`, 30, `聚焦期间到达的第 ${i + k} 条`)) }])
   await key('Digit3', { altKey: true, metaKey: process.platform === 'darwin' })
@@ -195,9 +208,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
     .observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-leaving']})})()`)
   await ui.click('.focus-navigation-trigger'); await ui.wait('document.querySelector(".focus-navigation .focus-navigation-rooms")')
   send('room:status', { roomId: 457, state: 'connected', liveStatus: 1 })
-  await ui.wait('document.querySelector(".focus-navigation [data-preview-room=\\"457\\"] [title=\\"7,043 人看过\\"]")')
-  send('room:status', { roomId: 457, state: 'connected', watched: 7044 })
-  await ui.wait('document.querySelector(".focus-navigation [data-preview-room=\\"457\\"] [title=\\"7,044 人看过\\"]")')
+  await ui.wait('document.querySelector(".focus-navigation [data-preview-room=\\"457\\"] [title=\\"房间观众 7,043\\"]")')
+  send('room:status', { roomId: 457, state: 'connected', audience: 7044 })
+  await ui.wait('document.querySelector(".focus-navigation [data-preview-room=\\"457\\"] [title=\\"房间观众 7,044\\"]")')
   await ui.click('.focus-navigation [aria-label=收起直播导航]'); await ui.wait('!document.querySelector(".focus-navigation")')
   send('room:status', { roomId: 458, state: 'reconnecting', message: '连接中断，正在重连' }); await ui.wait(`document.querySelector('${slot(458)} .room-warn') && document.querySelector('${slot(458)} .chip.conn')`)
   send('room:status', { roomId: 458, state: 'connected' }); await ui.wait(`!document.querySelector('${slot(458)} .room-warn') && !document.querySelector('${slot(458)} .chip.conn')`)

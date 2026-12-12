@@ -41,7 +41,7 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections }) => {
     })()`)
     assert.deepEqual([...roomConnections.entries()], connections, 'navigation keeps all five streams')
     const { profile } = await win.webContents.debugger.sendCommand('Profiler.stop')
-    const label = process.env.LAPCHAT_RESEARCH_LABEL || 'current'
+    const label = process.env.KALEIDO_RESEARCH_LABEL || 'current'
     writeFileSync(join(__dirname, '../../test-results/player-research', `navigation-${label}.cpuprofile`), JSON.stringify(profile))
     const top = profile.nodes.filter(n=>n.hitCount).sort((a,b)=>b.hitCount-a.hitCount).slice(0,15).map(n=>({name:n.callFrame.functionName,url:n.callFrame.url.split('/').at(-1),hits:n.hitCount}))
     console.log(JSON.stringify({top}))
@@ -54,7 +54,7 @@ module.exports = async ({ ui, win, views, broadcast, roomConnections }) => {
     const message=id=>({kind:'danmaku',id,roomId:205,uid:98765,uname:'缓存测试',text:id,ts:Date.now()})
     broadcast('room:events',[{roomId:205,events:[message('navigation-offscreen')]}])
     await ui.evaluate('new Promise(resolve=>setTimeout(resolve,80))')
-    if(process.env.LAPCHAT_RESEARCH_BASELINE!=='1')assert.equal(await ui.evaluate('Boolean(document.querySelector("[data-event-id=navigation-offscreen]"))'),false,'offscreen message UI sleeps')
+    if(process.env.KALEIDO_RESEARCH_BASELINE!=='1')assert.equal(await ui.evaluate('Boolean(document.querySelector("[data-event-id=navigation-offscreen]"))'),false,'offscreen message UI sleeps')
     await ui.evaluate('document.querySelectorAll(".room-chip")[4].click()')
     await ui.wait('document.querySelector("[data-event-id=navigation-offscreen]")')
     await ui.wait('!document.querySelectorAll(".room-chip")[4].querySelector(".room-chip-unread")')

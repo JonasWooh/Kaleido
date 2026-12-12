@@ -1,10 +1,13 @@
+import { appendLimited } from '../../shared/appendLimited'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { layoutPlan, type LayoutRoom } from '@shared/layouts'
 import { parseRoomInput } from '@shared/roomInput'
+import { isGiftTimelineEvent, type GiftInlineRules } from '@shared/giftDisplay'
 import { settledMap } from '../../shared/concurrency'
 import { isPaying } from './paymentGuard'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
@@ -29,18 +32,10 @@ export interface RoomView {
   limit: number
 }
 
-/**
- * Other viewers' gifts only pass through the floating hint: in a busy room they would otherwise push danmaku out of the
- * buffer. They are still saved to history. The account's own gifts stay as rows, confirming that they went out.
- */
-let selfUid = 0
-export const isListedEvent = (event: ChatEvent, uid = selfUid): boolean =>
-  event.kind !== 'superchat-delete' && (event.kind !== 'gift' || (uid !== 0 && event.uid === uid))
-
 type Action =
   | { type: 'add'; info: RoomInfo; limit?: number }
   | { type: 'remove'; roomId: number }
-  | { type: 'events'; batches: RoomEventBatch[] }
+  | { type: 'events'; batches: RoomEventBatch[]; accountUid: number; gifts: GiftInlineRules }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
   | { type: 'limit'; limit: number }
@@ -73,11 +68,11 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
         const incoming = byRoom.get(r.info.roomId)
         if (!incoming?.length) return r
         const superChats = mergeSuperChats(r.superChats, incoming)
-        // Deletions only update the SC board; they are not chat lines.
-        const lines = incoming.filter((e) => isListedEvent(e))
+        // Keep brief gift hints out of the bounded chat buffer. Deletions only update the SC board.
+        const lines = incoming.filter(event => isGiftTimelineEvent(event, action.accountUid, action.gifts))
         if (!lines.length && superChats === r.superChats) return r
-        const events = lines.length ? r.events.concat(lines) : r.events
-        return { ...r, superChats, events: events.length > r.limit ? events.slice(-r.limit) : events,
+        const events = lines.length ? appendLimited(r.events, lines, r.limit) : r.events
+        return { ...r, superChats, events,
           received: r.received + lines.length }
       })
     }
@@ -95,11 +90,12 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
     case 'status': {
       const room = rooms.find(r => r.info.roomId === action.status.roomId)
       if (!room) return rooms
-      // Missing counters mean "unchanged"; a missing message clears the previous warning.
+      // Missing counters mean "unchanged"; a missing message clears the previous warning. A counter that changed
+      // updates the room's own store; the app above it is told only about the summary (see the status listener).
       const status: RoomStatus = { ...room.status, message: undefined, ...stripUndefined(action.status) }
       const { title } = action.status
       const info = title && title !== room.info.title ? { ...room.info, title } : room.info
-      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.watched === status.watched) return rooms
+      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.audience === status.audience) return rooms
       return rooms.map(r => r === room ? { ...r, status, info } : r)
     }
   }
@@ -129,6 +125,78 @@ function flushWaitingRooms(): void {
 }
 if (typeof document !== 'undefined') onPageVisibility(() => { if (!pageHidden()) flushWaitingRooms() })
 
+/**
+ * The main process hands over every room's messages in one batch each 100 ms. Telling every column at once renders them
+ * all in a single task, during which no frame can be drawn: the more columns, the longer the hitch, ten times a second.
+ * So the store takes the messages at once, and the columns are told over the following frames: in each frame as many
+ * as fit in its budget (at least one), in the order they began waiting. A column that is still waiting when its next
+ * batch arrives simply shows both when its turn comes, so a slow computer renders each column less often instead of
+ * freezing longer.
+ *
+ * The budget: every frame also costs the browser a fixed amount of its own (style, paint and handing the frame over),
+ * so splitting the columns finer than that only adds frames, each paying it again. Measured 2026-12-01 with the CPU
+ * slowed four times: one column a frame drew less than half as many frames as all at once, for hitches only a quarter
+ * shorter. So the budget is what a frame costs beyond the columns told in it, learned while frames follow one another,
+ * within the bounds below. On a fast computer that is the lower bound.
+ */
+const pacedRooms = new Set<number>()
+let paceFrame = 0, paceTimer: ReturnType<typeof setTimeout> | undefined
+/** The frame before this one: when it began, how long telling its columns took, and whether columns were left waiting. */
+let lastPace: { time: number; work: number; more: boolean } | undefined
+/** A frame's cost beyond the columns told in it (ms), smoothed. */
+let paceOverhead = 0
+const PACE_MIN_MS = 4, PACE_MAX_MS = 16
+/** The part of that cost a frame's columns may take. */
+const PACE_SHARE = 0.5
+/** Frames have stopped coming (a window that is covered but not reported hidden): tell everyone, as before. */
+const PACE_STALL_MS = 250
+/**
+ * Test builds only (`__PLAYER_PROBE__`, tests/research/video-in-dom.cjs): an experiment sets the milliseconds of a frame
+ * spent telling columns (`window.__roomPace = { budgetMs }`); 0 tells every column at once, as before 2026-12-01.
+ */
+const paceProbe = (): { budgetMs?: number; share?: number } | undefined => typeof __PLAYER_PROBE__ !== 'undefined' && __PLAYER_PROBE__ === true
+  ? (globalThis as { __roomPace?: { budgetMs?: number; share?: number } }).__roomPace : undefined
+const paceOverride = (): number | undefined => paceProbe()?.budgetMs
+const paceShare = (): number => paceProbe()?.share ?? PACE_SHARE
+function schedulePace(): void {
+  if (paceFrame) return
+  paceFrame = requestAnimationFrame(paceStep)
+  paceTimer = setTimeout(flushPacedRooms, PACE_STALL_MS)
+}
+function cancelPace(): void {
+  if (paceFrame) cancelAnimationFrame(paceFrame)
+  clearTimeout(paceTimer)
+  paceFrame = 0
+}
+function flushPacedRooms(): void {
+  cancelPace()
+  lastPace = undefined
+  const rooms = [...pacedRooms]
+  pacedRooms.clear()
+  for (const roomId of rooms) notifyRoom(roomId)
+}
+function paceStep(time: number): void {
+  cancelPace()
+  // Columns were left waiting, so this frame came as soon as the last one was done: the time between the two, less
+  // the time spent telling columns, is what the frame cost otherwise.
+  if (lastPace?.more) paceOverhead += (Math.max(0, time - lastPace.time - lastPace.work) - paceOverhead) * 0.3
+  const budget = paceOverride() ?? Math.min(PACE_MAX_MS, Math.max(PACE_MIN_MS, paceOverhead * paceShare())), started = performance.now()
+  for (const roomId of pacedRooms) {
+    pacedRooms.delete(roomId)
+    if (!subscribers.has(roomId)) continue
+    // Rendered here and now, so the time it took is known before the next column is started.
+    flushSync(() => notifyRoom(roomId))
+    if (performance.now() - started >= budget) break
+  }
+  lastPace = { time, work: performance.now() - started, more: pacedRooms.size > 0 }
+  if (pacedRooms.size) schedulePace()
+}
+/** Tells `roomId`'s columns now, ahead of its turn (the user's own message, a change of status). */
+function notifyNow(roomId: number): void {
+  pacedRooms.delete(roomId)
+  notifyRoom(roomId)
+}
+
 function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
@@ -138,8 +206,16 @@ function applyLive(action: Action, roomId: number): void {
   if (action.type === 'events' && windowHidden()) {
     waitingRooms.add(roomId)
     hiddenTimer ??= setTimeout(flushWaitingRooms, HIDDEN_NOTIFY_MS)
-  } else notifyRoom(roomId)
+  } else if (action.type === 'events' && !hasOwnMessage(action) && paceOverride() !== 0) {
+    pacedRooms.add(roomId)
+    schedulePace()
+  } else notifyNow(roomId)
   if (action.type !== 'events') inactiveSubscribers.get(roomId)?.forEach(notify => notify())
+}
+
+/** The user's own message is shown without waiting for a frame's turn, as the main process sends it without waiting for a batch. */
+function hasOwnMessage(action: Extract<Action, { type: 'events' }>): boolean {
+  return action.accountUid > 0 && action.batches.some(batch => batch.events.some(event => event.kind === 'danmaku' && event.uid === action.accountUid))
 }
 
 function subscribeToRoom(roomId: number, notify: () => void, inactive = false): () => void {
@@ -168,6 +244,24 @@ export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = f
       current.view = latest === current.base ? latest : { ...latest, events: current.base.events, superChats: current.base.superChats, received: current.base.received }
     }
     return current.view!
+  })
+}
+
+/** What a column's frame shows of its room: everything but the messages. */
+export interface RoomSummary { info: RoomInfo; status: RoomStatus; limit: number }
+/**
+ * The room without its messages, for the parts of a column that do not show them (header, picture, composer). It
+ * changes with the room's status, title or settings only, so a batch of messages renders the message list
+ * (RoomMessages) and nothing around it.
+ */
+export function useRoomSummary(roomId: number, fallback: RoomView): RoomSummary {
+  // Status changes reach both tables; messages only the other one.
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, true), [roomId])
+  const last = useRef<RoomSummary | undefined>(undefined)
+  return useSyncExternalStore(subscribe, () => {
+    const room = liveRooms.get(roomId) ?? fallback, known = last.current
+    if (known && known.info === room.info && known.status === room.status && known.limit === room.limit) return known
+    return last.current = { info: room.info, status: room.status, limit: room.limit }
   })
 }
 
@@ -222,6 +316,12 @@ export function useRoomProjection<T extends string | number | boolean | undefine
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
 }
 
+/** 房间观众. Its own subscription: the count changes every few seconds, and only the chip that shows it is drawn again. */
+export function useRoomAudience(roomId: number): number | undefined {
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, false), [roomId])
+  return useSyncExternalStore(subscribe, () => liveRooms.get(roomId)?.status.audience)
+}
+
 /**
  * Focus mode shows one room; its navigation counts what arrived in the others since each was last on screen. Read on
  * demand rather than subscribed to, so a busy hidden room costs nothing between reads.
@@ -255,8 +355,9 @@ export function openRoom(rooms: readonly RoomView[], input: string): RoomView | 
 export interface PendingRoom { error?: string; key: string; roomId?: number; label: string }
 export type ColumnEntry = { kind: 'room'; room: RoomView } | { kind: 'pending'; pending: PendingRoom }
 
-export function useRooms(messageLimit?: number, accountUid = 0) {
-  selfUid = accountUid
+export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountUid = 0) {
+  const routing = useRef({ accountUid, gifts })
+  useLayoutEffect(() => { routing.current = { accountUid, gifts } }, [accountUid, gifts])
   const limit = liveMessageLimit(messageLimit)
   useLayoutEffect(() => {
     retentionLimit = limit
@@ -268,6 +369,8 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   const orderRef = useRef(savedOrder)
   // Restores start as placeholders right away, so columns never pop in in network completion order.
   const [pending, setPending] = useState<PendingRoom[]>(() => savedOrder.map((id) => ({ key: `restore:${id}`, roomId: id, label: `直播间 ${id}` })))
+  const pendingRef = useRef(pending)
+  pendingRef.current = pending
   const joinSeq = useRef(0)
   const openIds = useRef<number[]>([])
   openIds.current = rooms.map((r) => r.info.roomId)
@@ -305,7 +408,7 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
   }, [])
 
   useEffect(() => {
-    const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch] }, batch.roomId))
+    const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch], ...routing.current }, batch.roomId))
     const offStatus = window.api.rooms.onStatus(status => {
       const { roomId, state, title, liveStatus, message } = status
       const previous = liveRooms.get(roomId)
@@ -335,21 +438,33 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
     void window.api.rooms.setWallOnly(roomId, false).catch(() => {})
   }, [markWallOnly, saveOrder])
 
+  /** The joins that have not answered yet, by the number asked for. */
+  const joining = useRef(new Map<number, Promise<RoomInfo>>())
   /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
-  const join = useCallback(async (input: string, placeholder?: string) => {
+  const startJoin = useCallback(async (input: string, placeholder: string | undefined, asked: number | undefined) => {
     if (!placeholder) {
       // Asking again for an open room means "show it to me": skip the placeholder and lookup. A room open in the wall
       // only is asked for as a column now, so it gets one.
       const open = openRoom(openRooms.current, input)
       if (open) { await keepAsColumn(open.info.roomId); return open.info }
+      // A room whose restore failed is tried again in the slot it already has.
+      placeholder = pendingRef.current.find(item => item.error && item.roomId !== undefined && item.roomId === asked)?.key
     }
     const key = placeholder ?? `join:${++joinSeq.current}`
-    if (!placeholder) setPending((list) => [...list, { key, label: input.trim().slice(0, 40) || '直播间' }])
+    // Rooms can be asked for one right after the other (the live list no longer waits for each to open), and they
+    // answer in whatever order the network likes. So a room takes its place in the row when it is asked for, not when
+    // it answers: the columns come in the order they were clicked, and no placeholder changes places. The number asked
+    // for holds the place; a short number is swapped for the real one once it is known.
+    const reserved = !placeholder && asked !== undefined && !orderRef.current.includes(asked) ? asked : undefined
+    if (!placeholder) setPending((list) => [...list, { key, roomId: asked, label: input.trim().slice(0, 40) || '直播间' }])
+    if (reserved !== undefined) saveOrder([...orderRef.current, reserved])
     let failed = false
     if (placeholder) setPending(list => list.map(item => item.key === key ? { ...item, error: undefined } : item))
     try {
       const info = await window.api.rooms.join(input)
-      if (!orderRef.current.includes(info.roomId)) saveOrder([...orderRef.current, info.roomId])
+      const order = orderRef.current, held = reserved !== undefined && reserved !== info.roomId
+      if (!order.includes(info.roomId)) saveOrder(held ? order.map(id => id === reserved ? info.roomId : id) : [...order, info.roomId])
+      else if (held) saveOrder(order.filter(id => id !== reserved))
       // A parked wall-only room asked for as a column is now an ordinary room.
       if (wallOnlyRef.current.includes(info.roomId)) markWallOnly(wallOnlyRef.current.filter(id => id !== info.roomId))
       unpark(info.roomId)
@@ -358,12 +473,27 @@ export function useRooms(messageLimit?: number, accountUid = 0) {
       return info
     } catch (error) {
       if (placeholder) { failed = true; setPending(list => list.map(item => item.key === key ? { ...item, error: error instanceof Error ? error.message : String(error) } : item)) }
+      else if (reserved !== undefined) saveOrder(orderRef.current.filter(id => id !== reserved))
       throw error
     } finally {
       // Removed in the same render that adds the room, so the real column takes the placeholder's place.
       if (!failed) setPending((list) => list.filter((item) => item.key !== key))
     }
   }, [saveOrder, keepAsColumn, markWallOnly, unpark])
+  const join = useCallback((input: string, placeholder?: string): Promise<RoomInfo> => {
+    let asked: number | undefined
+    try { asked = parseRoomInput(input) } catch { /* the main process reports a bad input */ }
+    // Asked for again before it has answered (the top bar after the live list, say): the one opening answers both.
+    const running = asked === undefined || placeholder ? undefined : joining.current.get(asked)
+    if (running) return running
+    const work = startJoin(input, placeholder, asked)
+    if (asked !== undefined) {
+      const id = asked
+      joining.current.set(id, work)
+      void work.catch(() => {}).finally(() => { if (joining.current.get(id) === work) joining.current.delete(id) })
+    }
+    return work
+  }, [startJoin])
   joinRef.current = join
 
   /** Connects the parked wall-only rooms again (the wall is opening). A room that fails stays listed and says so. */

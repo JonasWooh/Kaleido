@@ -2,11 +2,14 @@ import { describe, expect, test } from 'bun:test'
 import { RevenueCatalogCache } from '../src/renderer/src/revenueCatalog'
 import type { RevenueRequest, RoomInfo, GiftOption, SuperChatTier } from '../src/shared/types'
 import { RevenueService } from '../src/main/bili/revenue'
-import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, type RevenueGateway } from '../src/main/bili/revenue-api'
+import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig, parseWallet, superChatNotOpened, type RevenueGateway } from '../src/main/bili/revenue-api'
+import { BiliApiError } from '../src/main/bili/http'
 import { amountMatches, yuan } from '../src/shared/money'
-import { superChatBlockedReason } from '../src/shared/superChatEligibility'
+import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
+import { PAYMENTS_LOCKED } from '../src/shared/payments'
+import { payThroughRevenue } from '../src/main/sc-reservations'
 
-function fixture() {
+function fixture(anyAmount: () => boolean = () => false) {
   let now = 1_000_000
   let uid = 123
   let balance = 100_000
@@ -14,6 +17,8 @@ function fixture() {
   let postError = false
   let authChecks = 0
   let hold: Promise<void> | undefined
+  // Accounts that switched payments on (payment-consent.ts); the fixture's account has.
+  const unlocked = new Set([123])
   const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '测试直播', liveStatus: 0 }
   let gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
   const bags: GiftOption[] = [{ id: 20, name: '背包礼物', unitGold: 0, maxQuantity: 3, bagId: 30, coinType: 'silver' }]
@@ -35,7 +40,7 @@ function fixture() {
     authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
-  }, () => now)
+  }, () => now, undefined, id => unlocked.has(id), anyAmount)
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
   return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
@@ -44,10 +49,121 @@ function fixture() {
     tiers: (value: SuperChatTier[]) => { tiers = value },
     response: (value: typeof response) => { response = value }, failPost: () => { postError = true },
     hold: (value: Promise<void>) => { hold = value },
+    payments: (id: number, on: boolean) => { if (on) unlocked.add(id); else unlocked.delete(id) },
   }
 }
 
+describe('a room that has not opened SC', () => {
+  test('is a state of the catalog, not a failed read; any other refusal of the tier list still fails', async () => {
+    const f = fixture()
+    f.api.tiers = async () => { throw new BiliApiError(100001, '该房间未开通留言功能! [100001]') }
+    const catalog = await f.service.catalog(456, 'superchat')
+    expect([catalog.superChatClosed, catalog.tiers, catalog.customAmount, catalog.wallet.gold]).toEqual([true, [], false, 100_000])
+    expect((await f.service.catalog(456, 'gold')).superChatClosed).toBeUndefined()
+    await expect(f.service.prepare(f.sc)).rejects.toThrow(SUPER_CHAT_CLOSED)
+    await expect(f.service.prepare({ source: 'superchat', roomId: 456, customBatteries: 300, text: '留言' })).rejects.toThrow(SUPER_CHAT_CLOSED)
+    expect(f.posts).toHaveLength(0)
+    // The same code with other words, other codes, and errors that are not B 站's answer are failures as before.
+    for (const error of [new BiliApiError(100001, '系统繁忙 [100001]'), new BiliApiError(-352, '该房间未开通留言功能!'), new Error('该房间未开通留言功能! [100001]')]) {
+      f.api.tiers = async () => { throw error }
+      await expect(f.service.catalog(456, 'superchat', true)).rejects.toBe(error)
+      expect(superChatNotOpened(error)).toBe(false)
+    }
+  })
+
+  test('a reserved SC that fires after the room closed SC is refused by its own prepare, before anything is sent', async () => {
+    const f = fixture()
+    const pay = payThroughRevenue(f.service)
+    const payment = { roomId: 456, tierId: 40, text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: false }
+    let submits = 0
+    // Open: the same path pays once.
+    expect((await pay(payment, () => { submits++ })).state).toBe('accepted')
+    expect([submits, f.posts.length]).toEqual([1, 1])
+    f.api.tiers = async () => { throw new BiliApiError(100001, '该房间未开通留言功能! [100001]') }
+    await expect(pay(payment, () => { submits++ })).rejects.toThrow(SUPER_CHAT_CLOSED)
+    expect([submits, f.posts.length]).toEqual([1, 1])
+  })
+})
+
+describe('the payment lock', () => {
+  test('an account that has not switched payments on can read the panel but never prepare or pay', async () => {
+    const f = fixture()
+    f.payments(123, false)
+    expect((await f.service.catalog(456, 'superchat')).tiers).toHaveLength(1)
+    await expect(f.service.prepare(f.sc)).rejects.toThrow(PAYMENTS_LOCKED)
+    await expect(f.service.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('it is per account: another account signed in later is locked until it switches payments on itself', async () => {
+    const f = fixture()
+    f.account(999)
+    await expect(f.service.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+    f.payments(999, true)
+    expect((await f.service.confirm((await f.service.prepare(f.gift)).id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('switching off after the review, or while the order is being checked, still stops it before the POST', async () => {
+    const f = fixture()
+    const reviewed = await f.service.prepare(f.gift)
+    f.payments(123, false)
+    await expect(f.service.confirm(reviewed.id)).rejects.toThrow(PAYMENTS_LOCKED)
+    // The confirmation was used up: switching on again does not revive it.
+    f.payments(123, true)
+    await expect(f.service.confirm(reviewed.id)).rejects.toThrow('已失效')
+
+    let release!: () => void
+    f.hold(new Promise(resolve => { release = resolve }))
+    const checking = f.service.confirm((await f.service.prepare(f.sc)).id)
+    await Promise.resolve()
+    f.payments(123, false)
+    release()
+    await expect(checking).rejects.toThrow(PAYMENTS_LOCKED)
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('without a lock wired in, nothing is ever paid', async () => {
+    const f = fixture()
+    const bare = new RevenueService(f.api, async () => ({ uid: 123, csrf: 'c' }))
+    await expect(bare.prepare(f.gift)).rejects.toThrow(PAYMENTS_LOCKED)
+  })
+})
+
 describe('manual gift and SC payments', () => {
+  test('page invalidation stops a payment waiting to submit and permits a fresh confirmation', async () => {
+    const f = fixture()
+    let release!: () => void, reached!: () => void
+    const signing = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { reached = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { reached(); await signing; return post(...args) }
+    const quote = await f.service.prepare(f.gift)
+    const confirm = f.service.confirm(quote.id)
+    await started
+    f.service.invalidateConfirmations()
+    release()
+    await expect(confirm).rejects.toThrow('确认已失效')
+    expect(f.posts).toHaveLength(0)
+    expect((await f.service.confirm((await f.service.prepare(f.gift)).id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('page invalidation leaves an already submitted order and wallet readback intact', async () => {
+    const f = fixture()
+    let release!: () => void, reached!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const submitted = new Promise<void>(resolve => { reached = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { const result = await post(...args); reached(); await pending; return result }
+    const confirm = f.service.confirm((await f.service.prepare(f.gift)).id)
+    await submitted
+    f.service.invalidateConfirmations()
+    release()
+    expect(await confirm).toMatchObject({ state: 'accepted', wallet: { gold: 100_000 } })
+    expect(f.posts).toHaveLength(1)
+  })
+
   test('loading and preparing never place an order; price/recipient come from the main process', async () => {
     const f = fixture()
     await f.service.catalog(456, 'gold')
@@ -239,6 +355,25 @@ describe('manual gift and SC payments', () => {
     }
   })
 
+  test('closing another room while signing leaves this room\'s payment alone', async () => {
+    const f = fixture(); let release!: () => void, reached!: () => void
+    const reachedPost = new Promise<void>((resolve) => { reached = resolve })
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    const post = f.api.post
+    f.api.post = async (...args) => { reached(); await hold; return post(...args) }
+    const q = await f.service.prepare(f.gift)
+    const sending = f.service.confirm(q.id)
+    await reachedPost
+    f.service.leave(789)
+    release()
+    expect((await sending).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    // Another room closing between the quote and its confirmation does not spoil the quote either.
+    const next = await f.service.prepare(f.gift)
+    f.service.leave(789)
+    expect((await f.service.confirm(next.id)).state).toBe('accepted')
+  })
+
   test('reservation submission guards inspect the freshly re-read room and reject before POST', async () => {
     const f = fixture()
     f.room.liveStatus = 1
@@ -334,6 +469,87 @@ describe('Bilibili revenue response contracts', () => {
     expect(byId.get(9)!.disabledReason).toBeUndefined()
     expect(byId.get(9)!.warning).toBe('金风雅会活动限定礼物')
     expect(byId.get(8)!.disabledReason).toContain('红包')
+  })
+
+  test('eligibility takes precedence over an official action in either tab order', () => {
+    const official = { gift_id: 13, gift_scene: { pay_type: 'interactive_pay' } }
+    const locked = { gift_id: 13, gift_tag: [2004], special: { is_use: 0, tips: '资格不足' } }
+    for (const [first, second] of [[official, locked], [locked, official]]) {
+      const { gifts } = parseGiftCatalog({
+        gift_config: { base_config: { list: [{ id: 13, name: '示例', price: 100, max_send_limit: 1, coin_type: 'gold', draw: 0 }] }, room_config: [] },
+        gift_data: { room_gift_list: { gold_list: [first] }, tab_list: [{ tab_id: 2, list: [second] }] },
+      })
+      expect(gifts[0].disabledReason).toBe('资格不足')
+      expect(gifts[0].officialAction).toBeUndefined()
+    }
+  })
+
+  test('sub-options of any card become gifts of their own, with their own price and limits', async () => {
+    const gift = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ id, name: `礼物${id}`, price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 5000, count_map: [{ num: 1 }], ...extra })
+    const entry = (id: number, extra: Record<string, unknown> = {}) =>
+      ({ gift_id: id, gift_scene: { pay_type: 'send_gift', scene: 'default_gift' }, special: { is_use: 1, special_type: 0, tips: '' }, ...extra })
+    const upgrade = (id: number, extra: Record<string, unknown> = {}) => ({ gift_id: id, alias: `款${id}`, desc: '+5电池', locked: false, lock_tip: '', ...extra })
+    const { gifts, tabs } = parseGiftCatalog({
+      gift_config: { base_config: { list: [gift(1), gift(2, { price: 1500, max_send_limit: 20, count_map: [{ num: 1 }, { num: 10 }] }), gift(3), gift(4, { draw: 1 }),
+        gift(5), gift(6), gift(7, { goods_id: 7 }), gift(8), gift(9), gift(10), gift(11, { price: 'oops' })] }, room_config: [] },
+      gift_data: {
+        room_gift_list: { gold_list: [
+          // Twice the same, itself, one without a config and one whose config cannot be read: each is left out.
+          entry(1, { upgrade_gift: [upgrade(2), upgrade(3, { locked: true, lock_tip: '粉丝团 5 级解锁' }), upgrade(4), upgrade(2), upgrade(1), upgrade(99), upgrade(11), 'junk'] }),
+          entry(5, { special: { is_use: 0, special_type: 3, tips: '活动限定' }, upgrade_gift: [upgrade(6, { alias: ' ', locked: true })] }),
+          entry(7, { gift_scene: { pay_type: 'interactive_pay', scene: 'guard_gift' }, upgrade_gift: [upgrade(8)] }),
+          entry(9, { upgrade_gift: null }), entry(10, { upgrade_gift: { gift_id: 2 } }),
+        ] },
+        tab_list: [{ tab_id: 9, tab_name: '粉丝团', list: [entry(1, { upgrade_gift: [upgrade(2), upgrade(5)] })] }],
+      },
+    })
+    const byId = new Map(gifts.map((g) => [g.id, g]))
+    // No page lists a sub-option; it is reached through its card only.
+    expect(tabs).toEqual([{ id: 'gift', name: '礼物', giftIds: [1, 5, 7, 9, 10] }, { id: 'tab-9', name: '粉丝团', giftIds: [1] }])
+    expect(byId.get(1)!.variants).toEqual([{ giftId: 2, label: '款2' }, { giftId: 3, label: '款3' }, { giftId: 4, label: '款4' }, { giftId: 5, label: '款5' }])
+    expect(byId.get(2)).toMatchObject({ unitGold: 1500, maxQuantity: 20, presets: [1, 10] })
+    expect(byId.get(2)!.disabledReason).toBeUndefined()
+    expect(byId.get(3)!.disabledReason).toBe('粉丝团 5 级解锁')
+    // The same rules as any other gift: a lottery gift stays refused as a sub-option.
+    expect(byId.get(4)!.disabledReason).toContain('抽奖')
+    // The card's lock tip and side effect stay in view on its sub-option, as on the web.
+    expect(byId.get(5)!.variants).toEqual([{ giftId: 6, label: '礼物6' }])
+    expect(byId.get(6)).toMatchObject({ disabledReason: 'B 站显示此选项尚未解锁', warning: '活动限定', notice: expect.stringContaining('粉丝团') })
+    // A card that cannot be sent here offers nothing under it.
+    expect(byId.get(7)!.variants).toBeUndefined()
+    expect(byId.has(8)).toBe(false)
+    expect(byId.get(9)!.variants).toBeUndefined()
+    expect(byId.get(10)!.variants).toBeUndefined()
+    expect(byId.has(11)).toBe(false)
+
+    // Sent as the sub-option's own gift: its ID and its price, nothing about the card.
+    const f = fixture()
+    f.gifts(gifts)
+    const quote = await f.service.prepare({ source: 'gold', roomId: 456, giftId: 2, quantity: 3 })
+    expect(quote).toMatchObject({ description: '礼物2', unitGold: 1500, totalGold: 4500, quantity: 3 })
+    await f.service.confirm(quote.id)
+    expect(f.posts[0].path).toContain('sendGoldMultiUser')
+    expect(f.posts[0].form).toMatchObject({ gift_id: 2, gift_num: 3, price: 1500, coin_type: 'gold' })
+    await expect(f.service.prepare({ source: 'gold', roomId: 456, giftId: 2, quantity: 21 })).rejects.toThrow('超过上限')
+    await expect(f.service.prepare({ source: 'gold', roomId: 456, giftId: 3, quantity: 1 })).rejects.toThrow('粉丝团 5 级解锁')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('a sub-option counts as locked for any lock value that is not plainly off', () => {
+    const values: unknown[] = [true, 1, '1', 'true', 'yes', ' locked ', 2, {}, ' ', false, 0, '', '0', 'false', ' FALSE ', null, undefined]
+    const { gifts } = parseGiftCatalog({
+      gift_config: { base_config: { list: [1, ...values.map((_, index) => 100 + index)].map((id) =>
+        ({ id, name: `礼物${id}`, price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 50 })) }, room_config: [] },
+      gift_data: { room_gift_list: { gold_list: [{ gift_id: 1, gift_scene: { pay_type: 'send_gift' }, special: { is_use: 1 },
+        upgrade_gift: values.map((locked, index) => ({ gift_id: 100 + index, locked, lock_tip: index === 0 ? ' 粉丝团 5 级解锁 ' : '' })) }] } },
+    })
+    const byId = new Map(gifts.map((g) => [g.id, g]))
+    expect(values.map((_, index) => byId.get(100 + index)!.disabledReason ?? null)).toEqual([
+      '粉丝团 5 级解锁', ...Array(8).fill('B 站显示此选项尚未解锁'), ...Array(8).fill(null)])
+    // A locked one is never sent in more than one, and offers no preset counts.
+    expect(byId.get(101)).toMatchObject({ maxQuantity: 1, presets: undefined })
+    expect(byId.get(109)!.maxQuantity).toBe(50)
   })
 
   test('gift warnings and notices reach the confirmation quote', async () => {
@@ -524,4 +740,96 @@ test('panel display cache coalesces reads, retains data across failures and reje
   expect(other.snapshot()).toEqual({})
   await expect(other.read('gold')).rejects.toThrow('offline')
   expect(cache.snapshot().superchat?.value.wallet.gold).toBe(1234)
+})
+
+describe('an SC amount typed in by hand', () => {
+  const tiers: SuperChatTier[] = [
+    { id: 2, price: 2, level: 0, maxLength: 40, seconds: 5, eligibility: { status: 'available' } },
+    { id: 30, price: 30, level: 1, maxLength: 40, seconds: 60 }, { id: 50, price: 50, level: 2, maxLength: 50, seconds: 120 }, { id: 1000, price: 1000, level: 5, maxLength: 100, seconds: 3600 }]
+  const custom = (f: ReturnType<typeof fixture>, customBatteries: number): RevenueRequest => ({ source: 'superchat', roomId: f.room.roomId, customBatteries, text: '测试留言' })
+
+  test('the tier follows from the amount as on the official page, and the rules are the page\'s', () => {
+    expect(customSuperChat(tiers, 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    expect(customSuperChat(tiers, 500, false)).toEqual({ tier: tiers[2], totalGold: 50_000 })
+    expect(customSuperChat(tiers, 20, false)).toEqual({ tier: tiers[0], totalGold: 2000 })
+    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES, false)).toEqual({ tier: tiers[3], totalGold: 100_000_000 })
+    expect(customSuperChat([...tiers].reverse(), 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    for (const [value, error] of [[10, '最少 20 电池'], [SC_CUSTOM_MAX_BATTERIES + 10, '单次最多 100 万电池'], [455, '请输入整十的电池数量'], [0, '请输入电池数量（整数）'], [-30, '请输入电池数量（整数）'], [30.5, '请输入电池数量（整数）'], ['300', '请输入电池数量（整数）'], [NaN, '请输入电池数量（整数）']] as const)
+      expect(customSuperChat(tiers, value, false)).toEqual({ error })
+    expect(customSuperChat([], 300, false)).toEqual({ error: '当前没有可用的 SC 档位' })
+    // The experiment lifts the multiple of ten and nothing else.
+    expect(customSuperChat(tiers, 30_001, true)).toEqual({ tier: tiers[3], totalGold: 3_000_100 })
+    expect(customSuperChat(tiers, 19, true)).toEqual({ error: '最少 20 电池' })
+    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES + 1, true)).toEqual({ error: '单次最多 100 万电池' })
+    // An amount that would be sent as a tier that cannot be bought is refused here, not left to the server.
+    const used = [{ ...tiers[0], eligibility: { status: 'unavailable' as const, reason: '今日已用' } }, ...tiers.slice(1)]
+    expect(customSuperChat(used, 250, false)).toEqual({ error: '这个金额按 ¥2 档位发送，而该档位：今日已用' })
+    expect(customSuperChat(used, 300, false)).toMatchObject({ tier: tiers[1] })
+  })
+
+  test('the order carries the amount typed and the tier it falls in; the page cannot choose either', async () => {
+    const f = fixture(); f.tiers(tiers); f.balance(10_000_000)
+    expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(true)
+    const quote = await f.service.prepare(custom(f, 450))
+    expect(quote).toMatchObject({ totalGold: 45_000, unitGold: 45_000, description: '醒目留言 SC · 自定义 450 电池', requiresAmountInput: false, quantity: 1 })
+    expect(quote.notices).toEqual(['自定义金额按 ¥30 档位发送：最多 40 字，展示时长与该档位相同。'])
+    expect((await f.service.confirm(quote.id)).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].form).toMatchObject({ pay_gold: 45_000, goods_id: 12, goods_num: 1, ruid: 789 })
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toEqual({ msg: '测试留言', level: 1, biz_id: 30, trans_key: '', sc_image_id: 0 })
+    // The length limit is the tier's; a large amount is typed in again like any other.
+    await expect(f.service.prepare({ ...custom(f, 450), text: 'x'.repeat(41) })).rejects.toThrow('SC 内容过长（41/40）')
+    expect((await f.service.prepare(custom(f, 1000))).requiresAmountInput).toBe(true)
+    // What the page may not send.
+    for (const bad of [455, 10, 2_000_000, 30.5, '45x', -450, 0, null]) await expect(f.service.prepare(custom(f, bad as number))).rejects.toThrow()
+    await expect(f.service.prepare({ ...custom(f, 450), tierId: 50 } as RevenueRequest)).rejects.toThrow('无效的赠送请求')
+    f.balance(40_000)
+    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('电池余额不足')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('a room that takes no custom amount, and a change between the review and the payment, both stop it', async () => {
+    const f = fixture(); f.balance(10_000_000)
+    f.tiers(Object.assign([...tiers], { customAmount: false }))
+    expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(false)
+    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('这个直播间不支持自定义 SC 金额')
+    f.tiers(tiers)
+    const quote = await f.service.prepare(custom(f, 450))
+    // The ¥30 tier is gone when it is confirmed: the same amount would now be sent as another tier.
+    f.tiers(tiers.filter(tier => tier.id !== 30))
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('发生变化')
+    expect(f.posts).toHaveLength(0)
+  })
+
+  test('the experiment: off, an amount that is not a multiple of ten never leaves; on, it is sent as typed after the amount is entered', async () => {
+    let on = false
+    const f = fixture(() => on); f.tiers(tiers); f.balance(10_000_000)
+    await expect(f.service.prepare(custom(f, 301))).rejects.toThrow('请输入整十的电池数量')
+    on = true
+    const quote = await f.service.prepare(custom(f, 301))
+    expect(quote).toMatchObject({ totalGold: 30_100, requiresAmountInput: true, description: '醒目留言 SC · 自定义 301 电池' })
+    expect(quote.notices?.some(notice => notice.startsWith('实验性功能：这个金额不是整十电池'))).toBe(true)
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('请输入本次人民币合计金额')
+    // Switched off between the review and the payment: the order is built again and refused.
+    const second = await f.service.prepare(custom(f, 301))
+    on = false
+    await expect(f.service.confirm(second.id, '30.1')).rejects.toThrow('请输入整十的电池数量')
+    expect(f.posts).toHaveLength(0)
+    on = true
+    const third = await f.service.prepare(custom(f, 30_001))
+    expect(third.totalGold).toBe(3_000_100)
+    await expect(f.service.confirm(third.id, '3000')).rejects.toThrow('请输入本次人民币合计金额')
+    const fourth = await f.service.prepare(custom(f, 30_001))
+    expect((await f.service.confirm(fourth.id, '3000.1')).state).toBe('accepted')
+    expect(f.posts).toHaveLength(1)
+    expect(f.posts[0].form.pay_gold).toBe(3_000_100)
+    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toMatchObject({ level: 5, biz_id: 1000 })
+  })
+
+  test('the room\'s own switch is read from the configuration, on unless it says no', () => {
+    const config = (more: object) => ({ rate: 1000, price_configs: [{ id: 30, price: 30, limit: 40, second: 60 }], ...more })
+    expect(parseSuperChatConfig(config({})).customAmount).toBe(true)
+    expect(parseSuperChatConfig(config({ custom_gold: true })).customAmount).toBe(true)
+    expect(parseSuperChatConfig(config({ custom_gold: false })).customAmount).toBe(false)
+  })
 })

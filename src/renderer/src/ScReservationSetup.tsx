@@ -2,6 +2,7 @@ import { amountMatches, formatGold, yuan } from '@shared/money'
 import {
   describeTrigger, isActiveReservation, MAX_ACTIVE_SC_RESERVATIONS, normalizeScReservationRequest, SC_RESERVATION_COUNTDOWN_MS,
 } from '@shared/scReservation'
+import { SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
 import type { RoomInfo, SuperChatTier } from '@shared/types'
 import { useState } from 'react'
 import { useReservationTrigger } from './ReservationTrigger'
@@ -21,10 +22,12 @@ interface Props {
   balance: number
   onBack: () => void
   onDone: () => void
+  /** The room refused with SUPER_CHAT_CLOSED: this setup is left, and the panel reads the SC page again. */
+  onClosed: (refusal: string) => void
 }
 
 /** Confirms a reserved SC: the typed amount here is the payment confirmation for the later, click-free send. */
-export function ScReservationSetup({ room, tier, text, profile, uid, balance, onBack, onDone }: Props) {
+export function ScReservationSetup({ room, tier, text, profile, uid, balance, onBack, onDone, onClosed }: Props) {
   const live = room.liveStatus === 1
   const { trigger, blocked, render } = useReservationTrigger(live, room.title)
   const [amount, setAmount] = useState('')
@@ -50,7 +53,10 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
       toast(`已预约 ${room.anchorName || `直播间 ${room.roomId}`} 的 ¥${tier.price} SC：${describeTrigger(trigger)}`, 'ok', { duration: 5000 })
       onDone()
     } catch (err) {
-      setError(message(err))
+      const refusal = message(err)
+      // SC closed since the page was read: handed back, so the panel ends on its plain closed notice and not red here.
+      if (refusal === SUPER_CHAT_CLOSED) { onClosed(refusal); return }
+      setError(refusal)
       setBusy(false)
     }
   }

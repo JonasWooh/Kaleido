@@ -1,27 +1,31 @@
 {
-  "name": "lapchat-nexus",
-  "version": "0.2.6",
+  "name": "kaleido",
+  "version": "1.2.4",
   "private": true,
-  "description": "LapChat Nexus — Bilibili live chat, playback and interaction desktop app",
-  "main": "./out/main/index.js",
+  "description": "Kaleido — Bilibili live chat, playback and interaction desktop app",
+  "main": "./out/main/boot.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "package": "bun run package:win",
     "package:mac": "bun run build && bun scripts/package-mac.cjs",
-    "package:win": "bun run build && electron-builder --win --x64",
+    "package:win": "bun run build && electron-builder --win --x64 && bun scripts/release-code.mjs",
+    "package:code": "bun run build && electron-builder --win --x64 --dir && bun scripts/release-code.mjs",
+    "update:key": "bun scripts/update-key.mjs",
     "package:portable": "bun run build && electron-builder --win portable --x64",
+    "package:internal": "bun scripts/package-internal.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun tests/run-tests.cjs quick",
-    "test:all": "bun tests/run-tests.cjs all",
-    "test:integration": "bun tests/run-tests.cjs integration",
-    "test:desktop": "bun tests/run-tests.cjs desktop",
-    "test:text": "bun tests/text-corpus.ts"
+    "test": "node tests/run-tests.cjs quick",
+    "test:all": "node tests/run-tests.cjs all",
+    "test:integration": "node tests/run-tests.cjs integration",
+    "test:desktop": "node tests/run-tests.cjs desktop",
+    "test:text": "bun tests/text-corpus.ts",
+    "icons": "electron build/logo/render.cjs"
   },
   "build": {
-    "appId": "local.laplace-chat.desktop",
-    "productName": "LapChat Nexus",
+    "appId": "local.kaleido.desktop",
+    "productName": "Kaleido",
     "directories": {
       "output": "dist"
     },
@@ -49,7 +53,8 @@
       "notarize": false
     },
     "win": {
-      "executableName": "LapChat Nexus",
+      "executableName": "Kaleido",
+      "icon": "build/icon.ico",
       "target": [{
         "target": "zip",
         "arch": ["x64"]
@@ -57,17 +62,17 @@
         "target": "nsis",
         "arch": ["x64"]
       }],
-      "artifactName": "LapChatNexus-${version}-win-${arch}.${ext}",
+      "artifactName": "Kaleido-${version}-win-${arch}.${ext}",
       "signAndEditExecutable": true
     },
     "portable": {
-      "artifactName": "LapChatNexus-${version}-win-${arch}-Portable.exe",
+      "artifactName": "Kaleido-${version}-win-${arch}-Portable.exe",
       "requestExecutionLevel": "user"
     },
     "nsis": {
-      "artifactName": "LapChatNexus-${version}-win-${arch}-Setup.exe",
-      "shortcutName": "LapChat Nexus",
-      "uninstallDisplayName": "LapChat Nexus",
+      "artifactName": "Kaleido-${version}-win-${arch}-Setup.exe",
+      "shortcutName": "Kaleido",
+      "uninstallDisplayName": "Kaleido",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
@@ -87,6 +92,7 @@
     "electron": "^45.0.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "hls.js": "1.7.4",
     "lucide-react": "^1.61.0",
     "mpegts.js": "1.8.0",
     "qrcode": "^1.5.4",

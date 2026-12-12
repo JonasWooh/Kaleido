@@ -1,4 +1,4 @@
-import type { CommunityUser, FollowingList, MedalPage, RankEntry, RankKind, RoomRank } from '@shared/community'
+import type { CommunityUser, FollowingList, FollowingPage, MedalPage, RankEntry, RankKind, RoomRank } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
 import { biliData } from './http'
 import { biliImage } from './image'
@@ -30,6 +30,22 @@ export function parseFollowing(raw: unknown, now = Date.now()): FollowingList {
       liveStatus: (status === 1 ? 1 : status === 2 ? 2 : 0) as 0 | 1 | 2, area: text(item.area_v2_name ?? item.area_name) }]
   })
   return { rooms, notLiveCount: count(data.not_living_num) ?? 0, fetchedAt: now }
+}
+
+/** `user/following`: the page behind 直播中心 → 我的关注. Its items name the room `roomid` and the area `area_name_v2`. */
+export function parseFollowingPage(raw: unknown, page: number): FollowingPage {
+  const data = obj(raw)
+  if (!Array.isArray(data.list)) throw new Error('关注列表格式变化，请刷新重试')
+  const unique = new Set<number>()
+  const rooms = data.list.slice(0, 100).flatMap((value: unknown) => {
+    const item = obj(value), roomId = id(item.roomid ?? item.room_id), uid = id(item.uid)
+    if (!roomId || !uid || unique.has(roomId)) return []
+    unique.add(roomId)
+    const status = Number(item.live_status)
+    return [{ roomId, uid, name: text(item.uname) || `主播 ${uid}`, title: text(item.title), face: image(item.face),
+      liveStatus: (status === 1 ? 1 : status === 2 ? 2 : 0) as 0 | 1 | 2, area: text(item.area_name_v2 ?? item.area_v2_name ?? item.area_name) }]
+  })
+  return { rooms, page, hasMore: data.list.length > 0 && page < (count(data.totalPage) ?? 0) }
 }
 
 export function parseMedals(raw: unknown, page: number): MedalPage {
@@ -162,6 +178,16 @@ export class CommunityService {
       const data = await this.deps.gateway.get('/xlive/web-ucenter/v1/xfetter/GetWebList', { hit_ab: 'true', _: this.now() })
       session.check()
       return parseFollowing(data, this.now())
+    })
+  }
+  /** Read only when the user asks for the rooms that are not live. Nine a page is what the site itself asks for. */
+  async followingPage(page = 1): Promise<FollowingPage> {
+    if (!Number.isInteger(page) || page < 1 || page > 200) throw new Error('无效的关注列表页码')
+    const session = await this.session(true)
+    return this.cached(`following-page:${session.uid}:${page}`, 30_000, false, async () => {
+      const data = await this.deps.gateway.get('/xlive/web-ucenter/user/following', { page, page_size: 9, ignoreRecord: 1, hit_ab: 'true' })
+      session.check()
+      return parseFollowingPage(data, page)
     })
   }
   async user(roomId: number, uid: number): Promise<CommunityUser> {

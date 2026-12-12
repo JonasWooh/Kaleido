@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { SuperChatEvent } from '../src/shared/types'
 import { parseCommand, parseSuperChat } from '../src/main/bili/parse'
-import { mergeSuperChats, splitSuperChats, superChatEndsAt } from '../src/renderer/src/superChats'
+import { mergeSuperChats, splitSuperChats, superChatEndsAt, superChatRemaining, superChatStartsAt } from '../src/renderer/src/superChats'
 
 const T0 = 1_792_000_000_000
 const sc = (id: number, price: number, ts: number, extra: Partial<SuperChatEvent> = {}): SuperChatEvent =>
@@ -13,6 +13,16 @@ describe('SC parsing for the pinned board', () => {
     expect(live).toMatchObject({ id: 'sc-7', ts: T0 + 500, seconds: 60, endsAt: 1_792_000_060_000 })
     // Room info items have no send_time; start_time becomes the timestamp.
     expect(parseSuperChat(1, { id: 8, price: 50, time: 120, start_time: 1_792_000_000 })).toMatchObject({ ts: T0, endsAt: T0 + 120_000 })
+  })
+
+  test('an SC already pinned when the room opens shows the share of its whole duration left, not a full bar', () => {
+    // As the room info lists it: `time` is the seconds left at the server's `ts`, end − start the whole duration.
+    const opened = parseSuperChat(1, { id: 9, price: 500, time: 482, start_time: 1_792_000_000, end_time: 1_792_001_800, ts: 1_792_001_318 })
+    expect(opened).toMatchObject({ ts: T0, seconds: 1800, endsAt: T0 + 1_800_000 })
+    expect(superChatStartsAt(opened)).toBe(T0)
+    expect(superChatRemaining(opened, T0 + 1_318_000)).toBeCloseTo(482 / 1800, 5)
+    // Without end_time, `time` counts from `ts`, the moment the list was answered.
+    expect(parseSuperChat(1, { id: 10, price: 500, time: 482, start_time: 1_792_000_000, ts: 1_792_001_318 }).endsAt).toBe(T0 + 1_800_000)
   })
 
   test('SUPER_CHAT_MESSAGE_DELETE becomes a deletion event with matching ids', () => {

@@ -39,7 +39,7 @@ test('the safety statement says what the login relies on and does not present th
 })
 
 test('the room guide stays reference text and does not become steps with targets', () => {
-  expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '礼物和 SC', '收藏动态'])
+  expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '本地记录', '录像', '礼物和 SC', '收藏动态'])
   expect(roomGuide('win32').every(item => !('target' in item))).toBe(true)
 })
 

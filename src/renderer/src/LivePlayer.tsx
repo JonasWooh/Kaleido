@@ -1,23 +1,32 @@
-import { DEFAULT_QN, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type PlayerUiState, streamUrl } from '@shared/player'
+import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
 import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
+import type Hls from 'hls.js'
+import type { HlsConfig } from 'hls.js'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import {
-  createLatencyState, decide, effectiveTarget, holdAtStart, type LatencyState, type LatencyTargets, recordStall, START_BUFFER,
+  bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
+  recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
 import { errorMessage } from './toasts'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
+import { onlineRetryDelay, retryStep, STABLE_PLAY_MS, starved } from './streamRetry'
+import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 
 const VOLUME_KEY = STORAGE_KEYS.playerVolume
 const QN_KEY = STORAGE_KEYS.playerQuality
-/** Automatic reconnects after a stream error, before the player waits for a click. A success starts the count again. */
-const RETRY_DELAYS = [1000, 3000, 10_000]
+/**
+ * mpegts.js keeps two to three minutes behind the playhead by default. Nothing here seeks backwards (catching up only
+ * moves forwards), so that is memory held for nothing in every picture; hls.js is given 10 s above.
+ */
+const FLV_BACK_BUFFER = { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 10 }
+
 
 function readVolume(roomId: number): number {
   try {
@@ -41,6 +50,42 @@ function teardown(player: Mpegts.Player): void {
 
 let library: Promise<typeof Mpegts> | undefined
 const loadLibrary = (): Promise<typeof Mpegts> => (library ??= import('mpegts.js').then((m) => m.default))
+
+/**
+ * hls.js plays the rooms that only offer HLS. The light build (no subtitles, alternate audio or DRM) reads fMP4 with
+ * H.264, H.265 or AV1 and MPEG-TS with H.264. Its UMD file is the one that carries its own worker (a blob, like
+ * mpegts.js's); the ES module build would demux on the page's thread. Loaded the first time an HLS room plays.
+ */
+let hlsLibrary: Promise<typeof Hls> | undefined
+const loadHls = (): Promise<typeof Hls> => (hlsLibrary ??= import('hls.js/dist/hls.light.min.js').then((m) => m.default))
+/**
+ * hls.js's own catch-up stays off: the adaptive controller below keeps the delay, with targets widened to the segment
+ * length (`segmentedTargets`). It starts where the proxy's playlist says (the newest segment that starts on a keyframe,
+ * see hls-playlist.ts), or else two segments behind the live edge, and keeps only a few seconds behind the playhead.
+ */
+const HLS_CONFIG: Partial<HlsConfig> = { lowLatencyMode: false, liveDurationInfinity: true, liveSyncDurationCount: 2, maxLiveSyncPlaybackRate: 1,
+  backBufferLength: 10, maxBufferLength: 10 }
+const stoppedHls = new WeakSet<Hls>()
+/** Stops loading at once; the rest is deferred out of hls.js's event stack, as for mpegts.js. */
+function teardownHls(player: Hls): void {
+  if (stoppedHls.has(player)) return
+  stoppedHls.add(player)
+  try { player.stopLoad() } catch { /* never started */ }
+  queueMicrotask(() => { try { player.destroy() } catch (error) { console.warn('[player] teardown failed', error) } })
+}
+
+/**
+ * Codecs beyond H.264 this computer decodes, asked once (they do not change while the app runs). The main process
+ * picks an H.265 or AV1 stream only when it is told they work here: Chromium decodes H.265 only with a hardware decoder.
+ */
+let decoderSupport: VideoDecoders | undefined
+export function videoDecoders(): VideoDecoders {
+  if (decoderSupport) return decoderSupport
+  try {
+    decoderSupport = { hevc: MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"'), av1: MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.08"') }
+  } catch { decoderSupport = { hevc: false, av1: false } }
+  return decoderSupport
+}
 
 /**
  * mpegts.js lets the MediaSource duration grow with the buffered data, so Chromium treats the stream as a finite video
@@ -79,13 +124,8 @@ function workerEnabled(): boolean {
   try { const v = localStorage.getItem(LATENCY_KEY); return v === 'low' || v === 'normal' || v === 'stable' ? v : 'normal' } catch { return 'normal' }
 }
 
-/** Seconds of picture buffered ahead of what is shown: the part of the delay this app controls. */
-function bufferAhead(el: HTMLVideoElement): number | undefined {
-  return el.buffered.length ? Math.max(0, el.buffered.end(el.buffered.length - 1) - el.currentTime) : undefined
-}
-
 /**
- * The room's live picture, fetched through the main process (`laplace-stream://`). Nothing is fetched until the user
+ * The room's live picture, fetched through the main process (`kaleido-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open.
  */
 export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible, embedded = false }: {
@@ -130,6 +170,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }, [roomId])
   const [enhancementMode, setEnhancementMode] = useState<EnhancementMode>('off')
   const [enhancement, setEnhancement] = useState<NonNullable<PlayerUiState['enhancement']>>({ mode: 'off', status: 'off' })
+  const [interpolating, setInterpolating] = useState(false)
+  const [interpolation, setInterpolation] = useState<NonNullable<PlayerUiState['interpolation']>>({ on: false, status: 'off' })
   const [latency, setLatency] = useState(readLatency)
   const latencyRef = useRef(latency); latencyRef.current = latency
   const [buffer, setBuffer] = useState<{ ahead: number; target: number }>()
@@ -141,32 +183,102 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [current, setCurrent] = useState<number>()
   const [audioOnly, setAudioOnly] = useState(false)
   const [round, setRound] = useState(false)
+  const [stream, setStream] = useState<PlayerUiState['stream']>()
+  /** The stream at this quality is sound alone and the room offers nothing else with a picture (see `StreamInfo.soundOnly`). */
+  const [soundOnly, setSoundOnly] = useState(false)
+  /**
+   * The attempt before this one was refused because its stream holds no picture (`NO_PICTURE_STATUS`), and this one
+   * was started at once to get what stands in for it. A second refusal in a row is an ordinary failure.
+   */
+  const afterNoPicture = useRef(false)
+  const hls = stream?.format === 'hls'
+  /** Target segment length of the HLS stream playing, from its playlist. */
+  const segment = useRef(0)
+  /** HLS keeps a cushion of at least 1.5 segments; FLV uses the mode as it is. */
+  const targetsFor = (mode: LatencyMode): LatencyTargets => hls ? segmentedTargets(LATENCY[mode], segment.current || 1) : LATENCY[mode]
+  const targetsRef = useRef(targetsFor); targetsRef.current = targetsFor
+  /** Round-play and HLS play sound-only through the audio element; FLV drops its video track in mpegts.js instead. */
+  const soundElement = (): HTMLMediaElement | null => (round || hls) && audioOnly ? audio.current : video.current
   const [level, setLevel] = useState(() => readVolume(roomId))
   const volume = { volume: level, muted: !listening }
   const volumeRef = useRef(volume); volumeRef.current = volume
   /** The main-process policy also applies before this renderer has registered command listeners. */
   const [wanted, setWanted] = useState(requested)
   const [attempt, setAttempt] = useState(0)
+  const [codec, setCodec] = useState<StreamCodecPreference>('auto')
+  const nextAlternate = useRef<string>(undefined)
   const retries = useRef(0)
+  /** Set by the connection in use: ends it as a failed stream, from the watch on the buffer further down. */
+  const stalled = useRef<() => void>(undefined)
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
   const live = liveStatus === 1 || liveStatus === 2
   const enhancementAllowed = canEnhancePlayer(variant, fullscreen)
-  useEffect(() => { if (!enhancementAllowed) setEnhancementMode('off') }, [enhancementAllowed])
+  // Leaving focus or fullscreen switches it off, and it stays off until chosen again: a mode that came back by itself
+  // would load a heavy model in the middle of the move into focus. Nothing is kept: the menu names the way and its
+  // strength together, so there is no strength of one way to carry over to the other.
+  const [enhancementStrength, setEnhancementStrength] = useState<EnhancementStrength>('medium')
+  // 补帧 with 超分 behind it is one chain. When that chain cannot run (a display too slow for the frames in between,
+  // say), 超分 is not lost with it: this holds the reason, 补帧 says it, and 超分 goes on by itself. Choosing 补帧
+  // again, or any choice in the 超分 menu (off included, which leaves 补帧 to try alone), tries again.
+  const [chainFailure, setChainFailure] = useState<string>()
+  useEffect(() => { if (!enhancementAllowed) { setEnhancementMode('off'); setInterpolating(false); setChainFailure(undefined) } }, [enhancementAllowed])
   useEffect(() => {
     let disposed = false, stop: (() => void) | undefined
+    // With 补帧 on, 超分 runs inside it, on the pictures it puts out: the effect below reports for both.
+    if (interpolating && chainFailure === undefined && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && !audioOnly && phase === 'playing') return
     if (enhancementMode === 'off' || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') {
-      setEnhancement({ mode: enhancementMode, status: 'off' }); return
+      setEnhancement({ mode: enhancementMode, strength: enhancementStrength, status: 'off' }); return
     }
-    setEnhancement({ mode: enhancementMode, status: 'preparing' })
+    const base = { mode: enhancementMode, strength: enhancementStrength }
+    setEnhancement({ ...base, status: 'preparing' })
     void import('./videoEnhancement').then(({ enhanceVideo }) => {
       if (disposed || !video.current || !canvas.current) return
-      stop = enhanceVideo(video.current, canvas.current, enhancementMode,
-        message => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'active', message }) },
-        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强暂不可用，已显示原画' }) },
-        () => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'preparing' }) })
-    }).catch(() => { if (!disposed) setEnhancement({ mode: enhancementMode, status: 'unavailable', message: '增强加载失败，已显示原画' }) })
+      stop = enhanceVideo(video.current, canvas.current, enhancementMode, enhancementStrength, {
+        active: state => { if (!disposed) setEnhancement({ ...base, status: 'active', detail: state.detail,
+          // A few words on the bar: what is being done. The cost and the sizes are the hover text.
+          message: enhancementBarText(state.label, state.steppedDown) }) },
+        failed: reason => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: `增强不可用，已显示原画。原因：${reason}。重新选择一次可以再试。` }) },
+        preparing: () => { if (!disposed) setEnhancement({ ...base, status: 'preparing' }) } })
+    }).catch(() => { if (!disposed) setEnhancement({ ...base, status: 'unavailable', detail: '增强加载失败，已显示原画' }) })
     return () => { disposed = true; stop?.() }
-  }, [enhancementMode, enhancementAllowed, visible, effect, audioOnly, phase])
+  }, [enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, interpolating, chainFailure])
+  // 补帧, like 超分, is off after leaving focus or fullscreen. With both chosen there is one chain on one canvas: first the
+  // picture in between, then 超分 on every picture that goes on screen.
+  useEffect(() => {
+    let disposed = false, stop: (() => void) | undefined
+    if (!interpolating || !enhancementAllowed || !visible || effect !== 'clear' || audioOnly || phase !== 'playing') { setInterpolation({ on: interpolating, status: 'off' }); return }
+    if (chainFailure !== undefined) { setInterpolation({ on: true, status: 'unavailable', detail: chainFailure }); return }
+    const both = enhancementMode === 'off' ? undefined : { mode: enhancementMode, strength: enhancementStrength }
+    // Each control says its own part of the one chain: 补帧 the rates and the delay, 超分 what it does to each picture.
+    const set = (status: 'preparing' | 'active' | 'unavailable', detail?: string, message?: string, enhancementMessage?: string, enhancementDetail?: string): void => {
+      if (disposed) return
+      setInterpolation({ on: true, status, detail, message })
+      if (both) setEnhancement({ ...both, status, detail: status === 'active' ? enhancementDetail : detail, message: enhancementMessage })
+    }
+    set('preparing')
+    void import('./frameInterpolation').then(({ interpolateVideo }) => {
+      if (disposed || !video.current || !canvas.current) return
+      stop = interpolateVideo(video.current, canvas.current, {
+        active: state => set('active', state.detail, state.outputFps ? `${Math.round(state.outputFps)} 帧` : '已开启', state.enhancement && enhancementBarText(state.enhancement.label, state.enhancement.steppedDown), state.enhancement?.detail),
+        failed: reason => {
+          if (disposed) return
+          // 超分 is handed back to run by itself; whether it then runs is for its own control to say (no graphics card at
+          // all fails it too), so this says what was done, not that it is running.
+          if (both) setChainFailure(`补帧不可用，超分改为单独运行。原因：${reason}。重新选择一次补帧或超分可以再试。`)
+          else set('unavailable', `补帧不可用，已显示原画。原因：${reason}。重新选择一次可以再试。`)
+        },
+        preparing: () => set('preparing') }, both)
+    }).catch(() => set('unavailable', '补帧加载失败，已显示原画'))
+    return () => { disposed = true; stop?.() }
+  }, [interpolating, enhancementMode, enhancementStrength, enhancementAllowed, visible, effect, audioOnly, phase, chainFailure])
+  /**
+   * The processed picture is there to show: by the same rule as the bar's 对比 (after a failed chain, 超分 by itself).
+   * What is chosen counts at once; the reports catch up only after the effects above, a render later.
+   */
+  const processed = showsProcessed({ ...enhancement, mode: enhancementMode }, { ...interpolation, on: interpolating }) && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+  // Held down on the bar: the original picture shows while the processing goes on behind it, so letting go is at once
+  // and the two can be told apart. Switching off and on again loads the model anew, which is no comparison.
+  const [comparing, setComparing] = useState(false)
   useEffect(() => {
     retries.current = 0; setWanted(requested)
     if (!requested) setPhase('paused')
@@ -182,36 +294,81 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     let failed = false
     const startup = new AbortController()
     let player: Mpegts.Player | undefined
+    let hlsPlayer: Hls | undefined
     let nativeCleanup: (() => void) | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const owner = crypto.randomUUID()
+    const avoidHost = nextAlternate.current
+    nextAlternate.current = undefined
+    const refusedBefore = afterNoPicture.current
+    afterNoPicture.current = false
     let ownsLease = false
+    let cancelFirstFrame: (() => void) | undefined
+    let stableTimer: ReturnType<typeof setTimeout> | undefined
+    let offOnline: (() => void) | undefined
+    const retry = (): void => { if (!disposed) setAttempt((n) => n + 1) }
+    const playing = (media: HTMLMediaElement): void => {
+      if (disposed || failed) return
+      // A source that starts and drops at once must not be retried every second for ever: the count only starts again
+      // once the picture has stayed up.
+      stableTimer = setTimeout(() => { retries.current = 0 }, STABLE_PLAY_MS)
+      setPhase('playing')
+      const picture = video.current
+      if (audioOnly || media !== picture || !picture?.requestVideoFrameCallback) return
+      const frame = picture.requestVideoFrameCallback(() => {
+        if (!disposed && !failed) void window.api.player.signal(roomId, owner, 'first-frame').catch(() => {})
+      })
+      cancelFirstFrame = () => picture.cancelVideoFrameCallback(frame)
+    }
+    const stopPlayers = (): void => {
+      if (player) teardown(player)
+      if (hlsPlayer) teardownHls(hlsPlayer)
+      player = undefined; hlsPlayer = undefined
+    }
     const offLease = window.api.player.onChanged(next => {
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
-      if (ownsLease && !disposed) { disposed = true; startup.abort(); clearTimeout(retryTimer); if (player) teardown(player); nativeCleanup?.(); setWanted(false); setPhase('yielded') }
+      if (ownsLease && !disposed) {
+        disposed = true; startup.abort(); clearTimeout(retryTimer); clearTimeout(stableTimer); offOnline?.(); cancelFirstFrame?.(); stopPlayers(); nativeCleanup?.()
+        setWanted(false); setPhase('yielded')
+      }
     })
     setPhase('loading'); setMessage(undefined)
     const fail = (text: string): void => {
       if (disposed || failed) return
       failed = true
-      const wait = RETRY_DELAYS[retries.current]
-      setMessage(text)
-      if (wait === undefined) { setPhase('error'); return }
+      void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
+      if (codec !== 'auto') {
+        setMessage('所选编码起播失败，正在恢复自动选择')
+        setCodec('auto')
+        return
+      }
+      clearTimeout(stableTimer)
+      const { wait, gaveUp } = retryStep(retries.current)
+      setMessage(gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text)
+      setPhase(gaveUp ? 'error' : 'loading')
+      if (wait === undefined) return
       retries.current++
-      setPhase('loading')
-      retryTimer = setTimeout(() => { if (!disposed) setAttempt((n) => n + 1) }, wait)
+      retryTimer = setTimeout(retry, wait)
+      if (!gaveUp) return
+      // The quick tries are spent, so this was more than a hiccup. When the network returns, do not wait out the timer.
+      const online = (): void => { clearTimeout(retryTimer); retryTimer = setTimeout(retry, onlineRetryDelay()) }
+      window.addEventListener('online', online, { once: true })
+      offOnline = () => window.removeEventListener('online', online)
     }
+    stalled.current = () => { stopPlayers(); fail('直播流中断') }
     probeAttempt(roomId, owner, instance)
     void (async () => {
       try {
         await window.api.player.claim(owner, roomId)
         if (disposed) { await window.api.player.release(owner); return }
-        const info = await window.api.player.info(roomId, qn)
+        const info = await window.api.player.info(roomId, qn, videoDecoders(), { owner, codec, avoidHost, audioOnly })
         if (disposed) return
         setQualities(info.qualities)
         setCurrent(info.qn)
         setRound(info.format === 'mp4')
+        setStream(info.format === 'mp4' ? { format: 'mp4' } : { format: info.format, codec: info.codec })
+        setSoundOnly(info.soundOnly === true)
         const el = video.current!
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         if (info.format === 'mp4' && info.round) {
@@ -235,39 +392,72 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           media.addEventListener('ended', ended); media.addEventListener('error', error)
           nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.removeAttribute('crossorigin'); media.load() }
           await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal, embedded && media === el), startup.signal, ROUND_START_TIMEOUT_MS)
-          if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+          playing(media)
           return
         }
         endedRound.current = undefined
+        if (info.format === 'hls') {
+          const Hls = await loadHls()
+          if (disposed) return
+          if (!Hls.isSupported()) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
+          const media = audioOnly ? audio.current! : el
+          media.volume = volumeRef.current.volume; media.muted = volumeRef.current.muted
+          const instance = new Hls({ ...HLS_CONFIG, enableWorker: workerEnabled() })
+          hlsPlayer = instance
+          instance.on(Hls.Events.LEVEL_LOADED, (_event, data) => { segment.current = data.details.targetduration })
+          instance.on(Hls.Events.ERROR, (_event, data) => {
+            // hls.js recovers from most errors itself (a stalled buffer, a segment loaded again); only fatal ones end the stream.
+            if (!data.fatal) { console.debug('[player] hls', data.details, data.error?.message ?? ''); return }
+            console.warn('[player] hls stopped', data.details, data.error?.message ?? '')
+            if (hlsPlayer !== instance) return
+            teardownHls(instance)
+            hlsPlayer = undefined
+            fail(data.type === Hls.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${data.details}）`)
+          })
+          const attached = new Promise<void>(resolve => instance.once(Hls.Events.MEDIA_ATTACHED, () => resolve()))
+          instance.loadSource(streamUrl(roomId, qn, `${Date.now()}`, owner))
+          instance.attachMedia(media)
+          await awaitPlaybackStart(() => attached.then(() => media.play()), startup.signal)
+          playing(media)
+          return
+        }
         const mpegts = await loadLibrary()
         if (disposed) return
         if (!mpegts.getFeatureList().mseLivePlayback) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
         const useWorker = workerEnabled()
         player = mpegts.createPlayer(
-          { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly },
+          { type: 'flv', isLive: true, url: streamUrl(roomId, qn, `${Date.now()}`, owner), hasAudio: true, hasVideo: !audioOnly && !info.soundOnly },
           // Demuxing runs in a worker; keeping MSE here orders its shutdown with video detach. MSE in the worker too was
           // tried for pictures in the page (2026-11-27): no clear gain, and the worker then logs errors on every shutdown.
-          { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true,
+          { enableWorker: useWorker, enableWorkerForMSE: false, enableStashBuffer: false, lazyLoad: false, autoCleanupSourceBuffer: true, ...FLV_BACK_BUFFER,
             // Catching up is done by the adaptive controller below (warm-up cushion, stall-aware target), not mpegts.js.
             liveSync: false, liveBufferLatencyChasing: false })
-        player.on(mpegts.Events.ERROR, (type: string, detail: string) => {
+        player.on(mpegts.Events.ERROR, (type: string, detail: string, more?: { code?: number }) => {
           if (player) teardown(player)
           player = undefined
-          fail(type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
+          // The stream holds sound alone (the main process looked): asking again at once gets the same quality over HLS,
+          // or the word to play the sound. Not a failed connection, so nothing is counted and nothing is said.
+          const noPicture = type === mpegts.ErrorTypes.NETWORK_ERROR && more?.code === NO_PICTURE_STATUS
+          if (noPicture && !refusedBefore && !disposed && !failed) {
+            failed = true
+            afterNoPicture.current = true
+            retry()
+            return
+          }
+          fail(noPicture ? '这条直播流只有声音，没有画面' : type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
         })
         el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
         attachLive(player, el)
         player.load()
         await awaitPlaybackStart(() => player!.play(), startup.signal)
-        if (!disposed && !failed) { retries.current = 0; setPhase('playing') }
+        playing(el)
       } catch (err) {
         startup.abort()
         nativeCleanup?.(); nativeCleanup = undefined
-        if (player) teardown(player)
-        player = undefined
+        stopPlayers()
         // The main process explains offline rooms and unsupported streams; those are not retried.
         const text = errorMessage(err)
-        if (/未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
+        if (codec === 'auto' && /未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
         else fail(text)
       }
     })()
@@ -275,12 +465,16 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       disposed = true
       startup.abort()
       clearTimeout(retryTimer)
-      if (player) teardown(player)
+      clearTimeout(stableTimer)
+      offOnline?.()
+      stalled.current = undefined
+      cancelFirstFrame?.()
+      stopPlayers()
       nativeCleanup?.()
       offLease()
       void window.api.player.release(owner).catch(() => {})
     }
-  }, [roomId, wanted, live, liveStatus, qn, audioOnly, attempt])
+  }, [roomId, wanted, live, liveStatus, qn, audioOnly, attempt, codec])
 
   const start = (): void => { retries.current = 0; setWanted(true); setAttempt((n) => n + 1) }
   const controller = useRef<LatencyState>(undefined)
@@ -291,11 +485,15 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [starting, setStarting] = useState(false)
   const catchUp = (): void => {
     if (round) { start(); return }
-    const el = video.current
+    const el = soundElement()
     if (!el?.buffered.length) return
-    const keep = controller.current ? effectiveTarget(controller.current, LATENCY[latency], Date.now()) : LATENCY[latency].target
-    jumpedAt.current = Date.now()
-    el.currentTime = Math.max(el.currentTime, el.buffered.end(el.buffered.length - 1) - keep)
+    const targets = targetsFor(latency)
+    const keep = jumpLead(targets, controller.current ? effectiveTarget(controller.current, targets, Date.now()) : targets.target)
+    const seek = bufferedSeekTime(el.buffered, el.currentTime, keep, true)
+    if (seek !== undefined) {
+      jumpedAt.current = Date.now()
+      el.currentTime = seek
+    }
   }
   const catchUpRef = useRef(catchUp)
   catchUpRef.current = catchUp
@@ -303,13 +501,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // Adaptive latency: every 250 ms adjust the playback rate or jump (see latencyController.ts); stalls raise the
   // target for a while. The buffered lead and the target in effect are shown in the bar.
   useEffect(() => {
-    const el = video.current
+    const el = hls && audioOnly ? audio.current : video.current
     if (phase !== 'playing' || !el || round) { setBuffer(undefined); return }
     const state = createLatencyState(Date.now())
     controller.current = state
     const onWaiting = (): void => { if (Date.now() - jumpedAt.current > 1000) recordStall(state, Date.now()) }
     el.addEventListener('waiting', onWaiting)
-    let ticks = 0
+    let ticks = 0, bufferedEnd = -1, newDataAt = Date.now()
     // The bar shows one decimal. Reporting only a changed figure spares an IPC round and a control bar render twice a second.
     const report = (ahead: number, target: number): void => setBuffer(old => {
       const next = { ahead: Math.round(ahead * 10) / 10, target: Math.round(target * 10) / 10 }
@@ -317,23 +515,33 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     })
     const timer = setInterval(() => {
       probeTick(roomId)
-      const ahead = bufferAhead(el) ?? 0
+      const ranges = el.buffered
+      const { continuous, lead } = playbackBuffer(ranges, el.currentTime)
       const now = Date.now()
+      // A sender that goes quiet without closing raises no error anywhere; the frozen picture is reconnected from here.
+      const end = ranges.length ? ranges.end(ranges.length - 1) : 0
+      if (end !== bufferedEnd) { bufferedEnd = end; newDataAt = now }
+      else if (starved(now - newDataAt, lead, holding.current || !el.paused)) { stalled.current?.(); return }
       // Start-up hold (see latencyController.ts): pause until a small cushion exists, then play.
-      if (holdAtStart(state, ahead, now)) {
+      if (holdAtStart(state, continuous, now)) {
         if (!el.paused) { holding.current = true; setStarting(true); el.pause() }
-        if (++ticks % 2 === 0) report(ahead, START_BUFFER)
+        if (++ticks % 2 === 0) report(lead, START_BUFFER)
         return
       }
       if (holding.current) { holding.current = false; setStarting(false); void el.play().catch(() => {}) }
-      if (el.paused || !el.buffered.length) return
-      const decision = decide(state, LATENCY[latencyRef.current], ahead, now)
+      if (el.paused || !ranges.length) return
+      const targets = targetsRef.current(latencyRef.current)
+      let decision = decide(state, targets, continuous, now, lead)
       if (decision.jumpTo !== undefined) {
-        jumpedAt.current = now
-        el.currentTime = el.buffered.end(el.buffered.length - 1) - decision.jumpTo
+        const seek = bufferedSeekTime(ranges, el.currentTime, decision.jumpTo)
+        if (seek === undefined) decision = decide(state, targets, continuous, now, 0)
+        else {
+          jumpedAt.current = now
+          el.currentTime = seek
+        }
       }
       if (el.playbackRate !== decision.rate) el.playbackRate = decision.rate
-      if (++ticks % 2 === 0) report(ahead, decision.target)
+      if (++ticks % 2 === 0) report(lead, decision.target)
     }, 250)
     return () => {
       clearInterval(timer)
@@ -343,12 +551,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       setStarting(false)
       controller.current = undefined
     }
-  }, [phase, round])
+  }, [phase, round, hls, audioOnly])
 
   // The system media controls (media keys) get 回到最新 as "next track"; there is nothing to seek.
   // Resuming after a pause (the stream kept arriving) jumps back to the live edge instead of playing stale video.
   useEffect(() => {
-    const el = round && audioOnly ? audio.current : video.current
+    const el = soundElement()
     if (phase !== 'playing' || !listening || !el || !('mediaSession' in navigator)) return
     const session = navigator.mediaSession
     try { session.metadata = new MediaMetadata({ title: title || `直播间 ${roomId}`, artist: subtitle ?? '' }) } catch { /* optional */ }
@@ -365,13 +573,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       el.removeEventListener('play', onPlay)
       try { session.setActionHandler('nexttrack', null) } catch { /* unsupported */ }
     }
-  }, [phase, listening, roomId, title, subtitle, round, audioOnly])
+  }, [phase, listening, roomId, title, subtitle, round, hls, audioOnly])
   const commands = useRef<(command: PlayerCommand) => void>(() => {})
   commands.current = command => {
     if (command.roomId !== roomId) return
     switch (command.action) {
       case 'play': start(); break
-      case 'pause': setWanted(false); setPhase('paused'); break
+      case 'pause': nextAlternate.current = undefined; setWanted(false); setPhase('paused'); break
       // Saved only when the user changes it: a player left open must not write its old level over an imported one.
       case 'volume':
         setLevel(command.value)
@@ -381,15 +589,40 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'catchup': catchUp(); break
       case 'refresh': if (wanted) { retries.current = 0; setAttempt(n => n + 1) }; break
       case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break
-      case 'quality': setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
-      case 'enhancement': if (command.value === 'off' || (enhancementAllowed && visible)) setEnhancementMode(command.value); break
+      case 'quality':
+        if (command.value !== qn) setCodec('auto')
+        setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
+      case 'switch-line':
+        if (command.host && wanted && !audioOnly && !round) {
+          nextAlternate.current = command.host
+          retries.current = 0
+          setAttempt(n => n + 1)
+        }
+        break
+      case 'codec':
+        if (wanted && !audioOnly && !round) {
+          retries.current = 0
+          setCodec(command.value)
+        }
+        break
+      case 'enhancement':
+        if (command.value === 'off' || (enhancementAllowed && visible)) {
+          setEnhancementMode(command.value); if (command.value !== 'off') setEnhancementStrength(command.strength ?? 'medium'); setChainFailure(undefined)
+        }
+        break
+      case 'interpolation':
+        if (!command.value || (enhancementAllowed && visible)) { setInterpolating(command.value); setChainFailure(undefined) }
+        break
+      case 'compare': setComparing(command.value); break
     }
   }
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, audioOnly, volume, latency, buffer, starting, round, enhancement, videoSize }).catch(() => {})
-  }, [roomId, phase, message, qualities, current, audioOnly, level, listening, latency, buffer, starting, round, enhancement, videoSize])
-  const enhanced = enhancement.status === 'active' && enhancementMode !== 'off' && enhancementAllowed && visible && effect === 'clear' && phase === 'playing' && !audioOnly
+    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize }).catch(() => {})
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize])
+  // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
+  useEffect(() => { if (!processed) setComparing(false) }, [processed])
+  const enhanced = processed && !comparing
   // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
   return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
     <div className={embedded ? 'live-source-stage' : 'live-player-stage'}><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>

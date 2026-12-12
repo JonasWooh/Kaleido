@@ -38,7 +38,9 @@ interface Deps {
 export const INTERRUPTED_MESSAGE = '应用在提交付款时退出，结果未知。请到 B 站核实余额和订单，勿直接重复付款'
 
 export class LedgerService implements PaymentRecorder {
-  private entries?: Map<string, LedgerEntry>
+  private entries = new Map<string, LedgerEntry>()
+  private loaded = false
+  private attempted = false
   private prefs: LedgerPreferences = normalizeLedgerPreferences(undefined)
   private readonly now: () => number
   private readonly id: () => string
@@ -47,11 +49,17 @@ export class LedgerService implements PaymentRecorder {
   private cached?: LedgerSnapshot
 
   ready(): Promise<void> {
-    if (this.entries) return Promise.resolve()
+    if (this.loaded) return Promise.resolve()
     if (!this.deps.db.loadSnapshot) { this.load(); return Promise.resolve() }
-    return this.loading ??= this.deps.db.loadSnapshot().then(data => {
-      if (!this.entries) this.install(data.entries, data.preferences)
-    }).catch(error => { this.deps.onError?.(error); this.entries ??= new Map() })
+    this.attempted = true
+    return this.loading ??= Promise.resolve().then(() => this.deps.db.loadSnapshot!()).then(data => {
+      if (!this.loaded) this.install(data.entries, data.preferences)
+    }).catch(error => { this.deps.onError?.(error) }).finally(() => { this.loading = undefined })
+  }
+
+  async requireReady(): Promise<void> {
+    await this.ready()
+    if (!this.loaded) throw new Error('消费账本暂时无法读取，请检查磁盘后重试')
   }
 
   constructor(private readonly deps: Deps) {
@@ -61,26 +69,29 @@ export class LedgerService implements PaymentRecorder {
 
   /** Reads the ledger once; records left `submitting` by a crash become `unknown`. */
   load(): void {
-    if (this.entries) return
-    const entries = new Map<string, LedgerEntry>()
+    if (this.loaded || (this.attempted && this.deps.db.loadSnapshot)) return
     try {
       this.install(this.deps.db.all(), this.deps.db.preferences())
       return
     } catch (error) { this.deps.onError?.(error) }
-    this.entries = entries
   }
 
   private install(values: LedgerEntry[], preferences: unknown): void {
     this.prefs = normalizeLedgerPreferences(preferences)
     const entries = new Map<string, LedgerEntry>()
     for (const entry of values) {
+      if (this.entries.has(entry.id)) continue
       if (entry.state === 'submitting') {
         Object.assign(entry, { state: 'unknown', message: INTERRUPTED_MESSAGE })
         this.write(entry)
       }
       entries.set(entry.id, entry)
     }
+    for (const [id, entry] of this.entries) { entries.set(id, entry); this.write(entry) }
     this.entries = entries
+    this.loaded = true
+    this.cached = undefined
+    this.revision++
   }
 
   snapshot(): LedgerSnapshot {
@@ -151,6 +162,7 @@ export class LedgerService implements PaymentRecorder {
 
   setPreferences(patch: unknown): LedgerSnapshot {
     this.load()
+    if (!this.loaded) throw new Error('账本尚未读取，请稍后重试')
     if (!validLedgerPreferencesPatch(patch)) throw new Error('无效的账本设置（提醒线须为 0–1,000,000 元）')
     const next = { ...this.prefs, ...patch }
     this.deps.db.savePreferences(next)
@@ -161,6 +173,7 @@ export class LedgerService implements PaymentRecorder {
 
   clear(): LedgerSnapshot {
     this.load()
+    if (!this.loaded) throw new Error('账本尚未读取，请稍后重试')
     if ([...this.entries!.values()].some((e) => e.state === 'submitting')) throw new Error('有付款正在提交，请等结果出来后再清空')
     this.deps.db.clear()
     this.entries!.clear()

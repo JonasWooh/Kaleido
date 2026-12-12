@@ -4,16 +4,16 @@ const { readFileSync, writeFileSync, mkdtempSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
 const { generate, liveFlv } = require('../flv-fixture.cjs')
-const output = process.env.LAPCHAT_RESEARCH_ROOT
-const realNetwork = process.env.LAPCHAT_RESEARCH_NETWORK === 'real'
-const softMode = process.env.LAPCHAT_RESEARCH_PREFIX === 'soft'
+const output = process.env.KALEIDO_RESEARCH_ROOT
+const realNetwork = process.env.KALEIDO_RESEARCH_NETWORK === 'real'
+const softMode = process.env.KALEIDO_RESEARCH_PREFIX === 'soft'
 const { StreamProxy } = require(join(output, 'built/src/main/stream-proxy.js'))
 const { prefixFetch } = require(join(output, 'built/tests/research/stream-prefix.js'))
 const profile = mkdtempSync(join(output, 'profile-'))
 app.setPath('userData', profile); app.setPath('sessionData', profile)
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('mute-audio')
 app.on('window-all-closed', () => {})
-protocol.registerSchemesAsPrivileged([{ scheme: 'laplace-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 process.on('uncaughtException', error => { console.error(error); app.exit(1) })
 process.on('unhandledRejection', error => { console.error(error); app.exit(1) })
 const deadline = setTimeout(() => { console.error('Playback experiment deadline'); app.exit(1) }, realNetwork ? 240000 : 150000)
@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const origin = `http://127.0.0.1:${server.address().port}`
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (request, done) => done({ cancel: !request.url.startsWith(origin + '/') }))
-    protocol.handle('laplace-stream', request => proxy.handle(request))
+    protocol.handle('kaleido-stream', request => proxy.handle(request))
     win = new BrowserWindow({ show: false, width: 480, height: 320, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
     const errors = []
     win.webContents.on('render-process-gone', (_e, d) => errors.push(d.reason))
@@ -103,7 +103,7 @@ app.whenReady().then(async () => {
           fetch: strategy === 'flv-prefix' ? prefixFetch(upstream, 2500) : upstream,
           playInfo: async () => realSource || ({ roomId: 5, liveStatus: 1, qn: 10000, qualities: [], urls: [0,1].map(i => `${origin}/cdn/${i}`) }),
         })
-        const result = await win.webContents.executeJavaScript(`window.startTrial('laplace-stream://live/${roomId}?qn=400&n=${Date.now()}', ${realSource?12000:mode==='both-valid-slow-body'?4500:3200})`)
+        const result = await win.webContents.executeJavaScript(`window.startTrial('kaleido-stream://live/${roomId}?qn=400&n=${Date.now()}', ${realSource?12000:mode==='both-valid-slow-body'?4500:3200})`)
         await win.webContents.executeJavaScript('window.stopTrial()')
         proxy.dispose()
         const end = Date.now() + 2000

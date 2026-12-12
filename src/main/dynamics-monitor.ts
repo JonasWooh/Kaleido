@@ -85,6 +85,7 @@ export class DynamicsMonitor {
   private checked = false
   private pausedUntil?: number
   private pauseLevel = 0
+  private backoffRevision = 0
   /** The stored baseline came from an earlier run: its first round sums up what arrived meanwhile. */
   private summaryPending = false
   private timer?: ReturnType<typeof setTimeout>
@@ -188,20 +189,20 @@ export class DynamicsMonitor {
     return entry && this.now() - entry.at < FOLLOW_TTL_MS ? entry.value : undefined
   }
 
-  private unreadFor(uid: number, items: readonly DynamicItem[]): number {
-    const mark = newerId(this.data.readMark, this.data.authorRead[uid])
-    return items.filter(item => item.uid === uid && (mark === undefined || compareDynamicIds(item.id, mark) > 0)).length
-  }
-
   state(): DynamicsState {
     const list = this.authorList(), uids = new Set(list.map(a => a.uid))
     const items = this.data.items.filter(item => uids.has(item.uid))
     const latest = new Map<number, DynamicItem>()
-    for (const item of items) if (!latest.has(item.uid)) latest.set(item.uid, item)
+    const unread = new Map<number, number>()
+    for (const item of items) {
+      if (!latest.has(item.uid)) latest.set(item.uid, item)
+      const mark = newerId(this.data.readMark, this.data.authorRead[item.uid])
+      if (!mark || compareDynamicIds(item.id, mark) > 0) unread.set(item.uid, (unread.get(item.uid) ?? 0) + 1)
+    }
     const authors: DynamicAuthor[] = list.map(a => {
       const face = latest.get(a.uid)?.face, followed = this.followed(a.uid)
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
-        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : this.unreadFor(a.uid, items) }
+        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
     return {
@@ -299,7 +300,7 @@ export class DynamicsMonitor {
   /** Asked for by the user: at most once per 10 seconds. */
   async refresh(): Promise<void> {
     if (this.pending) return this.pending
-    if (this.now() - this.refreshedAt < REFRESH_MS) return
+    if (this.paused() || this.now() - this.refreshedAt < REFRESH_MS) return
     this.refreshedAt = this.now()
     await this.poll()
   }
@@ -312,9 +313,11 @@ export class DynamicsMonitor {
     const uid = this.deps.uid()
     if (generation !== this.generation || !this.settings.enabled || this.disposed) return undefined
     if (!uid) { this.publish(); return undefined }
-    if (this.loginRequired) return undefined
+    if (this.loginRequired || this.paused()) return undefined
     if (this.data.account !== uid) this.reset(uid)
-    const check = (): boolean => generation === this.generation && uid === this.deps.uid() && this.settings.enabled && !this.disposed
+    const backoffRevision = this.backoffRevision
+    const check = (): boolean => generation === this.generation && uid === this.deps.uid() && this.settings.enabled &&
+      !this.disposed && !this.loginRequired && this.backoffRevision === backoffRevision
     return { uid, check }
   }
 
@@ -325,12 +328,14 @@ export class DynamicsMonitor {
       const minutes = PAUSE_MINUTES[Math.min(this.pauseLevel, PAUSE_MINUTES.length - 1)]
       this.pauseLevel++
       this.pausedUntil = this.now() + minutes * 60_000
+      this.backoffRevision++
       this.log(`B 站限制了查询 [${code}]，${minutes} 分钟后重试`)
     } else if (code === -101) {
       this.loginRequired = true
       this.log('登录已失效，暂停动态查询')
     } else this.log(`查询失败，下一轮重试：${error instanceof Error ? error.message : String(error)}`)
     this.publish()
+    if (this.paused() || this.loginRequired) this.schedule()
   }
 
   private succeeded(): void { this.pauseLevel = 0; this.pausedUntil = undefined }
@@ -418,8 +423,9 @@ export class DynamicsMonitor {
     try {
       while (this.statQueue.length && !this.disposed && this.settings.enabled && !this.paused()) {
         const session = await this.session()
-        if (!session) break
-        const id = this.statQueue.shift()!
+        if (!session || !session.check()) break
+        const id = this.statQueue.shift()
+        if (id === undefined) break
         this.statAt.set(id, this.now())
         try {
           const item = await this.deps.detail!(id)
@@ -451,7 +457,7 @@ export class DynamicsMonitor {
 
   private async round(): Promise<void> {
     const session = await this.session()
-    if (!session || this.paused()) return
+    if (!session || !session.check()) return
     const { check } = session
     const { all, watched } = this.favoriteUids()
     this.resolveMissing()
@@ -563,10 +569,9 @@ export class DynamicsMonitor {
   async author(uid: unknown): Promise<void> {
     if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
     if (!this.authorList().some(a => a.uid === uid)) throw new Error('这个账号不在收藏里')
-    const last = this.authorReads.get(uid)
-    if (this.paused() || (last !== undefined && this.now() - last < AUTHOR_MS)) return
     const session = await this.session()
-    if (!session) return
+    if (!session || !session.check()) return
+    if (this.now() - (this.authorReads.get(uid) ?? -Infinity) < AUTHOR_MS) return
     this.authorReads.set(uid, this.now())
     const { check } = session
     try {

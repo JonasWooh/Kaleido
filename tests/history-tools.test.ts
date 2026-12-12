@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
+import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, findMoments, MAX_MOMENTS, MAX_SESSION_POINTS, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
 import type { ChatEvent } from '../src/shared/types'
 
 const danmaku = (ts: number, text = '你好', uid = 1): ChatEvent => ({ kind: 'danmaku', id: `d${ts}`, roomId: 1, ts, uid, uname: `u${uid}`, text, guardLevel: 0, isAdmin: false })
@@ -77,7 +77,83 @@ test('sessions stay bounded and a very long one keeps a short curve', () => {
   const long = new SessionBuilder()
   for (let minute = 0; minute < 1000; minute += 10) long.add(danmaku(minute * 60_000))
   const [session] = long.finish()
-  expect(session.curve.length).toBeLessThanOrEqual(121)
+  expect(session.curve.length).toBeLessThanOrEqual(MAX_SESSION_POINTS)
   expect(session.curve.reduce((sum, value) => sum + value, 0)).toBe(100)
   expect(new SessionBuilder().finish()).toEqual([])
+})
+
+test('a late message with an earlier timestamp stays in the curve and moves the start time', () => {
+  const builder = new SessionBuilder()
+  builder.add(danmaku(120_000))
+  builder.add(danmaku(60_000))
+  expect(builder.finish()).toMatchObject([{ startedAt: 60_000, endedAt: 120_000, danmaku: 2, curve: [1, 1] }])
+})
+
+test('the highest payer and distinct senders are accurate past 20,000 identities', () => {
+  const builder = new SessionBuilder()
+  for (let uid = 1; uid <= 20_001; uid++) {
+    builder.add({ kind: 'superchat', id: String(uid), roomId: 1, ts: 1000, uid, uname: String(uid), text: 'x', price: uid === 20_001 ? 50 : 1 })
+  }
+  const [session] = builder.finish()
+  expect(session.senders).toBe(20_001)
+  expect(session.superChatGold).toBe(20_050_000)
+  expect(session.payers).toHaveLength(10)
+  expect(session.payers.map(payer => payer.uid)).toEqual([20_001, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+})
+
+test('account UIDs stay separate from identical anonymous names; renamed accounts still count once', () => {
+  const builder = new SessionBuilder()
+  const events = [
+    { uid: 7, uname: '旧昵称', price: 10 },
+    { uid: 0, uname: '7', price: 12 },
+    { uid: 7, uname: '新昵称', price: 5 },
+    { uid: 0, uname: '7', price: 3 },
+  ]
+  events.forEach((identity, i) => builder.add({ kind: 'superchat', id: String(i), roomId: 1, ts: i, text: 'x', ...identity }))
+  expect(builder.finish()).toMatchObject([{
+    senders: 2, superChats: 4, superChatGold: 30_000,
+    payers: [{ uid: 7, name: '旧昵称', gold: 15_000 }, { uid: 0, name: '7', gold: 15_000 }],
+  }])
+})
+
+test('moments are the minutes far busier than the rest of the session', () => {
+  const quiet = (length: number, value = 4) => new Array<number>(length).fill(value)
+  // Too short to have a usual pace; nothing busy enough; a flat busy session has nothing that stands out.
+  expect(findMoments([...quiet(8), 500])).toEqual([])
+  expect(findMoments([...quiet(30), 19, ...quiet(30)])).toEqual([])
+  expect(findMoments(quiet(60, 300))).toEqual([])
+  // Neighbouring minutes are one moment; the peak is its busiest minute.
+  expect(findMoments([...quiet(20), 40, 90, 60, ...quiet(20), 25, ...quiet(5)])).toEqual([{ start: 20, length: 3, peak: 90 }, { start: 43, length: 1, peak: 25 }])
+  // In a lively session the bar is 2.5 times the median, not 20.
+  expect(findMoments([...quiet(30, 100), 240, 250, ...quiet(30, 100)])).toEqual([{ start: 31, length: 1, peak: 250 }])
+  // Only the busiest few, in time order.
+  const many = Array.from({ length: 200 }, (_, i) => i % 10 === 5 ? 50 + i : 2)
+  const found = findMoments(many)
+  expect(found).toHaveLength(MAX_MOMENTS)
+  expect(found.map(run => run.start)).toEqual([145, 155, 165, 175, 185, 195])
+  // A span of years (one record with a wrong clock) is not tabulated minute by minute.
+  expect(findMoments(new Array<number>(3 * 24 * 60 + 1).fill(0))).toEqual([])
+})
+
+test('a session lists its moments with the record to show, and leaves them out when it cannot say where they are', () => {
+  const start = 1_700_000_040_000 - 1_700_000_040_000 % 60_000
+  const fill = (builder: SessionBuilder, withSeq: boolean) => {
+    let seq = 100
+    for (let minute = 0; minute < 40; minute++) {
+      const count = minute === 25 || minute === 26 ? 60 : 3
+      for (let i = 0; i < count; i++) { seq++; builder.add(danmaku(start + minute * 60_000 + i * 500, `m${minute}-${i}`, i), withSeq ? seq : undefined) }
+    }
+  }
+  const builder = new SessionBuilder()
+  fill(builder, true)
+  // 25 quiet minutes of 3 records each come first: the moment's first record is number 100 + 75 + 1.
+  expect(builder.finish()[0].moments).toEqual([{ at: start + 25 * 60_000, seq: 176, minutes: 2, peak: 60 }])
+  const bare = new SessionBuilder()
+  fill(bare, false)
+  expect(bare.finish()[0].moments).toEqual([])
+  // Paid messages and gifts do not make a moment: only danmaku are counted.
+  const paid = new SessionBuilder()
+  for (let minute = 0; minute < 20; minute++) paid.add(danmaku(start + minute * 60_000, 'x', 1), minute + 1)
+  for (let i = 0; i < 80; i++) paid.add({ kind: 'superchat', id: `s${i}`, roomId: 1, ts: start + 10 * 60_000 + i, uid: 4, uname: '乙', text: 'x', price: 30 }, 100 + i)
+  expect(paid.finish()[0].moments).toEqual([])
 })

@@ -2,19 +2,43 @@ import { LiveWS } from '@laplace.live/ws'
 import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/types'
 import type { InteractionNotice } from '@shared/community'
 import type { LotteryUpdate } from '@shared/lottery'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 import type { AuthService } from './bili/auth'
 import type { CookieJar } from './bili/cookies'
 import { parseCommand } from './bili/parse'
 import { createIdentityTrace } from './bili/identity-trace'
 import { getDanmuConf } from './bili/room'
+import { BiliApiError } from './bili/http'
+import { reconnectDelay, RISK_CODES } from './reconnect'
 
 const FLUSH_INTERVAL_MS = 100
 /** Heartbeat replies arrive every ~30s; treat 75s of silence as a dead connection. */
 const WATCHDOG_MS = 75_000
-const MAX_BACKOFF_MS = 30_000
+const AUDIENCE_INTERVAL_MS = 5000
 const SC_DEDUPE_LIMIT = 200
 const GIFT_DEDUPE_LIMIT = 500
+/** Danmaku ids remembered per room: enough to cover what a read of the recent list can return again after a reconnect. */
+const DANMAKU_DEDUPE_LIMIT = 400
+/**
+ * While the list of recent danmaku is being read, what the new connection pushes is held back so the older ones go
+ * first. The read takes 40–250 ms; a connection needs longer than that to deliver its first push, so nothing is
+ * usually held at all. Past this the pushes go out and a late list is dropped.
+ */
+const RECENT_HOLD_MS = 1500
+/** A connection that drops and returns at once does not ask for the list again within this. */
+const RECENT_INTERVAL_MS = 5000
 const traceIdentity = createIdentityTrace()
+/** After a login change every room reconnects; this far apart, so their token requests do not leave in one burst. */
+const RESTART_STAGGER_MS = 200
+
+const reported = new Set<string>()
+/** A push the code cannot handle is skipped and logged once per kind of failure, never thrown at the whole app. */
+function reportOnce(scope: string, error: unknown): void {
+  const key = `${scope}: ${error instanceof Error ? error.message : String(error)}`
+  if (reported.has(key) || reported.size >= 50) return
+  reported.add(key)
+  console.error(`[room] ${scope}`, error)
+}
 
 interface Deps {
   auth: AuthService
@@ -23,6 +47,11 @@ interface Deps {
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
+  blocksLotteryDanmaku: () => boolean
+  /** The room's recent danmaku, read as a connection is made; absent where nobody would read them. */
+  recent?: (roomId: number) => Promise<ChatEvent[]>
+  /** Takes the ones not seen yet; they did not arrive live, so they do not go where live events go. */
+  emitRecent?: (events: ChatEvent[]) => void
 }
 
 /** Also used on its own (without a column) to watch a reserved SC's room for live-start pushes. */
@@ -32,12 +61,21 @@ export class RoomConnection {
   private stopped = false
   private generation = 0
   private attempt = 0
+  private refusals = 0
+  private audience: number | undefined
+  private audienceAt = 0
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
   private readonly seenSuperChats = new Set<string>()
   private readonly seenGifts = new Set<string>()
   private readonly seenInteractions = new Map<string, number>()
-
+  private readonly seenDanmaku = new Set<string>()
+  /** Pushes waiting for the recent list (see `RECENT_HOLD_MS`); unset when nothing is being waited for. */
+  private held: ChatEvent[] | undefined
+  private holdTimer: NodeJS.Timeout | undefined
+  private recentAt = 0
+  /** The time of the newest danmaku given out so far; 0 before the first. */
+  private newestDanmaku = 0
   constructor(
     readonly info: RoomInfo,
     private readonly deps: Deps,
@@ -48,11 +86,13 @@ export class RoomConnection {
   }
 
   /** Drop the current socket and connect again with fresh credentials (e.g. after login/logout). */
-  restart(): void {
+  restart(delay = 0): void {
     if (this.stopped) return
-    this.attempt = 0
+    this.attempt = 0; this.refusals = 0
     this.teardown()
-    void this.connect()
+    if (delay <= 0) { void this.connect(); return }
+    this.deps.status({ roomId: this.info.roomId, state: 'reconnecting' })
+    this.retryTimer = setTimeout(() => void this.connect(), delay)
   }
 
   stop(): void {
@@ -65,6 +105,8 @@ export class RoomConnection {
     this.generation++
     this.clearWatchdog()
     clearTimeout(this.retryTimer)
+    // What was held belongs to the connection that is going; the next one reads the list again.
+    clearTimeout(this.holdTimer); this.held = undefined
     const live = this.live
     this.live = undefined
     live?.close()
@@ -83,23 +125,31 @@ export class RoomConnection {
       conf = await getDanmuConf(roomId)
     } catch (err) {
       if (!current()) return
-      this.scheduleRetry(err instanceof Error ? err.message : String(err))
+      this.scheduleRetry(err instanceof Error ? err.message : String(err), err instanceof BiliApiError && RISK_CODES.has(err.code))
       return
     }
     if (!current() || this.live) return
+    this.readRecent(current)
 
-    const live = new LiveWS(roomId, {
-      address: conf.address,
-      key: conf.key,
-      uid: this.deps.auth.uid,
-      buvid: this.deps.jar.get('buvid3'),
-    })
+    let live: LiveWS
+    try {
+      live = new LiveWS(roomId, {
+        address: conf.address,
+        key: conf.key,
+        uid: this.deps.auth.uid,
+        buvid: this.deps.jar.get('buvid3'),
+      })
+    } catch (err) {
+      // An address the socket refuses outright would otherwise leave the room on 正在连接 for good.
+      this.scheduleRetry(err instanceof Error ? err.message : String(err))
+      return
+    }
     this.live = live
     const isCurrent = (): boolean => current() && this.live === live
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
-      this.attempt = 0
+      this.attempt = 0; this.refusals = 0
       this.feedWatchdog()
       this.deps.status({ roomId, state: 'connected' })
     })
@@ -111,19 +161,7 @@ export class RoomConnection {
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
       this.feedWatchdog()
-      const { event, events, status, interaction, lottery } = parseCommand(roomId, data)
-      traceIdentity(roomId, data, this.deps.auth.uid, event)
-      if (status) this.deps.status({ roomId, state: 'connected', ...status })
-      for (const item of events ?? (event ? [event] : [])) if (!this.isDuplicate(item)) this.deps.emit(item)
-      if (lottery) this.deps.lottery(lottery)
-      if (interaction) {
-        const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
-        if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
-          this.seenInteractions.set(key, now)
-          if (this.seenInteractions.size > 500) this.seenInteractions.delete(this.seenInteractions.keys().next().value!)
-          this.deps.interact(interaction)
-        }
-      }
+      try { this.receive(data) } catch (err) { reportOnce(`push ${String((data as { cmd?: unknown } | undefined)?.cmd)}`, err) }
     })
     live.addEventListener('error', () => {
       if (isCurrent()) console.warn(`[room ${roomId}] socket error`)
@@ -136,7 +174,72 @@ export class RoomConnection {
     })
   }
 
+  private receive(data: Parameters<typeof parseCommand>[1]): void {
+    const { roomId } = this.info
+    const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    traceIdentity(roomId, data, this.deps.auth.uid, event)
+    // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
+    const audience = status?.audience
+    const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
+    if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
+    if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
+    for (const item of events ?? (event ? [event] : [])) {
+      if (this.held) this.held.push(item)
+      else if (!this.isDuplicate(item)) this.deps.emit(item)
+    }
+    if (lottery) this.deps.lottery(lottery)
+    if (interaction) {
+      const key = `${interaction.action}:${interaction.uid || interaction.name}`, now = Date.now()
+      if (now - (this.seenInteractions.get(key) ?? 0) > 5000) {
+        this.seenInteractions.set(key, now)
+        if (this.seenInteractions.size > 500) this.seenInteractions.delete(this.seenInteractions.keys().next().value!)
+        this.deps.interact(interaction)
+      }
+    }
+  }
+
+  /**
+   * Reads the recent danmaku for this connection: with a login only (without one the list is empty), and before the
+   * socket is opened, so the list is normally back before the first push. The ones already seen (a reconnect returns
+   * mostly those) are dropped; the rest go out first, then whatever was pushed meanwhile.
+   */
+  private readRecent(current: () => boolean): void {
+    const { recent, emitRecent } = this.deps
+    if (!recent || !emitRecent || this.deps.auth.uid <= 0 || Date.now() - this.recentAt < RECENT_INTERVAL_MS) return
+    this.recentAt = Date.now()
+    const held: ChatEvent[] = []
+    const release = (): void => {
+      if (this.held !== held) return
+      clearTimeout(this.holdTimer); this.held = undefined
+      for (const item of held) if (!this.isDuplicate(item)) this.deps.emit(item)
+    }
+    this.held = held
+    clearTimeout(this.holdTimer)
+    this.holdTimer = setTimeout(release, RECENT_HOLD_MS)
+    recent(this.info.roomId).then(events => {
+      // Too late, or for a connection that is gone: the pushes went out already, and older ones after them would be out of order.
+      if (!current() || this.held !== held) return
+      // One that was also pushed meanwhile stays the push: that copy is the one live listeners are told about.
+      const pushed = new Set(held.map(item => item.id))
+      // After a reconnect only what was sent while disconnected is added. A busy room's list also holds danmaku this
+      // connection was never pushed (the server thins what it pushes); those are older than what is already shown.
+      // The list's times are whole seconds, hence the second of slack.
+      const since = this.newestDanmaku ? this.newestDanmaku - 1000 : 0
+      const fresh = events.filter(event => event.ts >= since && !pushed.has(event.id) && !this.isDuplicate(event))
+      if (fresh.length) emitRecent(fresh)
+    }).catch(() => { /* a convenience: the room works without it */ }).finally(release)
+  }
+
   private isDuplicate(event: ChatEvent): boolean {
+    // Danmaku carry the server's id (`dm-…`): the same one may come from the recent list and as a push.
+    if (event.kind === 'danmaku') {
+      if (event.id.startsWith('dm-') && this.seenDanmaku.has(event.id)) return true
+      if (event.ts > this.newestDanmaku) this.newestDanmaku = event.ts
+      if (!event.id.startsWith('dm-')) return false
+      this.seenDanmaku.add(event.id)
+      if (this.seenDanmaku.size > DANMAKU_DEDUPE_LIMIT) this.seenDanmaku.delete(this.seenDanmaku.values().next().value as string)
+      return false
+    }
     if (event.kind === 'gift' && event.tid) {
       if (this.seenGifts.has(event.tid)) return true
       this.seenGifts.add(event.tid)
@@ -169,9 +272,10 @@ export class RoomConnection {
     this.watchdog = undefined
   }
 
-  private scheduleRetry(reason: string): void {
+  private scheduleRetry(reason: string, refused = false): void {
     if (this.stopped) return
-    const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** this.attempt)
+    const delay = reconnectDelay(refused ? this.refusals : this.attempt, refused)
+    if (refused) this.refusals++
     this.attempt++
     this.deps.status({
       roomId: this.info.roomId,
@@ -206,6 +310,9 @@ export class RoomManager {
     private readonly sendStatus: (status: RoomStatus) => void,
     private readonly onEvent?: (event: ChatEvent) => void,
     private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
+    private readonly blocksLotteryDanmaku: () => boolean = () => DEFAULT_SETTINGS.blockLotteryDanmaku,
+    /** The recent danmaku of a room that has a column; see `RoomConnection.readRecent`. */
+    private readonly recent?: (roomId: number) => Promise<ChatEvent[]>,
   ) {
     this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS)
   }
@@ -244,6 +351,7 @@ export class RoomManager {
     const conn = new RoomConnection(info, {
       auth: this.auth,
       jar: this.jar,
+      blocksLotteryDanmaku: this.blocksLotteryDanmaku,
       emit: (event) => {
         for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event)
         if (this.opened.has(info.roomId)) this.queue(event)
@@ -254,6 +362,16 @@ export class RoomManager {
         this.pendingInteractions.set(notice.roomId, [...recent.slice(-7), notice])
       },
       lottery: (update) => { if (this.opened.has(info.roomId)) this.onLottery?.(info.roomId, update) },
+      // Only for a room with a column: a connection kept for a reservation shows nothing.
+      ...(this.recent ? { recent: async (roomId: number) => this.opened.has(roomId) ? this.recent!(roomId) : [] } : {}),
+      // Straight to the column and the archive. Not to `onEvent` or the watchers: a reservation waiting for the
+      // streamer to speak, 独轮车 and the session's rank act on what happens now, not on what was said before.
+      emitRecent: (events) => {
+        if (!this.opened.has(info.roomId)) return
+        const list = this.pending.get(info.roomId)
+        if (list) list.push(...events)
+        else this.pending.set(info.roomId, [...events])
+      },
       status: (status) => {
         conn.state = status.state
         conn.info.connectionState = status.state
@@ -299,7 +417,8 @@ export class RoomManager {
   }
 
   restartAll(): void {
-    for (const conn of this.rooms.values()) conn.restart()
+    let index = 0
+    for (const conn of this.rooms.values()) conn.restart(index++ * RESTART_STAGGER_MS)
   }
 
   dispose(): void {

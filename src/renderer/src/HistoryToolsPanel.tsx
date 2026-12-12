@@ -1,9 +1,10 @@
 import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
-import { Download, LoaderCircle, Search, Trash2 } from '@icons'
+import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
+import { showInColumn } from './historyJump'
 import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { FloatingPanel } from './FloatingPanel'
+import { FloatingPanel, type FloatingActions } from './FloatingPanel'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
 import { useSwapIn } from './useSwapIn'
@@ -40,16 +41,20 @@ const SearchHitPreview = memo(function SearchHitPreview({ hit, words }: { hit: H
   </>
 })
 
+const roomLabel = (room: ArchivedRoom): string => `${room.name || `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条`
+
 function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
+  const selected = rooms.find(room => room.roomId === value)
+  // A long name ends in … in a narrow panel; the title has all of it.
   return <label className="revenue-field">直播间
-    <select aria-label="选择直播间" value={value} onChange={event => onChange(Number(event.target.value))}>
+    <select aria-label="选择直播间" title={selected ? roomLabel(selected) : undefined} value={value} onChange={event => onChange(Number(event.target.value))}>
       {allowAll && <option value={0}>全部直播间</option>}
-      {rooms.map(room => <option key={room.roomId} value={room.roomId}>{room.name || `直播间 ${room.roomId}`} · {room.count.toLocaleString('zh-CN')} 条</option>)}
+      {rooms.map(room => <option key={room.roomId} value={room.roomId}>{roomLabel(room)}</option>)}
     </select>
   </label>
 }
 
-function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
+function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
   const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
   const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery }>()
@@ -89,7 +94,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
   const words = useMemo(() => result?.query.text.split(/\s+/).filter(Boolean) ?? [], [result?.query.text])
   return <>
     <form className="history-search" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}>
-      <input aria-label="搜索内容" value={text} maxLength={200} placeholder="搜索弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
+      <input aria-label="搜索内容" value={text} maxLength={200} placeholder="弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
       <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索</button>
     </form>
     <div className="history-filters">
@@ -109,6 +114,7 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
         {context?.seq === hit.seq && !context.result && (context.error
           ? <p className="history-context error" role="alert">{context.error}</p>
           : <p className="history-context" role="status">读取上下文…</p>)}
+        {context?.seq === hit.seq && context.result && <button type="button" className="history-show" title="在这个直播间的弹幕栏里显示这条记录和它前后的消息；直播间没打开时先打开它" onClick={() => void showInColumn(hit.roomId, hit.seq).then(() => onShown(hit.roomId))}><ArrowUpRight size={13} aria-hidden/>在弹幕栏查看</button>}
         {context?.seq === hit.seq && context.result && <ol className="history-context">{context.result.events.map(event => <li key={event.id} className={event.id === context.result?.hitId ? 'is-hit' : undefined}>
           <small>{new Date(event.ts).toLocaleTimeString('zh-CN', { hour12: false })}</small> {eventName(event) && <b>{eventName(event)}：</b>}{eventText(event)}
         </li>)}</ol>}
@@ -120,14 +126,17 @@ function SearchTab({ rooms }: { rooms: ArchivedRoom[] }) {
 
 function Curve({ session }: { session: HistorySession }) {
   const peak = Math.max(1, ...session.curve), last = Math.max(1, session.curve.length - 1)
+  // The moments are marked where they fall on the curve: its first point is the session's first minute.
+  const first = Math.floor(session.startedAt / 60_000), span = Math.max(1, last * session.bucketMinutes)
+  const marks = (session.moments ?? []).map(moment => ({ key: moment.seq, x: Math.max(0, Math.min(300, ((moment.at / 60_000 - first - 0.5) / span) * 300)), width: Math.max(2, (moment.minutes / span) * 300) }))
   const points = session.curve.map((value, index) => `${(index / last) * 300},${60 - (value / peak) * 56}`).join(' ')
   return <figure className="stats-curve">
-    <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}><polyline key={session.startedAt} points={points} pathLength={1} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
+    <svg key={session.startedAt} viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label={`弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条`}>{marks.map(mark => <rect key={mark.key} className="stats-curve-moment" x={mark.x} y="0" width={mark.width} height="60"/>)}<polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
     <figcaption>弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条</figcaption>
   </figure>
 }
 
-function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
+function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0)
   const [sessions, setSessions] = useState<HistorySession[]>(), [index, setIndex] = useState(0)
   const [error, setError] = useState<string>()
@@ -156,8 +165,18 @@ function StatsTab({ rooms }: { rooms: ArchivedRoom[] }) {
         <div><dt>大航海</dt><dd>¥{yuan(session.guardGold)}<small>{session.guards} 次</small></dd></div>
       </dl>
       {session.curve.length > 1 && <Curve session={session}/>}
+      {(session.moments ?? []).length > 0 && <section className="stats-section"><h3>高能时刻</h3>
+        <ul className="stats-moments">{session.moments.map(moment => <li key={moment.seq}>
+          <button type="button" className="stats-moment" title="在这个直播间的弹幕栏里显示这一刻的记录；直播间没打开时先打开它" onClick={() => void showInColumn(roomId, moment.seq).then(() => onShown(roomId))}>
+            <b>{new Date(moment.at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}</b>
+            <span>{moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条</span>
+            <ArrowUpRight size={13} aria-hidden/>
+          </button>
+        </li>)}</ul>
+        <p className="hint">弹幕比这一场平时密得多的时段（至少是中位数的 2.5 倍，且每分钟不少于 20 条），最多列 6 个。点一下在弹幕栏里从那一刻看起。</p>
+      </section>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
-        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name">{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
+        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
       </li>)}</ol></section>}
       {session.words.length > 0 && <section className="stats-section"><h3>热词</h3><p className="stats-words">{session.words.map(item => <span key={item.word}>{item.word}<small>{item.count}</small></span>)}</p></section>}
       <p className="hint">只统计本应用连接期间收到并保存的消息，断线或暂停保存的时段不在内。旧版本保存的记录没有新格式的礼物，礼物金额会偏低。</p>
@@ -210,7 +229,7 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
   return <>
     <p className="hint">只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。</p>
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
-      <span><strong>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
+      <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
       {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}
       <button type="button" className="history-clear" aria-label={`清空 ${room.name || room.roomId} 的本地记录`} disabled={busy !== undefined} onClick={() => void clear(room.roomId)}>
         <Trash2 size={12} aria-hidden/>{busy === room.roomId ? '清空中…' : asking === room.roomId ? '确认清空' : '清空'}</button>
@@ -228,13 +247,20 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
   useEffect(readRooms, [])
   const page = useRef<HTMLDivElement>(null)
   useSwapIn(page, tab)
-  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" onClose={onClose}>
+  // The record was asked for to be looked at: the panel steps off its column (a newly opened one is laid out by the next frame).
+  const actions = useRef<FloatingActions>(null)
+  const stepAside = (roomId: number, tries = 30): void => { requestAnimationFrame(() => {
+    const column = document.querySelector(`.room-slot[data-room-id="${roomId}"] .event-list`)?.getBoundingClientRect()
+    if (column?.width) actions.current?.avoid(column)
+    else if (tries > 0) stepAside(roomId, tries - 1)
+  }) }
+  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" actions={actions} onClose={onClose}>
     <div className="revenue-tabs" role="tablist" aria-label="工具">
       {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出'], ['manage', '管理']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
     {rooms && !rooms.length && <p className="hint">还没有本地记录。在房间栏点亮数据库图标（或在工具菜单里为所有房间开启）后，这里才有内容。</p>}
-    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms}/> : tab === 'stats' ? <StatsTab rooms={rooms}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
+    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }

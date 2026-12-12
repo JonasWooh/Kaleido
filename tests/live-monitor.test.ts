@@ -154,7 +154,7 @@ test('notification settings migrate safely, persist the chosen corner and reject
     expect(normalizeLiveReminders({ position }).position).toBe('top-left')
     expect(validLiveReminders({ ...DEFAULT_LIVE_REMINDERS, position })).toBe(false)
   }
-  const dir = await mkdtemp(join(tmpdir(), 'laplace-reminder-position-')), file = join(dir, 'settings.json')
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-reminder-position-')), file = join(dir, 'settings.json')
   try {
     // Existing installations have no position field. Keep their reminder preferences while adding the default.
     await writeFile(file, JSON.stringify({ liveReminders: { enabled: false, favorites: true, opened: false, system: true, pollSeconds: 120 } }))
@@ -183,4 +183,65 @@ test('the production scheduler starts with a quiet poll and does not restart for
   monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: false })
   await monitor.poll(); expect(calls).toBe(1)
   monitor.dispose()
+})
+
+test('favourites are polled twenty to a request; single lookups are rare, and a refusal pauses every request', async () => {
+  const { BiliApiError } = await import('../src/main/bili/http')
+  const { REFUSED_PAUSE_MS } = await import('../src/main/live-monitor')
+  let now = 1000, refuse = false
+  const batches: number[][] = [], singles: number[] = [], notices: LiveStartedNotice[] = []
+  const live = new Set<number>()
+  const monitor = new LiveMonitor({
+    load: async id => { singles.push(id); return { ...room(id, live.has(id) ? 1 : 0), ...(id === 7 ? {} : { anchorFace: 'https://i0.hdslb.com/a.jpg' }) } },
+    loadMany: async ids => {
+      batches.push(ids)
+      if (refuse) throw new BiliApiError(-352, 'risk')
+      // Room 45 is not returned (a room the endpoint does not know).
+      return new Map(ids.filter(id => id !== 45).map(id => [id, { roomId: id, anchorName: `主播 ${id}`, title: '标题', liveStatus: live.has(id) ? 1 as const : 0 as const }]))
+    },
+    notify: n => notices.push(n), publish: () => {}, now: () => now, autoPoll: false,
+  })
+  monitor.setFavorites(Array.from({ length: 45 }, (_, i) => ({ roomId: i + 1, name: `收藏 ${i + 1}` })))
+  await monitor.poll()
+  expect(batches.map(ids => ids.length)).toEqual([20, 20, 5])
+  // Once each: the batch has no avatar, and room 45 was not in it.
+  expect([...singles].sort((a, b) => a - b)).toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
+  batches.length = 0; singles.length = 0
+  live.add(3); now += 60_000
+  await monitor.poll()
+  expect(batches).toHaveLength(3)
+  // Avatars are known now. Room 7 has none and room 45 is still missing: neither is asked again within ten minutes.
+  expect(singles).toEqual([])
+  expect(notices.map(n => n.roomId)).toEqual([3])
+  now += 10 * 60_000
+  await monitor.poll()
+  expect([...singles].sort((a, b) => a - b)).toEqual([7, 45])
+
+  batches.length = 0; singles.length = 0; refuse = true; now += 60_000
+  await monitor.poll()
+  // The first refusal ends the round: the other two batches and every single lookup are not sent.
+  expect(batches).toHaveLength(1)
+  refuse = false; live.add(4); now += 60_000
+  await monitor.poll()
+  expect(batches).toHaveLength(1)
+  now += REFUSED_PAUSE_MS
+  await monitor.poll()
+  expect(batches).toHaveLength(4)
+  expect(notices.map(n => n.roomId)).toEqual([3, 4])
+  monitor.dispose()
+})
+
+test('the batch reader keeps requested rooms with a known state and ignores the rest', async () => {
+  const { parseRoomBase } = await import('../src/main/bili/room')
+  const parsed = parseRoomBase({ by_room_ids: {
+    1: { room_id: 1, live_status: 1, title: '直播中', uname: '甲' },
+    2: { room_id: 2, live_status: 0, title: 5, uname: null },
+    3: { room_id: 3, live_status: 9, title: 'x', uname: 'y' },
+    4: { room_id: 44, live_status: 1, title: 'x', uname: 'y' },
+    9: { room_id: 9, live_status: 1, title: 'x', uname: 'y' },
+    5: null,
+  } }, [1, 2, 3, 4, 5])
+  expect([...parsed]).toEqual([[1, { roomId: 1, liveStatus: 1, title: '直播中', anchorName: '甲' }], [2, { roomId: 2, liveStatus: 0, title: '', anchorName: '' }]])
+  expect(parseRoomBase(null, [1]).size).toBe(0)
+  expect(parseRoomBase({ by_room_ids: [] }, [1]).size).toBe(0)
 })

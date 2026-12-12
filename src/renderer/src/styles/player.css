@@ -37,6 +37,27 @@
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11.5px var(--font-num); font-variant-numeric: tabular-nums; }
 .live-player-bar select { flex: none; min-height: 26px; padding: 2px 2px 2px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; }
+/* 超分: a button that reads like the selects beside it, and its menu in two levels (EnhancementMenu.tsx). */
+.live-player-bar .enhancement-trigger { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 5px 2px 7px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.live-player-bar .enhancement-trigger:hover:not(:disabled) { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+.live-player-bar .enhancement-trigger[aria-expanded='true'] { border-color: rgb(255 255 255 / 70%); }
+.live-player-bar .enhancement-trigger:disabled { opacity: 0.5; }
+.live-player-bar .compare-original { flex: none; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; touch-action: none; user-select: none; }
+.live-player-bar .compare-original:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+.live-player-bar .compare-original[aria-pressed='true'] { border-color: rgb(255 255 255 / 70%); background: color-mix(in srgb, var(--brand) 35%, transparent); }
+.live-player-tag.compare-tag { left: 50%; translate: -50% 0; }
+.enhancement-menu { position: fixed; inset: auto; display: none; flex-direction: column; gap: 1px; width: max-content; min-width: 190px; max-width: min(280px, calc(100vw - 16px)); margin: 0; padding: 5px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); overflow: visible; opacity: 0; transform: translateY(4px) scale(0.97); transition: opacity 120ms var(--ease-out), transform 150ms var(--ease-out), display 120ms allow-discrete, overlay 120ms allow-discrete; }
+.enhancement-menu:popover-open { display: flex; opacity: 1; transform: none; }
+@starting-style { .enhancement-menu:popover-open { opacity: 0; transform: translateY(4px) scale(0.97); } }
+.enhancement-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.enhancement-submenu { min-width: 170px; }
+.enhancement-menu > button { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; text-align: left; }
+.enhancement-menu > button:hover, .enhancement-menu > button:focus-visible, .enhancement-menu > button[aria-expanded='true'] { background: var(--surface-hover); outline: none; }
+.enhancement-menu > button > span { flex: 1; min-width: 0; }
+.enhancement-menu > button small { display: block; color: var(--text-3); font-size: 11px; line-height: 1.4; }
+.enhancement-menu > button svg { flex: none; color: var(--text-2); }
+.enhancement-menu > button[aria-checked='true'] svg { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .enhancement-menu { transition: none; } }
 /* Focus mode: one room fills the window, picture on the left, its own column (chat) on the right. Other columns and
    the topbar are hidden, not unmounted, so their connections and state are kept. */
 .app.is-focus .topbar { display: none; }
@@ -140,32 +161,41 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation-edge:hover, .focus-navigation-edge:focus-within { width: 34px; }
 .focus-navigation-trigger { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border-radius: 0 8px 8px 0; background: var(--surface-2); box-shadow: var(--shadow-md); color: var(--text-2); opacity: 0; transform: translateX(-100%); pointer-events: none; transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out); }
 .focus-navigation-edge:hover .focus-navigation-trigger, .focus-navigation-edge:focus-within .focus-navigation-trigger { opacity: 1; transform: translateX(0); pointer-events: auto; }
-.focus-navigation { position: fixed; inset: 0 auto 0 0; z-index: 9; display: flex; flex-direction: column; width: min(380px, calc(100vw - 40px)); min-height: 0; border-right: 1px solid var(--border-strong); background: var(--surface-1); box-shadow: var(--shadow-lg); animation: focus-navigation-in 180ms var(--ease-out); }
-@keyframes focus-navigation-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+/* A floating card like the room columns, not a slab against the window edge. Opaque: it paints over a playing video. */
+.focus-navigation { position: fixed; inset: 10px auto 10px 10px; z-index: 9; display: flex; flex-direction: column; width: min(380px, calc(100vw - 40px)); min-height: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-1); box-shadow: var(--shadow-lg); animation: focus-navigation-in 220ms var(--ease-out); }
+@keyframes focus-navigation-in { from { opacity: 0; transform: translateX(-28px); } }
 /* Its two pages replace each other in place. */
 .focus-navigation-directory, .focus-navigation-rooms, .focus-preview-empty { animation: fade-in 160ms var(--ease-out); }
 /* Stays mounted for this exit (POPOVER_EXIT_MS in usePresence.ts). */
 .focus-navigation[data-leaving] { pointer-events: none; animation: focus-navigation-out 140ms var(--ease-out) forwards; }
-@keyframes focus-navigation-out { to { transform: translateX(-100%); } }
-/* One row: the input that filters the open rooms and opens new ones, then the close button. */
-.focus-navigation-header { display: flex; flex: none; align-items: center; gap: 6px; padding: 10px 8px 10px 12px; }
-.focus-navigation-join { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; padding: 3px 4px 3px 9px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text-3); transition: border-color var(--dur-fast); }
-.focus-navigation-join:focus-within { border-color: var(--accent); }
-.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; }
-.focus-navigation-join button { flex: none; min-height: 26px; padding: 3px 10px; font-size: 12px; }
-.focus-navigation > .community-error { flex: none; margin: 0 12px 10px; }
-.focus-navigation-tabs { display: flex; flex: none; gap: 6px; padding: 0 12px 10px; border-bottom: 1px solid var(--border); }
-.focus-navigation-tabs button { flex: 1; font-size: 12px; }
-.focus-navigation button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+@keyframes focus-navigation-out { to { opacity: 0; transform: translateX(-28px); } }
+/* First row: the two pages as one sliding switch, then the close button. */
+.focus-navigation-tabs { flex: 1; }
+.focus-navigation-header { display: flex; flex: none; align-items: center; gap: 6px; padding: 10px 8px 0 10px; }
+/* Second row: the one input that filters the open rooms and opens new ones. */
+.focus-navigation-join { display: flex; flex: none; align-items: center; gap: 8px; min-height: 36px; margin: 10px 10px 8px; padding: 0 5px 0 11px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); color: var(--text-3); transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.focus-navigation-join:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* The box around the input shows the focus; the input's own outline would be a second, square frame inside it. */
+.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; outline: none; font-size: 13px; }
+.focus-navigation-join input::placeholder { color: var(--text-3); }
+/* The panel holds the keyboard when it opens, so its keys work at once; that is not something to draw a frame for. */
+.focus-navigation:focus-visible { outline: none; }
+.focus-navigation-join button { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 26px; padding: 2px 5px 2px 10px; border: 0; background: var(--accent-soft); color: var(--accent); font-size: 12px; animation: fade-in 140ms var(--ease-out); }
+.focus-navigation-join kbd { font-size: 10px; }
+.focus-navigation > .community-error { flex: none; margin: 0 10px 8px; }
 /* The open rooms, one per row. The list takes what it needs up to a share of the panel, then scrolls, so the preview
    below always keeps most of the height. */
-.focus-navigation-rooms { flex: none; max-height: 42%; margin: 0; padding: 6px; overflow-y: auto; list-style: none; border-bottom: 1px solid var(--border); }
-.focus-room { --directory-status: var(--room-offline); display: flex; align-items: center; gap: 8px; padding-right: 8px; border-radius: 10px; transition: background-color var(--dur-fast); }
+.focus-navigation-rooms { display: grid; flex: none; gap: 2px; max-height: 40%; margin: 0; padding: 0 8px 8px; overflow-y: auto; list-style: none; }
+.focus-room { --directory-status: var(--room-offline); position: relative; display: flex; align-items: center; gap: 8px; padding-right: 8px; border: 1px solid transparent; border-radius: 11px; transition: background-color var(--dur-fast); }
 .focus-room[data-live-status='1'] { --directory-status: var(--room-live); }
 .focus-room[data-live-status='2'] { --directory-status: var(--room-round); }
 .focus-room:hover:not([data-current]) { background: var(--surface-hover); }
-.focus-room[data-selected] { background: var(--accent-soft); }
-.focus-navigation .focus-room-main { display: flex; flex: 1; min-width: 0; min-height: 0; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 0 7px 8px; border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; }
+/* The previewed room: a thin bar and a faint wash, so the card of the room in focus above it stays the heavier one. */
+.focus-room[data-selected] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.focus-room[data-selected]::before { content: ''; position: absolute; top: 10px; bottom: 10px; left: -1px; width: 3px; border-radius: 999px; background: var(--accent); }
+.focus-room[data-current] { margin-bottom: 4px; border-color: var(--border); background: var(--surface-2); }
+.focus-room[data-current] .following-avatar { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3.5px color-mix(in srgb, var(--accent) 70%, transparent); }
+.focus-navigation .focus-room-main { display: flex; flex: 1; min-width: 0; min-height: 0; align-items: center; justify-content: flex-start; gap: 11px; padding: 7px 0 7px 9px; border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; }
 /* The row carries the hover and selected looks; the button inside it stays plain. */
 .focus-navigation button.focus-room-main:is(:hover, :active, [aria-pressed='true']) { background: transparent; color: inherit; transform: none; }
 .focus-room .following-avatar { width: 34px; height: 34px; font-size: 14px; }
@@ -179,31 +209,44 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 /* The count of new messages and the button that replaces it on hover share one cell, so the row never changes width. */
 .focus-room-end { display: grid; flex: none; grid-template-areas: 'only'; align-items: center; justify-items: end; }
 .focus-room-end > * { grid-area: only; }
-.focus-room-tag { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
-.focus-room-unseen { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; transition: opacity var(--dur-fast); }
-.focus-navigation .focus-room-go { min-height: 26px; padding: 3px 10px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast), background-color var(--dur-fast), border-color var(--dur-fast); }
+.focus-room-tag { padding: 2px 8px; border-radius: 999px; background: var(--surface-hover); color: var(--text-2); font-size: 11px; }
+.focus-room-unseen { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-2); font: 600 10.5px/18px var(--font-num); text-align: center; transition: opacity var(--dur-fast); }
+.focus-navigation .focus-room-go { width: 28px; height: 28px; color: var(--accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
 .focus-room:is(:hover, :focus-within, [data-selected]) .focus-room-go { opacity: 1; pointer-events: auto; }
 .focus-room:is(:hover, :focus-within, [data-selected]) .focus-room-unseen { opacity: 0; }
 .focus-room-none { padding: 14px 8px; color: var(--text-3); font-size: 12px; text-align: center; }
-.focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.focus-preview-caption { display: flex; flex: none; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px 2px; color: var(--text-3); font-size: 11px; white-space: nowrap; }
-.focus-preview-caption span:first-child { overflow: hidden; text-overflow: ellipsis; }
+/* The previewed room's chat, as a card of its own under the list. */
+.focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2); }
+.focus-preview-caption { display: flex; flex: none; align-items: center; gap: 9px; margin: 0; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border); }
+.focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
+.focus-preview-face img { width: 100%; height: 100%; object-fit: cover; }
+.focus-preview-title { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
+.focus-preview-title strong { overflow: hidden; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.focus-preview-title small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.focus-preview-title small::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.focus-preview-title small[data-live]::before { background: var(--room-live); }
+/* What the panel is for: taking the previewed room into focus. */
+.focus-navigation-action { flex: none; }
+.focus-navigation-action button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 12px 3px 9px; font-size: 12px; }
+/* Few messages sit at the bottom, as in a chat, instead of leaving the card empty below them. */
+.focus-chat-preview .event-list { flex: 0 1 auto; margin-top: auto; }
+.focus-chat-preview[data-empty] .event-list { margin-bottom: auto; }
 /* A peek, so rows stay one line where they can: the time and the copy button float over the row's end on hover instead
    of taking a line of their own. */
 .focus-chat-preview .ev-danmaku .message-end { display: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; border-radius: 8px; background: var(--surface-3); }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
-.focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--text-3); text-align: center; }
+.focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: 13px; color: var(--text-3); text-align: center; }
 .focus-preview-empty svg { color: var(--accent); }
 .focus-preview-empty h3 { margin: 6px 0 0; color: var(--text-2); font-size: 13px; }
 .focus-preview-empty p { margin: 0; font-size: 11px; line-height: 1.8; }
 .focus-preview-empty button { margin-top: 8px; font-size: 12px; }
 .focus-navigation-directory { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
-/* The panel ends in what it is for: taking the previewed room into focus. */
-.focus-navigation-action { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
-.focus-navigation-action button { flex: 1; min-width: 0; }
-.focus-navigation-action button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The keys that work here, said quietly. */
+.focus-navigation-hint { display: flex; flex: none; justify-content: center; gap: 14px; padding: 8px 10px 9px; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.focus-navigation-hint span { display: inline-flex; align-items: center; gap: 4px; }
+.focus-navigation-hint kbd { padding: 0 5px; color: var(--text-2); font-size: 10px; }
 
 /* The picture window (`#popout`): the player fills it; a title bar to drag and close shows on hover. */
 html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
@@ -238,7 +281,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .sound-bars i:nth-child(2) { animation-delay: -0.4s; }
 .sound-bars i:nth-child(3) { animation-delay: -0.8s; }
 @keyframes sound-bar { from { transform: scaleY(0.25); } to { transform: scaleY(0.9); } }
-.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
+.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); white-space: normal; opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
 .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { display: flex; opacity: 1; transform: translateY(0) scale(1); }
 @starting-style {
   .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { opacity: 0; transform: translateY(6px) scale(0.97); }
@@ -286,7 +329,9 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-volume-panel.is-vertical { width: 54px; height: 190px; flex-direction: column; padding: 12px 9px; gap: 12px; }
 .player-volume-panel.is-vertical .live-player-volume { flex: 1; width: 22px; height: 96px; writing-mode: vertical-lr; direction: rtl; touch-action: none; }
 .player-more-panel { width: 168px; padding: 5px; }
-.player-more-panel button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; font-size: 12px; }
+.player-more-panel button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; font-size: 12px; }
+.player-more-panel > button > svg { flex: none; color: var(--text-2); }
+.player-more-panel > button[aria-pressed='true'] > svg { color: inherit; }
 .player-more-panel button[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 .focus-stage { container-type: inline-size; }
 @container (max-width: 600px) { .focus-bar .focus-avatar, .focus-bar > .chip { display: none; } .focus-bar { gap: 6px; padding-inline: 10px; } }
@@ -306,3 +351,197 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
   padding: 4px 8px; border-radius: 6px; background: #682535; color: #fff; font-size: 12px; }
 .player-placeholder { flex-wrap: wrap; }
 .player-placeholder .error { flex-basis: 100%; text-align: center; }
+
+/* Real-time picture danmaku stays beneath controls and occupies only the fitted video. */
+.picture-danmaku { position: absolute; overflow: hidden; pointer-events: none; color: #fff; contain: layout paint; }
+.picture-danmaku-line { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 0.1em; width: max-content; min-height: 1.5em;
+  white-space: pre; font-weight: 650; text-shadow: 0 1px 2px #000, 1px 0 2px #000; opacity: var(--picture-danmaku-opacity);
+  animation: picture-danmaku-fly linear both; }
+.picture-danmaku-line[data-measuring] { visibility: hidden; animation: none; }
+/* The message list's highlight, over a picture: gold and heavier, with the same outline as the other lines. */
+.picture-danmaku-line.is-highlight { color: #ffe08a; font-weight: 700; }
+.picture-danmaku-line img { display: inline-block; height: 1.25em; object-fit: contain; }
+@keyframes picture-danmaku-fly { from { transform: translateX(var(--picture-danmaku-start)); } to { transform: translateX(-100%); } }
+/* The 更多 menu: three rows of the same shape (sound only, picture danmaku, diagnostics); the last two open in place.
+   It is a descendant of the control bar, whose white-on-dark controls must not reach into it: the menu follows the theme. */
+.picture-danmaku-settings { flex: none; min-width: 0; font-size: 12px; }
+.player-more-panel .menu-switch { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: 9px; cursor: pointer; transition: background-color var(--dur-fast); }
+.player-more-panel .menu-switch:hover { background: var(--surface-3); }
+.player-more-panel .menu-switch > span { flex: 1; min-width: 0; }
+.player-more-panel .menu-switch > svg, .player-diagnostics > summary > svg:first-child { flex: none; color: var(--text-2); }
+.player-more-panel .menu-switch input[type='checkbox'] { width: 28px; height: 16px; }
+.player-more-panel .menu-switch input[type='checkbox']::after { width: 12px; height: 12px; }
+.player-more-panel .menu-switch input[type='checkbox']:checked::after { transform: translateX(12px); }
+.picture-danmaku-options { display: grid; gap: 4px; margin: 2px 4px 6px; padding: 9px 10px; border-radius: 10px; background: var(--surface-1); animation: fade-up 140ms var(--ease-out); }
+.picture-danmaku-options > label, .picture-danmaku-density { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 3.1em; align-items: center; gap: 8px; min-height: 26px; color: var(--text-2); }
+/* Drawn here: the native track picks its own grey against the accent color and comes out near-black on a light theme. */
+.picture-danmaku-options input[type='range'] { appearance: none; width: 100%; min-width: 0; height: 18px; margin: 0; background: transparent; cursor: grab; }
+.picture-danmaku-options input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--brand-strong) var(--fill, 50%), var(--border-strong) var(--fill, 50%)); }
+.picture-danmaku-options input[type='range']::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 12%), 0 1px 4px rgb(0 0 0 / 30%); transition: transform var(--dur-fast) var(--ease-out); }
+.picture-danmaku-options input[type='range']:hover::-webkit-slider-thumb { transform: scale(1.12); }
+.picture-danmaku-options input[type='range']:active { cursor: grabbing; }
+.picture-danmaku-options output { color: var(--text); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.picture-danmaku-options output small { margin-left: 1px; color: var(--text-3); font-size: 10.5px; font-weight: 400; }
+.picture-danmaku-density > div { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-2); }
+.player-more-panel .picture-danmaku-density button { justify-content: center; width: auto; min-height: 22px; padding: 1px 4px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; }
+.player-more-panel .picture-danmaku-density button[aria-pressed='true'] { background: var(--surface-1); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-sm); }
+
+.wall-tile .live-player-stage:fullscreen .player-more-trigger { display: inline-flex; }
+.player-more-panel:popover-open { flex-direction: column; overflow: auto; box-sizing: border-box; }
+.player-more-panel > * { flex: none; }
+.player-diagnostics { width: 100%; min-width: 0; font-size: 12px; }
+.player-diagnostics > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: 9px; list-style: none; cursor: pointer; transition: background-color var(--dur-fast); }
+.player-diagnostics > summary::-webkit-details-marker { display: none; }
+.player-diagnostics > summary:hover { background: var(--surface-3); }
+.player-diagnostics > summary > span { flex: 1; }
+.player-diagnostics > summary > svg:last-child { color: var(--text-3); transition: transform var(--dur) var(--ease-out); }
+.player-diagnostics[open] > summary > svg:last-child { transform: rotate(180deg); }
+.player-diagnostics-content { display: grid; gap: 8px; min-width: 0; margin: 2px 4px 4px; padding: 10px; border-radius: 10px; background: var(--surface-1); animation: fade-up 140ms var(--ease-out); }
+.player-diagnostics-content dl, .player-diagnostics-content p, .player-diagnostics-content ol { padding: 0; margin: 0; }
+.player-diagnostics-status { --phase: var(--text-3); display: flex; align-items: center; gap: 7px; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.player-diagnostics-status[data-phase='playing'] { --phase: var(--ok); }
+.player-diagnostics-status[data-phase='loading'] { --phase: var(--warn); }
+.player-diagnostics-status[data-phase='error'] { --phase: var(--danger); }
+.player-diagnostics-status i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--phase); box-shadow: 0 0 0 3px color-mix(in srgb, var(--phase) 22%, transparent); }
+.player-diagnostics-status strong { font-size: 12px; }
+.player-diagnostics-status span { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: 600 11px var(--font-num); white-space: nowrap; }
+.player-diagnostics-content dl { display: grid; gap: 5px; }
+.player-diagnostics-content dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.player-diagnostics-content dt { flex: none; color: var(--text-3); }
+.player-diagnostics-content dt small { margin-left: 5px; font-size: 10.5px; opacity: 0.8; }
+.player-diagnostics-content dd { min-width: 0; margin: 0; color: var(--text); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.player-diagnostics-content ol { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); font-size: 11.5px; list-style: none; }
+.player-diagnostics-content li { display: flex; align-items: center; gap: 7px; }
+.player-diagnostics-content li::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.player-diagnostics-content li:first-child::before { background: var(--accent); }
+.player-diagnostics-content li[data-kind='failed']::before, .player-diagnostics-content li[data-kind='unavailable']::before, .player-diagnostics-content li[data-kind='media-error']::before { background: var(--danger); }
+.player-diagnostics-content time { color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
+.player-diagnostics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.player-more-panel .player-diagnostics-actions button { flex: 1 1 auto; justify-content: center; gap: 5px; width: auto; min-height: 28px; padding: 3px 9px; border: 1px solid var(--border-strong); font-size: 11.5px; }
+.player-diagnostics-actions label { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text-3); font-size: 11.5px; }
+.live-player-bar .player-more-panel select { min-height: 28px; padding: 3px 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); color: var(--text); font-size: 11.5px; }
+.player-diagnostics-content > p { display: flex; align-items: center; gap: 5px; color: var(--accent); font-size: 11.5px; }
+.player-diagnostics-content > p[data-tone='error'] { color: var(--danger); }
+.player-more-panel .player-diagnostics-copy { justify-content: center; gap: 5px; min-height: 28px; padding: 3px 9px; background: var(--surface-2); color: var(--text-2); font-size: 11.5px; }
+.player-more-panel .player-diagnostics-copy:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+
+/* 录像: the room header's chip, and its section in 设置 → 直播画面. */
+.room-meta .video-record-toggle { margin-left: 0; padding-inline: 6px; gap: 5px; }
+.room-meta .video-record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
+.video-record-toggle[aria-pressed='true'] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
+button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
+.room-meta .video-record-toggle.is-error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.video-record-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.video-record-toggle.is-recording .video-record-dot { animation: video-record-pulse 1.6s ease-in-out infinite; }
+.app-idle .video-record-toggle.is-recording .video-record-dot { animation-play-state: paused; }
+.video-record-toggle.is-connecting .video-record-dot, .video-record-toggle.is-reconnecting .video-record-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--danger); }
+.video-record-time { font-variant-numeric: tabular-nums; }
+/* Waiting for the room's next broadcast, and a room on the automatic list with nothing running: neither is a recording,
+   so neither is red (nor the accent, which is a pink next to it in the dark theme). Both are amber, the colour of what
+   is set to happen (a connection being made, a reservation counting down); as text it is pulled toward the text colour,
+   which keeps it amber in the dark theme and makes it readable on white. */
+.video-record-toggle, .record-panel { --record-pending: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+.room-meta .video-record-toggle.has-auto:not([aria-pressed='true']):not(.is-error) { color: var(--record-pending); }
+.room-meta .video-record-toggle.is-waiting { color: var(--record-pending); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
+button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color-mix(in srgb, var(--warn) 65%, transparent); background: color-mix(in srgb, var(--warn) 18%, transparent); }
+@keyframes video-record-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .video-record-toggle.is-recording .video-record-dot { animation: none; } }
+/* 录像: the panel the chip opens. In the top layer, so a narrow column cannot clip it. A body (what is going on, then
+   what can be done about it) and, under it, a footer for the one setting that outlasts the panel: the automatic list. */
+.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+.record-panel:popover-open { display: flex; opacity: 1; transform: none; }
+@starting-style { .record-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+.record-panel:popover-open:not([data-positioned]) { visibility: hidden; }
+.record-panel > * { flex: none; }
+.record-panel-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; }
+.record-panel .hint { margin: 0; font-size: 11px; line-height: 1.5; text-wrap: pretty; }
+/* The head: a badge in the colour of what is going on (as in the 抽奖 details), what it is, and what that means. */
+.record-panel-head { --phase: var(--text-2); display: flex; align-items: center; gap: 10px; min-width: 0; }
+.record-panel-head.is-waiting { --phase: var(--warn); }
+.record-panel-head:is(.is-recording, .is-connecting, .is-reconnecting) { --phase: var(--danger); }
+.record-panel-head > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
+.record-panel-head strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.record-panel-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--phase) 15%, transparent); color: var(--phase); }
+.record-panel-head.is-idle .record-panel-badge { background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); }
+.record-panel-badge > i { width: 9px; height: 9px; border-radius: 50%; background: var(--phase); box-shadow: 0 0 0 3px color-mix(in srgb, var(--phase) 25%, transparent); }
+.record-panel-head.is-recording .record-panel-badge > i { animation: video-record-pulse 1.6s ease-in-out infinite; }
+.record-panel-head:is(.is-connecting, .is-reconnecting) .record-panel-badge > i { background: transparent; box-shadow: inset 0 0 0 2px var(--phase); }
+.record-panel-status { color: var(--phase); }
+.record-panel-head.is-waiting :is(.record-panel-badge, .record-panel-status) { color: var(--record-pending); }
+.record-panel-meter { color: var(--text); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+/* Boxes that say how things stand: before a start (live? room on the disk?) and while one runs (what it is saved as).
+   Inset a shade darker in the dark theme; in the light ones the panel and --surface-1 are both white, so a hairline. */
+.record-panel-facts, .record-panel-details { display: grid; gap: 7px; margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.record-panel-facts { list-style: none; color: var(--text-2); }
+.record-panel-facts li { --fact: var(--text-3); display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.record-panel-facts li > svg { flex: none; margin-top: 2px; color: var(--fact); }
+.record-panel-facts li > span { flex: 1; min-width: 0; }
+.record-panel-facts b { color: var(--text); font-weight: 600; }
+.record-panel-facts small { display: block; margin-top: 1px; color: var(--text-3); font-size: 11px; line-height: 1.5; text-wrap: pretty; }
+.record-panel-dot { flex: none; width: 7px; height: 7px; margin: 5px 3px 0; border-radius: 50%; background: var(--fact); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fact) 22%, transparent); }
+.record-panel-facts li.is-ok { --fact: var(--ok); color: var(--text); }
+.record-panel-facts li.is-early { --fact: var(--room-offline); }
+.record-panel-facts li.is-warn { --fact: var(--danger); color: var(--danger); }
+.record-panel-facts li.is-warn b { color: inherit; }
+.record-panel-facts li.is-warn small { color: var(--text-2); }
+.record-panel-facts li.is-reading { color: var(--text-3); }
+.record-panel-details > div { display: flex; gap: 10px; min-width: 0; }
+.record-panel-details dt { flex: none; width: 2.6em; color: var(--text-3); }
+.record-panel-details dd { flex: 1; min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.record-panel-details dd.is-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A line that needs a look: the last recording's end, a failure, a stream without picture, a recording that started by itself. */
+.record-panel .record-panel-note, .record-panel-error, .record-panel-last { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); font-size: 11.5px; line-height: 1.5; }
+.record-panel-note > svg, .record-panel-error > svg, .record-panel-last > svg { margin-top: 2px; }
+.record-panel-error { background: var(--danger-soft); box-shadow: none; color: var(--danger); }
+.record-panel .record-panel-note.is-warn { background: var(--warn-soft); box-shadow: none; color: var(--record-pending); }
+.record-panel-last { background: color-mix(in srgb, var(--ok) 9%, transparent); box-shadow: none; font-variant-numeric: tabular-nums; }
+.record-panel-last > svg { color: var(--ok); }
+.record-panel-last b { color: var(--text); font-weight: 600; }
+.record-panel-last small { display: block; color: var(--text-2); font-size: 11px; }
+.record-panel-last button { grid-column: 2; justify-self: start; gap: 4px; min-height: 24px; padding: 2px 9px; font-size: 11px; }
+/* This recording's own choices, and where it goes. */
+.record-panel-options { display: grid; gap: 8px; min-width: 0; }
+.record-panel-fields { display: flex; gap: 10px; }
+.record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: 11px; }
+.record-panel-fields select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px 4px 5px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-1); color: var(--text); font-size: 12px; text-overflow: ellipsis; cursor: pointer; transition: border-color var(--dur-fast); }
+.record-panel-fields select:hover:not(:disabled) { border-color: var(--text-3); }
+.record-panel-fields select:disabled { opacity: 0.55; cursor: not-allowed; }
+.record-panel-kept { display: flex; align-items: center; gap: 5px; }
+.record-panel .record-panel-kept { color: var(--text-2); }
+.record-panel-folder { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
+.record-panel-folder > span { flex: none; color: var(--text-2); font-size: 11px; }
+/* Long paths keep their end in view (the folder's own name); the path itself stays left to right whatever it starts with. */
+.record-panel-folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font: inherit; color: var(--text); }
+.record-panel-folder button { flex: none; min-height: 26px; padding: 3px 10px; font-size: 11.5px; }
+.record-panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.record-panel-actions button { flex: none; gap: 5px; min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.record-panel-actions button.primary { padding-inline: 14px; }
+.record-panel-actions button.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.record-panel-actions button.is-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
+/* The automatic list: the app's own switch (as in the 更多 menu), on a footer of its own, applied the moment it moves. */
+.record-panel-auto { display: grid; gap: 3px; padding: 11px 14px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
+/* Short sentences under a title: broken at their commas rather than wherever the line ends ("下播自动 / 结束。"). */
+.record-panel-auto .hint, .record-panel-head .hint, .record-panel-note { word-break: keep-all; overflow-wrap: anywhere; }
+.record-panel-check { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; cursor: pointer; }
+.record-panel-check > span { flex: 1; min-width: 0; }
+.record-panel-check:has(input:disabled) { cursor: default; }
+.record-panel .record-panel-check input[type='checkbox'] { width: 28px; height: 16px; }
+.record-panel .record-panel-check input[type='checkbox']::after { width: 12px; height: 12px; }
+.record-panel .record-panel-check input[type='checkbox']:checked::after { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .record-panel { transition: none; } .record-panel-head.is-recording .record-panel-badge > i { animation: none; } }
+.settings-recorder { margin-top: 22px; }
+.settings-recorder h4:not(:first-child) { margin-top: 20px; }
+.recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.recorder-options .revenue-field { flex: 1 1 160px; }
+.recorder-add { display: flex; gap: 8px; }
+.recorder-add input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-1); color: var(--text); font-size: 12px; }
+.recorder-add input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.recorder-add button { flex: none; gap: 4px; }
+.recorder-rooms { margin: 10px 0 0; padding: 0; list-style: none; }
+.recorder-room { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.recorder-room > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.recorder-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-room small { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recorder-room.is-recording small { color: var(--danger); }
+.recorder-room.is-error small { color: var(--danger); white-space: normal; }
+.recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }

@@ -69,3 +69,18 @@ test('flipping the all-rooms switch applies to every room again; saving it uncha
   expect(reopened.get().saveDanmaku).toBe(true)
   expect(reopened.get().recordRooms).toBeUndefined()
 })
+
+test('lottery filtering defaults on for old settings and keeps a saved off choice across restart', async () => {
+  const { settings, file } = await store()
+  expect(settings.blockLotteryDanmaku).toBe(true)
+  await writeFile(file, JSON.stringify({ saveDanmaku: true }))
+  const upgraded = new SettingsStore(file); await upgraded.load()
+  expect(upgraded.get()).toMatchObject({ saveDanmaku: true, blockLotteryDanmaku: true })
+  await upgraded.update({ blockLotteryDanmaku: false })
+  expect(upgraded.blockLotteryDanmaku).toBe(false)
+  for (const value of [null, undefined, 'false']) {
+    await expect(upgraded.update({ blockLotteryDanmaku: value as never })).rejects.toThrow()
+  }
+  const reopened = new SettingsStore(file); await reopened.load()
+  expect(reopened.get()).toMatchObject({ saveDanmaku: true, blockLotteryDanmaku: false })
+})

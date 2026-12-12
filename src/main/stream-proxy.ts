@@ -1,7 +1,8 @@
-import type { StreamInfo } from '../shared/player'
-import { DEFAULT_PLAYING_LIMIT, STREAM_SCHEME } from '../shared/player'
+import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfo, VideoDecoders } from '../shared/player'
+import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import type { StreamSource } from './bili/stream'
-import { withFlvPrefix } from './stream-readiness'
+import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
+import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
@@ -11,12 +12,24 @@ const CONNECT_TIMEOUT_MS = 10_000
 const STAGGER_MS = 250
 /** Slow hosts are waited for, but not forever: past this the request fails and the player's normal retries take over. */
 const READY_TIMEOUT_MS = 30_000
+/** HLS addresses remembered per player. A live playlist lists the last few seconds, so old ones are never asked for. */
+const MEDIA_IDS = 256
+/**
+ * Once an HLS session has a host that answers, its next requests (a playlist reload every second, a segment each) wait
+ * this long before asking another host too. Bilibili's hosts take 250–350 ms to answer a playlist, so the start-up
+ * stagger would ask both hosts for nearly every request (seen 2026-11-28).
+ */
+const HLS_STAGGER_MS = 1000
+
+const PLAYLIST_HEADERS = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
+const SINGLE_RANGE = /^bytes=(?:\d+-\d*|-\d+)$/
 
 interface Deps {
-  playInfo: (roomId: number, qn: number) => Promise<StreamSource>
+  playInfo: (roomId: number, qn: number, decoders: VideoDecoders) => Promise<StreamSource>
   fetch: (url: string, init: RequestInit) => Promise<Response>
   canPlay?: (roomId: number, owner: string) => boolean
   maxStreams?: () => number | null
+  requirePrepared?: boolean
   userAgent: string
   now?: () => number
   /** How long to wait for a CDN host's response headers before giving up on it. */
@@ -30,21 +43,80 @@ interface Deps {
 }
 
 interface Active { owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
+interface Prepared {
+  roomId: number
+  qn: number
+  key: string
+  source: StreamSource
+  cacheSource: StreamSource
+  deferLast: boolean
+  /** The player decodes a picture (not 仅听声音). */
+  picture: boolean
+  /** The player was told this stream is sound alone, and plays it as that. */
+  soundOnly: boolean
+  /** Names the stream in `pictureless`. */
+  pictureKey: string
+}
+interface Diagnostic extends StreamDiagnostics { requestedHost?: string; avoidHost?: string; previousHost?: string }
+const hostname = (value: string): string => new URL(value).hostname
+const EVENT_LIMIT = 24
+const ALTERNATE_LEAD_MS = 1500
 
 /**
- * Serves `laplace-stream://live/<roomId>?qn=<qn>` by fetching the room's HTTP-FLV stream with the headers the CDN
- * expects and passing the bytes through. The renderer needs no CDN access in its CSP, has no CORS/Referer issues and
- * never sees the signed URL. Each request races the CDN hosts once (see `race`); the player decides whether to reconnect.
+ * One player's HLS stream. FLV is one long response; hls.js instead keeps asking for the playlist and for each segment.
+ * The session holds the playback slot between those requests and ends the way an FLV stream does: another player takes
+ * the room, the room stops, or the player's lease goes (`retainOwners`).
+ */
+interface HlsSession {
+  cacheSource: StreamSource
+  deferLast: boolean
+  entry: Active
+  /** Cache key of the address it came from, dropped when every host fails (the address may have expired). */
+  key: string
+  /** The playlist on each CDN host; the host that answered last goes first. */
+  bases: string[]
+  /** Media sequence the player started at (see `rewritePlaylist`); unset until a playlist has been served. */
+  first?: number
+  /**
+   * Proxy id → address as a playlist wrote it, with the playlist address it is relative to. Ids are keyed by path, not
+   * host: every host lists the same segment names, and hls.js stops with "media sequence mismatch" when a reload served
+   * by the other host gives a segment it already knows a new address (seen 2026-11-28).
+   */
+  media: Map<string, { uri: string; base: string }>
+  ids: Map<string, string>
+  next: number
+}
+
+/** Checks a host's response before it may win the race; throws to reject that host. */
+type Ready = (response: Response, signal: AbortSignal) => Promise<Response>
+/** The winning response, the address it was asked at, and where it ended up after redirects. */
+interface Won { response: Response; url: string; final: string }
+
+/**
+ * Serves `kaleido-stream://live/<roomId>?qn=<qn>` by fetching the room's stream with the headers the CDN expects and
+ * passing the bytes through. The renderer needs no CDN access in its CSP, has no CORS/Referer issues and never sees a
+ * signed URL. Each request races the CDN hosts once (see `race`); the player decides whether to reconnect.
+ *
+ * HTTP-FLV comes back as one endless response. For HLS the same address returns the playlist, rewritten so that each
+ * segment is `kaleido-stream://live/<roomId>/m/<id>?owner=…`, an id only this proxy can map back to a CDN address.
  */
 export class StreamProxy {
   private readonly cache = new Map<string, { at: number; source: StreamSource }>()
   private readonly sourceEpochs = new Map<number, object>()
   private readonly roundSources = new Map<string, StreamSource>()
+  private readonly hls = new Map<string, HlsSession>()
   private readonly active: Active[] = []
   private readonly now: () => number
   private readonly connectTimeoutMs: number
   private readonly staggerMs: number
   private readonly readyTimeoutMs: number
+  private readonly prepared = new Map<string, Prepared>()
+  private readonly diagnosticsByRoom = new Map<number, Diagnostic>()
+  private diagnosticRevision = 0
+  private readonly unboundDecoders = new Map<number, VideoDecoders>()
+  private readonly lookups = new Map<string, { epoch: object; promise: Promise<StreamSource> }>()
+  /** FLV streams found to hold sound alone (`flvHasPicture`), by room, quality asked for and codec, with when. */
+  private readonly pictureless = new Map<string, number>()
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now
@@ -53,27 +125,150 @@ export class StreamProxy {
     this.readyTimeoutMs = deps.readyTimeoutMs ?? READY_TIMEOUT_MS
   }
 
-  async info(roomId: unknown, qn: unknown): Promise<StreamInfo> {
-    const { urls: _urls, ...info } = await this.source(checkRoom(roomId), checkQn(qn), true)
-    return info
+  async info(roomId: unknown, qn: unknown, decoders?: unknown, options?: StreamAttemptOptions): Promise<StreamInfo> {
+    const room = checkRoom(roomId), quality = checkQn(qn)
+    const profile = decoders === undefined ? this.unboundDecoders.get(room) ?? NO_EXTRA_DECODERS : validDecoders(decoders)
+    if (decoders !== undefined && !options) this.unboundDecoders.set(room, profile)
+    const key = this.key(room, quality, profile)
+    const owner = options?.owner
+    const codec = options?.codec ?? 'auto'
+    if (owner) {
+      const previous = this.diagnosticsByRoom.get(room)
+      if (this.deps.canPlay && !this.deps.canPlay(room, owner)) throw new Error('播放已停止')
+      this.diagnosticsByRoom.set(room, { revision: this.diagnosticRevision, source: owner, codec, codecs: [], canSwitchLine: false, firstFrame: false,
+        events: previous?.events ?? [], previousHost: options?.avoidHost ? previous?.host : undefined })
+      this.record(room, owner, 'selecting')
+    }
+    const epoch = this.sourceEpochs.get(room) ?? {}
+    this.sourceEpochs.set(room, epoch)
+    try {
+      const base = await this.source(room, quality, true, profile)
+      let source = base
+      if (codec !== 'auto' && base.codec !== codec && base.liveStatus === 1) {
+        const candidate = base.alternatives?.find(item => item.codec === codec)
+        if (!candidate) throw new Error('当前画质没有选定编码，请使用自动选择')
+        source = { ...base, ...candidate, format: candidate.format, container: candidate.container }
+      }
+      // A picture is wanted and this quality's FLV is known to hold none: the same quality over HLS stands in for it
+      // (the codec asked for, or any when none was). With no such stream the sound plays alone, and the player is told.
+      const pictureKey = `${key}:${source.codec ?? ''}`
+      let soundOnly = false
+      if (owner && !options?.audioOnly && source.liveStatus === 1 && source.format === undefined && this.knownPictureless(pictureKey)) {
+        const standIn = base.segmented?.find(item => item.codec === source.codec) ?? (codec === 'auto' ? base.segmented?.[0] : undefined)
+        if (standIn) source = { ...source, ...standIn }
+        else soundOnly = true
+      }
+      if (owner) {
+        if (this.sourceEpochs.get(room) !== epoch || this.diagnosticsByRoom.get(room)?.source !== owner ||
+          this.deps.canPlay && !this.deps.canPlay(room, owner)) throw new Error('直播流已刷新或停止')
+        const hosts = new Set(source.urls.map(hostname))
+        const avoid = options?.avoidHost
+        const deferLast = source.liveStatus === 1 && hosts.size > 1 && !!avoid && hosts.has(avoid)
+        if (deferLast) source = { ...source, urls: [...source.urls.filter(url => hostname(url) !== avoid), ...source.urls.filter(url => hostname(url) === avoid).slice(0, 1)] }
+        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey })
+        const state = this.diagnosticsByRoom.get(room)!
+        state.codecs = base.alternatives?.map(item => item.codec) ?? (base.codec ? [base.codec] : [])
+        state.canSwitchLine = base.liveStatus === 1 && hosts.size > 1
+        state.revision = ++this.diagnosticRevision
+        if (deferLast) state.avoidHost = avoid
+      }
+      const { urls: _urls, alternatives: _alternatives, segmented: _segmented, ...info } = source
+      return soundOnly ? { ...info, soundOnly: true } : info
+    } catch (error) {
+      if (owner) this.record(room, owner, 'unavailable')
+      throw error
+    }
+  }
+
+  diagnostics(roomId: number): StreamDiagnostics | undefined
+  diagnostics(roomId: number, knownRevision: number | undefined): StreamDiagnostics | null | undefined
+  diagnostics(roomId: number, knownRevision?: number): StreamDiagnostics | null | undefined {
+    const state = this.diagnosticsByRoom.get(roomId)
+    if (!state) return undefined
+    if (state.revision === knownRevision) return null
+    const { requestedHost: _requested, avoidHost: _avoid, previousHost: _previous, ...data } = state
+    return data
+  }
+
+  switchHost(roomId: number, source: string): string | undefined {
+    const state = this.diagnosticsByRoom.get(roomId)
+    return state?.source === source && state.canSwitchLine && state.firstFrame ? state.requestedHost : undefined
+  }
+
+  signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): void {
+    const state = this.diagnosticsByRoom.get(roomId)
+    if (!state || state.source !== owner) return
+    if (kind === 'first-frame') {
+      if (state.firstFrame) return
+      state.firstFrame = true
+    }
+    this.record(roomId, owner, kind)
+  }
+
+  private record(roomId: number, owner: string, kind: StreamDiagnosticEvent['kind']): void {
+    const state = this.diagnosticsByRoom.get(roomId)
+    if (!state || state.source !== owner || this.deps.canPlay && !this.deps.canPlay(roomId, owner)) return
+    state.events = [...state.events.slice(-(EVENT_LIMIT - 1)), { at: this.now(), kind }]
+    state.revision = ++this.diagnosticRevision
+  }
+
+  private noteRoute(entry: Active, won: Won, segment = false): void {
+    const state = this.diagnosticsByRoom.get(entry.roomId)
+    if (entry.abort.signal.aborted || !state || state.source !== entry.owner) return
+    const host = hostname(won.final)
+    if (segment) {
+      if (state.segmentHost !== host) { state.segmentHost = host; state.revision = ++this.diagnosticRevision }
+      return
+    }
+    const previous = state.host
+    state.requestedHost = hostname(won.url)
+    state.host = host
+    if (state.lineChanged === undefined && state.avoidHost) {
+      state.lineChanged = state.requestedHost !== state.avoidHost && (state.previousHost === undefined || state.previousHost !== host)
+      if (previous === host) state.revision = ++this.diagnosticRevision
+    }
+    if (previous !== host) this.record(entry.roomId, entry.owner, 'connected')
+  }
+
+  private knownPictureless(pictureKey: string): boolean {
+    const at = this.pictureless.get(pictureKey)
+    if (at === undefined) return false
+    if (this.now() - at < PICTURELESS_MS) return true
+    this.pictureless.delete(pictureKey)
+    return false
+  }
+
+  private forgetSource(key: string, source: StreamSource): void {
+    if (this.cache.get(key)?.source === source) this.cache.delete(key)
   }
 
   async handle(request: Request): Promise<Response> {
-    let roomId: number, qn: number, owner: string
+    let roomId: number, qn = 0, owner: string, media: string | undefined
     try {
       const url = new URL(request.url)
       if (url.protocol !== `${STREAM_SCHEME}:` || url.hostname !== 'live') throw new Error('bad url')
-      roomId = checkRoom(Number(url.pathname.slice(1)))
-      qn = checkQn(Number(url.searchParams.get('qn')))
+      const path = url.pathname.slice(1).split('/')
+      roomId = checkRoom(Number(path[0]))
       owner = url.searchParams.get('owner') || ''
+      if (path.length === 3 && path[1] === 'm' && /^\d{1,9}$/.test(path[2])) media = path[2]
+      else if (path.length !== 1) throw new Error('bad path')
+      else qn = checkQn(Number(url.searchParams.get('qn')))
       if (this.deps.canPlay && !this.deps.canPlay(roomId, owner)) return failure(409, '另一个窗口已接管播放')
     } catch { return failure(400, '无效的直播流地址') }
     if (request.signal.aborted) return failure(502, '直播流已停止')
+    if (media !== undefined) return this.hlsMedia(request, roomId, owner, media)
+    // hls.js reloads the playlist about once per segment; while its session lives it needs no new lookup.
+    const open = this.hls.get(owner)
+    if (open && open.entry.roomId === roomId && !open.entry.abort.signal.aborted) return this.hlsPlaylist(request, open)
 
+    const prepared = this.prepared.get(owner)
+    if (prepared ? prepared.roomId !== roomId || prepared.qn !== qn : this.deps.requirePrepared) return failure(409, '直播流已刷新或停止')
+    const profile = this.unboundDecoders.get(roomId) ?? NO_EXTRA_DECODERS
+    const key = prepared?.key ?? this.key(roomId, qn, profile)
     const epoch = this.sourceEpochs.get(roomId) ?? {}
     this.sourceEpochs.set(roomId, epoch)
     let source: StreamSource
-    try { source = this.roundSources.get(owner) ?? await this.source(roomId, qn, false) }
+    try { source = prepared?.source ?? this.roundSources.get(owner) ?? await this.source(roomId, qn, false, profile) }
     catch (err) { return failure(502, err instanceof Error ? err.message : String(err)) }
 
     if (request.signal.aborted) return failure(502, '直播流已停止')
@@ -84,10 +279,12 @@ export class StreamProxy {
     const rooms = new Set(this.active.filter(e => !e.abort.signal.aborted && (!this.deps.canPlay || this.deps.canPlay(e.roomId, e.owner))).map(e => e.roomId))
     const limit = this.deps.maxStreams ? this.deps.maxStreams() : MAX_STREAMS
     if (!rooms.has(roomId) && limit !== null && rooms.size >= limit) return failure(429, `已播放 ${rooms.size} 路，请先暂停一个房间或调整播放上限`)
-    // Native MP4 playback may read metadata and seek ranges concurrently under the same lease.
-    for (const previous of this.active.filter(e => e.roomId === roomId && (source.format !== 'mp4' || e.owner !== owner))) previous.abort.abort()
+    // Native MP4 playback (metadata and seek ranges) and hls.js (playlist and segments) make several requests under one lease.
+    const shared = source.format === 'mp4' || source.format === 'hls'
+    for (const previous of this.active.filter(e => e.roomId === roomId && (!shared || e.owner !== owner))) previous.abort.abort()
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
+    if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, prepared?.cacheSource ?? source, prepared?.deferLast ?? false))
     const onRequestAbort = (): void => entry.abort.abort()
     const release = (): void => {
       clearTimeout(entry.stopTimer)
@@ -98,9 +295,26 @@ export class StreamProxy {
     request.signal.addEventListener('abort', onRequestAbort, { once: true })
 
     const range = source.format === 'mp4' ? request.headers.get('range') : null
-    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) { release(); return failure(416, '无效的视频范围') }
-    const res = await this.race(source.urls, entry.abort.signal, source.format === 'mp4', range)
+    if (range && !SINGLE_RANGE.test(range)) { release(); return failure(416, '无效的视频范围') }
+    // Only a live FLV on its way to a player that decodes a picture is looked at; 仅听声音 and a stream already known
+    // to be sound alone start as ever.
+    const picky = source.format === undefined && source.liveStatus === 1 && prepared?.picture && !prepared.soundOnly ? prepared : undefined
+    const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky !== undefined)
+    const won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs, prepared?.deferLast)
+    const res = won?.response
+    if (res?.body && picky && flvHasPicture(res) === false) {
+      // Sound alone, where a picture belongs. A player that waits for a picture would wait for good: it is refused with
+      // a status of its own, asks again at once, and `info` then gives it the same quality over HLS, or tells it to
+      // play the sound.
+      this.pictureless.set(picky.pictureKey, this.now())
+      void res.body.cancel().catch(() => {})
+      release()
+      entry.abort.abort()
+      this.record(roomId, owner, 'no-picture')
+      return failure(NO_PICTURE_STATUS, '这条直播流只有声音，没有画面')
+    }
     if (res?.body) {
+      this.noteRoute(entry, won!)
       const headers: Record<string, string> = { 'Content-Type': source.format === 'mp4' ? 'video/mp4' : 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
       if (source.format === 'mp4') for (const name of ['content-range', 'content-length', 'accept-ranges']) { const value = res.headers.get(name); if (value) headers[name] = value }
       if (source.format === 'mp4' && res.status === 206) headers['accept-ranges'] = 'bytes'
@@ -108,11 +322,113 @@ export class StreamProxy {
     }
     release()
     // Every host failed: the address may have expired, so the next attempt asks Bilibili again.
-    if (!entry.abort.signal.aborted) this.cache.delete(`${roomId}:${qn}`)
+    if (!entry.abort.signal.aborted) {
+      this.forgetSource(key, prepared?.cacheSource ?? source)
+      this.record(roomId, owner, 'failed')
+    }
     return failure(502, entry.abort.signal.aborted ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
   }
 
+  private openHls(entry: Active, source: StreamSource, key: string, cacheSource: StreamSource, deferLast: boolean): HlsSession {
+    const session: HlsSession = { entry, key, cacheSource, deferLast, bases: [...source.urls], media: new Map(), ids: new Map(), next: 0 }
+    this.hls.get(entry.owner)?.entry.abort.abort()
+    this.hls.set(entry.owner, session)
+    entry.abort.signal.addEventListener('abort', () => {
+      clearTimeout(entry.stopTimer)
+      const index = this.active.indexOf(entry)
+      if (index >= 0) this.active.splice(index, 1)
+      if (this.hls.get(entry.owner) === session) this.hls.delete(entry.owner)
+    }, { once: true })
+    return session
+  }
+
+  private async hlsPlaylist(request: Request, session: HlsSession): Promise<Response> {
+    const { abort, release } = linked(session.entry.abort.signal, request.signal)
+    try {
+      const initial = session.first === undefined
+      const won = await this.race(session.bases, abort.signal, playlistReady, null, initial ? this.staggerMs : this.hlsStaggerMs, initial && session.deferLast)
+      if (!won) {
+        const stopped = session.entry.abort.signal.aborted || request.signal.aborted
+        if (!stopped) {
+          this.forgetSource(session.key, session.cacheSource)
+          this.record(session.entry.roomId, session.entry.owner, 'failed')
+        }
+        return failure(502, stopped ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
+      }
+      this.noteRoute(session.entry, won)
+      session.bases = [won.url, ...session.bases.filter(base => base !== won.url)]
+      const rewritten = rewritePlaylist(await won.response.text(), uri => this.mediaUrl(session, uri, won.final),
+        session.first === undefined ? { start: true } : { floor: session.first })
+      session.first ??= rewritten.first
+      return new Response(rewritten.text, { status: 200, headers: PLAYLIST_HEADERS })
+    } finally { release() }
+  }
+
+  /** A segment, the init segment (`#EXT-X-MAP`) or, behind a multivariant playlist, a media playlist. */
+  private async hlsMedia(request: Request, roomId: number, owner: string, id: string): Promise<Response> {
+    const session = this.hls.get(owner)
+    const item = session && session.entry.roomId === roomId && !session.entry.abort.signal.aborted ? session.media.get(id) : undefined
+    if (!session || !item) return failure(409, '直播流已刷新或停止')
+    const range = request.headers.get('range')
+    if (range && !SINGLE_RANGE.test(range)) return failure(416, '无效的视频范围')
+    const { abort, release } = linked(session.entry.abort.signal, request.signal)
+    // Bilibili's segment names are relative and every host serves them, so another host can stand in for a failing one.
+    const urls = [...new Set([item.base, ...session.bases].flatMap(base => resolveMedia(item.uri, base)))]
+    const won = await this.race(urls, abort.signal, mediaReady(range), range, this.hlsStaggerMs)
+    if (!won?.response.body) {
+      release()
+      return failure(502, abort.signal.aborted ? '直播流已停止' : '直播分段读取失败')
+    }
+    this.noteRoute(session.entry, won, true)
+    if (isPlaylistType(won.response.headers.get('content-type'))) {
+      const text = await won.response.text()
+      release()
+      return new Response(rewritePlaylist(text, uri => this.mediaUrl(session, uri, won.final)).text, { status: 200, headers: PLAYLIST_HEADERS })
+    }
+    const headers = new Headers({
+      'Content-Type': won.response.headers.get('content-type') || 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*',
+    })
+    if (range) {
+      for (const name of ['content-range', 'content-length']) {
+        const value = won.response.headers.get(name)
+        if (value) headers.set(name, value)
+      }
+      headers.set('Accept-Ranges', 'bytes')
+      headers.set('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges')
+    }
+    return new Response(passThrough(won.response.body, abort, release), { status: won.response.status, headers })
+  }
+
+  private mediaUrl(session: HlsSession, uri: string, base: string): string {
+    const { roomId, owner } = session.entry
+    const key = mediaKey(uri, base)
+    if (key === undefined) return `${STREAM_SCHEME}://live/${roomId}/m/invalid`
+    let id = session.ids.get(key)
+    // Listed again: move to the newest end, so only addresses no playlist lists any more are forgotten (the init segment
+    // is listed in every playlist and must keep its id for the whole stream).
+    const known = id === undefined ? undefined : session.media.get(id)
+    if (id !== undefined && known) { session.media.delete(id); session.media.set(id, known) }
+    else {
+      id = String(session.next++)
+      session.ids.set(key, id)
+      session.media.set(id, { uri, base })
+      if (session.media.size > MEDIA_IDS) {
+        const [oldest, old] = session.media.entries().next().value!
+        session.media.delete(oldest)
+        session.ids.delete(mediaKey(old.uri, old.base)!)
+      }
+    }
+    return `${STREAM_SCHEME}://live/${roomId}/m/${id}?owner=${encodeURIComponent(owner)}`
+  }
+
+  private get hlsStaggerMs(): number { return Math.max(this.staggerMs, HLS_STAGGER_MS) }
+
+  private key(roomId: number, qn: number, profile: VideoDecoders): string {
+    return `${roomId}:${qn}:${profile.hevc ? 'h' : ''}${profile.av1 ? 'a' : ''}`
+  }
+
   retainOwners(owners: string[]): void {
+    for (const owner of this.prepared.keys()) if (!owners.includes(owner)) this.prepared.delete(owner)
     for (const owner of this.roundSources.keys()) if (!owners.includes(owner)) this.roundSources.delete(owner)
     // Give the renderer's lease notification time to pause/destroy its loader before the safety cutoff.
     // An immediate proxy abort races the loader's pending read, turning normal disposal into Early-EOF.
@@ -123,36 +439,48 @@ export class StreamProxy {
 
   /** Stops every stream of a room, e.g. when its column closes. */
   stop(roomId: number, allowDetach = false): void {
+    this.diagnosticsByRoom.delete(roomId)
+    this.unboundDecoders.delete(roomId)
+    for (const [owner, prepared] of this.prepared) if (prepared.roomId === roomId) this.prepared.delete(owner)
     for (const [owner, source] of this.roundSources) if (source.roomId === roomId) this.roundSources.delete(owner)
     for (const entry of this.active.filter((e) => e.roomId === roomId)) {
       if (allowDetach) entry.stopTimer ??= setTimeout(() => entry.abort.abort(), 100)
       else entry.abort.abort()
     }
     for (const key of [...this.cache.keys()]) if (key.startsWith(`${roomId}:`)) this.cache.delete(key)
+    for (const key of [...this.pictureless.keys()]) if (key.startsWith(`${roomId}:`)) this.pictureless.delete(key)
     this.sourceEpochs.delete(roomId)
   }
 
   /** Login changes which qualities are offered. */
-  reset(): void { this.cache.clear(); this.sourceEpochs.clear() }
+  reset(): void {
+    this.cache.clear()
+    this.sourceEpochs.clear()
+    this.prepared.clear()
+    this.unboundDecoders.clear()
+    this.diagnosticsByRoom.clear()
+    this.lookups.clear()
+    this.pictureless.clear()
+  }
 
   dispose(): void {
     for (const entry of this.active.splice(0)) { clearTimeout(entry.stopTimer); entry.abort.abort() }
-    this.cache.clear()
-    this.sourceEpochs.clear()
+    this.reset()
     this.roundSources.clear()
+    this.hls.clear()
   }
 
   get streams(): number { return this.active.length }
 
   /**
-   * Staggered race over the CDN hosts ("happy eyeballs"): the next host starts when the current one fails or has not
-   * delivered a valid FLV prefix within `staggerMs`, and the first ready host wins; the rest are cancelled. A slow first host then
-   * costs ~staggerMs at start-up instead of the whole connect timeout.
+   * Staggered race over the CDN hosts ("happy eyeballs"): the next host starts when the current one fails or is not
+   * ready (`ready`: a valid FLV prefix, a whole playlist…) within `staggerMs`, and the first ready host wins; the rest are
+   * cancelled. A slow first host then costs ~staggerMs at start-up instead of the whole connect timeout.
    *
    * Each attempt has its own connect timeout, cleared once headers arrive: the fetch signal also governs the body, so a
    * timeout left running would cut a healthy live stream (it once did, every 10 s).
    */
-  private race(urls: readonly string[], stopped: AbortSignal, mp4 = false, range: string | null = null): Promise<Response | undefined> {
+  private race(urls: readonly string[], stopped: AbortSignal, ready: Ready, range: string | null = null, staggerMs = this.staggerMs, deferLast = false): Promise<Won | undefined> {
     return new Promise((resolve) => {
       const attempts: AbortController[] = []
       let next = 0
@@ -160,7 +488,7 @@ export class StreamProxy {
       let done = false
       let stagger: ReturnType<typeof setTimeout> | undefined
       let deadline: ReturnType<typeof setTimeout> | undefined
-      const finish = (res: Response | undefined, winner?: AbortController): void => {
+      const finish = (won: Won | undefined, winner?: AbortController): void => {
         if (done) return
         done = true
         clearTimeout(stagger)
@@ -169,14 +497,15 @@ export class StreamProxy {
         for (const attempt of attempts) if (attempt !== winner) attempt.abort()
         // The winner's connection still ends with the stream: passThrough cancels its body on `stopped`.
         if (winner) stopped.addEventListener('abort', () => winner.abort(), { once: true })
-        resolve(res)
+        resolve(won)
       }
       const onStop = (): void => finish(undefined)
       const failed = (): void => {
         pending--
         if (done) return
-        if (next < urls.length) launch()
-        else if (pending === 0) finish(undefined)
+        if (next < urls.length) {
+          if (!deferLast || next !== urls.length - 1 || pending === 0) launch()
+        } else if (pending === 0) finish(undefined)
       }
       const launch = (): void => {
         if (done || next >= urls.length) return
@@ -185,17 +514,16 @@ export class StreamProxy {
         attempts.push(attempt)
         pending++
         clearTimeout(stagger)
-        if (next < urls.length) stagger = setTimeout(launch, this.staggerMs)
+        if (next < urls.length) stagger = setTimeout(launch, deferLast && next === urls.length - 1 ? Math.max(ALTERNATE_LEAD_MS, staggerMs) : staggerMs)
         const connect = setTimeout(() => attempt.abort(), this.connectTimeoutMs)
         this.deps.fetch(url, { signal: attempt.signal, headers: {
           'User-Agent': this.deps.userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*', ...(range ? { Range: range } : {}) } })
           .then(async (res) => {
             clearTimeout(connect)
             if (done || !res.ok || !res.body) { void res.body?.cancel().catch(() => {}); failed(); return }
-            if (mp4 && (/(?:text\/|application\/json)/i.test(res.headers.get('content-type') ?? '') || (range && !validRangeResponse(range, res)))) { void res.body.cancel().catch(() => {}); failed(); return }
-            const ready = mp4 || this.deps.readiness === 'headers' ? res : await withFlvPrefix(res, attempt.signal)
-            if (done) { void ready.body?.cancel().catch(() => {}); failed(); return }
-            finish(ready, attempt)
+            const response = await ready(res, attempt.signal)
+            if (done) { void response.body?.cancel().catch(() => {}); failed(); return }
+            finish({ response, url, final: res.url || url }, attempt)
           }).catch(() => { clearTimeout(connect); attempt.abort(); failed() })
       }
       if (stopped.aborted) { resolve(undefined); return }
@@ -205,25 +533,78 @@ export class StreamProxy {
     })
   }
 
-  private async source(roomId: number, qn: number, fresh: boolean): Promise<StreamSource> {
-    const key = `${roomId}:${qn}`
+  private async source(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders): Promise<StreamSource> {
+    const key = this.key(roomId, qn, profile)
     const hit = this.cache.get(key)
     // Each round-play reconnect asks for the current item/position; subsequent range requests reuse that item.
     if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return hit.source
     const epoch = this.sourceEpochs.get(roomId) ?? {}
     this.sourceEpochs.set(roomId, epoch)
-    const source = await this.deps.playInfo(roomId, qn)
-    // A room refresh/close or login reset must not let an older lookup refill the cleared cache.
-    if (this.sourceEpochs.get(roomId) === epoch) this.cache.set(key, { at: this.now(), source })
-    return source
+    const current = this.lookups.get(key)
+    if (current?.epoch === epoch) return current.promise
+    const promise = this.deps.playInfo(roomId, qn, profile).then(source => {
+      if (this.sourceEpochs.get(roomId) === epoch) this.cache.set(key, { at: this.now(), source })
+      return source
+    }).finally(() => {
+      if (this.lookups.get(key)?.promise === promise) this.lookups.delete(key)
+    })
+    this.lookups.set(key, { epoch, promise })
+    return promise
   }
 }
 
-function validRangeResponse(range: string, response: Response): boolean {
+/** A round-play MP4 host must send media (not an error page) and, for a range, exactly the bytes asked for. */
+const mp4Ready = (range: string | null): Ready => async (res) => {
+  if (/(?:text\/|application\/json)/i.test(res.headers.get('content-type') ?? '') || (range && !validRangeResponse(range, res))) {
+    void res.body?.cancel().catch(() => {})
+    throw new Error('Not the requested media')
+  }
+  return res
+}
+/** A playlist wins only once it has arrived whole and is one. */
+const playlistReady: Ready = async (res, signal) => new Response(await readPlaylist(res, signal), { headers: { 'Content-Type': PLAYLIST_HEADERS['Content-Type'] } })
+const mediaReady = (range: string | null): Ready => async (res, signal) => {
+  const type = res.headers.get('content-type')
+  if (range && (isPlaylistType(type) || !validRangeResponse(range, res, true))) {
+    void res.body?.cancel().catch(() => {})
+    throw new Error('Not the requested segment range')
+  }
+  if (isPlaylistType(type)) return playlistReady(res, signal)
+  if (/(?:text\/html|application\/json)/i.test(type ?? '')) { void res.body?.cancel().catch(() => {}); throw new Error('Not media') }
+  return res
+}
+/** Path and query of a playlist address: the same segment on every host. */
+function mediaKey(uri: string, base: string): string | undefined {
+  try { const url = new URL(uri, base); return url.pathname + url.search } catch { return undefined }
+}
+/** A segment address from a playlist, resolved against one host's playlist; plain http only behind an http playlist (tests). */
+function resolveMedia(uri: string, base: string): string[] {
+  try {
+    const url = new URL(uri, base)
+    return url.protocol === 'https:' || (url.protocol === 'http:' && new URL(base).protocol === 'http:') ? [url.href] : []
+  } catch { return [] }
+}
+/** An abort that follows every parent; `release` stops following them. */
+function linked(...parents: AbortSignal[]): { abort: AbortController; release: () => void } {
+  const abort = new AbortController()
+  const onAbort = (): void => abort.abort()
+  for (const parent of parents) {
+    if (parent.aborted) abort.abort()
+    else parent.addEventListener('abort', onAbort, { once: true })
+  }
+  return { abort, release: () => { for (const parent of parents) parent.removeEventListener('abort', onAbort) } }
+}
+
+function validRangeResponse(range: string, response: Response, exact = false): boolean {
   const request = /^bytes=(\d*)-(\d*)$/.exec(range), content = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
   if (response.status !== 206 || !request || !content) return false
   const [start, end, size] = content.slice(1).map(Number)
   if (![start, end, size].every(Number.isSafeInteger) || start < 0 || end < start || end >= size) return false
+  if (exact) {
+    const last = request[1] && request[2] ? Math.min(Number(request[2]), size - 1) : size - 1
+    const length = response.headers.get('content-length')
+    if (end !== last || (length !== null && Number(length) !== end - start + 1)) return false
+  }
   return request[1] ? start === Number(request[1]) && (!request[2] || end <= Number(request[2])) : start === Math.max(0, size - Number(request[2]))
 }
 

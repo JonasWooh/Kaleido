@@ -1,6 +1,6 @@
 import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
-import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus } from '@shared/types'
+import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
 import type { AutoSendState } from '@shared/autoSend'
@@ -8,6 +8,7 @@ import type { ScReservation } from '@shared/scReservation'
 import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
+import type { RecorderSnapshot } from '@shared/recorder'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -43,7 +44,8 @@ const api: BiliApi = {
   },
   dynamics: {
     state: () => invoke(IPC.dynamicsState),
-    onChanged: (listener) => subscribe<DynamicsState>(IPC.dynamicsChanged, listener),
+    watch: open => invoke(IPC.dynamicsState, open),
+    onChanged: (listener) => subscribe<DynamicsState | number>(IPC.dynamicsChanged, listener),
     onNotice: (listener) => subscribe<DynamicNotice>(IPC.dynamicsNotice, listener),
     onOpen: (listener) => subscribe<void>(IPC.dynamicsOpen, () => listener()),
     read: (uid) => invoke(IPC.dynamicsRead, uid),
@@ -59,11 +61,15 @@ const api: BiliApi = {
     children: (target, root, page) => invoke(IPC.repliesChildren, target, root, page),
     like: (target, rpid, liked) => invoke(IPC.repliesLike, target, rpid, liked),
     post: (target, message, reply) => invoke(IPC.repliesPost, target, message, reply),
-    emotes: () => invoke(IPC.repliesEmotes),
+    emotes: refresh => invoke(IPC.repliesEmotes, refresh),
+    chargeEmotes: (up, refresh) => invoke(IPC.repliesChargeEmotes, up, refresh),
   },
   community: {
+    discover: (scope, intent, query) => invoke(IPC.communityDiscover, scope, intent, query),
+    cancelDiscovery: (scope, intent) => invoke(IPC.communityCancelDiscovery, scope, intent),
     room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),
     following: (refresh) => invoke(IPC.communityFollowing, refresh),
+    followingPage: (page) => invoke(IPC.communityFollowingPage, page),
     user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
     medals: (roomId, page, refresh) => invoke(IPC.communityMedals, roomId, page, refresh),
     wear: (roomId, medalId) => invoke(IPC.communityWear, roomId, medalId),
@@ -74,10 +80,23 @@ const api: BiliApi = {
     state: (roomId) => invoke(IPC.lotteryState, roomId),
     onChanged: (listener) => subscribe<LotteryState>(IPC.lotteryChanged, listener),
   },
+  recorder: {
+    get: () => invoke(IPC.recorderGet),
+    start: (roomId, options) => invoke(IPC.recorderStart, roomId, options),
+    stop: roomId => invoke(IPC.recorderStop, roomId),
+    auto: (roomId, on, fromNext) => invoke(IPC.recorderAuto, roomId, on, fromNext),
+    configure: patch => invoke(IPC.recorderConfigure, patch),
+    chooseFolder: () => invoke(IPC.recorderChooseFolder),
+    resetFolder: () => invoke(IPC.recorderResetFolder),
+    reveal: roomId => invoke(IPC.recorderReveal, roomId),
+    preview: roomId => invoke(IPC.recorderPreview, roomId),
+    onChanged: listener => subscribe<RecorderSnapshot>(IPC.recorderChanged, listener),
+  },
   settings: {
     get: () => invoke(IPC.settingsGet),
     update: (patch) => invoke(IPC.settingsUpdate, patch),
     recordRoom: (roomId, on) => invoke(IPC.settingsRecordRoom, roomId, on),
+    keepRoom: (roomId, days) => invoke(IPC.settingsKeepRoom, roomId, days),
   },
   preferences: {
     exportFile: file => invoke(IPC.preferencesExport, file),
@@ -91,7 +110,7 @@ const api: BiliApi = {
     page: (roomId, query) => invoke(IPC.historyPage, roomId, query),
     clear: (roomId) => invoke(IPC.historyClear, roomId),
     search: (query) => invoke(IPC.historySearch, query),
-    context: (roomId, seq) => invoke(IPC.historyContext, roomId, seq),
+    context: (roomId, seq, around) => invoke(IPC.historyContext, roomId, seq, around),
     sessions: (roomId) => invoke(IPC.historySessions, roomId),
     exportFile: (options) => invoke(IPC.historyExport, options),
     onError: (listener) => subscribe<string>(IPC.archiveError, listener),
@@ -124,6 +143,10 @@ const api: BiliApi = {
     prepare: (request) => invoke(IPC.revenuePrepare, request),
     confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
     cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
+  },
+  payments: {
+    get: (uid) => invoke(IPC.paymentsGet, uid),
+    set: (uid, on) => invoke(IPC.paymentsSet, uid, on),
   },
   scReservations: {
     list: () => invoke(IPC.scReservationList),
@@ -161,15 +184,29 @@ const api: BiliApi = {
     setMode: mode => invoke(IPC.playbackMode, mode),
     setLimit: limit => invoke(IPC.playbackLimit, limit),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
-    info: (roomId, qn) => invoke(IPC.playerInfo, roomId, qn),
+    info: (roomId, qn, decoders, options) => invoke(IPC.playerInfo, roomId, qn, decoders, options),
+    diagnostics: (roomId, knownRevision) => invoke(IPC.playerDiagnostics, roomId, knownRevision),
+    signal: (roomId, owner, kind) => invoke(IPC.playerSignal, roomId, owner, kind),
     declareHost: inDom => invoke(IPC.playerHost, inDom),
   },
   appWindow: {
     onVisibility: listener => subscribe<boolean>(IPC.windowVisibility, listener),
     fullscreen: (on) => invoke(IPC.windowFullscreen, on),
     openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
+    openLiveSearch: keyword => invoke(IPC.openLiveSearch, keyword),
     info: () => invoke(IPC.appInfo),
     openDataFolder: () => invoke(IPC.openDataFolder),
+    storage: () => invoke(IPC.storageInfo),
+    storageProblem: () => invoke(IPC.storageProblem),
+    clearCache: () => invoke(IPC.storageClearCache),
+    compactRecords: () => invoke(IPC.storageCompact),
+    chooseRecordsFolder: () => invoke(IPC.storageChooseRecords),
+    resetRecordsFolder: () => invoke(IPC.storageResetRecords),
+    relaunch: () => invoke(IPC.appRelaunch),
+    checkUpdate: (repository, force) => invoke(IPC.appCheckUpdate, repository, force),
+    downloadUpdate: (repository, tag) => invoke(IPC.appDownloadUpdate, repository, tag),
+    cancelUpdate: () => invoke(IPC.appCancelUpdate),
+    onUpdateProgress: listener => subscribe<UpdateProgress>(IPC.appUpdateProgress, listener),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

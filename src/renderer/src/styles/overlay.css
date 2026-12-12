@@ -38,6 +38,10 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .mode-list .overlay-line { animation: overlay-in 160ms ease-out, overlay-out 1.2s ease-in calc(var(--ov-fade) - 1.2s) forwards; }
 @keyframes overlay-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes overlay-out { to { opacity: 0; } }
+/* The message list's highlight, on a window with no row background to tint: a gold bar and gold text. */
+.overlay-line.is-highlight { padding-left: 6px; box-shadow: inset 3px 0 0 #ffcf5c; }
+.overlay-line.is-highlight .overlay-text { color: #ffe08a; font-weight: 600; }
+.overlay-sc.is-highlight { box-shadow: 0 0 0 2px #ffcf5c; }
 .overlay-name { margin-right: 0.5em; color: #9fdcff; font-weight: 600; }
 .overlay-name::after { content: '：'; }
 .kind-gift .overlay-text, .kind-guard .overlay-text { color: #ffd479; }

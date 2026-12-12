@@ -5,6 +5,8 @@ const FOLLOW_DELAY_MS = 40
 /** A pointerover this soon after a scroll is the page moving under a resting pointer, not the hand moving. */
 const SCROLL_SETTLE_MS = 150
 const TITLE_SELECTOR = '[title], [data-tip-title]'
+const LAYER_SELECTOR = '[popover], [role=menu], [role=listbox], dialog'
+const OPEN_SELECTOR = '[aria-haspopup][aria-expanded=true], :popover-open'
 
 /**
  * One styled tooltip for native title attributes, available from both pointer and keyboard.
@@ -27,6 +29,23 @@ export function TitleTooltip() {
     // Where the pointer last was, to find what a scroll brought under it.
     let hovered: Element | undefined, point: { x: number; y: number } | undefined
     const targetOf = (target: EventTarget | null | undefined) => target instanceof view.Element ? target.closest<HTMLElement>(TITLE_SELECTOR) ?? undefined : undefined
+    // A menu written inside the control it belongs to is elsewhere on screen: the control's description is not about
+    // its items, and a bubble at the control would cover them. The same goes for a control whose menu is open. The
+    // title stays held all the while, or the browser would draw its own bubble over the menu instead.
+    let wasQuiet = false, redraw: (() => void) | undefined
+    const quiet = (target: HTMLElement): boolean => {
+      const at = fromFocus ? doc.activeElement : hovered
+      const layer = at?.closest(LAYER_SELECTOR)
+      return Boolean(layer && layer !== target && target.contains(layer)) || target.matches(OPEN_SELECTOR) || Boolean(target.querySelector(OPEN_SELECTOR))
+    }
+    /** After the pointer or focus moved within what is described: into its menu ends the bubble, back out brings it. */
+    const heed = (): void => {
+      if (!current) return
+      const now = quiet(current)
+      if (now) conceal()
+      else if (wasQuiet && !shown && redraw) { clearTimeout(timer); timer = setTimeout(redraw, SHOW_DELAY_MS) }
+      wasQuiet = now
+    }
     const place = (target: HTMLElement, text: string): boolean => {
       const r = target.getBoundingClientRect()
       if (!r.width) return false
@@ -63,6 +82,8 @@ export function TitleTooltip() {
       conceal()
       rewritten.disconnect()
       fromFocus = false
+      wasQuiet = false
+      redraw = undefined
       if (!current) return
       if (!current.hasAttribute('title') && current.dataset.tipTitle !== undefined) current.setAttribute('title', current.dataset.tipTitle)
       delete current.dataset.tipTitle
@@ -83,10 +104,11 @@ export function TitleTooltip() {
       rewritten.observe(target, { attributes: true, attributeFilter: ['title'] })
       const draw = (): void => {
         const text = target.dataset.tipTitle
-        if (target !== current || !target.isConnected || !text?.trim() || !place(target, text)) return
+        if (target !== current || !target.isConnected || !text?.trim() || quiet(target) || !place(target, text)) return
         const descriptions = target.getAttribute('aria-describedby')
         target.setAttribute('aria-describedby', descriptions ? `${descriptions} ${id}` : id)
       }
+      redraw = draw
       const now = performance.now()
       if (focus) frame = view.requestAnimationFrame(draw)
       // Rows passing under a resting pointer each wait the full delay, so a busy chat does not flash a bubble per batch.
@@ -101,6 +123,7 @@ export function TitleTooltip() {
       keyboard = false
       track(event, event.target)
       show(targetOf(event.target))
+      heed()
     }
     const leave = (event: PointerEvent): void => {
       if (event.pointerType === 'touch') return
@@ -118,7 +141,7 @@ export function TitleTooltip() {
       else track(event, event.target)
     }
     const press = (): void => { keyboard = false; conceal() }
-    const focusIn = (event: FocusEvent): void => { if (keyboard) show(targetOf(event.target), true) }
+    const focusIn = (event: FocusEvent): void => { if (keyboard) { show(targetOf(event.target), true); heed() } }
     const focusOut = (): void => { if (fromFocus) release() }
     const keyDown = (event: KeyboardEvent): void => {
       keyboard = true

@@ -114,9 +114,10 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .dynamic-divider::before, .dynamic-divider::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .dynamic-empty { padding-top: 24px; }
 
-.dynamic-kind-options { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+/* Spaced and labelled like the field above it (检查间隔): at 11 px and a fainter colour its label read as a footnote. */
+.dynamic-kind-options { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; }
 .dynamic-kind-options .settings-toggle { margin: 0; }
-.dynamic-kind-title { flex-basis: 100%; color: var(--text-3); font-size: 11px; }
+.dynamic-kind-title { flex-basis: 100%; color: var(--text-2); font-size: 13px; }
 
 .dynamic-limit { text-align: center; }
 
@@ -159,7 +160,9 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .reply-level[data-level='5'], .reply-level[data-level='6'] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .reply-pinned { flex: none; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: 600 10px/16px var(--font-sans, inherit); font-style: normal; }
 .reply-text { margin: 0; color: var(--text); font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.reply-emote { width: 1.55em; height: 1.55em; margin: 0 1px; vertical-align: -0.38em; object-fit: contain; }
+.reply-emote { width: 1.85em; height: 1.85em; margin: 0 1px; vertical-align: -0.5em; object-fit: contain; }
+/* A creator's own pack or a 充电表情: about 50px, as the web draws them. */
+.reply-emote.is-large { width: 3.85em; height: 3.85em; margin: 2px 1px; vertical-align: middle; }
 .reply-pictures { display: flex; flex-wrap: wrap; gap: 4px; }
 .reply-pictures img { width: 76px; height: 76px; border-radius: 8px; object-fit: cover; background: var(--surface-3); }
 .reply-meta { display: flex; align-items: center; gap: 14px; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }

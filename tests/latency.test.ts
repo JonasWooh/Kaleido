@@ -1,9 +1,27 @@
 import { expect, test } from 'bun:test'
 import {
-  createLatencyState, decide, effectiveTarget, holdAtStart, MAX_BOOST, MAX_START_HOLD_MS, recordStall, START_BUFFER, STALL_WINDOW_MS, WARMUP_MS, WARMUP_TARGET,
+  bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, MAX_BOOST, MAX_START_HOLD_MS, playbackBuffer, recordStall,
+  segmentedTargets, START_BUFFER, STALL_WINDOW_MS, WARMUP_MS, WARMUP_TARGET,
 } from '../src/renderer/src/latencyController'
 
 const low = { target: 0.4, sync: 0.8, chase: 2 }
+const timeRanges = (ranges: [number, number][]) => ({
+  length: ranges.length, start: (i: number) => ranges[i][0], end: (i: number) => ranges[i][1],
+})
+
+test('buffer gaps cannot satisfy the start-up hold or become an automatic seek destination', () => {
+  const ranges = timeRanges([[0, 3], [62.9, 63]])
+  const { continuous, lead } = playbackBuffer(ranges, 2.9)
+  expect(continuous).toBeCloseTo(0.1)
+  expect(lead).toBeCloseTo(60.1)
+  expect(playbackBuffer(ranges, 62).continuous).toBe(0)
+  expect(holdAtStart(createLatencyState(0), continuous, 100)).toBe(true)
+  expect(bufferedSeekTime(ranges, 2.9, 1)).toBeUndefined()
+  expect(bufferedSeekTime(ranges, 2.9, 1, true)).toBe(62.9)
+  expect(bufferedSeekTime(timeRanges([[0, 3], [60, 63]]), 2.9, 1)).toBe(62)
+  expect(bufferedSeekTime(timeRanges([[0, 3]]), 2.9, 1)).toBeUndefined()
+  expect(playbackBuffer(timeRanges([]), 0)).toEqual({ continuous: 0, lead: 0 })
+})
 
 test('warm-up keeps a cushion, then the target drops to the mode', () => {
   const state = createLatencyState(0)
@@ -44,6 +62,33 @@ test('start-up hold: paused until a cushion is buffered, but never longer than t
   const slow = createLatencyState(0)
   expect(holdAtStart(slow, 0.1, MAX_START_HOLD_MS - 1)).toBe(true)
   expect(holdAtStart(slow, 0.1, MAX_START_HOLD_MS)).toBe(false)
+})
+
+test('HLS keeps at least 1.5 segments and does not speed up on every segment arrival', () => {
+  const normal = { target: 1, sync: 1.8, chase: 4 }, stable = { target: 2.5, sync: 4, chase: 8 }
+  // FLV (no segments) is unchanged.
+  expect(segmentedTargets(low, 0)).toBe(low)
+  // 1 s segments (Bilibili's fMP4 HLS): low and standard both keep 1.5 s; stable already keeps more.
+  expect(segmentedTargets(low, 1)).toEqual({ target: 1.5, sync: 2.5, chase: 3.5, swing: 1 })
+  expect(segmentedTargets(normal, 1)).toEqual({ target: 1.5, sync: 2.5, chase: 4, swing: 1 })
+  expect(segmentedTargets(stable, 1)).toEqual({ target: 2.5, sync: 4, chase: 8, swing: 1 })
+  // A 6 s TS segment keeps 9 s, with room for one whole segment above it before speeding up.
+  expect(segmentedTargets(normal, 6)).toEqual({ target: 9, sync: 15, chase: 21, swing: 6 })
+  const state = createLatencyState(-WARMUP_MS), hls = segmentedTargets(normal, 1)
+  // The buffer swings by a segment as 1 s segments land: from 1 to 2.5 s it plays at normal speed.
+  for (const ahead of [1, 1.5, 2, 2.4]) expect(decide(state, hls, ahead, 0).rate).toBe(1)
+  expect(decide(state, hls, 2.6, 0).rate).toBe(1.1)
+  // Half a segment under the target it already slows down (FLV waits until 40 % of the target), so the buffer settles
+  // around the target instead of wherever start-up left it (H.265 run on room 1907445415: 1.38 s on average, 0.47 s at least).
+  expect(decide(state, hls, 0.9, 0).rate).toBe(0.95)
+  expect(decide(state, normal, 0.9, 0).rate).toBe(1)
+  // A jump lands half a segment above the target: the buffer drains until the next segment lands, so the average after
+  // it is about the target (landing on the target itself was followed by a brief stall on room 1907445415).
+  expect(decide(state, hls, 4.5, 0)).toEqual({ rate: 1, jumpTo: 2, target: 1.5 })
+  expect(decide(state, normal, 4.5, 0)).toEqual({ rate: 1, jumpTo: 1, target: 1 })
+  // After stalls the target rises and the slow-down line with it.
+  for (let i = 0; i < 3; i++) recordStall(state, i)
+  expect(decide(state, hls, 2, 10)).toEqual({ rate: 0.95, target: 2.7 })
 })
 
 test('a jump is never to less than half the chase distance', () => {

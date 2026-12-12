@@ -80,7 +80,7 @@ module.exports = async ({ harness, report, save, option, flag, output, roomIds, 
       let maxGapMs = 0
       for (let i = 1; i < times.length; i++) { const gap = times[i] - times[i - 1]; if (gap > maxGapMs) maxGapMs = gap; if (gap > 250) gaps.push({ atMs: Math.round(times[i] - times[0]), gapMs: Math.round(gap) }) }
       const elapsedMs = times.length > 1 ? times.at(-1) - times[0] : 0
-      const buffers = record.samples.map(sample => sample.buffer).filter(Boolean)
+      const buffers = record.samples.map(sample => sample.buffer).filter(buffer => buffer && Number.isFinite(buffer.ahead) && Number.isFinite(buffer.target))
       // A gap the source shares (its own frame count stood still across a sample) is the stream's, not the mirror's.
       const sourceStalls = []
       for (let i = 1; i < record.samples.length; i++) { const a = record.samples[i - 1].source, b = record.samples[i].source; if (a && b && b.total === a.total) sourceStalls.push(record.samples[i].t) }
@@ -93,7 +93,7 @@ module.exports = async ({ harness, report, save, option, flag, output, roomIds, 
         source: { framesDecoded: after.total - before.total, dropped: after.dropped - before.dropped, waiting: waitsAfter - waitsBefore, pausedAtEnd: after.paused, muted: after.muted },
         latencyControl: { ticks: latencyTicks, nominal: seconds * 4, share: +(latencyTicks / (seconds * 4)).toFixed(3) },
         buffer: { updates: bufferUpdates, maxAhead: buffers.length ? Math.max(...buffers.map(b => b.ahead)) : null, maxTarget: buffers.length ? Math.max(...buffers.map(b => b.target)) : null,
-          withinTargetPlusOne: buffers.every(b => b.ahead <= b.target + 1) },
+          withinTargetPlusOne: buffers.length > 0 && buffers.every(b => b.ahead <= b.target + 1) },
         cpuMean: +ab.mean(cpu).toFixed(2), cpuByType: Object.fromEntries(Object.keys(record.samples[0].totals.byType).map(type => [type, +ab.mean(record.samples.map(sample => sample.totals.byType[type]?.cpu ?? 0)).toFixed(2)])),
         workingSetMeanMB: Math.round(ab.mean(memory) / 1024),
         afterReturn: { window: { minimized: win.isMinimized(), visible: win.isVisible() },

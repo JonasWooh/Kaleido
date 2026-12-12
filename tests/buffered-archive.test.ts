@@ -46,6 +46,31 @@ test('a failed write retains all uncommitted messages in order and can be retrie
   await buffer.close()
 })
 
+test('a recording switch flushes the affected room and other rooms keep recording during disk waits', async () => {
+  const { calls, store } = fakeStore()
+  let release!: () => void, started!: () => void
+  const disk = new Promise<void>(resolve => { release = resolve })
+  const enteredUpdate = new Promise<void>(resolve => { started = resolve })
+  const originalAppend = store.append
+  store.append = async batches => { await disk; await originalAppend(batches) }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)])
+  let finish!: () => void
+  const update = buffer.withRecordingPaused(1, async () => { started(); await new Promise<void>(resolve => { finish = resolve }) })
+  buffer.enqueue([batch(2, 1), batch(12, 1, 2)])
+  release()
+  await enteredUpdate
+  buffer.enqueue([batch(3, 1), batch(13, 1, 2)])
+  finish()
+  await update
+  buffer.enqueue([batch(4, 1), batch(14, 1, 2)])
+  await buffer.close()
+  const written = calls.flat()
+  for (const [room, expected] of [[1, ['e1', 'e4']], [2, ['e11', 'e12', 'e13', 'e14']]] as const) {
+    expect(written.filter(b => b.roomId === room).flatMap(b => b.events.map(e => e.id))).toEqual([...expected])
+  }
+})
+
 test('shutdown waits for in-flight writes and saves new arrivals; room clear removes queued messages too', async () => {
   const { calls, store } = fakeStore()
   let release = () => {}, closed = false

@@ -5,6 +5,7 @@ import type { PlayerVariant } from '@shared/player'
 import { PlayerChrome } from './PlayerChrome'
 import { playerRoom, registerPlayerSurface, subscribePlayerRoom, type SurfaceHandle } from './playerRegistry'
 import { usePlayerTransfer } from './usePlayerTransfer'
+import { watchPlayerFullscreen } from './playerFullscreen'
 
 /**
  * A place a room's picture can be shown, in option B (pictures in the page). It registers with the registry, which
@@ -35,6 +36,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
   useLayoutEffect(() => {
     // In the picture window this is that window's document, with its own fullscreen element.
     const doc = root.current!.ownerDocument
+    watchPlayerFullscreen(doc)
     const changed = (): void => {
       const on = Boolean(doc.fullscreenElement && root.current?.querySelector('.live-player-stage') === doc.fullscreenElement)
       setFullscreen(on)
@@ -63,6 +65,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
         () => shownBy === 'overlay' ? window.api.overlay.update({ showVideo: false }) : window.api.popout.close())}>收回到这里</button>
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
     </div> : !view?.surfaceId ? <div className="player-placeholder" role="status">{room?.error || '画面未播放'} <button onClick={() => handle.current?.activate()}>播放</button></div>
-      : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot}/>}
+      : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} showPictureDanmaku={active &&
+        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot}/>}
   </div>
 }

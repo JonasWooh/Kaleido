@@ -1,19 +1,20 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import type { AppSettings } from '@shared/types'
-import { DEFAULT_SETTINGS, MAX_RECORD_ROOMS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, validRecordRooms, withRoomRecording } from '../shared/settings'
+import { DEFAULT_SETTINGS, MAX_RECORD_ROOMS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, validHistoryKeepDays, validHistoryKeepRooms, validRecordRooms, withRoomKeepDays, withRoomRecording } from '../shared/settings'
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
 import { copyDynamicReminders, normalizeDynamicReminders, validDynamicReminders } from '../shared/dynamics'
 import { validLiveMessageLimit } from '../shared/messageMemory'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
-const KEYS = ['saveDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit']
+const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit', 'backgroundFullSpeed', 'historyKeepDays', 'historyKeepRooms', 'checkUpdates', 'scAnyAmount']
 /** Nested objects are copied too: callers and IPC input must never share them with the stored state. */
-const copy = ({ recordRooms, ...settings }: AppSettings): AppSettings =>
+const copy = ({ recordRooms, historyKeepRooms, ...settings }: AppSettings): AppSettings =>
   ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders),
     // Only the exceptions are stored, so an empty map is the same as none and stays out of the shape.
-    ...(recordRooms && Object.keys(recordRooms).length ? { recordRooms: { ...recordRooms } } : {}) })
+    ...(recordRooms && Object.keys(recordRooms).length ? { recordRooms: { ...recordRooms } } : {}),
+    ...(historyKeepRooms && Object.keys(historyKeepRooms).length ? { historyKeepRooms: { ...historyKeepRooms } } : {}) })
 
 export class SettingsStore {
   private current: AppSettings = copy(DEFAULTS)
@@ -25,17 +26,26 @@ export class SettingsStore {
     try {
       const stored = JSON.parse(await readFile(this.file, 'utf8')) as Partial<AppSettings>
       if (typeof stored.saveDanmaku === 'boolean') this.current.saveDanmaku = stored.saveDanmaku
+      if (typeof stored.blockLotteryDanmaku === 'boolean') this.current.blockLotteryDanmaku = stored.blockLotteryDanmaku
       if (validRecordRooms(stored.recordRooms)) this.current.recordRooms = { ...stored.recordRooms }
       if (this.validInterval(stored.saveIntervalSeconds)) this.current.saveIntervalSeconds = stored.saveIntervalSeconds!
       if (validLiveMessageLimit(stored.liveMessageLimit)) this.current.liveMessageLimit = stored.liveMessageLimit
       if (validPlaybackMode(stored.playbackMode)) this.current.playbackMode = stored.playbackMode
       if (validPlaybackLimit(stored.playbackLimit)) this.current.playbackLimit = stored.playbackLimit
+      if (typeof stored.backgroundFullSpeed === 'boolean') this.current.backgroundFullSpeed = stored.backgroundFullSpeed
+      if (validHistoryKeepDays(stored.historyKeepDays)) this.current.historyKeepDays = stored.historyKeepDays
+      if (validHistoryKeepRooms(stored.historyKeepRooms)) this.current.historyKeepRooms = { ...stored.historyKeepRooms }
+      if (typeof stored.checkUpdates === 'boolean') this.current.checkUpdates = stored.checkUpdates
+      if (typeof stored.scAnyAmount === 'boolean') this.current.scAnyAmount = stored.scAnyAmount
       this.current.liveReminders = normalizeLiveReminders(stored.liveReminders)
       this.current.dynamicReminders = normalizeDynamicReminders(stored.dynamicReminders)
     } catch {
       // Missing or unreadable: keep defaults.
     }
   }
+
+  get blockLotteryDanmaku(): boolean { return this.current.blockLotteryDanmaku }
+  get scAnyAmount(): boolean { return this.current.scAnyAmount === true }
 
   get(): AppSettings {
     return copy(this.current)
@@ -44,6 +54,7 @@ export class SettingsStore {
   async update(patch: Partial<AppSettings>): Promise<AppSettings> {
     if (!patch || typeof patch !== 'object' ||
       (patch.saveDanmaku !== undefined && typeof patch.saveDanmaku !== 'boolean') ||
+      (Object.hasOwn(patch, 'blockLotteryDanmaku') && typeof patch.blockLotteryDanmaku !== 'boolean') ||
       (patch.recordRooms !== undefined && !validRecordRooms(patch.recordRooms)) ||
       (patch.saveIntervalSeconds !== undefined && !this.validInterval(patch.saveIntervalSeconds)) ||
       (patch.liveReminders !== undefined && !validLiveReminders(patch.liveReminders)) ||
@@ -51,11 +62,17 @@ export class SettingsStore {
       (patch.liveMessageLimit !== undefined && !validLiveMessageLimit(patch.liveMessageLimit)) ||
       (patch.playbackMode !== undefined && !validPlaybackMode(patch.playbackMode)) ||
       (patch.playbackLimit !== undefined && !validPlaybackLimit(patch.playbackLimit)) ||
+      (patch.backgroundFullSpeed !== undefined && typeof patch.backgroundFullSpeed !== 'boolean') ||
+      (patch.historyKeepDays !== undefined && !validHistoryKeepDays(patch.historyKeepDays)) ||
+      (patch.historyKeepRooms !== undefined && !validHistoryKeepRooms(patch.historyKeepRooms)) ||
+      (patch.checkUpdates !== undefined && typeof patch.checkUpdates !== 'boolean') ||
+      (patch.scAnyAmount !== undefined && typeof patch.scAnyAmount !== 'boolean') ||
       Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('无效的设置（保存间隔 5–300 秒，开播检查间隔 30–300 秒，动态检查间隔 60–600 秒，实时缓存每房间 100–50000 条，均须为整数）')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}),
       ...(patch.dynamicReminders ? { dynamicReminders: copyDynamicReminders(patch.dynamicReminders) } : {}),
-      ...(patch.recordRooms ? { recordRooms: { ...patch.recordRooms } } : {}) }
+      ...(patch.recordRooms ? { recordRooms: { ...patch.recordRooms } } : {}),
+      ...(patch.historyKeepRooms ? { historyKeepRooms: { ...patch.historyKeepRooms } } : {}) }
     let next: AppSettings
     const write = this.writeQueue
       .catch(() => {})
@@ -81,6 +98,24 @@ export class SettingsStore {
         const recordRooms = withRoomRecording(this.current, roomId, on)
         if (Object.keys(recordRooms).length > MAX_RECORD_ROOMS) throw new Error(`最多为 ${MAX_RECORD_ROOMS} 个直播间单独设置本地记录`)
         next = { ...this.current, recordRooms }
+        await atomicWrite(this.file, JSON.stringify(next, null, 2))
+        this.current = next
+      })
+    this.writeQueue = write
+    await write
+    return copy(next!)
+  }
+
+  /** One room's keep-for limit (`null`: the limit for every room again), merged in the write queue like `recordRoom`. */
+  async keepRoom(roomId: unknown, days: unknown): Promise<AppSettings> {
+    if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || (days !== null && !validHistoryKeepDays(days))) throw new Error('无效的保留期限')
+    let next: AppSettings
+    const write = this.writeQueue
+      .catch(() => {})
+      .then(async () => {
+        const historyKeepRooms = withRoomKeepDays(this.current, roomId, days ?? undefined)
+        if (Object.keys(historyKeepRooms).length > MAX_RECORD_ROOMS) throw new Error(`最多为 ${MAX_RECORD_ROOMS} 个直播间单独设置保留期限`)
+        next = { ...this.current, historyKeepRooms }
         await atomicWrite(this.file, JSON.stringify(next, null, 2))
         this.current = next
       })

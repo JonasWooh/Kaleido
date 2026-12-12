@@ -44,18 +44,18 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   }
   if (mode !== 'quick') {
     const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
-      'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'preferences-files', 'bili/revenue',
+      'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
       'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout']
-    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.includes('round') ? ['--mp4'] : []),
+    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture'].includes(name)) ? ['--mp4'] : []),
       'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)])
-    const dir = resolve(mkdtempSync(join(tmpdir(), 'laplace-check-')))
-    assert.equal(dirname(dir), resolve(tmpdir())); assert(basename(dir).startsWith('laplace-check-'))
+    const dir = resolve(mkdtempSync(join(tmpdir(), 'kaleido-check-')))
+    assert.equal(dirname(dir), resolve(tmpdir())); assert(basename(dir).startsWith('kaleido-check-'))
     try {
       report.integrationReport = join(output, 'integration.json')
       writeFileSync(report.integrationReport, JSON.stringify({ ...options, cases: [] }, null, 2))
-      await run('integration', process.env.LAPCHAT_TEST_ELECTRON || require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs')],
-        { ...process.env, LAPLACE_TEST_DIR: dir, LAPLACE_TEST_OPTIONS: JSON.stringify(options), LAPLACE_TEST_REPORT: join(output, 'integration.json') },
-        (options.suites.length * 45000 + 30000) * options.repeat)
+      await run('integration', process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs')],
+        { ...process.env, KALEIDO_TEST_DIR: dir, KALEIDO_TEST_OPTIONS: JSON.stringify(options), KALEIDO_TEST_REPORT: join(output, 'integration.json') },
+        (options.suites.length * 45000 + 30000 + (options.suites.includes('tour') ? 200000 : 0)) * options.repeat)
     } finally {
       report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8'))
       rmSync(dir, { recursive: true, force: true })

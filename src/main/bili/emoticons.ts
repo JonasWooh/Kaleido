@@ -13,6 +13,46 @@ const imageUrl = (value: unknown): string | undefined => {
   } catch { /* Ignore malformed assets. */ }
 }
 
+const CHARGE_EMOTE_NAME = /^[^[\]\p{Cc}]{1,40}$/u
+
+/**
+ * 主播的充电表情。The web's GetEmoticons leaves this pack out, so it is built from the charge rights of the anchor.
+ * An emoticon is usable only when a tier that contains it says `locked: false` for this account; anything else stays locked.
+ */
+export function parseChargeEmoticonPack(data: unknown, anchorUid: number): EmoticonPack | undefined {
+  const root = object(data), up = object(root.up)
+  // A response about another UP must never become this room's pack.
+  if (!Number.isSafeInteger(anchorUid) || anchorUid < 1 || Number(up.up_mid) !== anchorUid) return
+  const tierNames = new Map<number, string>()
+  for (const value of (Array.isArray(up.tabs) ? up.tabs : []).slice(0, 20)) {
+    const tab = object(value)
+    if (typeof tab.level_name === 'string' && tab.level_name.length <= 20) tierNames.set(Number(tab.level_type), tab.level_name)
+  }
+  const byId = new Map<string, LiveEmoticon>()
+  // The order of tiers differs between a logged-in and an anonymous answer.
+  const tiers = (Array.isArray(root.rights) ? root.rights : []).slice(0, 20).map(object).sort((a, b) => (Number(a.level_type) || 0) - (Number(b.level_type) || 0))
+  for (const tier of tiers) {
+    const tierName = tierNames.get(Number(tier.level_type))
+    const unlockText = tierName && tierName !== '为TA充电' ? `需要开通「${tierName}」` : '需要为主播充电'
+    for (const entry of (Array.isArray(tier.right_list) ? tier.right_list : []).slice(0, 50)) {
+      const right = object(entry)
+      if (right.right_type !== 'emote') continue
+      const allowed = right.locked === false
+      for (const raw of (Array.isArray(right.list) ? right.list : []).slice(0, 500)) {
+        const item = object(raw), image = imageUrl(item.icon), name = typeof item.name === 'string' ? item.name : ''
+        if (!image || !CHARGE_EMOTE_NAME.test(name)) continue
+        const id = `upower_[UPOWER_${anchorUid}_${name}]`
+        const prior = byId.get(id)
+        // Tiers repeat the emoticons of the tiers below them: the lowest one names the cheapest way to unlock.
+        if (prior) { if (allowed && !prior.allowed) { prior.allowed = true; delete prior.unlockText } }
+        else byId.set(id, { id, name, image, kind: 'standalone', allowed, ...(!allowed ? { unlockText } : {}), width: 162, height: 162 })
+      }
+    }
+  }
+  const emoticons = [...byId.values()]
+  if (emoticons.length) return { id: `upower:${anchorUid}`, name: '充电表情', cover: emoticons[0].image, emoticons, recentIds: [] }
+}
+
 /** Keep all server-supplied packs, including account decoration packs. Never invent ownership. */
 export function parseEmoticonPacks(data: unknown): EmoticonPack[] {
   const packs = object(data).data

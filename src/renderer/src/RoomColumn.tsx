@@ -1,42 +1,43 @@
 import { keyLabel } from './keyLabel'
 import { pageHidden } from './playerMode'
-import { useRoomSnapshot, useStaggeredWake } from './useRooms'
+import { useRoomSummary, useStaggeredWake } from './useRooms'
 import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
 import type { ConnState, RevenueSource } from '@shared/types'
-import { ArrowDown, ChevronDown, Database, ExternalLink, Eye, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X, Zap } from '@icons'
+import { ChevronDown, Database, ExternalLink, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
-import { bubbleTextColor } from './displayPreferences'
+import { bubbleTextColor, giftsHidden, withGiftsHidden } from './displayPreferences'
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
+import { RecordVideoButton } from './RecordVideoButton'
 import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MessageRows } from './MessageRows'
+import { RoomMessages } from './RoomMessages'
 import type { RepeatMessage } from './ChatItem'
 import { markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
-import { useLingering, usePresence } from './usePresence'
+import { useLingering } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
 import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
-import { useRoomTimeline } from './useRoomTimeline'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
 import { ThumbnailImage } from './ThumbnailImage'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
+import { RevenueButtons } from './RevenueButtons'
+import { paymentsLocked as isPaymentsLocked, paymentsOpen, usePaymentLock } from './paymentLock'
 import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
-import { SuperChatBoard } from './SuperChatBoard'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
 import { morphPlayer } from './focusMorph'
-import { compactCount } from './compactCount'
+import { AudienceChip } from './AudienceChip'
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: '连接中',
@@ -47,8 +48,6 @@ const CONN_TEXT: Record<ConnState, string> = {
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
-/** Matches the jump-out animation of `.jump-latest.is-leaving`. */
-const JUMP_EXIT_MS = 120
 
 interface Props {
   room: RoomView
@@ -71,6 +70,9 @@ interface Props {
   /** Force a fresh connection (and re-read room info). */
   onRefresh: (roomId: number) => Promise<void>
   dragging: boolean
+  /** No other room is open (one that is closing does not count): there is no order to change, and the grip is folded away. */
+  alone: boolean
+  /** The grip answers: not alone, and the columns are what is on screen (no focus mode, no wall). */
   canReorder: boolean
   onReorderStart: (roomId: number, event: ReactPointerEvent<HTMLElement>) => void
   onReorderKey: (roomId: number, event: KeyboardEvent<HTMLElement>) => void
@@ -86,7 +88,7 @@ interface Props {
  * Callbacks therefore take the room id and must be the same function between App renders; a column renders for its own
  * room (the `room` prop and its store subscription), not for its neighbours.
  */
-export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, onRecordingChange, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
+export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive, leaving, selfUid, recording, onRecordingChange, selfProfile, preferences, onDisplayChange, onUserCard, onFilters, width, onWidthChange, onClose, onRefresh, dragging: reordering, alone, canReorder, onReorderStart, onReorderKey, focused, onFocusChange, focusNavigation }: Props) {
   const roomId = initialRoom.info.roomId
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string>()
@@ -107,7 +109,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const slotRef = useRef<HTMLDivElement>(null)
   const onScreen = useColumnVisibility(slotRef)
   const sleeping = useStaggeredWake(inactive === true, slotRef)
-  const room = useRoomSnapshot(roomId, initialRoom, sleeping || !onScreen, sleeping)
+  // The room without its messages: those render RoomMessages below, not this component.
+  const room = useRoomSummary(roomId, initialRoom)
   const { info, status } = room
   /** The rank fold; local records moved to the record switch in the header. */
   const [fold, setFold] = useState<'rank' | null>(null)
@@ -135,12 +138,17 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [revenueSource, setRevenueSource] = useState<RevenueSource>('gold')
   const activeRevenue = revenue?.uid === selfUid ? revenueSource : undefined
   const revenueCache = useMemo(() => new RevenueCatalogCache((source, fresh) => window.api.revenue.catalog(info.roomId, source, fresh)), [info.roomId, selfUid])
+  const payments = usePaymentLock()
+  // Signed in, and this account has not switched payments on: the buttons are drawn locked and ask first.
+  const paymentsLocked = isPaymentsLocked(payments, selfUid)
+  const canPay = paymentsOpen(payments, selfUid)
   const warmRevenue = useCallback((source: RevenueSource): void => {
-    if (!selfUid || leaving) return
+    // Nothing reads the wallet or the gift list before the account has switched payments on.
+    if (!selfUid || leaving || !canPay) return
     preloadRevenuePanel()
     if (!revenueCache.fresh(source)) void revenueCache.read(source).catch(() => {})
-  }, [selfUid, leaving, revenueCache])
-  const openRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
+  }, [selfUid, leaving, canPay, revenueCache])
+  const showRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
     if (!selfUid || leaving) return
     if (revenue?.uid === selfUid) {
       if (!revenuePanel.current?.canClose()) return
@@ -150,8 +158,23 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     const read = revenueCache.read(source)
     void read.catch(() => {}) // The content reports errors, including if its code chunk has not arrived yet.
     setRevenueSource(source)
-    setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read, anchor: trigger?.getBoundingClientRect() })
+    setRevenue({ source, id: ++revenueOpens.current, uid: selfUid, read, anchor: trigger?.isConnected ? trigger.getBoundingClientRect() : undefined })
   }, [selfUid, leaving, revenue, revenueSource, revenueCache])
+  const latestShowRevenue = useRef(showRevenue), latestUid = useRef(selfUid)
+  latestShowRevenue.current = showRevenue
+  latestUid.current = selfUid
+  const openRevenue = useCallback((source: RevenueSource, trigger?: HTMLElement): void => {
+    if (!selfUid || leaving) return
+    if (canPay) { showRevenue(source, trigger); return }
+    // Once switched on, the panel the user asked for opens; the account must still be the one that was asked.
+    const uid = selfUid
+    void payments.requestUnlock().then(on => { if (on && uid === latestUid.current) latestShowRevenue.current(source, trigger) })
+  }, [selfUid, leaving, canPay, payments, showRevenue])
+  // Switched off (here or in the settings): an open panel goes, unless it is in the middle of a payment, whose result
+  // stays; the main process refuses anything that was not yet sent.
+  useEffect(() => {
+    if (paymentsLocked && revenuePanel.current?.canClose()) revenuePanel.current.close()
+  }, [paymentsLocked])
   const [faceFailed, setFaceFailed] = useState(false)
   // Opening the picture is what starts pulling a stream; see playerOpen.ts for what is remembered.
   const showPlayer = usePlayerOpen(info.roomId)
@@ -201,35 +224,25 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     roomId: info.roomId, slotRef, columnRef, leaving, width, onWidthChange,
   })
   useEffect(() => setRevenue(undefined), [selfUid])
-  const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
-    stuck, unseen, historyMore, historyLoading, historyError,
-    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
-  // The button fades out after returning to the latest message, still showing what it said when it was pressed.
-  const jump = usePresence(!stuck, JUMP_EXIT_MS)
-  const jumpLabel = useRef('')
-  if (!stuck) jumpLabel.current = unseen > 0 ? `${unseen > 99 ? '99+' : unseen} 条新消息` : '回到最新'
   // The header's trouble notices fade out with their last text instead of vanishing.
   const warning = useLingering(refreshError ?? status.message)
   const connection = useLingering(status.state !== 'connected' ? status.state : undefined)
-  const changeHistorySort = useCallback((order: DisplayPreferences['scHistorySort']) => onDisplayChange(current => ({ ...current, scHistorySort: order })), [onDisplayChange])
   const live = status.liveStatus === 1
+  const giftsOff = giftsHidden(preferences, info.roomId)
   const title = info.anchorName || `直播间 ${info.roomId}`
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
   const composerLiveStatus = status.liveStatus ?? info.liveStatus
   const historyLimit = preferences.sentHistoryLimit
+  /** Where the input's 常用语 button is drawn: in the row above it, beside 独轮车 and 预约, so the input row keeps to typing. */
+  const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null)
   const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
     <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
-      extra={<DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/>} />
-    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback}/>
+      extra={<><span className="composer-history-slot" ref={setHistorySlot}/><DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/></>} />
+    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot}/>
     <div className="revenue-actions">
-      <button type="button" className="action-gift" aria-expanded={activeRevenue !== undefined && activeRevenue !== 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可赠送礼物' : undefined} onPointerEnter={() => warmRevenue('gold')} onFocus={() => warmRevenue('gold')} onClick={event => openRevenue('gold', event.currentTarget)}>
-        <Gift size={14} aria-hidden />赠送礼物
-      </button>
-      <button type="button" className="action-sc" aria-expanded={activeRevenue === 'superchat'} disabled={!selfUid} title={!selfUid ? '登录后可发送 SC' : undefined} onPointerEnter={() => warmRevenue('superchat')} onFocus={() => warmRevenue('superchat')} onClick={event => openRevenue('superchat', event.currentTarget)}>
-        <Zap size={14} aria-hidden />发送 SC
-      </button>
+      <RevenueButtons uid={selfUid} locked={paymentsLocked} active={activeRevenue} onIntent={warmRevenue} onOpen={openRevenue}/>
     </div>
-  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, warmRevenue, openRevenue])
+  </>, [info, selfUid, composerLiveStatus, historyLimit, repeatFeedback, activeRevenue, paymentsLocked, warmRevenue, openRevenue, historySlot])
 
   return (
     // The slot owns the width so the resize handle can live in the gap next to the column, clear of its scrollbars.
@@ -250,12 +263,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         onFocusChange(roomId, !focused)
       }}>
         <div className="room-identity">
-          {canReorder && (
-            <button type="button" className="icon-btn drag-grip" aria-label="拖动调整直播间顺序"
-              title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
-              <GripVertical size={16} />
-            </button>
-          )}
+          {/* Always there, so it can fold away and back (`.drag-grip[data-alone]`) as the second room goes and comes. */}
+          <button type="button" className="icon-btn drag-grip" data-alone={alone || undefined} inert={!canReorder} aria-label="拖动调整直播间顺序"
+            title="拖动调整顺序，或单击此手柄后按 ← / → 排序" onPointerDown={event => onReorderStart(roomId, event)} onKeyDown={event => onReorderKey(roomId, event)}>
+            <GripVertical size={16} />
+          </button>
           <div className="room-avatar">
             {info.anchorFace && !faceFailed
               ? <ThumbnailImage src={info.anchorFace} pixels={96} alt="" draggable={false} onError={() => setFaceFailed(true)} />
@@ -292,24 +304,24 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           {/* Being connected is the normal case and says nothing; only trouble takes up room here. */}
           {connection.value && <span className={`chip conn conn-${connection.value}`} data-leaving={connection.leaving || undefined}><span className="dot" />{CONN_TEXT[connection.value]}</span>}
           {!focused && <ListenButton roomId={info.roomId}/>}
-          {status.watched !== undefined && (
-            <span className="chip" title={`${status.watched.toLocaleString('zh-CN')} 人看过`}><Eye size={12} aria-hidden />{compactCount(status.watched)}</span>
-          )}
-          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={preferences.giftTicker} onClick={() => onDisplayChange({ ...preferences, giftTicker: !preferences.giftTicker })}
-            title={preferences.giftTicker ? '弹幕上方正在显示他人赠送的礼物，点击关闭（所有直播间）' : '点击在弹幕上方显示他人赠送的礼物（所有直播间）'}>
-            <Gift size={12} aria-hidden />{preferences.giftTicker ? '礼物提示：开' : '礼物提示：关'}
+          <AudienceChip roomId={info.roomId}/>
+          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
+            title={giftsOff ? '这个直播间里别人送的礼物现在都不显示，点击恢复。自己送的一直显示' : '不再显示这个直播间里别人送的礼物：左上角的提示和弹幕列表里的礼物行都收起，自己送的照常显示。只管这个直播间'}>
+            <Gift size={12} aria-hidden />{giftsOff ? '礼物提示：关' : '礼物提示：开'}
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}
           <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存这个房间的本地记录' : '保存这个房间的本地记录'}
             title={recording ? '正在把这个房间收到的消息保存到本机，点击停止。断线或休眠期间的消息不会补齐' : `没有保存这个房间的消息，点击开始保存。内存每房间最多保留 ${room.limit.toLocaleString()} 条，移出后找不回`}
             onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
+          <RecordVideoButton roomId={roomId}/>
         </div>
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
-      <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
+      <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
+        onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {
         if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
         event.preventDefault(); event.stopPropagation()
@@ -326,40 +338,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         </div></div>
       </div>
       <div className="entry-hint-anchor">
-        <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving}/>
+        <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         <EntryHint roomId={info.roomId} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>
-
-      <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
-        const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
-        const found = row && [...visible, ...visibleHistory].find(item => item.id === row.dataset.eventId)
-        if (!found) return
-        event.preventDefault()
-        const selected = getSelection()
-        setMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
-      }}>
-        {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
-        {/* It keeps its height while a page loads, so the message being read never moves. */}
-        {(historyMore || historyLoading || historyError) && <li className="history-more" role={historyError ? 'alert' : undefined}>
-          {historyError ? <><span className="error">{historyError}</span><button type="button" onClick={() => void loadHistory()}>重试</button></>
-            : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
-        </li>}
-        {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} repeat={repeat} preferences={preferences} ordinals={ordinals} />
-      </ul>
-
-      {jump.mounted && (
-        <button
-          type="button"
-          className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
-          inert={jump.closing}
-          onClick={jumpToLatest}
-        >
-          <ArrowDown size={14} aria-hidden />
-          {jumpLabel.current}
-        </button>
-      )}
+      </RoomMessages>
 
       <RoomComposer key={info.roomId} roomId={info.roomId}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}

@@ -9,10 +9,11 @@ export class ArchiveClient implements AsyncArchive {
   private worker?: Worker
   private sequence = 0
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
-  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js')) {}
+  /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
+  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private readonly absorb: readonly string[] = []) {}
   private rpc<T>(method: string, args: unknown[]): Promise<T> {
     if (!this.worker) {
-      const worker = new Worker(this.workerFile, { workerData: { file: this.file } })
+      const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })
       this.worker = worker
       worker.on('message', (reply) => {
         const request = this.pending.get(reply.id)
@@ -29,6 +30,8 @@ export class ArchiveClient implements AsyncArchive {
       }
       worker.on('error', fail)
       worker.on('exit', (code) => fail(new Error(`本地记录进程已退出 (${code})`)))
+      // A worker started again after a fault has to be told the limit again; id 0 has no one waiting for its answer.
+      if (this.limited() && method !== 'retention') worker.postMessage({ id: 0, method: 'retention', args: [this.keepDays, false, this.keepRooms] })
     }
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
@@ -44,9 +47,24 @@ export class ArchiveClient implements AsyncArchive {
   rooms(): Promise<ArchivedRoom[]> { return this.rpc('rooms', []) }
   remember(roomId: number, name: string): Promise<void> { return this.rpc('remember', [roomId, name]) }
   search(query: HistorySearchQuery): Promise<HistorySearchResult> { return this.rpc('search', [query]) }
-  context(roomId: number, seq: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq]) }
+  context(roomId: number, seq: number, around?: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq, around]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
+  private keepDays = 0
+  private keepRooms: Record<string, number> = {}
+  private limited(): boolean { return this.keepDays > 0 || Object.values(this.keepRooms).some(days => days > 0) }
+  /**
+   * Records older than this many days are removed in the background; 0 keeps everything. `now`: the user just changed
+   * it, so start in a second instead of half a minute after start-up. With no limit and no worker running, none is
+   * started for this: the database is not opened until something is saved or read. `rooms`: the rooms with a limit of
+   * their own (0: kept for good).
+   */
+  async setRetention(days: number, now = false, rooms: Record<string, number> = {}): Promise<void> {
+    this.keepDays = days; this.keepRooms = { ...rooms }
+    if (this.worker || this.limited()) await this.rpc('retention', [days, now, this.keepRooms])
+  }
+  /** Gives the space of removed records back to the disk; resolves with the bytes freed. */
+  compact(): Promise<number> { return this.rpc('compact', []) }
   async close(): Promise<void> {
     if (!this.worker) return
     try { await this.rpc('close', []) }

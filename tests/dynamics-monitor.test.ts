@@ -236,6 +236,38 @@ test('an expired login stops polling until the account changes', async () => {
   expect(f.monitor.state().status).toBe('login-required')
 })
 
+test('a detail started before a rate limit cannot clear the pause or change its escalation', async () => {
+  let release!: (item: DynamicItem) => void, contacted!: () => void
+  const reply = new Promise<DynamicItem>(resolve => { release = resolve })
+  const detailStarted = new Promise<void>(resolve => { contacted = resolve })
+  const f = await setup({ detail: async () => { contacted(); return reply } })
+  await baseline(f)
+  f.monitor.refreshStats(['100'])
+  await detailStarted
+  f.gateway.error = new BiliApiError(429, 'fixture')
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 600_000 })
+  release(item(100, 1001, 'video', { text: 'old response' }))
+  await settle()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 600_000 })
+  expect(f.monitor.state().items[0].text).toBe('')
+  const requests = f.gateway.calls.length
+  await f.monitor.refresh()
+  await f.monitor.author(1001)
+  await expect(f.monitor.more()).rejects.toThrow('暂时限制')
+  expect(f.gateway.calls).toHaveLength(requests)
+  f.advance(600_000)
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 1_200_000 })
+  f.advance(1_200_000)
+  f.gateway.error = undefined
+  await f.monitor.poll()
+  expect(f.monitor.state().status).toBe('ok')
+  f.gateway.error = new BiliApiError(429, 'fixture')
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 600_000 })
+})
+
 test('concurrent polls share one set of requests; manual refreshes wait ten seconds', async () => {
   const f = await setup()
   await baseline(f)

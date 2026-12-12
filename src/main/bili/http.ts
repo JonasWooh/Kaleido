@@ -1,4 +1,5 @@
 import type { CookieJar } from './cookies'
+import { noteServerDate } from './serverClock'
 
 export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
@@ -27,6 +28,7 @@ export interface RequestOptions {
   json?: Record<string, unknown>
   referer?: string
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 let jar: CookieJar | undefined
@@ -57,11 +59,16 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
     body = JSON.stringify(options.json)
   }
 
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000)
   const res = await fetch(url, {
     method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
-    signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
+  options.signal?.throwIfAborted()
+  if (new URL(url).hostname.endsWith('.bilibili.com')) noteServerDate(res.headers.get('date'), res.headers.get('age'))
   if (requestJar.loginRevision === loginRevision && requestJar.get('SESSDATA') === sessionCookie && requestJar.applySetCookie(res.headers.getSetCookie())) void requestJar.save()
+  // An unread body keeps its connection until it is collected; during a run of refusals that is one per request.
+  if (!res.ok) void res.body?.cancel().catch(() => {})
   if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
   return (await res.json()) as BiliResponse<T>
 }

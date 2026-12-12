@@ -25,3 +25,42 @@
 .guide-list dd { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.65; }
 .guide-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .guide-replay .hint { margin: 0; }
+
+/* ============================================================
+   The follow card that pops out of the account chip once
+   ============================================================ */
+.follow-egg { position: fixed; z-index: 9000; width: min(340px, calc(100vw - 24px)); padding: 14px 18px 16px; border: 1px solid var(--accent-line); border-radius: 18px;
+  background: linear-gradient(200deg, color-mix(in srgb, var(--accent) 16%, var(--surface-2)), var(--surface-2) 58%); color: var(--text); box-shadow: var(--shadow-lg);
+  transform-origin: calc(100% - var(--tail)) -14px; animation: egg-in 460ms var(--ease-spring) both; }
+.follow-egg[data-leaving] { pointer-events: none; animation: egg-out 180ms var(--ease-out) forwards; }
+@keyframes egg-in { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: none; } }
+@keyframes egg-out { to { opacity: 0; transform: translateY(-6px) scale(0.9); } }
+/* Tail towards the account chip. */
+.follow-egg::before { content: ''; position: absolute; top: -7px; right: calc(var(--tail) - 7px); width: 13px; height: 13px; border: solid var(--accent-line); border-width: 1px 0 0 1px; border-radius: 3px 0 0;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); rotate: 45deg; }
+/* Always the violet palette, whichever one the window uses. */
+.follow-egg { --brand: #b49bff; --brand-strong: #9478f5; --brand-hover: #c6b4ff; --brand-shadow: rgb(122 90 235 / 28%); --brand-shadow-strong: rgb(122 90 235 / 40%); --brand-highlight: rgb(255 255 255 / 34%);
+  --accent: #c3b1ff; --accent-soft: rgb(180 155 255 / 16%); --accent-line: rgb(180 155 255 / 45%); --accent-fg: #25114f; }
+[data-theme='light'] .follow-egg { --surface-2: #f5f1ff; --text: #1f1b2e; --text-2: #5b5570; --accent: #6a3fd4; --accent-soft: rgb(180 155 255 / 22%); --accent-line: rgb(106 63 212 / 30%); }
+.follow-egg-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 68px; margin-left: 82px; }
+.follow-egg-ask { margin: 0 0 1px; color: var(--text-2); font-size: 14px; }
+.follow-egg h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.follow-egg h2 strong { margin-right: 6px; color: var(--accent); font-size: 26px; font-weight: 800; letter-spacing: 0.01em; }
+.follow-egg-pig { position: absolute; top: -22px; left: -46px; width: 132px; height: auto; pointer-events: none; transform-origin: 50% 90%; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 22%)); animation: egg-pig 3.2s ease-in-out infinite; }
+.app-idle .follow-egg-pig { animation-play-state: paused; }
+@keyframes egg-pig { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-3px); } }
+.follow-egg-note { margin: 12px 0 12px; font-size: 13.5px; line-height: 1.65; }
+.follow-egg-links { display: grid; gap: 2px; margin: 0 -8px 14px; padding: 0; list-style: none; }
+.follow-egg-links a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; color: var(--text); font-size: 12.5px; text-decoration: none; transition: background-color var(--dur-fast); }
+.follow-egg-links a:hover { background: var(--accent-soft); }
+.follow-egg-links span { flex: none; width: 3.4em; color: var(--text-2); }
+.follow-egg-links b { flex: 1; min-width: 0; overflow: hidden; color: var(--accent); font: 500 12.5px var(--font-num); text-overflow: ellipsis; white-space: nowrap; }
+.follow-egg-links svg { flex: none; color: var(--text-2); }
+.follow-egg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.follow-egg-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; }
+/* Both labels share one cell, so the button keeps its size when they swap. */
+.follow-egg-later { display: inline-grid !important; }
+.follow-egg-later span { grid-area: 1 / 1; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.follow-egg-later span + span { opacity: 0; transform: translateY(6px); }
+.follow-egg-later:is(:hover, :focus-visible) span { opacity: 0; transform: translateY(-6px); }
+.follow-egg-later:is(:hover, :focus-visible) span + span { opacity: 1; transform: none; }

@@ -51,8 +51,20 @@ module.exports = (context, mode) => {
       const asked = performance.now(); await ui.evaluate('1'); const answerMs = +(performance.now() - asked).toFixed(1)
       await ui.evaluate('window.__st.start();void 0'); await delay(1000)
       const frames = await ui.evaluate(`(()=>{window.__st.stop();const g=window.__st.gaps.splice(0).slice(1).sort((a,b)=>a-b),l=window.__st.long.splice(0),at=p=>g.length?+g[Math.min(g.length-1,Math.floor(g.length*p))].toFixed(1):null
-        return{frames:g.length,frameP50:at(.5),frameP95:at(.95),frameMax:at(1),longTasks:l.length,longTaskMax:Math.round(Math.max(0,...l))}})()`)
+        return{frames:g.length,frameP50:at(.5),frameP95:at(.95),frameP99:at(.99),frameMax:at(1),longTasks:l.length,longTaskMax:Math.round(Math.max(0,...l)),longTaskTotal:Math.round(l.reduce((sum,d)=>sum+d,0)),gaps:g.map(gap=>+gap.toFixed(1))}})()`)
       return { answerMs, ...frames }
+    },
+    /**
+     * Low frames over many samples' frame gaps (ms), pooled: what a frame-time graph would show. `low1` and `low01` are
+     * the frame rates of the slowest 1 % and 0.1 % of frames (their mean gap, as games report "1% low"); `stutters`
+     * counts gaps longer than `stutterMs`, per second of sampled time.
+     */
+    lows(gapLists, stutterMs = 25) {
+      const gaps = gapLists.flat().sort((a, b) => a - b)
+      if (!gaps.length) return null
+      const total = gaps.reduce((sum, gap) => sum + gap, 0), slowest = share => { const worst = gaps.slice(-Math.max(1, Math.ceil(gaps.length * share))); return +(1000 / mean(worst)).toFixed(1) }
+      return { frames: gaps.length, fps: +(gaps.length * 1000 / total).toFixed(1), p50: percentile(gaps, 0.5), p99: percentile(gaps, 0.99), p999: percentile(gaps, 0.999), max: gaps.at(-1),
+        low1: slowest(0.01), low01: slowest(0.001), stutterMs, stuttersPerSecond: +(gaps.filter(gap => gap > stutterMs).length * 1000 / total).toFixed(2) }
     },
     window: win,
   }

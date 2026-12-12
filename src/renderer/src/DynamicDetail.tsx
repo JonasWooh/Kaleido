@@ -21,7 +21,7 @@ interface Listing { items: ReplyItem[]; pinned: ReplyItem[]; total: number; page
 interface Answer { root: string; parent: string; name: string }
 
 /** Comment text with its emote codes drawn as pictures. */
-function ReplyText({ text, emotes }: { text: string; emotes: Record<string, string> }) {
+function ReplyText({ text, emotes }: { text: string; emotes: ReplyItem['emotes'] }) {
   return <p className="reply-text"><EmoteText text={text} emotes={emotes} className="reply-emote"/></p>
 }
 
@@ -328,7 +328,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         </>}
     </div>
     {uid ? <form className="reply-composer" onSubmit={event => { event.preventDefault(); void post() }}>
-      <ReplyEmotePicker open={emoteOpen} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
+      <ReplyEmotePicker key={uid} open={emoteOpen} uid={uid} upUid={item.uid} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
       {answer && <div className="reply-answering"><span>回复 <b>@{answer.name}</b></span>
         <button type="button" className="icon-btn" aria-label="取消回复" title="取消回复（Esc）" onClick={() => setAnswer(undefined)}><X size={14}/></button></div>}
       <div className="reply-input">

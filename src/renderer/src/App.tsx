@@ -2,7 +2,7 @@ import { keyLabel } from './keyLabel'
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { Database, Heart, History, LogOut, Medal, Monitor, MonitorPlay, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -13,7 +13,15 @@ import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
-import { isFirstLaunch } from './onboarding'
+import { setSelfName } from './selfName'
+import { columnWatched, createHighlightAlerter } from './highlightAlerts'
+import { onRoomEvents } from './roomEvents'
+import { hostHistoryJump } from './historyJump'
+import { REPOSITORY } from './repository'
+
+/** The version last mentioned by the update notice, so each one is mentioned once. */
+const UPDATE_SEEN_KEY = 'update.seen.v1'
+import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
 import { ScReservationCenter } from './ScReservationCenter'
@@ -21,6 +29,7 @@ import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
 import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
 import { errorMessage, toast, Toaster } from './toasts'
+import { PaymentLockProvider } from './paymentLock'
 import { ImageViewer } from './ImageViewer'
 import { recordsRoom } from '@shared/settings'
 import { useLiveMonitor } from './useLiveMonitor'
@@ -35,6 +44,8 @@ import { PopMenu } from './PopMenu'
 import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
 import { spotlightRoom } from './spotlight'
+import { ContextMenu } from './ContextMenu'
+import { hostRoomMenu, requestRoomClose, type RoomMenuRequest } from './roomMenu'
 import { TitleTooltip } from './TitleTooltip'
 import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { crossFade } from './crossFade'
@@ -51,6 +62,7 @@ const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.L
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazy(() => import('./FocusNavigation').then(m => ({ default: m.FocusNavigation })))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
+const FollowEgg = lazy(() => import('./FollowEgg'))
 
 let panelsWarmed = false
 /**
@@ -76,10 +88,14 @@ export default function App() {
   // Read during the first render: this component's own effects write the preferences that mark an existing user.
   const [tourOpen, setTourOpen] = useState(() => isFirstLaunch())
   const closeTour = useCallback(() => setTourOpen(false), [])
+  const [eggOpen, setEggOpen] = useState(false)
+  const closeEgg = useCallback(() => setEggOpen(false), [])
   const [storageStatus, setStorageStatus] = useState<SessionStorageStatus>()
   const storageWarning = useLingering(storageStatus?.message)
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
+  const selfName = auth?.loggedIn ? auth.user.uname : ''
+  useEffect(() => { setSelfName(selfName) }, [selfName])
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
   const dialogOpens = useRef(0)
   const [loginId, setLoginId] = useState<number>()
@@ -116,11 +132,25 @@ export default function App() {
   viewNow.current = view
   const [navigationOpen, setNavigationOpen] = useState(false)
   const navigationInput = useRef<HTMLInputElement>(null)
+  /** Ctrl+L opened the panel to type: its input takes the keyboard once it is up. Opened any other way, it does not. */
+  const navigationWantsInput = useRef(false)
   const navigationTrigger = useRef<HTMLButtonElement>(null)
   const closeNavigation = useCallback(() => {
     setNavigationOpen(false)
     requestAnimationFrame(() => navigationTrigger.current?.focus())
   }, [])
+  // Pressing anywhere else in the window puts the panel away. Not what it opened itself (a menu, a user card, the login
+  // dialog, a notice), and not its own toggle, which closes it by itself. The focus stays where the press went.
+  useEffect(() => {
+    if (!navigationOpen) return
+    const outside = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element) || target.closest('.focus-navigation, .focus-navigation-toolbar, [popover], dialog, .toast-stack')) return
+      setNavigationOpen(false)
+    }
+    document.addEventListener('pointerdown', outside, true)
+    return () => document.removeEventListener('pointerdown', outside, true)
+  }, [navigationOpen])
   // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
   const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
   /** The room in focus and the order of the open rooms as last rendered, for handlers that outlive a render. */
@@ -157,7 +187,7 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   /** A wall-only room that gets a column may first have to connect again. */
   const keepWallRoom = useCallback((roomId: number) => keepAsColumn(roomId).catch(err => { toast(`加入房间栏失败：${errorMessage(err)}`); throw err }), [keepAsColumn])
   const keepFromWall = useCallback((roomId: number) => { void keepWallRoom(roomId).catch(() => {}) }, [keepWallRoom])
@@ -177,14 +207,14 @@ export default function App() {
   const toggleWall = useCallback(async () => {
     if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
     if (!anyRoom) return
-    // Parked wall-only rooms start connecting as the switch begins, not once the wall is up.
-    wakeWallRooms()
     try {
       const playback = await window.api.player.playbackState()
-      if (playback.mode === 'single') {
-        if (!window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
-        await window.api.player.setMode('multi-single')
-      }
+      const single = playback.mode === 'single'
+      if (single && !window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
+      // Parked wall-only rooms start connecting as the switch begins, not once the wall is up; and only once it is
+      // certain to begin, so declining the question above connects nothing.
+      wakeWallRooms()
+      if (single) await window.api.player.setMode('multi-single')
       while (dismissTop()) { /* Clear pop-ups before replacing the room controls with the wall. */ }
       setCommunityTab(undefined)
       setNavigationOpen(false)
@@ -204,11 +234,13 @@ export default function App() {
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   /** From the wall: a column taken off the wall comes back; any other room opens in the wall only. */
   const addToWall = useCallback(async (roomId: number) => {
-    if (wallLists.current.columns.includes(roomId)) {
-      setWallHidden(current => { if (!current.has(roomId)) return current; const next = new Set(current); next.delete(roomId); return next })
-      return
-    }
-    await joinWall(String(roomId))
+    const canonical = wallLists.current.columns.includes(roomId) ? roomId : (await joinWall(String(roomId))).roomId
+    setWallHidden(current => {
+      if (!current.has(canonical)) return current
+      const next = new Set(current)
+      next.delete(canonical)
+      return next
+    })
   }, [joinWall])
   /** Off the wall: a column stays as it is (its picture there stops); a room open in the wall only is closed. */
   const removeFromWall = useCallback((roomId: number) => {
@@ -220,16 +252,56 @@ export default function App() {
     setWallHidden(new Set())
     for (const roomId of wallLists.current.wallOnly) removeFromWall(roomId)
   }, [removeFromWall])
-  const openNotifiedRoom = useCallback(async (roomId: number) => {
+  const openRoom = useCallback(async (roomId: number, asColumn: boolean) => {
     // Over the wall, a room asked for from the dynamics or a reminder goes on the wall, not into a column behind it.
-    if (viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
+    if (!asColumn && viewNow.current === 'wall' && focusedNow.current === undefined) { await addToWall(roomId); return }
     const selector = `.room-slot[data-room-id="${roomId}"]`
-    if (!document.querySelector(selector)) await join(String(roomId))
-    setFocusRoom(current => current === undefined ? undefined : roomId)
+    const canonical = document.querySelector(selector) ? roomId : (await join(String(roomId))).roomId
+    setFocusRoom(current => current === undefined ? undefined : canonical)
     // A newly joined column is committed by React before the next frame.
-    requestAnimationFrame(() => spotlightRoom(roomId))
+    requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
+  const openNotifiedRoom = useCallback((roomId: number) => openRoom(roomId, false), [openRoom])
+  // A saved record is read in a column's message list, which the wall does not have: asked for over the wall, the wall
+  // is left and the room opens as a column. (It used to be added to the wall, and the request was dropped unanswered.)
+  const openForRecord = useCallback(async (roomId: number) => {
+    if ((wallHeading() ?? viewNow.current) === 'wall' && focusedNow.current === undefined) leaveWall()
+    await openRoom(roomId, true)
+  }, [openRoom, leaveWall])
+  // Only when switched on in 设置 → 关于: a newer version is mentioned once, half a minute after the app is up
+  // (update-check.ts: at most one request a day).
+  const checksUpdates = settings ? settings.checkUpdates === true : undefined
+  useEffect(() => {
+    if (!REPOSITORY || !checksUpdates) return
+    const repository = REPOSITORY
+    const timer = setTimeout(() => {
+      void window.api.appWindow.checkUpdate(repository).then(update => {
+        if (!update.latest || !update.url) return
+        try { if (localStorage.getItem(UPDATE_SEEN_KEY) === update.latest) return; localStorage.setItem(UPDATE_SEEN_KEY, update.latest) } catch { /* say it this once */ }
+        toast(`有新版本 ${update.latest}`, 'ok', { duration: 12_000, action: { label: '查看', run: () => openSettings('about') } })
+      }).catch(() => {})
+    }, 30_000)
+    return () => clearTimeout(timer)
+  }, [checksUpdates])
+  // A search hit shown in its column: the column comes into view first, as for a reminder.
+  useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
+  // 高亮提醒: listens only while the switch is on. Names and the way to open a room are read when a notice is shown.
+  const selfUid = auth?.loggedIn ? auth.user.uid : 0
+  const alertContext = useRef({ rooms, wallRooms, open: openNotifiedRoom })
+  alertContext.current = { rooms, wallRooms, open: openNotifiedRoom }
+  useEffect(() => {
+    if (!preferences.highlightAlerts) return
+    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName })
+    return onRoomEvents(batch => {
+      const event = alerter(batch, columnWatched)
+      if (!event) return
+      const { rooms: columns, wallRooms: onWall, open } = alertContext.current
+      const room = [...columns, ...onWall].find(item => item.info.roomId === batch.roomId)?.info.anchorName ?? `直播间 ${batch.roomId}`
+      const text = event.text.length > 60 ? `${event.text.slice(0, 60)}…` : event.text
+      toast(`${room} · ${event.uname}：${text}`, 'info', { duration: 8000, action: { label: '查看', run: () => void open(batch.roomId) } })
+    })
+  }, [preferences, selfUid, selfName])
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
   useDynamics(openDynamics)
@@ -270,6 +342,23 @@ export default function App() {
   const closeRoomRef = useRef(closeRoom)
   closeRoomRef.current = closeRoom
   const closeRoomById = useCallback((roomId: number) => closeRoomRef.current(roomId), [])
+  const selectFromStrip = useCallback((roomId: number) => spotlightRoom(roomId, { focusInput: true }), [])
+  // Dragging a chip of the strip ends in the same move as dragging a column, and the columns slide to their new places.
+  const moveFromStrip = useCallback((roomId: number, to: number) => { reorderRef.current.capturePositions(); move(roomId, to) }, [move])
+  // The lists of open rooms (strip, focus navigation, directory) ask for this menu and for closing through roomMenu.ts.
+  const [roomMenu, setRoomMenu] = useState<RoomMenuRequest>()
+  const closeRoomMenu = useCallback(() => setRoomMenu(undefined), [])
+  useEffect(() => hostRoomMenu({
+    open: setRoomMenu,
+    // Closing a room stops its 独轮车; that one case asks first, and only when the close did not come from its own column.
+    close: roomId => {
+      void window.api.autoSend.state(roomId).catch(() => undefined).then(state => {
+        if (state?.phase === 'running' || state?.phase === 'paused') {
+          toast('这个直播间的独轮车还在运行，关闭会停止它', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
+        } else closeRoomById(roomId)
+      })
+    },
+  }), [closeRoomById])
 
   useEffect(() => {
     window.api.auth
@@ -280,6 +369,17 @@ export default function App() {
         toast(`检查登录状态失败：${errorMessage(err)}`)
       })
   }, [])
+
+  // The records could not be put, or found, where the user chose: said once, when the window opens.
+  useEffect(() => { window.api.appWindow.storageProblem().then(problem => { if (problem) toast(problem, 'info', { duration: 15000 }) }).catch(() => {}) }, [])
+
+  // The follow card: once per install, the first time the app is in use with an account and the guide is over.
+  const loggedIn = auth?.loggedIn === true
+  useEffect(() => {
+    if (tourOpen || !loggedIn || followEggSeen()) return
+    const timer = setTimeout(() => { markFollowEggSeen(); setEggOpen(true) }, 900)
+    return () => clearTimeout(timer)
+  }, [tourOpen, loggedIn])
 
   const layoutMenu = useRef<LayoutMenuHandle>(null)
   const applyLayout = async (layout: SavedLayout) => {
@@ -349,8 +449,9 @@ export default function App() {
     toggleDynamics,
     focusJoin: () => {
       if (focused !== undefined) {
-        setNavigationOpen(true)
-        navigationInput.current?.focus(); navigationInput.current?.select()
+        // Already up: go straight to its input. Otherwise the panel takes the request when it appears.
+        if (navigationOpen && navigationInput.current) { navigationInput.current.focus(); navigationInput.current.select() }
+        else { navigationWantsInput.current = true; setNavigationOpen(true) }
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
     toggleFocus: (roomId) => {
@@ -424,6 +525,8 @@ export default function App() {
     : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
   const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
+  // A closing room no longer counts, so the last column's drag grip folds away while its neighbour does, not after it.
+  const alone = rooms.reduce((count, room) => count + (leaving.has(room.info.roomId) ? 0 : 1), 0) < 2
   const renderRoom = (room: RoomView) => {
     const width = roomWidth(room.info.roomId)
     return <Suspense key={room.info.roomId} fallback={<RoomPlaceholder label={room.info.anchorName || `直播间 ${room.info.roomId}`} width={width}/>}><RoomColumn
@@ -442,7 +545,8 @@ export default function App() {
       onClose={closeRoomById}
       onRefresh={refresh}
       dragging={reorder.draggingId === room.info.roomId}
-      canReorder={rooms.length > 1 && focused === undefined && !columnsAsleep}
+      alone={alone}
+      canReorder={!alone && focused === undefined && !columnsAsleep}
       inactive={columnsAsleep || (focused !== undefined && focused !== room.info.roomId)}
       focused={focused === room.info.roomId}
       focusNavigation={focused === room.info.roomId ? focusNavigation : undefined}
@@ -454,6 +558,7 @@ export default function App() {
 
   return (
     <AssetsProvider enabled={rooms.length > 0}>
+      <PaymentLockProvider uid={auth?.loggedIn ? auth.user.uid : 0}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
         // The picture's frame for the focus transition is asked for as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
@@ -475,7 +580,7 @@ export default function App() {
           <div className="account">
             <PlaybackMenu/>
             <button type="button" className="wall-trigger" aria-label="进入监控室" title={`监控室（${keyLabel('wall')}）`} disabled={!anyRoom}
-              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><MonitorPlay size={16}/><span>监控室</span></button>
+              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
@@ -496,11 +601,12 @@ export default function App() {
               <ThemeIcon size={17} />
             </button>
             {auth === undefined ? null : auth.loggedIn ? (
-              <div className="account-chip">
+              <div className="account-chip" title={auth.user.uname}>
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
                   : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}
-                <span className="account-name">{auth.user.uname}</span>
+                {/* Design preview, development builds only: double-click the name to see the follow card again. */}
+                <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
                 <button type="button" className="icon-btn" onClick={() => void onLogout()} title="退出登录" aria-label="退出登录">
                   <LogOut size={15} />
                 </button>
@@ -519,7 +625,7 @@ export default function App() {
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
         {/* Kept (hidden) behind the wall, so coming back neither opens it again nor moves the columns under it. */}
-        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} paused={columnsAsleep} onSelect={(roomId) => spotlightRoom(roomId, { focusInput: true })}/>}
+        {focused === undefined && <RoomStrip rooms={leaving.size ? rooms.filter(room => !leaving.has(room.info.roomId)) : rooms} container={roomsRef} paused={columnsAsleep} onSelect={selectFromStrip} onMove={moveFromStrip}/>}
         <main className="rooms" ref={roomsRef}>
           {/* The empty state fades out over the first column's entrance instead of being cut. */}
           {emptyState.mounted && (
@@ -569,7 +675,7 @@ export default function App() {
             <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
           </div>
           {navigation.mounted && <Suspense fallback={<div role="status" className="focus-navigation">正在打开直播导航…</div>}><FocusNavigation
-            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} leaving={navigation.closing}
+            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} wantsInput={navigationWantsInput} leaving={navigation.closing}
             onJoin={join} onFocus={id => { switchFocus(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
           /></Suspense>}
         </>}
@@ -588,11 +694,20 @@ export default function App() {
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
+        {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
+          ...(focused === undefined ? [{ label: '转到这个直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
+            : focused !== roomMenu.roomId ? [{ label: '切换聚焦到这里', icon: <ArrowUpRight size={14}/>, run: () => switchFocus(roomMenu.roomId) }] : []),
+          { label: '在浏览器打开', icon: <ExternalLink size={14}/>, run: () => { window.open(`https://live.bilibili.com/${roomMenu.roomId}`, '_blank', 'noreferrer') } },
+          { label: '复制房间号', icon: <Copy size={14}/>, run: () => { window.api.clipboard.copy(String(roomMenu.roomId)).then(() => toast('已复制房间号', 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) } },
+          { label: '关闭直播间', icon: <X size={14}/>, danger: true, run: () => requestRoomClose(roomMenu.roomId) },
+        ]}/>}
+        {eggOpen && auth?.loggedIn && <Suspense fallback={null}><FollowEgg onClose={closeEgg}/></Suspense>}
         {tourOpen && auth && <Suspense fallback={null}><OnboardingTour loggedIn={auth.loggedIn} onClose={closeTour}/></Suspense>}
         <Toaster livePosition={settings?.liveReminders?.position} />
         <ImageViewer />
         <TitleTooltip />
       </div>
+      </PaymentLockProvider>
     </AssetsProvider>
   )
 }

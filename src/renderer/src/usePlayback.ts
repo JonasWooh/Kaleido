@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { DEFAULT_PLAYING_LIMIT, type PlaybackState } from '@shared/player'
+import { DEFAULT_PLAYBACK_MODE, DEFAULT_PLAYING_LIMIT, type PlaybackState } from '@shared/player'
 import { errorMessage, toast } from './toasts'
 
-let state: PlaybackState = { mode: 'multi-single', limit: DEFAULT_PLAYING_LIMIT, rooms: [], revision: -1 }
+let state: PlaybackState = { mode: DEFAULT_PLAYBACK_MODE, limit: DEFAULT_PLAYING_LIMIT, rooms: [], revision: -1 }
 const listeners = new Set<() => void>()
 let off: (() => void) | undefined
 function accept(next: PlaybackState) {

@@ -48,6 +48,14 @@ module.exports = async ({ ui, data, send, win }) => {
   forward([say('blocked-while-following', '屏蔽样本')])
   await ui.wait(`!document.querySelector("[data-event-id=${first}]")`)
   assert.equal(await ui.evaluate('document.querySelector("[data-event-id=full-999]").classList.contains("ev-new")'), false)
+  // A column that has just received many messages (more than 10 within a second, useRoomTimeline) shows the next ones at
+  // once; a second after it has gone quiet, arrivals animate in again.
+  forward(Array.from({ length: 12 }, (_, i) => say(`busy-${i}`, `热闹 ${i}`)))
+  await ui.wait('document.querySelector("[data-event-id=busy-11]")')
+  forward([say('while-busy', '热闹时到的一条')])
+  await ui.wait('document.querySelector("[data-event-id=while-busy]")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 0, 'rows arriving in a busy column do not animate')
+  await new Promise(resolve => setTimeout(resolve, 1100))
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 1)
@@ -95,35 +103,47 @@ module.exports = async ({ ui, data, send, win }) => {
   const reduced = value => emulation.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] })
   try {
     await reduced('no-preference')
+    // The way back glides: the list passes through the rows in between over a few frames. Rows arriving meanwhile move
+    // its end; they never snap it there before its time (GLIDE_MS, 320 ms).
     await ui.evaluate(`(() => {
-      const list = document.querySelector('.event-list')
-      const scrollTo = list.scrollTo.bind(list), property = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-      window.smoothProbe = { start: 0, snaps: 0 }
-      list.scrollTo = options => {
-        if (options.behavior === 'smooth') window.smoothProbe.start = performance.now()
-        scrollTo(options)
-      }
+      const list = document.querySelector('.event-list'), property = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+      window.glideProbe = { start: 0, writes: [] }
+      document.addEventListener('click', () => { window.glideProbe.start = performance.now() }, { capture: true, once: true })
       Object.defineProperty(list, 'scrollTop', {
         configurable: true,
         get: () => property.get.call(list),
         set: value => {
-          if (window.smoothProbe.start && performance.now() - window.smoothProbe.start < 500) window.smoothProbe.snaps++
+          const end = list.scrollHeight - list.clientHeight
+          window.glideProbe.writes.push([Math.round(performance.now() - window.glideProbe.start), Math.round(end - Math.min(value, end))])
           property.set.call(list, value)
         },
       })
     })()`)
     await ui.click('.jump-latest')
-    await ui.wait('window.smoothProbe.start > 0')
     assert.equal(await ui.evaluate('document.querySelector(".new-divider").nextElementSibling.dataset.eventId'), 'visible-unread')
     forward([say('during-smooth-1', '连续到达一'), say('during-smooth-2', '连续到达二')])
     await ui.wait('document.querySelector("[data-event-id=during-smooth-2]")')
-    assert.equal(await ui.evaluate('window.smoothProbe.snaps'), 0, 'incoming rows do not snap a smooth return to the bottom')
-    await ui.evaluate(`(() => {
-      const list = document.querySelector('.event-list')
-      list.dispatchEvent(new WheelEvent('wheel', { deltaY: -30, bubbles: true }))
-      list.scrollTo({ top: list.scrollTop - 200, behavior: 'instant' })
-    })()`)
+    await ui.evaluate('new Promise(resolve => setTimeout(resolve, 400))')
+    // [ms after the click, pixels short of the end the write left the list]
+    const writes = await ui.evaluate('delete document.querySelector(".event-list").scrollTop, window.glideProbe.writes')
+    // The first 200 ms: an eased glide is still a few pixels short of the end until close to its time.
+    const gliding = writes.filter(([t]) => t < 200)
+    assert(gliding.length >= 4 && gliding.every(([, short]) => short > 2), `the return glides and incoming rows do not snap it to the bottom early ${JSON.stringify(writes)}`)
+    assert.equal(await ui.evaluate(bottom), true, `the glide ends on the newest row ${JSON.stringify(writes)}`)
+
+    // Any upward gesture during the glide stops it, and the list stays paused.
+    await pause()
     await ui.wait('document.querySelector(".jump-latest")')
+    await ui.evaluate(`new Promise(resolve => {
+      const list = document.querySelector('.event-list')
+      document.querySelector('.jump-latest').click()
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        list.dispatchEvent(new WheelEvent('wheel', { deltaY: -30, bubbles: true }))
+        list.scrollTo({ top: list.scrollTop - 200, behavior: 'instant' })
+        resolve()
+      }))
+    })`)
+    await ui.wait('document.querySelector(".jump-latest:not(.is-leaving)")')
     forward([say('after-upward-gesture', '向上阅读期间')])
     await ui.wait('document.querySelector(".jump-latest").textContent.includes("1 条新消息")')
     await ui.evaluate('new Promise(resolve => setTimeout(resolve, 760))')
@@ -184,5 +204,59 @@ module.exports = async ({ ui, data, send, win }) => {
     assert.equal(await ui.evaluate('window.rowAnimations.nextBump !== window.rowAnimations.bump'), true, 'the next combo count starts its own animation')
     assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(count)}).textContent`), '×3')
     assert.equal(await finish('nextBump'), 'finished')
+
+    // Keep the real circular reveal open so that message delivery can be checked before it finishes.
+    await ui.evaluate(`(() => {
+      const root = document.documentElement, animate = root.animate
+      window.themeTest = {}
+      document.startViewTransition = update => {
+        window.themeTest.animation = undefined
+        return window.themeTest.transition = Document.prototype.startViewTransition.call(document, update)
+      }
+      root.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options)
+        if (options?.pseudoElement === '::view-transition-new(root)' && frames.clipPath) {
+          animation.pause()
+          animation.currentTime = 40
+          window.themeTest.animation = animation
+        }
+        return animation
+      }
+      window.themeTest.click = () => {
+        const previous = root.dataset.theme
+        localStorage.setItem('themePreference', previous === 'dark' ? 'dark' : 'system')
+        document.querySelector('.theme-toggle').click()
+        return previous
+      }
+    })()`)
+    const switchTheme = async () => {
+      const previous = await ui.evaluate('window.themeTest.click()')
+      await ui.wait(`document.documentElement.dataset.theme !== ${JSON.stringify(previous)}`)
+    }
+    try {
+      for (const id of ['during-theme', 'during-replacement-theme']) {
+        await switchTheme()
+        await ui.wait('window.themeTest.animation?.playState === "paused"')
+        assert.equal(await ui.evaluate('window.themeTest.animation.effect.getTiming().duration'), 480)
+        forward([say(id, '切换期间仍立即显示')])
+        await ui.wait(`document.querySelector('${row(id)}') && ${bottom}`)
+        assert.equal(await ui.evaluate(`document.querySelector('${row(id)}').classList.contains('ev-new')`), false)
+      }
+      // The paused animation made the assertions deterministic; skip that reveal to exercise browser cleanup.
+      await ui.evaluate('window.themeTest.transition.skipTransition(); void 0')
+      await ui.wait('!document.documentElement.classList.contains("theme-changing")')
+      forward([say('after-theme', '切换结束后正常入场')])
+      await ui.wait(`document.querySelector('${row('after-theme')}.ev-new')`)
+      assert.equal(await ui.evaluate('document.querySelectorAll("[data-event-id^=during-theme].ev-new, [data-event-id=during-replacement-theme].ev-new").length'), 0)
+
+      await reduced('reduce')
+      await ui.evaluate('window.themeTest.transition = undefined; void 0')
+      await switchTheme()
+      forward([say('after-instant-theme', '直接换色后正常标记到达')])
+      await ui.wait(`document.querySelector('${row('after-instant-theme')}.ev-new')`)
+      assert.equal(await ui.evaluate('window.themeTest.transition === undefined'), true)
+    } finally {
+      await ui.evaluate('window.themeTest.transition?.skipTransition(); delete document.documentElement.animate; document.startViewTransition = undefined; delete window.themeTest')
+    }
   } finally { emulation.detach() }
 }

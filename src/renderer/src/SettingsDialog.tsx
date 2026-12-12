@@ -1,15 +1,19 @@
 import { keyLabel } from './keyLabel'
+import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
-import { MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
+import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
 import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
+import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
+import { RecorderSettings } from './RecorderSettings'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
+import { PaymentSetting } from './PaymentSetting'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
-import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, ShieldCheck, Sparkles, Sun, Timer } from '@icons'
+import { Bell, BookOpen, Check, Database, Gift, Info, Keyboard, Layers3, ListFilter, MessageSquareText, Monitor, MonitorPlay, Moon, Newspaper, Palette, PanelTop, ShieldCheck, Sparkles, Sun, Timer, Zap } from '@icons'
 import { shortcutList } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
@@ -65,11 +69,17 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [markedWords, setMarkedWords] = useState(preferences.highlightKeywords.join('\n')), [markedPeople, setMarkedPeople] = useState(userLines(preferences.highlightUsers))
   const [chatFont, setChatFont] = useState(preferences.chatFontSize), [compact, setCompact] = useState(preferences.chatCompact), [showTime, setShowTime] = useState(preferences.showMessageTime)
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
+  const [mentions, setMentions] = useState(preferences.highlightMentions)
+  const [alerts, setAlerts] = useState(preferences.highlightAlerts)
   // The way back to the native views for one release cycle; read when the page starts, so it applies on a reload.
   const [nativePictures, setNativePictures] = useState(() => savedPictureMode() === 'native')
+  const [fullSpeed, setFullSpeed] = useState(settings.backgroundFullSpeed === true)
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
+  const canBlockLotteryDanmaku = typeof settings.blockLotteryDanmaku === 'boolean'
+  const [blockLotteryDanmaku, setBlockLotteryDanmaku] = useState(settings.blockLotteryDanmaku === true)
   const [seconds, setSeconds] = useState(String(settings.saveIntervalSeconds))
+  const [keepDays, setKeepDays] = useState(settings.historyKeepDays ?? 0)
   const [messageLimit, setMessageLimit] = useState(() => String(liveMessageLimit(settings.liveMessageLimit)))
   const [memorySample, setMemorySample] = useState(liveMemorySample)
   const [busy, setBusy] = useState(false)
@@ -77,6 +87,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [hints,setHints]=useState(preferences.entryHints),[merge,setMerge]=useState(preferences.mergeRepeated)
   const [mergeSeconds,setMergeSeconds]=useState(String(preferences.mergeWindowSeconds)),[minCount,setMinCount]=useState(String(preferences.mergeMinCount))
   const [maxGap,setMaxGap]=useState(String(preferences.mergeMaxGap))
+  const [giftMode, setGiftMode] = useState(preferences.giftDisplayMode)
+  const [giftThreshold, setGiftThreshold] = useState(() => giftThresholdYuan(preferences.giftInlineMinGold))
   const [ticker,setTicker]=useState(preferences.giftTicker),[tickerFree,setTickerFree]=useState(preferences.giftTickerFree),[tickerSeconds,setTickerSeconds]=useState(String(preferences.giftTickerSeconds))
   const [lotteryIcon,setLotteryIcon]=useState(preferences.lotteryIcon),[lotteryPopup,setLotteryPopup]=useState(preferences.lotteryPopup)
   const [customBubble, setCustomBubble] = useState(Boolean(preferences.selfBubbleColor))
@@ -99,6 +111,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
   const validMerge=Number.isInteger(Number(mergeSeconds)) && Number(mergeSeconds)>=1 && Number(mergeSeconds)<=30 && Number.isInteger(Number(minCount)) && Number(minCount)>=2 && Number(minCount)<=20 && Number.isInteger(Number(maxGap)) && Number(maxGap)>=0 && Number(maxGap)<=20
+  const inlineMinGold = parseGiftThresholdYuan(giftThreshold)
   const validTicker=Number.isInteger(Number(tickerSeconds)) && Number(tickerSeconds)>=GIFT_TICKER_SECONDS.min && Number(tickerSeconds)<=GIFT_TICKER_SECONDS.max
   const validPoll=Number.isInteger(Number(pollSeconds)) && Number(pollSeconds)>=MIN_LIVE_POLL_SECONDS && Number(pollSeconds)<=MAX_LIVE_POLL_SECONDS
   const validDynamicPoll=dynamicPoll.trim()!=='' && Number.isInteger(Number(dynamicPoll)) && Number(dynamicPoll)>=MIN_DYNAMIC_POLL_SECONDS && Number(dynamicPoll)<=MAX_DYNAMIC_POLL_SECONDS
@@ -110,7 +123,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   // A problem may sit in a section that is not on screen, so the sidebar marks where it is.
   const problems: Partial<Record<SectionId, boolean>> = {
     appearance: customBubble && !validBubbleColor(bubbleColor),
-    chat: (merge && !validMerge) || (ticker && !validTicker) || !validSentLimit,
+    chat: (merge && !validMerge) || (ticker && !validTicker) || (giftMode === 'threshold' && inlineMinGold === undefined) || !validSentLimit,
     filters: !validRules,
     reminders: !validPoll || !validDynamicPoll,
     storage: !validInterval || !validMessageLimit,
@@ -119,12 +132,24 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const save = async () => {
     if (busy || !valid) return
     setBusy(true); setError(undefined)
-    try { await onSave({ saveDanmaku: enabled, saveIntervalSeconds: interval, liveMessageLimit: Number(messageLimit), liveReminders:{...reminders,pollSeconds:Number(pollSeconds)}, dynamicReminders:{...dynamicReminders,kinds:{...dynamicReminders.kinds},pollSeconds:Number(dynamicPoll)} },normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,
-      sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
+    try {
+      const patch: Partial<AppSettings> = {}
+      if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
+      if (canBlockLotteryDanmaku && blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
+      if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
+      if (keepDays !== (settings.historyKeepDays ?? 0)) patch.historyKeepDays = keepDays
+      if (fullSpeed !== (settings.backgroundFullSpeed === true)) patch.backgroundFullSpeed = fullSpeed
+      if (Number(messageLimit) !== liveMessageLimit(settings.liveMessageLimit)) patch.liveMessageLimit = Number(messageLimit)
+      const live = { ...reminders, pollSeconds: Number(pollSeconds) }
+      const dynamic = { ...dynamicReminders, pollSeconds: Number(dynamicPoll) }
+      if (JSON.stringify(live) !== JSON.stringify(normalizeLiveReminders(settings.liveReminders))) patch.liveReminders = live
+      if (JSON.stringify(dynamic) !== JSON.stringify(normalizeDynamicReminders(settings.dynamicReminders))) patch.dynamicReminders = dynamic
+      await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,highlightMentions:mentions,highlightAlerts:alerts,
+        sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       const pictureMode = nativePictures ? 'native' : 'page'
       if (pictureMode !== savedPictureMode()) { savePictureMode(pictureMode); toast(`已改为${nativePictures ? '旧版' : '新版'}画面，按 ${keyLabel('reload')} 重新加载界面后生效`, 'info') }
-      close() }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)) }
+      close()
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
   }
   const moveSection = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -216,14 +241,39 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group">
               <h4>礼物</h4>
-              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>礼物提示</strong><small>别人送礼时在弹幕上方短暂显示，不占用弹幕列表</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
+              <div className="gift-mode-choices" role="radiogroup" aria-label="礼物显示方式">
+                {([['threshold', '按金额分流', '大额礼物进弹幕列表，小额礼物在左上角一闪而过', ListFilter],
+                  ['compact', '左上角简洁提示', '所有礼物都只在左上角短暂显示，弹幕列表只留弹幕', PanelTop]] as const).map(([value, name, text, Icon]) =>
+                  <label key={value} className="gift-mode-choice" data-checked={giftMode === value || undefined}>
+                    <input type="radio" name="gift-display-mode" value={value} checked={giftMode === value} disabled={busy} onChange={() => setGiftMode(value)}/>
+                    <Icon size={18} aria-hidden/><span><strong>{name}</strong><small>{text}</small></span>
+                  </label>)}
+              </div>
+              {giftMode === 'threshold' && <div className="gift-threshold">
+                <label htmlFor="gift-threshold-input"><strong>进入弹幕列表的最低金额</strong><small>只对他人的礼物生效；自己送的礼物始终进入列表</small></label>
+                <span className="gift-threshold-field" data-invalid={inlineMinGold === undefined || undefined}><i aria-hidden>¥</i>
+                  <input id="gift-threshold-input" type="number" aria-label="他人礼物进入弹幕区的最低金额（元）" min={0} step={0.001} value={giftThreshold}
+                    aria-invalid={inlineMinGold === undefined || undefined} disabled={busy} onChange={e=>setGiftThreshold(e.target.value)}/></span>
+                {inlineMinGold === undefined ? <p className="error">请输入非负金额，最多三位小数。</p>
+                  : <p className="hint">{inlineMinGold === 0 ? '他人的礼物全部进入弹幕列表，左上角不再显示。'
+                    : `他人礼物满 ¥${giftThresholdYuan(inlineMinGold)} 进入弹幕列表，不足的${ticker ? '在左上角简洁显示' : '不显示（下方的礼物提示已关闭）'}。`}</p>}
+              </div>}
+              <label className="entry-setting"><span className="entry-setting-icon"><Gift size={19}/></span><span><strong>左上角礼物提示</strong><small>在弹幕区左上角短暂显示简洁提示，对所有直播间生效。只想收起某一个直播间的礼物，用那一栏标题区的「礼物提示」</small></span><input type="checkbox" aria-label="礼物提示" checked={ticker} disabled={busy} onChange={e=>setTicker(e.target.checked)}/></label>
               {ticker && <div className="merge-options"><label>显示时长（秒）<input type="number" aria-label="礼物提示消隐时间（秒）" value={tickerSeconds} min={GIFT_TICKER_SECONDS.min} max={GIFT_TICKER_SECONDS.max} disabled={busy} onChange={e=>setTickerSeconds(e.target.value)}/></label><label className="settings-toggle"><input type="checkbox" aria-label="礼物提示包含免费礼物" checked={tickerFree} disabled={busy} onChange={e=>setTickerFree(e.target.checked)}/>包含免费礼物</label><p className="hint">不会挡住下方弹幕的点击。</p>{!validTicker && <p className="error">请输入 {GIFT_TICKER_SECONDS.min}–{GIFT_TICKER_SECONDS.max} 的整数</p>}</div>}
             </section>
+            <PaymentSetting disabled={busy}/>
           </>}
 
           {section === 'filters' && <>
             <section className="settings-group display-setting-section">
               <h4>屏蔽</h4>
+              <div>
+                <label className="settings-toggle"><input type="checkbox" checked={blockLotteryDanmaku} disabled={busy || !canBlockLotteryDanmaku}
+                  aria-describedby="lottery-filter-hint" onChange={e=>setBlockLotteryDanmaku(e.target.checked)}/>屏蔽抽奖弹幕</label>
+                <p className="hint" id="lottery-filter-hint">{canBlockLotteryDanmaku
+                  ? '开启后，新收到的 B 站抽奖弹幕会被跳过，不写入本地记录。'
+                  : '请退出并重新启动客户端，加载这个新功能。'}</p>
+              </div>
               <label htmlFor="blocked-keywords">关键词 <small>每行一个，对弹幕和 SC 生效</small></label>
               <textarea id="blocked-keywords" aria-label="屏蔽关键词" rows={4} value={blockedWords} disabled={busy} onChange={e=>setBlockedWords(e.target.value)}/>
               <label htmlFor="blocked-users">用户 <small>每行一个 UID，可在后面加备注</small></label>
@@ -231,6 +281,9 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
             <section className="settings-group display-setting-section">
               <h4>高亮</h4>
+              <label className="settings-toggle"><input type="checkbox" aria-label="高亮提到我的弹幕" checked={mentions} disabled={busy} onChange={e=>setMentions(e.target.checked)}/>提到我的弹幕（内容里有我的昵称）</label>
+              <label className="settings-toggle"><input type="checkbox" aria-label="高亮的弹幕不在眼前时提醒" checked={alerts} disabled={busy} onChange={e=>setAlerts(e.target.checked)}/>高亮的弹幕不在眼前时提醒我</label>
+              <p className="hint">命中关键词、标记的用户或提到我的弹幕和 SC，如果它所在的栏不在屏幕上（被滚到一边、在聚焦或监控室之外，或者窗口不在前台），弹一条可以点开的提示。同一个直播间半分钟内最多一条，自己发的不算。</p>
               <label htmlFor="highlight-keywords">关键词 <small>每行一个，匹配的弹幕会加底色</small></label>
               <textarea id="highlight-keywords" aria-label="高亮关键词" rows={3} value={markedWords} disabled={busy} onChange={e=>setMarkedWords(e.target.value)}/>
               <label htmlFor="highlight-users">用户 <small>每行一个 UID，可在后面加备注</small></label>
@@ -240,14 +293,19 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             </section>
           </>}
 
-          {section === 'player' && <section className="settings-group">
+          {section === 'player' && <><section className="settings-group">
             <h4>启动</h4>
             <label className="entry-setting"><span className="entry-setting-icon"><MonitorPlay size={19}/></span><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
             <h4>画面</h4>
             <label className="entry-setting"><span className="entry-setting-icon"><Layers3 size={19}/></span><span><strong>使用旧版画面</strong><small>每路画面改回独立的原生视图，新版画面出问题时临时切回；重新加载界面后生效</small></span><input type="checkbox" aria-label="使用旧版画面" checked={nativePictures} disabled={busy} onChange={e=>setNativePictures(e.target.checked)}/></label>
             {nativePictures === inDomPlayers() && <p className="hint">现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。</p>}
-          </section>}
+            {/* Windows only: elsewhere nothing slows an app for being in the background. */}
+            {/Windows/.test(navigator.userAgent) && <>
+              <h4>流畅度</h4>
+              <label className="entry-setting"><span className="entry-setting-icon"><Zap size={19}/></span><span><strong>不在前台时保持全速</strong><small>窗口不在最前面、画面又全部静音时，有的电脑上 Windows 会让应用慢下来，弹幕和画面掉帧。遇到这种情况再开启：开启后不受影响，这时会多用一些电；关闭后重启应用生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
+            </>}
+          </section><RecorderSettings/></>}
 
           {section === 'reminders' && <>
             <section className="settings-group settings-notifications">
@@ -288,6 +346,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </>}
 
           {section === 'storage' && <>
+            <StorageUsage/>
             <section className="settings-group settings-recording">
               <h4>本地记录</h4>
               <label className="settings-toggle"><input type="checkbox" aria-label="保存收到的消息" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />所有房间都保存收到的消息</label>
@@ -298,6 +357,12 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </label>
               <p className="hint">默认 30 秒。间隔越长，意外退出时可能丢失的消息越多。</p>
               {!validInterval && <p className="error">请输入 5–300 的整数</p>}
+              <label className="revenue-field">保留时间
+                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => setKeepDays(Number(e.target.value))}>
+                  {[...new Set([...HISTORY_KEEP_DAYS, keepDays])].sort((a, b) => a - b).map(days => <option key={days} value={days}>{days ? `最近 ${days} 天` : '全部保留'}</option>)}
+                </select>
+              </label>
+              <p className="hint">{keepDays ? `保存后，早于 ${keepDays} 天的记录会在后台分批删除，之后每小时检查一次。删除后无法恢复。` : '默认全部保留，记录文件会一直变大。'}文件本身不会自动变小，腾出的空间留给新记录；要还给磁盘，用上面的「压缩记录文件」。</p>
             </section>
             <section className="settings-group settings-memory">
               <h4>实时消息缓存</h4>
@@ -312,7 +377,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </div>
               <p className="hint">只估算消息缓存，不含画面和图片。调低会清掉较早的消息。</p>
             </section>
-            <HistoryManager/>
+            <HistoryManager keepDays={settings.historyKeepDays ?? 0}/>
           </>}
 
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">
