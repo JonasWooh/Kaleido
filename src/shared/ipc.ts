@@ -59,6 +59,7 @@ export const IPC = {
   appDownloadUpdate: 'app:download-update',
   appCancelUpdate: 'app:cancel-update',
   appUpdateProgress: 'app:update-progress',
+  appOpenSettings: 'app:open-settings',
   historySearch: 'history:search',
   historyContext: 'history:context',
   historyExport: 'history:export',

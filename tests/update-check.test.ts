@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { newerVersion, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
+import { newerVersion, platformManifestName, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
 import { publisher, release } from './support/bundles'
 
 const REPO = 'https://github.com/example/app'
@@ -119,5 +119,51 @@ test('a release is installable in the app only with our signed manifest for this
     assets = [{ name: 'Kaleido-1.2.1-update.json' }]; manifest = 503
     await expect(checker().check(REPO, true)).rejects.toThrow('检查更新失败：读取更新清单失败（503）')
     expect(await checker().check(REPO)).toEqual({ current: '1.2.0', checkedAt: 0, attemptedAt: 1_000_000 })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a Mac reads the manifest a release publishes for Macs, and a release without one is a link there', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
+  try {
+    expect(platformManifestName('1.2.1')).toBe('Kaleido-1.2.1-update.json')
+    expect(platformManifestName('1.2.1', 'win32')).toBe('Kaleido-1.2.1-update.json')
+    expect(platformManifestName('1.2.1', 'linux')).toBe('Kaleido-1.2.1-update.json')
+    expect(platformManifestName('1.2.1', 'darwin')).toBe('Kaleido-1.2.1-update-mac.json')
+
+    const WINDOWS = '0123456789abcdef', MAC = 'fedcba9876543210', ours = publisher()
+    const base = `${REPO}/releases/download/v1.2.1/`
+    // One bundle file; each platform's manifest names it and carries that platform's runtime.
+    const manifests: Record<string, string> = {
+      'Kaleido-1.2.1-update.json': release(ours.privateKey, '1.2.1', WINDOWS).text,
+      'Kaleido-1.2.1-update-mac.json': release(ours.privateKey, '1.2.1', MAC).text,
+    }
+    let assets = [{ name: 'Kaleido-1.2.1-update.json' }, { name: 'Kaleido-1.2.1-code.asar.gz' }]
+    const requests: string[] = []
+    const request = (async (url: string) => {
+      requests.push(url)
+      if (url.startsWith(base)) return url.slice(base.length) in manifests ? new Response(manifests[url.slice(base.length)]) : new Response('', { status: 404 })
+      return Response.json({ tag_name: 'v1.2.1', html_url: `${REPO}/releases/tag/v1.2.1`, assets })
+    }) as unknown as typeof fetch
+    let n = 0
+    const check = (runtime: string, platform?: NodeJS.Platform) => new UpdateChecker({ file: join(dir, `check-${n++}.json`), current: '1.2.0', now: () => 1_000_000, fetch: request,
+      bundles: { runtime, publicKey: ours.publicKey, platform } }).check(REPO, true)
+    const link = { current: '1.2.0', latest: '1.2.1', url: `${REPO}/releases/tag/v1.2.1`, checkedAt: 1_000_000 }
+    const size = JSON.parse(JSON.parse(manifests['Kaleido-1.2.1-update.json']).manifest).size
+
+    // A release made for Windows alone: the Mac does not even read the Windows manifest, whatever runtime it names.
+    expect(await check(MAC, 'darwin')).toEqual(link)
+    expect(await check(WINDOWS, 'darwin')).toEqual(link)
+    expect(requests.filter(url => url.startsWith(base))).toEqual([])
+    expect(await check(WINDOWS, 'win32')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
+
+    // The release lists the Mac's manifest too: each platform reads its own, and only its own runtime is accepted.
+    assets = [...assets, { name: 'Kaleido-1.2.1-update-mac.json' }]
+    requests.length = 0
+    expect(await check(MAC, 'darwin')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
+    expect(requests.at(-1)).toBe(`${base}Kaleido-1.2.1-update-mac.json`)
+    expect(await check(WINDOWS, 'darwin')).toEqual(link)
+    expect(await check(WINDOWS, 'win32')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
+    expect(requests.at(-1)).toBe(`${base}Kaleido-1.2.1-update.json`)
+    expect(await check(MAC, 'win32')).toEqual(link)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

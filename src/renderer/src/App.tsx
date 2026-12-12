@@ -283,6 +283,13 @@ export default function App() {
     }, 30_000)
     return () => clearTimeout(timer)
   }, [checksUpdates])
+  // The Mac menu bar's 关于 Kaleido and 检查更新… open the page that has both. Asked for from outside the page, so it
+  // waits its turn like the settings shortcut does: not over the guide, and not while a settings write is under way.
+  const canOpenSettings = settings !== undefined
+  useEffect(() => window.api.appWindow.onOpenSettings(section => {
+    if (!canOpenSettings || document.querySelector('.tour') || document.querySelector('.settings-layout[aria-busy="true"]')) return
+    openSettings(section)
+  }), [canOpenSettings, openSettings])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))

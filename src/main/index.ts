@@ -15,7 +15,7 @@ import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo } from '@shared/types'
-import { Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
+import { Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, powerSaveBlocker, protocol, screen, session, shell } from 'electron'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
@@ -29,6 +29,8 @@ import { CommunityService, communityGateway } from './bili/community'
 import { USER_AGENT, initHttp } from './bili/http'
 import { getPlayInfo } from './bili/stream'
 import { createRecorderService } from './recorder/service'
+import { createRecordingAwake } from './recording-awake'
+import { takesPlace } from '../shared/recorder'
 import { getRoomLotteries } from './bili/lottery'
 import { getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
 import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
@@ -111,7 +113,7 @@ const handle = createIpcHandler(() => sessionReady)
 
 app.whenReady().then(() => {
   traceStartup('Electron 就绪')
-  installApplicationMenu()
+  installApplicationMenu({ about: () => { revealMainWindow(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appOpenSettings, 'about') } })
   // Match the installer shortcut's AUMID; development uses Electron's executable identity.
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'local.kaleido.desktop' : process.execPath)
   const jar = new CookieJar(join(app.getPath('userData'), 'session.bin'), undefined, status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.authStorageChanged, status) })
@@ -220,8 +222,14 @@ app.whenReady().then(() => {
   /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
   const wallOnlyRooms = new Set<number>()
   // 录像: saves a room's stream to files. Its reads carry every codec: nothing is decoded, so H.265 is as good as H.264.
+  // A recording alone (no picture, no sound) does not keep a Mac awake; recording-awake.ts does, from the first to the last.
+  const recordingAwake = createRecordingAwake({ start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: id => powerSaveBlocker.stop(id) })
   const recorder = createRecorderService({ handle, file: join(app.getPath('userData'), 'recorder.json'), videos: app.getPath('videos'), ready: sessionReady,
-    send: (channel, payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload) },
+    // Every change of a recording's state passes here on its way to the page.
+    send: (channel, payload) => {
+      recordingAwake.update(payload.recordings.filter(takesPlace).length)
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+    },
     chooseFolder: async () => {
       const options = { title: '选择保存录像的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
       const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -494,7 +502,8 @@ app.whenReady().then(() => {
   // for some users, and nothing here needs it. While off, not even the remembered answer is read.
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
-  const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
+  // A release lists one signed manifest per platform (update-check.ts); this installation reads its own.
+  const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY, platform: process.platform } : undefined
   const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: appVersion(), bundles })
   const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, dir: boot.updates, current: appVersion(), fs: plainFs(),
     onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined

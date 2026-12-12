@@ -9,6 +9,7 @@
     "build": "electron-vite build",
     "package": "bun run package:win",
     "package:mac": "bun run build && bun scripts/package-mac.cjs",
+    "package:code:mac": "bun run build && bun scripts/package-mac.cjs --code",
     "package:win": "bun run build && electron-builder --win --x64 && bun scripts/release-code.mjs",
     "package:code": "bun run build && electron-builder --win --x64 --dir && bun scripts/release-code.mjs",
     "update:key": "bun scripts/update-key.mjs",
@@ -21,7 +22,8 @@
     "test:integration": "node tests/run-tests.cjs integration",
     "test:desktop": "node tests/run-tests.cjs desktop",
     "test:text": "bun tests/text-corpus.ts",
-    "icons": "electron build/logo/render.cjs"
+    "icons": "electron build/logo/render.cjs",
+    "icons:mac": "electron build/logo/render.cjs --icns"
   },
   "build": {
     "appId": "local.kaleido.desktop",
@@ -42,7 +44,7 @@
         { "target": "dmg", "arch": ["arm64", "x64"] },
         { "target": "zip", "arch": ["arm64", "x64"] }
       ],
-      "artifactName": "LapChatNexus-${version}-mac-${arch}.${ext}",
+      "artifactName": "Kaleido-${version}-mac-${arch}.${ext}",
       "icon": "build/icon.icns",
       "category": "public.app-category.social-networking",
       "minimumSystemVersion": "13.0",

@@ -83,7 +83,9 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.deepEqual(data.updateChecks.at(-1), ['https://github.com/JonasWooh/Kaleido', true])
   assert.equal(await ui.evaluate(`!${about}.querySelector("[role=alert]")`), true)
   assert.deepEqual(await ui.evaluate(`(()=>{const a=${about}.querySelector("a");return [a.href,a.target]})()`), ['https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0', '_blank'])
-  assert.equal(await ui.evaluate(`${about}.querySelector("[role=status]").textContent.includes("需要重新下载安装") && ![...${about}.querySelectorAll("button")].some(b=>b.textContent.includes("下载并更新"))`), true, 'a release that is not a code bundle for this installation is only a link')
+  // A Mac says why in its own words: there, the usual reason is a release that lists no manifest for Macs (SettingsAbout.tsx).
+  const linkOnly = process.platform === 'darwin' ? '不能在这台 Mac 上直接更新' : '需要重新下载安装'
+  assert.equal(await ui.evaluate(`${about}.querySelector("[role=status]").textContent.includes(${JSON.stringify(linkOnly)}) && ![...${about}.querySelectorAll("button")].some(b=>b.textContent.includes("下载并更新"))`), true, 'a release that is not a code bundle for this installation is only a link')
 
   // A release that only changed the app's own code: offered here with its size, downloaded only on the click, with
   // progress and a way out; then it waits for a restart.

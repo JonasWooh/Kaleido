@@ -125,3 +125,24 @@ test('the status says what a restart would do and what could not start', () => {
   // Neither is worth saying once the running version is as new.
   write({ next: '1.2.1', failed: { version: '1.2.0', at: 1 } }); expect(updates.status()).toEqual({})
 })
+
+test('a Mac installs the same bundle file by the manifest published for Macs, and the start-up entry accepts it', async () => {
+  const MAC = 'fedcba9876543210', base = `${REPO}/releases/download/v1.2.1/`
+  // One bundle, one manifest per platform: same file and hashes, each with its platform's runtime.
+  const windows = release(ours.privateKey, '1.2.1', RUNTIME, 'the same code'), mac = release(ours.privateKey, '1.2.1', MAC, 'the same code')
+  expect(mac.packed.equals(windows.packed)).toBe(true)
+  const files = { [`${base}Kaleido-1.2.1-update.json`]: windows.text, [`${base}Kaleido-1.2.1-update-mac.json`]: mac.text, [`${base}Kaleido-1.2.1-code.asar.gz`]: windows.packed }
+  const { request, requests } = site(files)
+  await installer(request, { runtime: MAC, platform: 'darwin' }).download(REPO, 'v1.2.1')
+  expect(requests.map(item => item.url)).toEqual([`${base}Kaleido-1.2.1-update-mac.json`, `${base}Kaleido-1.2.1-code.asar.gz`])
+  // The manifest kept beside the archive is the Mac's: it is what the start-up entry checks against the Mac's runtime.
+  expect(fs.readFileSync(join(dir, '1.2.1', 'manifest.json'), 'utf8')).toBe(mac.text)
+  expect(chooseBundle({ dir, baseVersion: '1.2.0', runtime: MAC, publicKey: ours.publicKey, fs }).version).toBe('1.2.1')
+
+  // A release made for Windows alone has nothing a Mac can install, and nothing is kept.
+  fs.rmSync(dir, { recursive: true, force: true })
+  const windowsOnly = site({ [`${base}Kaleido-1.2.1-update.json`]: windows.text, [`${base}Kaleido-1.2.1-code.asar.gz`]: windows.packed })
+  await expect(installer(windowsOnly.request, { runtime: MAC, platform: 'darwin' }).download(REPO, 'v1.2.1')).rejects.toThrow('下载更新失败：读取更新清单失败（404）')
+  expect(windowsOnly.requests.map(item => item.url)).toEqual([`${base}Kaleido-1.2.1-update-mac.json`])
+  expect(fs.existsSync(join(dir, '1.2.1'))).toBe(false)
+})

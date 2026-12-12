@@ -207,6 +207,7 @@ const api: BiliApi = {
     downloadUpdate: (repository, tag) => invoke(IPC.appDownloadUpdate, repository, tag),
     cancelUpdate: () => invoke(IPC.appCancelUpdate),
     onUpdateProgress: listener => subscribe<UpdateProgress>(IPC.appUpdateProgress, listener),
+    onOpenSettings: listener => subscribe<'about'>(IPC.appOpenSettings, listener),
   },
   popout: {
     state: () => invoke(IPC.popoutState),

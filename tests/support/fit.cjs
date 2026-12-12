@@ -25,6 +25,17 @@ const probe = `(() => {
   const canvas = document.createElement('canvas').getContext('2d')
   const textWidth = (el, text) => { canvas.font = font(el); return canvas.measureText(text).width }
   const contentWidth = el => { const s = getComputedStyle(el); return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }
+  // How much of a select's content box is its arrow and not text. Chromium keeps a different amount per system (about
+  // 20 px with the Windows theme, less with the Mac's), so it is measured: a twin of the select beside it, with the same
+  // classes and so the same style, holding one known option and left to take its own width, is that text plus the arrow.
+  const arrowWidth = el => {
+    const twin = el.cloneNode(false), option = document.createElement('option'), sample = '测量 Mm'
+    option.textContent = sample; twin.append(option)
+    twin.removeAttribute('id'); twin.removeAttribute('aria-label')
+    twin.style.cssText = 'position:absolute;visibility:hidden;width:auto;min-width:0;max-width:none;flex:none'
+    el.after(twin)
+    try { return Math.max(0, contentWidth(twin) - textWidth(twin, sample)) } finally { twin.remove() }
+  }
   const textRects = scope => {
     const out = [], walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -49,8 +60,8 @@ const probe = `(() => {
         if (need > have + 1 && !truncatesWithTitle(el, el.placeholder)) problems.push('placeholder cut off (' + Math.round(need) + ' > ' + Math.round(have) + '): ' + describe(el))
       }
       if (el.tagName === 'SELECT' && el.selectedOptions[0]) {
-        // Chromium draws the arrow inside the right padding area; about 20 px of it is not text.
-        const text = el.selectedOptions[0].textContent, need = textWidth(el, text) + 20, have = contentWidth(el)
+        // Chromium draws the arrow inside the content box; that much of it is not text.
+        const text = el.selectedOptions[0].textContent, need = textWidth(el, text) + arrowWidth(el), have = contentWidth(el)
         if (need > have + 1 && !truncatesWithTitle(el, text)) problems.push('selected option cut off (' + Math.round(need) + ' > ' + Math.round(have) + '): ' + describe(el))
       }
     }

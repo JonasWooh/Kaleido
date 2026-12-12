@@ -59,7 +59,7 @@ export class UpdateInstaller {
     const { dir, fs, current } = this.deps, request = this.deps.fetch ?? fetch
     if (!newerVersion(version, current)) throw new Error(`当前已经是 ${current}`)
     let signed: Awaited<ReturnType<typeof fetchManifest>>
-    try { signed = await fetchManifest(repository, tag, version, this.deps.publicKey, request) }
+    try { signed = await fetchManifest(repository, tag, version, this.deps, request) }
     catch (error) { throw new Error(`下载更新失败：${error instanceof Error ? error.message : String(error)}`) }
     if (!signed) throw new Error('更新清单的签名不正确，已停止。请到发布页下载完整安装包。')
     const { manifest } = signed

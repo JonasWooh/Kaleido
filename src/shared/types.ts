@@ -18,7 +18,8 @@ import type { OverlayPreferences, OverlayState } from './overlay'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
-/** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
+/** What the app keeps on disk. 
+ecordsPending is a folder chosen for the records that takes effect at the next start. */
 /** latest and url are set only when a newer version than current is published. */
 export interface UpdateInfo {
   current: string; latest?: string; url?: string; checkedAt: number
@@ -701,6 +702,8 @@ export interface BiliApi {
     downloadUpdate(repository: string, tag: string): Promise<Pick<UpdateInfo, 'staged' | 'failed'>>
     cancelUpdate(): Promise<void>
     onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void
+    /** The Mac menu bar asked for a page of the settings (关于 Kaleido, 检查更新…). */
+    onOpenSettings(listener: (section: 'about') => void): () => void
   }
   popout: {
     state(): Promise<PopoutState>

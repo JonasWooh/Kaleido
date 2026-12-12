@@ -15,8 +15,20 @@ const MAX_MANIFEST_BYTES = 16 * 1024
 /** Fixed, like the check's: nothing in a request says who is asking. */
 export const UPDATE_HEADERS = { 'User-Agent': 'Kaleido-update-check' }
 
-/** What can run a code bundle here. Absent (a development run, a build without the start-up entry): only the link is offered. */
-export interface BundleTarget { runtime: string; publicKey: string }
+/**
+ * The manifest a release publishes for one platform's packages. A Windows package and a Mac package have runtimes of
+ * their own (scripts/runtime-id.mts), so a release says for each of them whether its code bundle may run there: the
+ * same bundle file, one signed manifest per platform. A release without the Mac's manifest is a link on a Mac, which
+ * is what keeps a bundle that was only ever made for Windows from being run in its place.
+ */
+export const platformManifestName = (version: string, platform?: NodeJS.Platform): string =>
+  platform === 'darwin' ? `Kaleido-${version}-update-mac.json` : manifestFileName(version)
+
+/**
+ * What can run a code bundle here. Absent (a development run, a build without the start-up entry): only the link is
+ * offered. `platform` picks the release's manifest for this installation; without it, the Windows one.
+ */
+export interface BundleTarget { runtime: string; publicKey: string; platform?: NodeJS.Platform }
 
 interface Deps {
   /** Remembers the last answer between runs. */
@@ -31,12 +43,12 @@ interface Deps {
 export const releaseFile = (repository: string, tag: string, name: string): string => `${repository}/releases/download/${tag}/${name}`
 
 /** The release's signed manifest; `undefined` when what is there is not one of ours. A failed request throws. */
-export async function fetchManifest(repository: string, tag: string, version: string, publicKey: string, request: typeof fetch = fetch): Promise<{ text: string; manifest: CodeManifest } | undefined> {
-  const response = await request(releaseFile(repository, tag, manifestFileName(version)), { headers: UPDATE_HEADERS, signal: AbortSignal.timeout(15_000), credentials: 'omit' })
+export async function fetchManifest(repository: string, tag: string, version: string, target: Pick<BundleTarget, 'publicKey' | 'platform'>, request: typeof fetch = fetch): Promise<{ text: string; manifest: CodeManifest } | undefined> {
+  const response = await request(releaseFile(repository, tag, platformManifestName(version, target.platform)), { headers: UPDATE_HEADERS, signal: AbortSignal.timeout(15_000), credentials: 'omit' })
   if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(`读取更新清单失败（${response.status}）`) }
   const text = await response.text()
   if (text.length > MAX_MANIFEST_BYTES) return undefined
-  const manifest = readSigned(text, publicKey)
+  const manifest = readSigned(text, target.publicKey)
   return manifest && manifest.version === version ? { text, manifest } : undefined
 }
 
@@ -94,9 +106,10 @@ export class UpdateChecker {
       const url = typeof release.html_url === 'string' && release.html_url.startsWith(`${repository}/releases/`) ? release.html_url : `${repository}/releases`
       const info: UpdateInfo = { current, checkedAt: now, ...(newerVersion(tag, current) ? { latest: tag, url } : {}) }
       // The manifest is read only when the release lists one: an older or hand-made release costs no second request.
-      const listed = Array.isArray(release.assets) && release.assets.some(asset => (asset as { name?: unknown } | null)?.name === manifestFileName(tag))
+      const wanted = platformManifestName(tag, this.deps.bundles?.platform)
+      const listed = Array.isArray(release.assets) && release.assets.some(asset => (asset as { name?: unknown } | null)?.name === wanted)
       if (info.latest && this.deps.bundles && listed) {
-        const signed = await fetchManifest(repository as string, tagName, tag, this.deps.bundles.publicKey, request)
+        const signed = await fetchManifest(repository as string, tagName, tag, this.deps.bundles, request)
         if (signed && signed.manifest.runtime === this.deps.bundles.runtime) info.code = { size: signed.manifest.size, tag: tagName }
       }
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})

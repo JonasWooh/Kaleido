@@ -33,6 +33,8 @@ export function RecorderSettings() {
   return <section className="settings-group settings-recorder">
     <h4>录像</h4>
     <p className="hint">把直播间的画面和声音原样保存成视频文件，不重新编码，不打开画面也能录。在直播间标题栏点 <Video size={12} aria-hidden/> 开始或停止；这里的改动立即生效。</p>
+    {/* recording-awake.ts. Waiting for a broadcast holds nothing, so the automatic list still needs the Mac to be awake. */}
+    {window.api.platform === 'darwin' && <p className="hint">正在录像时，这台 Mac 不会因为没人操作而自动睡眠（屏幕仍可熄灭），录完就恢复原样。合上屏幕或手动睡眠仍会中断录像；只是等待开播时不阻止睡眠，要等开播自动录像，请让 Mac 保持唤醒。</p>}
     <dl className="about-facts">
       <div><dt>保存位置</dt><dd className="about-path" title={recorder.folder}>{recorder.folder}{settings.folder ? '' : '（默认）'}</dd></div>
     </dl>

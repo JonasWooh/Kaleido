@@ -11,11 +11,15 @@ const { problems } = require('./support/fit.cjs')
 module.exports = async ({ ui, win, data, join, send }) => {
   const zoom = 1.25, shots = process.env.KALEIDO_FIT_SHOTS
   const found = []
-  const check = async (selector, label) => {
+  // `within`: the box that lays this panel out. Below the app's narrowest window that box (a room's column) is itself
+  // wider than the window, and what hangs inside it cannot be inside the window either: then only the panel's own
+  // contents are checked. Whether that happens at 480 px depends on the few pixels a system's window frame takes.
+  const check = async (selector, label, within) => {
     // Measured at rest: entrance animations jump to their end (the same layout, sooner) instead of being waited out.
     await ui.evaluate(`document.getAnimations().forEach(a=>{if(a.playState==='running'&&a.effect?.getTiming().iterations!==Infinity)a.finish()});void 0`)
     await ui.settled(selector)
-    for (const problem of await problems(ui, selector)) found.push(`${label}: ${problem}`)
+    const holderOutside = within ? await ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(within)})?.getBoundingClientRect();return !!r&&(r.left<-0.5||r.right>innerWidth+0.5)})()`) : false
+    for (const problem of await problems(ui, selector)) if (!(holderOutside && problem.startsWith('outside the window: '))) found.push(`${label}: ${problem}`)
     if (shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, `${label.replace(/[^\w-]+/g, '_')}.png`), (await ui.capture()).toPNG()) }
   }
   data.archivedRooms = [
@@ -112,7 +116,7 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await check('.message-menu:popover-open', `${at} message menu`)
       await ui.evaluate('document.querySelector(".message-menu:popover-open").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
       await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-picker:not([hidden])")')
-      await check('.room-slot .emoticon-picker:not([hidden])', `${at} emoticon picker`)
+      await check('.room-slot .emoticon-picker:not([hidden])', `${at} emoticon picker`, '.room-slot')
       await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".room-slot .emoticon-toggle").getAttribute("aria-expanded")==="false"')
       // Payments locked, as on a new install: switched off in the settings, then the grey buttons and the risk
       // confirmation they open; confirming opens the gift panel.

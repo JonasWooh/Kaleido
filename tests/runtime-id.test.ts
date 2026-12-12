@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join, posix, resolve } from 'node:path'
 import { RUNTIME_ID } from '../src/main/code-bundle'
-import { BOOT_SOURCES, runtimeId, runtimeParts } from '../scripts/runtime-id.mts'
+import { BOOT_SOURCES, hostRuntimePlatform, runtimeId, runtimeParts } from '../scripts/runtime-id.mts'
 
 const root = resolve(import.meta.dir, '..')
 
@@ -29,6 +29,30 @@ test('the id is stable for the same inputs and has the shape manifests are check
   expect(Object.keys(parts.boot)).toEqual(BOOT_SOURCES)
   // The list of bundled files is the code bundle's business, not the runtime's.
   expect(parts.build).not.toHaveProperty('files')
+})
+
+test('each platform has an id of its own, and neither reads the other platform\'s packaging', () => {
+  const windows = runtimeParts(root, 'win32'), mac = runtimeParts(root, 'darwin')
+  // The Windows parts are what they were before there was a Mac package: every published release carries that id.
+  expect(Object.keys(windows)).toEqual(['electron', 'boot', 'build', 'icon'])
+  expect(runtimeParts(root)).toEqual(windows)
+  expect(runtimeId(root)).toBe(runtimeId(root, 'win32'))
+  for (const section of ['mac', 'dmg']) expect(windows.build).not.toHaveProperty(section)
+  for (const section of ['win', 'nsis', 'portable']) expect(mac.build).not.toHaveProperty(section)
+  expect(windows.build).toHaveProperty('win')
+  expect(mac.build).toHaveProperty('mac')
+  // What both packages share is the same in both, so a change to it changes both ids.
+  for (const key of ['appId', 'productName']) expect(mac.build[key]).toBe(windows.build[key])
+  expect(mac.electron).toBe(windows.electron)
+  expect(mac.boot).toEqual(windows.boot)
+  expect(mac.platform).toBe('darwin')
+  expect(mac.icon).not.toBe(windows.icon)
+  expect(mac.entitlements).toMatch(/^[0-9a-f]{64}$/)
+  expect(runtimeId(root, 'darwin')).toMatch(RUNTIME_ID)
+  expect(runtimeId(root, 'darwin')).not.toBe(runtimeId(root, 'win32'))
+  // A build takes the id of the packages its machine makes.
+  expect(hostRuntimePlatform('darwin')).toBe('darwin')
+  for (const other of ['win32', 'linux']) expect(hostRuntimePlatform(other)).toBe('win32')
 })
 
 test('the start-up entry is what the package starts, and the release script signs with the key the app trusts', () => {
