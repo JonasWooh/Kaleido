@@ -29,6 +29,8 @@
 
 `bun scripts/ui-text.mjs` 生成的 [ui-text.md](ui-text.md) 开头有一张表，列出每类超出上限的条数，各行的「超出」一栏标出是哪几条。它只是提醒，不拦提交；引导和使用说明的上限由 `tests/onboarding.test.ts` 检查。
 
+要逐条审阅或改写时，`bun scripts/ui-text-sheet.mjs` 生成 `docs/ui-text-review.xlsx`：每段文字一行，带位置、功能说明和一列待填的「修改后」。已有的表格不会被覆盖，重新生成要加 `--overwrite`。新增或改动文字后，表里新行的位置和功能说明是空的，补进 `scripts/ui-text-notes.json`。
+
 按钮原定 6 字，量过之后改成 8：「更改保存位置…」「在文件夹中显示」这类七八个字的按钮约有四十个，读起来没有问题。
 
 ## 用词

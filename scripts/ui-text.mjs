@@ -5,7 +5,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, basename } from 'node:path'
 import { parse } from '@babel/parser'
 
-const ROOT = join(import.meta.dirname, '..')
+// UI_TEXT_ROOT: another checkout of the source (an older commit, to compare wording with).
+const ROOT = process.env.UI_TEXT_ROOT ?? join(import.meta.dirname, '..')
 const OUT = join(ROOT, 'docs', 'ui-text.md')
 const CJK = /[㐀-鿿]/
 const INLINE_TAGS = new Set(['b', 'strong', 'em', 'i', 'span', 'a', 'code', 'kbd', 'small', 'mark', 'u', 'br', 'wbr', 'sub', 'sup'])
@@ -288,6 +289,20 @@ for (const area of order) {
   }
 }
 writeFileSync(OUT, out.join('\n'))
+// `--json <file>`: the same rows as data, for the sheet the wording is reviewed in (scripts/ui-text-sheet.mjs).
+const json = process.argv.indexOf('--json')
+if (json > 0) {
+  const rows = []
+  for (const area of order) for (const file of byArea.get(area)) {
+    const seen = new Map()
+    for (const row of file.rows) {
+      const nth = (seen.get(row.line) ?? 0) + 1
+      seen.set(row.line, nth)
+      rows.push({ id: `${file.path.replace(/^src\/(renderer\/src\/)?/, '')}#${row.line}.${nth}`, area, file: file.path, line: row.line, place: row.place, text: row.text, indirect: row.indirect, over: row.over ?? '' })
+    }
+  }
+  writeFileSync(process.argv[json + 1], JSON.stringify(rows, null, 1))
+}
 console.log(`${total} 条（⚙ ${indirect}），${files.length} 个文件 → ${relative(ROOT, OUT)}`)
 if (missed.length) { console.log(`没有收进清单的中文行 ${missed.length} 处：`); for (const line of missed) console.log(`  ${line}`); process.exitCode = 1 }
 console.log('超出字数上限：' + tally.map(kind => `${kind.name} ${kind.over}/${kind.all}`).join('，'))
