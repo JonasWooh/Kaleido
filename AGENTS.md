@@ -14,6 +14,10 @@
 
 写或改样式，间距、圆角、字号和图标尺寸照 `docs/ui-scale.md` 的几档取值：圆角只写 `--radius-*` 变量，不写半像素字号，数字字体后面跟 `tabular-nums`。`bun test tests/style-scale.test.ts` 会列出不在刻度上的写法。
 
+## 界面底色与描边
+
+底色、描边、渐变、阴影和颜色照 `docs/ui-surface.md`：靠相邻两档底色分层，默认按钮和卡片不描边，不用渐变和发光做装饰，界面只有一种强调色。`bun test tests/style-surface.test.ts` 会列出违反的写法。
+
 ## 提交与远端同步
 
 每个功能彻底完成并通过相关检查后，默认提交并 push 到当前项目的 GitHub 远端，无需再次询问。初版、进行中的实现以及零星小修小改不自动 push；用户明确要求时仍按要求推送。

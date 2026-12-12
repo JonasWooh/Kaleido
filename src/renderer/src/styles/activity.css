@@ -42,7 +42,7 @@
 .room-chip.is-live .room-chip-dot { background: var(--brand-strong); }
 .room-chip-unread { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand); color: var(--accent-fg); font: 700 11px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; animation: count-bump 280ms var(--ease-spring); }
 /* 独轮车 in the top bar. */
-.auto-send-chip { gap: 4px; border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: var(--accent-soft); color: var(--accent); animation: fade-up 220ms var(--ease-spring); }
+.auto-send-chip { gap: 4px; border-color: transparent; background: var(--accent-soft); color: var(--accent); animation: fade-up 220ms var(--ease-spring); }
 .auto-send-chip svg { transition: transform var(--dur); }
 .auto-send-chip.is-running svg { animation: spin 2.4s linear infinite; }
 .app-idle .auto-send-chip.is-running svg { animation-play-state: paused; }
@@ -114,8 +114,8 @@
 .about-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .about-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .about-actions button, .about-link { font-size: 12px; }
-.about-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); text-decoration: none; }
-.about-link:hover { background: var(--surface-3); border-color: var(--text-3); }
+.about-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 14px; border: 1px solid transparent; border-radius: 999px; background: var(--control); color: var(--text); text-decoration: none; }
+.about-link:hover { background: var(--control-hover); }
 /* The download of an update: a thin bar under the line that says how far it is. */
 .about-progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-3); appearance: none; }
 .about-progress::-webkit-progress-bar { background: var(--surface-3); }
@@ -153,8 +153,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .merge-options label.settings-toggle { flex-direction: row; align-self: end; margin: 0 0 8px; font-size: 12px; }
 /* Gift display: two radio cards (as the theme choices), then the amount that splits the list from the corner hint. */
 .gift-mode-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
-.gift-mode-choice { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
-.gift-mode-choice:hover { border-color: var(--text-3); }
+.gift-mode-choice { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.gift-mode-choice:hover { border-color: var(--border-strong); }
 .gift-mode-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 .gift-mode-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .gift-mode-choice > svg { flex: none; margin-top: 1px; }
@@ -207,7 +207,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-caption small { font-variant-numeric: tabular-nums; }
 .directory-caption .directory-offline { flex: none; gap: 8px; margin: 0; color: var(--text-2); font-size: 11px; cursor: pointer; }
 .directory-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 34px; margin-top: 10px; color: var(--accent); font-size: 12px; }
-.directory-row { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); }
+.directory-row { display: flex; align-items: center; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--surface-2); }
 .directory-row .following-card { flex: 1; min-width: 0; border: 0; background: transparent; gap: 8px; padding: 12px 8px 12px 12px; }
 .directory-row .following-card:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--surface-hover); }
 .directory-row .following-avatar { width: 39px; height: 39px; }

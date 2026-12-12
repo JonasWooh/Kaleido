@@ -60,8 +60,8 @@
 .settings-modal .settings-content > .modal-actions { flex: none; align-items: center; justify-content: flex-end; margin: 0; padding: 12px 24px 16px; border-top: 1px solid var(--border); }
 .settings-invalid { margin-right: auto; color: var(--danger); font-size: 12px; }
 .theme-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.theme-choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
-.theme-choice:hover { border-color: var(--text-3); }
+.theme-choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.theme-choice:hover { border-color: var(--border-strong); }
 .theme-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 .theme-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .theme-choice svg { transition: transform 300ms var(--ease-spring); }
@@ -69,8 +69,8 @@
 .theme-choice[data-checked] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .theme-choice[data-checked] svg { transform: scale(1.18) rotate(-8deg); }
 .palette-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.palette-choice { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast), transform 220ms var(--ease-spring), box-shadow var(--dur); }
-.palette-choice:hover { border-color: var(--text-3); transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.palette-choice { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast), transform 220ms var(--ease-spring), box-shadow var(--dur); }
+.palette-choice:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .palette-choice:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 .palette-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .palette-choice small { color: var(--text-3); font-size: 11px; font-weight: 400; }
@@ -95,7 +95,7 @@
 .settings-range output { color: var(--accent); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
 /* No side margin: the browser's 2 px on a full-width slider pushed it past the settings column. */
 .settings-range input { grid-column: 1 / -1; width: 100%; margin-inline: 0; }
-.chat-preview { display: grid; gap: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); line-height: 1.55; transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out), font-size 120ms var(--ease-out); }
+.chat-preview { display: grid; gap: 6px; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-1); line-height: 1.55; transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out), font-size 120ms var(--ease-out); }
 .chat-preview.is-compact { gap: 1px; padding: 4px 12px; }
 .chat-preview b { color: var(--text-2); font-weight: 600; }
 .chat-preview time { float: right; color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }

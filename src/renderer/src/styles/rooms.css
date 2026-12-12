@@ -31,12 +31,11 @@
   position: absolute;
   height: 30px;
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-2xs);
-  box-shadow: var(--shadow-md);
   animation: float 4.2s ease-in-out infinite;
 }
-.empty-art .b1 { left: 0; top: 8px; width: 110px; background: linear-gradient(135deg, var(--brand), var(--brand-tint)); }
-.empty-art .b2 { right: 0; top: 44px; width: 120px; background: linear-gradient(135deg, #7aa8ff, var(--blue)); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-2xs) var(--radius-lg); animation-delay: -1.4s; }
-.empty-art .b3 { left: 22px; top: 80px; width: 84px; background: linear-gradient(135deg, var(--gold), #ffd36e); animation-delay: -2.8s; }
+.empty-art .b1 { left: 0; top: 8px; width: 110px; background: var(--brand); }
+.empty-art .b2 { right: 0; top: 44px; width: 120px; background: color-mix(in srgb, var(--brand) 55%, var(--surface-2)); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-2xs) var(--radius-lg); animation-delay: -1.4s; }
+.empty-art .b3 { left: 22px; top: 80px; width: 84px; background: color-mix(in srgb, var(--brand) 28%, var(--surface-2)); animation-delay: -2.8s; }
 
 .room-column {
   position: relative;
@@ -48,7 +47,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-1);
-  box-shadow: var(--shadow-md);
   overflow: hidden;
   scroll-snap-align: start;
   animation: column-in var(--dur) var(--ease-out);
@@ -58,11 +56,11 @@
   position: absolute;
   inset: 0 0 auto;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+  background: transparent;
 }
-.room-column.is-live::before { background: var(--live-gradient); }
+.room-column.is-live::before { background: var(--brand); }
 
-.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--accent-wash), transparent 85%); }
+.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
 
 .room-slot { position: relative; display: flex; min-width: 340px; min-height: 0; }
 
@@ -94,7 +92,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-1);
-  box-shadow: var(--shadow-md);
 }
 /* A failed placeholder stays until it is retried or removed; nothing is loading, so its shimmer rests. */
 .room-placeholder.is-error .skeleton { animation: none; }
@@ -152,10 +149,10 @@
   height: 100%;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--surface-3);
+  background: var(--control-hover);
   color: var(--text-2);
   font-weight: 700;
-  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--border-strong);
+  box-shadow: none;
   transition: box-shadow var(--dur);
 }
 .is-live .room-avatar img, .is-live .room-avatar-fallback { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--brand); }

@@ -1,7 +1,7 @@
 /* Consumption ledger (floating panel). */
 .floating-panel:has(.ledger-panel) { width: min(560px, calc(100vw - 16px)); }
 .ledger-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-.ledger-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); text-align: left; }
+.ledger-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); text-align: left; }
 .ledger-card span { color: var(--text-2); font-size: 12px; }
 .ledger-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .ledger-card small { color: var(--text-3); font-size: 12px; }

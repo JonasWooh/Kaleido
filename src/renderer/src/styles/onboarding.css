@@ -33,7 +33,7 @@
    The follow card that pops out of the account chip once
    ============================================================ */
 .follow-egg { position: fixed; z-index: 9000; width: min(340px, calc(100vw - 24px)); padding: 14px 16px 16px; border: 1px solid var(--accent-line); border-radius: var(--radius-lg);
-  background: linear-gradient(200deg, color-mix(in srgb, var(--accent) 16%, var(--surface-2)), var(--surface-2) 58%); color: var(--text); box-shadow: var(--shadow-lg);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); color: var(--text); box-shadow: var(--shadow-lg);
   transform-origin: calc(100% - var(--tail)) -14px; animation: egg-in 460ms var(--ease-spring) both; }
 .follow-egg[data-leaving] { pointer-events: none; animation: egg-out 180ms var(--ease-out) forwards; }
 @keyframes egg-in { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: none; } }
@@ -42,7 +42,7 @@
 .follow-egg::before { content: ''; position: absolute; top: -7px; right: calc(var(--tail) - 7px); width: 13px; height: 13px; border: solid var(--accent-line); border-width: 1px 0 0 1px; border-radius: var(--radius-2xs) 0 0;
   background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); rotate: 45deg; }
 /* Always the violet palette, whichever one the window uses. */
-.follow-egg { --brand: #b49bff; --brand-strong: #9478f5; --brand-hover: #c6b4ff; --brand-shadow: rgb(122 90 235 / 28%); --brand-shadow-strong: rgb(122 90 235 / 40%); --brand-highlight: rgb(255 255 255 / 34%);
+.follow-egg { --brand: #b49bff; --brand-strong: #9478f5; --brand-hover: #c6b4ff;
   --accent: #c3b1ff; --accent-soft: rgb(180 155 255 / 16%); --accent-line: rgb(180 155 255 / 45%); --accent-fg: #25114f; }
 [data-theme='light'] .follow-egg { --surface-2: #f5f1ff; --text: #1f1b2e; --text-2: #5b5570; --accent: #6a3fd4; --accent-soft: rgb(180 155 255 / 22%); --accent-line: rgb(106 63 212 / 30%); }
 .follow-egg-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 68px; margin-left: 80px; }

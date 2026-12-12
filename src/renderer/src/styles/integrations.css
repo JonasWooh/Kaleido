@@ -24,7 +24,7 @@
 html:not(.player-page):not(.overlay-page), html:not(.player-page):not(.overlay-page) body { background: transparent; }
 html:not(.player-page):not(.overlay-page) body { isolation: isolate; }
 html:not(.player-page):not(.overlay-page) body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(1200px 520px at 8% -10%, var(--bg-glow-a), transparent 60%), radial-gradient(1000px 520px at 100% 0%, var(--bg-glow-b), transparent 55%), var(--bg);
+  background: var(--bg);
   clip-path: var(--player-background-clip, none); }
 .player-cutout-host { isolation: isolate; background: transparent; }
 .player-cutout-host::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; background: var(--surface-1); clip-path: var(--player-background-clip, none); }

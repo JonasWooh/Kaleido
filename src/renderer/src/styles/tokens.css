@@ -9,12 +9,7 @@
   --brand: #ff6699;
   --brand-strong: #ff4f8b;
   --brand-hover: #ff7aa8;
-  --brand-shadow: rgb(255 102 153 / 28%);
-  --brand-shadow-strong: rgb(255 102 153 / 40%);
-  --brand-glow: rgb(255 102 153 / 15%);
   --brand-tint: #ff9ac0;
-  --live-gradient: linear-gradient(90deg, #ff6699, #b26bff, #00aeec);
-  --blue: #00aeec;
   --gold: #ffb027;
   --gift-cyan: #65d8ee;
   --gift-purple: #c4a4ff;
@@ -29,25 +24,22 @@
   --room-live: #a8dca3;
   --room-round: #a7cfee;
 
-  --bg: #0d0f14;
-  --bg-glow-a: rgb(255 102 153 / 9%);
-  --bg-glow-b: rgb(0 174 236 / 8%);
-  --surface-1: #151821;
-  --surface-2: #1c2029;
-  --surface-3: #232834;
+  --bg: #0e0e11;
+  --surface-1: #16161a;
+  --surface-2: #1d1d22;
+  --surface-3: #25252b;
   --surface-hover: rgb(255 255 255 / 4.5%);
-  --border: rgb(255 255 255 / 7%);
-  --border-strong: rgb(255 255 255 / 13%);
-  --text: #e9ebf1;
-  --text-2: #a7adbb;
-  --text-3: #868d9d;
+  --control: rgb(255 255 255 / 6%);
+  --control-hover: rgb(255 255 255 / 10%);
+  --border: rgb(255 255 255 / 6%);
+  --border-strong: rgb(255 255 255 / 10%);
+  --text: #ececef;
+  --text-2: #a9aab2;
+  --text-3: #888a93;
   --accent: #ff6699;
   --accent-soft: rgb(255 102 153 / 14%);
   --accent-soft-strong: rgb(255 102 153 / 24%);
   --accent-line: rgb(255 102 153 / 40%);
-  --accent-wash: transparent;
-  --brand-highlight: transparent;
-  --topbar-shadow: none;
   --accent-fg: #fff;
   --ok: #3ccf8e;
   --warn: #ffb547;
@@ -55,9 +47,9 @@
   --warn-soft: rgb(255 181 71 / 12%);
   --danger-soft: rgb(255 93 108 / 12%);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
-  --shadow-md: 0 8px 24px rgb(0 0 0 / 35%), 0 1px 0 rgb(255 255 255 / 4%) inset;
-  --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%), 0 0 0 1px rgb(255 255 255 / 6%);
-  --topbar-bg: rgb(13 15 20 / 72%);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
+  --topbar-bg: rgb(14 14 17 / 72%);
 
   /* Scales (docs/ui-scale.md, checked by tests/style-scale.test.ts). Corners: marks and tags 4-6, controls and rows 8,
      menus and inner cards 12, panels and room columns 16, dialogs 20, the side panel 24. */
@@ -83,7 +75,8 @@
  * Light-mode schemes. Each is one hue split into layers, the way a tonal scale such as Radix Colors assigns its steps:
  *   page (--bg) → raised band (--surface-2) → soft fill (--accent-soft) → pressed fill (--accent-soft-strong)
  *   → outline (--accent-line) → solid fill (--brand) → readable text (--accent) → text on a fill (--accent-fg).
- * Shadows and hover tints carry the hue too, and a second nearby hue gives the page glow and live stripe some depth.
+ * Shadows, outlines, hover tints and the button fill (--control) carry the hue too. Nothing glows and no second hue is used
+ * (docs/ui-surface.md).
  * tests/palette.test.ts checks the text contrast of every scheme.
  */
 /* Base green tokens; the chosen palette is applied before the first paint. #a3d977 only fills, not text on white. */
@@ -98,21 +91,16 @@
   --brand: #a3d977;
   --brand-strong: #84c853;
   --brand-hover: #b5e38f;
-  --brand-shadow: rgb(120 180 70 / 34%);
-  --brand-shadow-strong: rgb(120 180 70 / 48%);
-  --brand-glow: rgb(163 217 119 / 28%);
   --brand-tint: #cdeeb0;
-  --brand-highlight: rgb(255 255 255 / 38%);
-  --live-gradient: linear-gradient(90deg, #a3d977, #6fcf97, #d0e86a);
   --bg: #f6faf0;
-  --bg-glow-a: rgb(190 232 120 / 28%);
-  --bg-glow-b: rgb(110 205 170 / 16%);
   --surface-1: #ffffff;
   --surface-2: #f2f7e6;
   --surface-3: #ffffff;
   --surface-hover: rgb(92 124 47 / 7%);
-  --border: rgb(56 84 20 / 11%);
-  --border-strong: rgb(56 84 20 / 19%);
+  --control: rgb(56 84 20 / 6%);
+  --control-hover: rgb(56 84 20 / 10%);
+  --border: rgb(56 84 20 / 8%);
+  --border-strong: rgb(56 84 20 / 14%);
   --text: #1b2214;
   --text-2: #56604c;
   --text-3: #647060;
@@ -120,7 +108,6 @@
   --accent-soft: rgb(163 217 119 / 26%);
   --accent-soft-strong: rgb(163 217 119 / 44%);
   --accent-line: rgb(99 150 50 / 38%);
-  --accent-wash: rgb(190 232 140 / 16%);
   --accent-fg: #24400f;
   --ok: #18a058;
   --warn: #d48806;
@@ -129,29 +116,23 @@
   --danger-soft: rgb(229 72 77 / 9%);
   --shadow-sm: 0 1px 2px rgb(50 70 20 / 8%);
   --shadow-md: 0 8px 24px rgb(70 100 30 / 9%), 0 1px 2px rgb(50 70 20 / 6%);
-  --shadow-lg: 0 24px 60px rgb(50 70 20 / 20%), 0 0 0 1px rgb(50 70 20 / 6%);
+  --shadow-lg: 0 24px 60px rgb(50 70 20 / 20%);
   --topbar-bg: rgb(252 254 247 / 80%);
-  --topbar-shadow: 0 1px 8px rgb(70 100 30 / 6%);
   color-scheme: light;
 }
-/* Pink and white, with Bilibili's blue as the second hue. Small button labels use dark pink for contrast. */
+/* Pink and white. Small button labels use dark pink for contrast. */
 :root[data-theme='light'][data-palette='pink'] {
   --brand: #fb5a90;
   --brand-strong: #e93f7b;
   --brand-hover: #ff85ad;
-  --brand-shadow: rgb(240 69 127 / 28%);
-  --brand-shadow-strong: rgb(240 69 127 / 40%);
-  --brand-glow: rgb(255 102 153 / 18%);
   --brand-tint: #ffc4d8;
-  --brand-highlight: rgb(255 255 255 / 26%);
-  --live-gradient: linear-gradient(90deg, #ff6699, #b26bff, #00aeec);
   --bg: #fcf5f8;
-  --bg-glow-a: rgb(255 102 153 / 13%);
-  --bg-glow-b: rgb(0 174 236 / 9%);
   --surface-2: #fdf1f6;
   --surface-hover: rgb(200 33 95 / 5.5%);
-  --border: rgb(110 30 65 / 10%);
-  --border-strong: rgb(110 30 65 / 17%);
+  --control: rgb(110 30 65 / 6%);
+  --control-hover: rgb(110 30 65 / 10%);
+  --border: rgb(110 30 65 / 8%);
+  --border-strong: rgb(110 30 65 / 14%);
   --text: #1f1a1d;
   --text-2: #625a60;
   --text-3: #716a70;
@@ -159,32 +140,25 @@
   --accent-soft: rgb(255 102 153 / 14%);
   --accent-soft-strong: rgb(255 102 153 / 25%);
   --accent-line: rgb(200 33 95 / 32%);
-  --accent-wash: rgb(255 102 153 / 7%);
   --accent-fg: #230d16;
   --shadow-sm: 0 1px 2px rgb(90 25 50 / 7%);
   --shadow-md: 0 8px 24px rgb(120 30 70 / 8%), 0 1px 2px rgb(90 25 50 / 5%);
-  --shadow-lg: 0 24px 60px rgb(90 25 50 / 18%), 0 0 0 1px rgb(90 25 50 / 5%);
+  --shadow-lg: 0 24px 60px rgb(90 25 50 / 18%);
   --topbar-bg: rgb(255 253 254 / 80%);
-  --topbar-shadow: 0 1px 8px rgb(120 30 70 / 5%);
 }
 /* A light, youthful lilac rather than a deep violet. Like the green, the fill is pale enough to carry dark text. */
 :root[data-theme='light'][data-palette='purple'] {
   --brand: #b49bff;
   --brand-strong: #9a7bf5;
   --brand-hover: #c6b4ff;
-  --brand-shadow: rgb(122 90 235 / 28%);
-  --brand-shadow-strong: rgb(122 90 235 / 40%);
-  --brand-glow: rgb(180 155 255 / 26%);
   --brand-tint: #e0d6ff;
-  --brand-highlight: rgb(255 255 255 / 34%);
-  --live-gradient: linear-gradient(90deg, #b49bff, #e7a2ee, #86c8ff);
   --bg: #f9f7ff;
-  --bg-glow-a: rgb(180 155 255 / 22%);
-  --bg-glow-b: rgb(134 200 255 / 14%);
   --surface-2: #f5f1ff;
   --surface-hover: rgb(90 60 190 / 6%);
-  --border: rgb(60 40 130 / 10%);
-  --border-strong: rgb(60 40 130 / 17%);
+  --control: rgb(60 40 130 / 6%);
+  --control-hover: rgb(60 40 130 / 10%);
+  --border: rgb(60 40 130 / 8%);
+  --border-strong: rgb(60 40 130 / 14%);
   --text: #1f1b2e;
   --text-2: #5b5570;
   --text-3: #716a87;
@@ -192,12 +166,10 @@
   --accent-soft: rgb(180 155 255 / 22%);
   --accent-soft-strong: rgb(180 155 255 / 38%);
   --accent-line: rgb(106 63 212 / 30%);
-  --accent-wash: rgb(180 155 255 / 10%);
   --accent-fg: #25114f;
   --shadow-sm: 0 1px 2px rgb(50 30 110 / 7%);
   --shadow-md: 0 8px 24px rgb(70 45 160 / 9%), 0 1px 2px rgb(50 30 110 / 5%);
-  --shadow-lg: 0 24px 60px rgb(50 30 110 / 20%), 0 0 0 1px rgb(50 30 110 / 5%);
+  --shadow-lg: 0 24px 60px rgb(50 30 110 / 20%);
   --topbar-bg: rgb(253 252 255 / 80%);
-  --topbar-shadow: 0 1px 8px rgb(70 45 160 / 6%);
 }
 

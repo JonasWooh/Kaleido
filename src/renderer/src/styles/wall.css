@@ -124,7 +124,7 @@
 .wall-gutter[data-axis='row']:is(:hover, :focus-visible, [data-active])::before { transform: translateX(-50%); }
 .wall-gutter[data-axis='column']:is(:hover, :focus-visible, [data-active])::before { transform: translateY(-50%); }
 .wall-gutter[data-active]::before { background: var(--brand); transition-delay: 0ms; }
-.wall-gutter[data-snap]::before { background: #fff; box-shadow: 0 0 0 1px var(--brand), 0 0 12px color-mix(in srgb, var(--brand) 70%, transparent); }
+.wall-gutter[data-snap]::before { background: #fff; box-shadow: 0 0 0 1px var(--brand); }
 .wall-gutter[data-snap]::after { content: '16:9'; position: absolute; top: 50%; left: 50%; padding: 1px 8px; border-radius: 999px; background: var(--brand);
   color: var(--accent-fg); font: 600 11px/18px var(--font-num, inherit); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; transform: translate(-50%, -50%);
   animation: wall-snap 180ms var(--ease-spring, var(--ease-out)); }
