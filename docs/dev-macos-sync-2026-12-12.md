@@ -129,12 +129,12 @@ Windows 的做法是：安装包里留一个很小的启动入口，发布时把
 | `bun run package:code:mac` | 构建出未签名的 Mac 应用、找到并读出其中的代码包，在「找不到签名私钥」处停下，符合预期（私钥不在这台机器上） | `package-code-mac.log` |
 | 录像时保持唤醒 | 无窗口的 Electron 探针调用同一个模块：开始录像前没有声明，录像中 `pmset -g assertions` 列出本进程的 `NoIdleSleepAssertion`，结束后消失 | `recording-awake-assertions.json` |
 | 图标 | `bun run icons:mac` 写出的 `.icns` 被系统的 `iconutil` 读回 10 个尺寸（16 到 1024 像素） | 见上文第 3 点 |
+| `bun run test:desktop` | 第二次通过，36.92 秒：主窗口桌面检查 8.44 秒（三次最小化恢复、原生与文档全屏、草稿与连接保留），E6 27.46 秒。第一次在 `tests/integration/desktop.cjs` 的「native desktop window focused」处超时：夹具先前已取得焦点，到这一步时焦点不在测试窗口上，而这一步只调用 `win.focus()`，别的应用在前台时拿不回焦点。没有改代码，原样重跑通过；失去焦点的原因没有单独确认，推测是测试期间前台切到了别的应用 | `test-desktop.log`、`desktop-latest.json`、`test-desktop-run1-focus-timeout.log` |
 
 合并后第一次 `test:all` 的失败（`ipc-handler` 逻辑测试、`egg` 里关于页的文字、`fit` 的两处度量）都已按前文处理，修正前的输出留在 `test-all-before-fit-fix.log`。
 
 没有做的：
 
-- `bun run test:desktop`（前台可见窗口的桌面场景和 E6）没有跑。它会在屏幕上显示窗口并取得焦点。
 - 没有生成新的 DMG 和 ZIP。`dist/` 里现有的仍是 0.2.6 的旧包。
 - 没有用开发模式启动过应用：那会把本机真实的 `laplace-chat-local` 改名并让登录失效，应由使用者自己决定何时进行。
 
@@ -143,7 +143,7 @@ Windows 的做法是：安装包里留一个很小的启动入口，发布时把
 - 打包后的 Mac 应用：从 DMG 安装后启动、数据目录迁移、应用内更新的下载和切换。
 - 真实直播：H.265 和只有 HLS 的房间、超分与补帧在 Metal 上的帧时间、长时间录像、合盖与睡眠前后的录像文件。
 - `powerSaveBlocker` 的效果：用 `pmset -g assertions` 确认录像期间有 Kaleido 的声明、结束后消失。
-- 桌面场景（`bun run test:desktop`）：这次没有跑，它需要在前台显示窗口并取得焦点。
+- 桌面场景的聚焦步骤：`bun run test:desktop` 两次里有一次在重新聚焦处超时（见验证表）。若再次出现，可让 `desktop.cjs` 的这一步和夹具一样先调用 `app.focus({ steal: true })`，改后需在测试期间切换前台应用来确认。
 - [移植记录](dev-macos-port-2026-11-27.md#待验证)里原有的待验证项仍然有效。
 
 ## 本地执行
