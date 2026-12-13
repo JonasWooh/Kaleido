@@ -4,9 +4,12 @@
 
 ```powershell
 bun run test          # 类型检查 + 逻辑测试，无窗口
+bun run test:changed  # 上述检查 + 改动的文件对应的集成场景（样式表：hover、hoverplayer；组件：hover、fit）
 bun run test:all      # 上述检查 + 全部后台集成
 bun run dev          # 开发模式手动体验
 ```
+
+`test:changed` 比较的是 `origin/main` 以来的提交和还没提交的改动；`.githooks/pre-push` 在每次 push 前跑它，`bun install` 会把 git 指向 `.githooks`（已设过别的钩子目录时不动）。
 
 后台集成只生成 `test-results/integration/` 测试构建，不生成生产版本或安装包。使用临时资料、隐藏窗口、模拟 B 站接口和本地真实解码视频；禁止显示窗口、抢焦点和访问真实账号。真实入口另起一个隔离 Electron 子进程，检查启动接线、IPC 注册、重载及退出落盘；这不等同于在真实桌面验证第二个实例的激活行为。
 

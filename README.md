@@ -215,6 +215,7 @@ bun run dev
 | --- | --- |
 | `bun run dev` | 开发模式 |
 | `bun run test` | 日常检查：类型检查 + 逻辑测试，不启动窗口 |
+| `bun run test:changed` | 日常检查加上改动的文件对应的集成场景（样式改动量悬停，组件改动量悬停和排版）；push 前由钩子自动运行 |
 | `bun run test:all` | 完整回归：上述检查 + 全部后台集成场景 |
 | `bun run test:integration -- --suite=chat,player` | 只跑指定的集成场景，可加 `--repeat=20` 复测 |
 | `bun run test:desktop` | 桌面专项：会显示窗口、最小化恢复并进入全屏 |
@@ -222,6 +223,7 @@ bun run dev
 | `bun run typecheck` | 只做类型检查 |
 | `bun run build` | 编译到 `out/`，不生成应用包 |
 | `bun run package` | 编译并生成 Windows x64 的 ZIP 和 Setup，输出到 `dist/` |
+| `bun run release unreleased` | 已推送、还没发布的提交；`check`、`sums <版本>`、`verify <版本>` 是发布前后的核对（`scripts/release.mts`） |
 | `bun run icons` | 按 `build/logo/logo.cjs` 重新生成图标（`build/icon.svg/png/ico` 与界面里的 `assets/logo.svg`） |
 
 日常修改后用 `bun run dev` 体验、`bun run test` 检查，不需要编译生产版本。场景范围、报告位置和专项测试见 [本地测试](docs/testing.md)。
