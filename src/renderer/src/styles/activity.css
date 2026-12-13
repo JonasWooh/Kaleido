@@ -222,7 +222,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .favorite-editor label { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--text-2); }
 .favorite-editor > button { align-self: flex-end; font-size: 11px; }
 .directory-empty { padding: 36px 10px; text-align: center; color: var(--text-3); }
-.directory-empty svg { color: var(--accent); }
+.directory-empty svg { color: var(--text-3); }
 .directory-empty h3 { font-size: 13px; margin: 14px 0 8px; color: var(--text-2); }
 .directory-empty p { font-size: 11px; line-height: 1.8; }
 .community-empty > button { margin-top: 20px; gap: 6px; font-size: 12px; }

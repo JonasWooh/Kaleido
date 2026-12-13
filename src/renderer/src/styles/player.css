@@ -218,7 +218,7 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 /* The previewed room's chat, as a card of its own under the list. */
 .focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .focus-preview-caption { display: flex; flex: none; align-items: center; gap: 8px; margin: 0; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border); }
-.focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
+.focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-size: 12px; font-weight: 700; }
 .focus-preview-face img { width: 100%; height: 100%; object-fit: cover; }
 .focus-preview-title { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
 .focus-preview-title strong { overflow: hidden; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
@@ -238,7 +238,7 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
 .focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-3); text-align: center; }
-.focus-preview-empty svg { color: var(--accent); }
+.focus-preview-empty svg { color: var(--text-3); }
 .focus-preview-empty h3 { margin: 6px 0 0; color: var(--text-2); font-size: 13px; }
 .focus-preview-empty p { margin: 0; font-size: 11px; line-height: 1.8; }
 .focus-preview-empty button { margin-top: 8px; font-size: 12px; }

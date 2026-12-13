@@ -136,8 +136,8 @@
 .history-gap::before, .history-gap::after { content: ''; flex: 1; min-width: 10px; border-top: 1px solid var(--border-strong); }
 .history-boundary { display: flex; align-items: center; gap: 10px; padding: 14px 8px; list-style: none; }
 .history-boundary::before, .history-boundary::after { content: ''; flex: 1; min-width: 8px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
-.history-boundary-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 999px; background: var(--accent-soft); color: var(--text); }
-.history-boundary-label > svg { flex: none; color: var(--accent); }
+.history-boundary-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); }
+.history-boundary-label > svg { flex: none; color: var(--text-3); }
 .history-boundary-label > span { display: flex; flex-direction: column; min-width: 0; }
 .history-boundary strong { font-size: 12px; font-weight: 600; }
 .history-boundary small { color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -151,7 +151,7 @@
   border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--text); font-size: 12px;
   font-variant-numeric: tabular-nums; white-space: nowrap; transition: top var(--dur-fast); animation: fade-in 160ms var(--ease-out); }
 .history-reading.is-low > span { top: 40px; }
-.history-reading svg { flex: none; color: var(--accent); }
+.history-reading svg { flex: none; color: var(--text-3); }
 .history-setting { white-space: nowrap; }
 .settings-modal h3 { margin: 12px 0; font-size: 14px; }
 .settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
