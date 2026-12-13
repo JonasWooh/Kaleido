@@ -36,7 +36,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
+  /* Control heights are 22, 26, 30, 36 and 48 px (docs/ui-scale.md); a button with a label and nothing said is 36. */
+  min-height: 36px;
   padding: 6px 14px;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -81,6 +82,12 @@ button.primary:hover:not(:disabled) { background: var(--brand-hover); border-col
 /* The brighter icon carries no weight (:where): an icon button given its own colour (white, over a picture) keeps it. */
 .icon-btn:where(:hover:not(:disabled)) { color: var(--text); }
 .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+
+/* Icon lines. lucide draws them 2 units wide on a 24-unit grid, so the line grew with the icon: 1 px at 12 px, 1.33 px
+   at 16, 2 px at 24 and 2.67 px at 32. From 18 px up the line is held at 1.5 px whatever the size; the smaller icons
+   keep their proportional line, which is thinner than that already. */
+svg.lucide:is([width='18'], [width='20'], [width='24'], [width='32']) { stroke-width: 1.5px; }
+svg.lucide:is([width='18'], [width='20'], [width='24'], [width='32']) > * { vector-effect: non-scaling-stroke; }
 
 input, select, textarea { accent-color: var(--accent); }
 /* Under the pointer a drop-down's outline takes on some of its own text colour: right on a dark bar and on a light page alike. */

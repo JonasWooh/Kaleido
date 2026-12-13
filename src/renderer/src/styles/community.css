@@ -37,7 +37,7 @@
 .scrolls-heading > .community-body { flex: 1 0 auto; min-height: auto; overflow: visible; }
 /* The panel has no padding of its own, so the footer needs no offset to reach its edge. */
 .scrolls-heading .directory-footer { bottom: 0; }
-.community-search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-3); }
+.community-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-3); }
 .community-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .community-search input { width: 100%; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12px; }
 .community-search input::placeholder { color: var(--text-3); }
@@ -91,12 +91,12 @@
 .community-error button { min-height: 26px; padding: 4px 10px; font-size: 11px; }
 .community-feedback { display: flex; align-items: center; gap: 6px; padding: 10px 12px; margin-top: 14px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
 .community-room-select { display: flex; flex-direction: column; gap: 8px; color: var(--text-3); font-size: 11px; }
-.community-room-select select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text); font-size: 12px; }
+.community-room-select select { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text); font-size: 12px; }
 .wearing-medal { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px; margin: 16px 0; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--surface-2); }
 .wearing-medal > div { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; }
 .wearing-medal small { color: var(--text-3); font-size: 11px; }
 .wearing-medal strong { font-size: 12px; font-weight: 500; color: var(--text-2); }
-.wearing-medal button { min-height: 28px; padding: 4px 12px; font-size: 11px; }
+.wearing-medal button { min-height: 26px; padding: 0 12px; font-size: 11px; }
 .community-medal { display: inline-flex; align-items: stretch; flex-shrink: 0; min-height: 24px; border: 1px solid var(--medal-accent); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--medal-accent) 12%, var(--surface-1)); overflow: hidden; font-size: 11px; line-height: 22px; }
 .community-medal > span { padding: 0 8px; max-width: 135px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .community-medal b { min-width: 25px; text-align: center; padding: 0 4px; color: #fff; background: var(--medal-accent); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
@@ -133,9 +133,9 @@
 .profile-avatar { display: grid; place-items: center; width: 76px; height: 76px; padding: 4px; border: 1px solid var(--border); border-radius: 50%; background: var(--control-hover); color: var(--text-2); }
 .profile-avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .profile-hero h3 { margin: 16px 0 4px; font-size: 20px; overflow-wrap: anywhere; text-align: center; }
-.profile-uid { gap: 4px; min-height: 20px; padding: 0 4px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; }
+.profile-uid { gap: 4px; height: 22px; min-height: 22px; padding: 0 4px; border: 0; background: transparent; color: var(--text-3); font-size: 11px; }
 .profile-badges { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
-.profile-badges .chip { font-size: 11px; min-height: 20px; padding: 2px 8px; }
+.profile-badges .chip { font-size: 11px; }
 .profile-stats { display: grid; grid-template-columns: 1fr 1fr; padding: 12px 0; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); }
 .profile-stats > div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .profile-stats > div + div { border-left: 1px solid var(--border); }
@@ -334,7 +334,7 @@ button.rank-name:hover { color: var(--accent); }
 .live-discovery { display: grid; gap: 10px; min-width: 0; padding-bottom: 10px; }
 .discovery-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .discovery-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); }
-.discovery-tabs > button { position: relative; z-index: 1; gap: 4px; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 12px; }
+.discovery-tabs > button { position: relative; z-index: 1; gap: 4px; min-height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 12px; }
 .discovery-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .discovery-tabs > button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
 /* The pressed tab's background: one element that slides (two equal tabs, 3px padding, 3px gap). */
@@ -352,7 +352,7 @@ button.rank-name:hover { color: var(--accent); }
 .discovery-sub-area select { min-width: 0; max-width: 190px; min-height: 28px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 12px; }
 .discovery-sub-area select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* A quiet way out to Bilibili, pushed to the far end of its row. */
-.discovery-external { display: inline-flex; align-items: center; gap: 4px; min-height: 0; margin-left: auto; padding: 4px 2px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-3); font-size: 11px; text-decoration: none; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast); }
+.discovery-external { display: inline-flex; align-items: center; gap: 4px; height: 26px; min-height: 26px; margin-left: auto; padding: 0 2px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-3); font-size: 11px; text-decoration: none; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast); }
 .discovery-external:hover:not(:disabled) { background: transparent; color: var(--accent); }
 .discovery-heading { display: flex; align-items: baseline; gap: 6px; margin: 6px 2px -2px; color: var(--text-2); font-size: 12px; font-weight: 600; }
 .discovery-heading small { color: var(--text-3); font: 500 11px var(--font-num); font-variant-numeric: tabular-nums; }

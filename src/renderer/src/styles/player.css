@@ -87,7 +87,7 @@
 .live-player.variant-focus { display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 0; }
 .live-player.variant-focus .live-player-stage { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
 .focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
-.focus-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 14px; font-size: 13px; }
+.focus-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: 13px; }
 .focus-actions .reserve-danmaku-trigger { border-color: var(--border-strong); }
 .focus-actions .overlay-toggle[aria-pressed='true'] { border-color: var(--accent); }
 
@@ -295,7 +295,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .playback-modes button > span { display: grid; flex: 1; gap: 2px; font-size: 12px; }
 .playback-modes button[aria-checked='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-soft); }
 .playback-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 8px 2px; color: var(--text-2); font-size: 11px; }
-.playback-limit select { width: 90px; min-height: 28px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 11px; }
+.playback-limit select { width: 90px; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 11px; }
 .playback-custom-limit { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px; }
 .playback-custom-limit input { flex: 1; width: 0; min-width: 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); }
 .playback-custom-limit button { min-height: 28px; padding: 4px 10px; font-size: 11px; }
@@ -534,7 +534,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
 .recorder-options .revenue-field { flex: 1 1 160px; }
 .recorder-add { display: flex; gap: 8px; }
-.recorder-add input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 12px; }
+.recorder-add input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 12px; }
 .recorder-add input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .recorder-add button { flex: none; gap: 4px; }
 .recorder-rooms { margin: 10px 0 0; padding: 0; list-style: none; }

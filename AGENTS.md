@@ -14,6 +14,8 @@
 
 写或改样式，间距、圆角、字号和图标尺寸照 `docs/ui-scale.md` 的几档取值：圆角只写 `--radius-*` 变量，不写半像素字号，数字字体后面跟 `tabular-nums`。`bun test tests/style-scale.test.ts` 会列出不在刻度上的写法。
 
+加按钮、输入框或下拉框，高度取 22、26、30、36、48 之一（`docs/ui-scale.md` 的「控件高度」），量的是实际渲染出来的高度，和图标线宽一起在下面的悬停检查里。
+
 ## 界面底色与描边
 
 底色、描边、渐变、阴影和颜色照 `docs/ui-surface.md`：靠相邻两档底色分层，默认按钮和卡片不描边，不用渐变和发光做装饰，界面只有一种强调色。`bun test tests/style-surface.test.ts` 会列出违反的写法。

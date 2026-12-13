@@ -103,7 +103,7 @@
 .room-fold-panel { padding: 2px 2px 6px; font-size: 11px; animation: fade-up 180ms var(--ease-out); }
 .room-fold-panel .hint { margin: 4px 0; font-size: 11px; }
 .memory-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.memory-presets button, .memory-estimate button { padding: 4px 8px; min-height: 26px; font-size: 11px; }
+.memory-presets button, .memory-estimate button { padding: 0 8px; min-height: 26px; font-size: 11px; }
 .memory-presets button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .memory-estimate { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
 /* 本地记录工具 → 管理: one row per room with saved records. */

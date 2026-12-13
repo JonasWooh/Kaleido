@@ -5,7 +5,7 @@
 .composer-seam { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; height: 28px; padding: 0 var(--composer-gutter); }
 .composer:not(.is-collapsed) .composer-seam { position: absolute; inset: 9px var(--composer-gutter) auto; padding: 0; z-index: 1; pointer-events: none; }
 .composer-toggle { pointer-events: auto; }
-.composer-toggle { justify-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 56px; min-height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); transition: color 120ms, background-color 120ms; }
+.composer-toggle { justify-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 56px; min-height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); transition: color 120ms, background-color 120ms; }
 .composer-toggle:hover { background: var(--accent-soft); color: var(--accent); }
 .composer-handle-line { width: 11px; height: 2px; border-radius: 2px; background: currentColor; }
 .composer-toggle svg { transition: transform 180ms var(--ease-out); }
@@ -50,12 +50,12 @@
 .sent-history-picker .sent-history-empty { border-top: 0; font-size: 11px; }
 .sent-history-picker p { flex: none; margin: 0; padding: 6px 10px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 10px; }
 .settings-interval { display: flex; align-items: center; gap: 12px; }
-.settings-interval input { width: 100px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 12px; }
+.settings-interval input { width: 100px; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 12px; }
 .settings-interval input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .auto-send-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); align-items: center; gap: 4px; min-height: 26px; margin-bottom: 6px; }
 .auto-send-actions { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
 .auto-send-actions > button { flex: none; }
-.auto-send-toolbar button { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 4px 8px; font-size: 11px; }
+.auto-send-toolbar button { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; font-size: 11px; }
 .auto-send-toolbar .auto-send-trigger { justify-self: start; min-width: 0; max-width: 100%; margin-right: 0; background: transparent; border-color: transparent; }
 .auto-send-toolbar .auto-send-trigger > svg, .auto-send-toolbar .auto-send-trigger > span { flex: none; }
 .auto-send-toolbar .auto-send-actions > button { padding-right: 4px; padding-left: 4px; }
@@ -183,7 +183,7 @@
 /* A few exclusive choices with a slider under the chosen one (Segmented.tsx): pages of a panel, a sort order, a mode. */
 .segmented { position: relative; display: inline-grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); padding: 4px; border-radius: 999px; background: var(--surface-hover); }
 .segmented > i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--count)); border-radius: 999px; background: var(--surface-3); box-shadow: var(--shadow-sm); transform: translateX(calc(var(--at) * 100%)); transition: transform 240ms var(--ease-spring); }
-.segmented button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 28px; padding: 0 14px; border: 0; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; transition: color var(--dur-fast); }
+.segmented button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 26px; padding: 0 14px; border: 0; background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; transition: color var(--dur-fast); }
 .segmented button:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--text); }
 .segmented button:active:not(:disabled) { transform: none; }
 .segmented button[aria-pressed='true'] { color: var(--text); font-weight: 600; }
@@ -191,12 +191,12 @@
 .segmented button small { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--control-hover); color: var(--text-2); font: 600 11px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; }
 .segmented.is-small { padding: 2px; }
 .segmented.is-small > i { top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--count)); }
-.segmented.is-small button { min-width: 38px; min-height: 20px; padding: 0 8px; font-size: 11px; }
+.segmented.is-small button { min-width: 38px; min-height: 22px; padding: 0 8px; font-size: 11px; }
 
 /* 独轮车: the way of sending on top, then what, how fast and when to stop, each in a card of its own. */
 .auto-send-fields { display: grid; gap: 12px; }
 .auto-send-fields > .segmented { display: grid; }
-.auto-send-fields > .segmented button { min-height: 32px; font-size: 13px; }
+.auto-send-fields > .segmented button { min-height: 30px; font-size: 13px; }
 .auto-send-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding: 12px 14px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--surface-1) 55%, transparent); }
 .auto-send-card h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; color: var(--text-2); font-size: 12px; font-weight: 600; }
 .auto-send-card h3 small { color: var(--text-3); font-size: 11px; font-weight: 400; }
@@ -206,7 +206,7 @@
 .auto-send-label { flex: none; width: 5em; font-size: 13px; }
 .auto-send-card .settings-toggle { margin: 0; }
 .auto-send-number { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
-.auto-send-number input { width: 84px; min-height: 32px; padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.auto-send-number input { width: 84px; height: 30px; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
 .auto-send-to { color: var(--text-3); font-size: 12px; }
 .auto-send-rule .settings-toggle { flex: none; min-width: 9.5em; }
 .auto-send-rule > input { flex: 1; min-width: 140px; min-height: 32px; padding: 4px 10px; font-size: 12px; }

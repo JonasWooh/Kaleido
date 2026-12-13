@@ -90,6 +90,38 @@ const MEASURE = function (scope, phase) {
   return out
 }
 
+/** Control heights, in px (docs/ui-scale.md). */
+const HEIGHTS = [22, 26, 30, 36, 48]
+
+// Runs in the page: the controls in `scope` whose rendered height is not one of `allowed`. Measured rather than read
+// from the style sheets: a min-height under what the padding and the line add up to decides nothing, and 110 controls
+// had 27 heights that way (20 to 50 px, a third of them on a half pixel) while the sheets named 16.
+const OFF_HEIGHT = function (scope, allowed) {
+  const root = document.querySelector(scope) || document.body
+  const tag = el => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '')
+  const out = []
+  for (const el of root.querySelectorAll('button, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), [role=tab], a.chip, span.chip')) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+    // An input with no box of its own is the inside of a field: the field around it is what has the height.
+    const box = el.tagName === 'INPUT' && parseFloat(getComputedStyle(el).borderTopWidth) === 0 && el.parentElement ? el.parentElement : el
+    const r = box.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue
+    // Not controls with a height of their own: a button that is a card or a row of a list (a picture, several lines),
+    // menu rows (one line or two), and the emoticon packs' picture tabs.
+    if (r.height > 52 || el.matches('.pop-menu button, .enhancement-menu button, .emoticon-tabs button, .medal-row')) continue
+    if (allowed.some(height => Math.abs(r.height - height) <= 0.25)) continue
+    out.push(`${[box.parentElement, box].filter(Boolean).map(tag).join(' > ')} is${Math.round(r.height * 100) / 100} px high, not one of ${allowed.join(' / ')}`)
+  }
+  // Icon lines: lucide's line is 2 units of a 24-unit grid, so it grew with the icon (2 px at 24, 2.67 px at 32). No icon
+  // draws a line over 1.5 px (base.css holds it there from 18 px up).
+  for (const svg of root.querySelectorAll('svg.lucide')) {
+    const r = svg.getBoundingClientRect(), shape = svg.firstElementChild
+    if (!svg.checkVisibility() || r.width < 2 || !shape) continue
+    const s = getComputedStyle(shape), line = parseFloat(s.strokeWidth) * (s.vectorEffect === 'non-scaling-stroke' ? 1 : r.width / 24)
+    if (line > 1.55) out.push(`a ${Math.round(r.width)} px icon in ${svg.parentElement ? tag(svg.parentElement) : '?'} draws a ${line.toFixed(2)} px line, over 1.5`)
+  }
+  return [...new Set(out)]
+}
+
 const run = (ui, scope, phase) => ui.evaluate(`(${MEASURE.toString()})(${JSON.stringify(scope)},${JSON.stringify(phase)})`)
 
 /** Thresholds. 3:1 is the least a label or an icon needs to be made out (WCAG 1.4.11 for controls). */
@@ -165,6 +197,8 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
       await ui.evaluate(`document.getAnimations().forEach(a=>{const t=a.effect?.getComputedTiming();if(a.playState!=='finished'&&a.playState!=='idle'&&t&&t.iterations!==Infinity&&t.duration<=1500)a.finish()});void 0`)
       surfaces++
       if (probe) for (const line of await ui.evaluate(`(${probe})(${JSON.stringify(scope)})`) ?? []) probed.add(line)
+      // The walk is also where control heights are held to their scale: it is the one place every surface is open.
+      for (const line of await ui.evaluate(`(${OFF_HEIGHT.toString()})(${JSON.stringify(scope)},${JSON.stringify(HEIGHTS)})`)) found.push(`${label}: ${line}`)
       for (const [theme, palette] of SCHEMES) {
         await ui.evaluate(`Object.assign(document.documentElement.dataset,{theme:${JSON.stringify(theme)},palette:${JSON.stringify(palette)}});void 0`)
         await ui.frames()
@@ -182,8 +216,8 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
     finish: what => {
       if (probe) console.log(`probe: ${probed.size} lines\n  ${[...probed].sort().join('\n  ')}`)
       if (process.env.KALEIDO_HOVER_NOTES) console.log(`hover: ${quiet.size} controls do not react to the pointer:\n  ${[...quiet].join('\n  ')}`)
-      if (found.length) throw Error(`Controls that go wrong under the pointer (${found.length}):\n  ${found.join('\n  ')}`)
-      console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body.`)
+      if (found.length) throw Error(`Controls that go wrong under the pointer or are off the height scale (${found.length}):\n  ${found.join('\n  ')}`)
+      console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body; control heights and icon lines are on the scale.`)
     },
   }
 }

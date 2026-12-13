@@ -16,7 +16,8 @@
 .revenue-field input, .revenue-field select, .revenue-field textarea {
   width: 100%;
   min-width: 0;
-  padding: 8px 12px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-1);
@@ -156,7 +157,7 @@
 /* An amount typed in by hand, under the tiers: while it holds one, no tier is the chosen one. */
 .sc-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
 .sc-custom label { display: inline-flex; align-items: center; gap: 8px; }
-.sc-custom input { width: 132px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 600 13px/1 var(--font-num); font-variant-numeric: tabular-nums; text-align: center; transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out); }
+.sc-custom input { width: 132px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: 600 13px/1 var(--font-num); font-variant-numeric: tabular-nums; text-align: center; transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out); }
 .sc-custom input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .sc-custom.is-active input { border-color: var(--accent); }
 .sc-custom input[aria-invalid] { border-color: var(--danger); }
@@ -245,7 +246,7 @@
 .reserve-banner-item > svg { flex: none; color: var(--danger); }
 .reserve-banner-item > span { flex: 1; min-width: 0; }
 .reserve-banner-item b { font-variant-numeric: tabular-nums; }
-.reserve-banner-item button { flex: none; min-height: 32px; padding: 4px 14px; border-radius: 999px; }
+.reserve-banner-item button { flex: none; min-height: 30px; padding: 0 14px; border-radius: 999px; }
 .gift-detail { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 13px; animation: fade-up var(--dur) var(--ease-out); }
 .gift-detail img { width: 40px; height: 40px; object-fit: contain; }
 .revenue-modal .modal-actions { flex-wrap: wrap; justify-content: flex-end; }

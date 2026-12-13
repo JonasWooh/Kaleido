@@ -13,7 +13,6 @@
 .dynamics-count { position: absolute; top: -4px; right: -5px; box-shadow: 0 0 0 2px var(--topbar-solid, var(--surface-1)); pointer-events: none; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 /* Three tools per favorite: edit, 动态提醒, remove. They fit the card's height. */
-.favorite-tools:has(> :nth-child(3)) .icon-btn { width: 24px; height: 24px; min-height: 24px; }
 .favorite-dynamics[aria-pressed='false'] { color: var(--text-3); }
 
 .dynamic-intro { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--surface-2); animation: fade-up 200ms var(--ease-out); }
@@ -104,7 +103,7 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .dynamic-actions a:hover { color: var(--accent); }
 .dynamic-live { color: var(--accent); font-weight: 600; }
 /* Like and comments: quiet until hovered; a like turns the accent colour with a small pop. */
-.dynamic-action { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3);
+.dynamic-action { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3);
   font-size: 12px; font-variant-numeric: tabular-nums; transition: color var(--dur-fast), background-color var(--dur-fast); }
 .dynamic-action:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
 .dynamic-like[aria-pressed='true'], .dynamic-like[aria-pressed='true']:hover:not(:disabled) { color: var(--accent); }
@@ -141,7 +140,7 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .reply-head h4 { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 14px; }
 .reply-head h4 span { color: var(--text-3); font: 500 12px var(--font-num, inherit); font-variant-numeric: tabular-nums; }
 .reply-sorts { position: relative; display: flex; padding: 2px; border: 1px solid transparent; border-radius: 999px; background: var(--surface-2); }
-.reply-sorts button { position: relative; z-index: 1; min-width: 46px; min-height: 24px; padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 12px; transition: color var(--dur-fast); }
+.reply-sorts button { position: relative; z-index: 1; min-width: 46px; min-height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 12px; transition: color var(--dur-fast); }
 .reply-sorts button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .reply-sorts button[aria-pressed='true'] { color: var(--accent); }
 .reply-sorts-marker { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-1); box-shadow: var(--shadow-sm);
@@ -216,7 +215,7 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
   transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
 .reply-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .reply-input textarea { flex: 1; min-width: 0; min-height: 24px; padding: 4px 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 1.55; resize: none; box-shadow: none; }
-.reply-input button[type='submit'] { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 4px 12px; border-radius: var(--radius); }
+.reply-input button[type='submit'] { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 12px; border-radius: var(--radius); }
 .reply-count { align-self: flex-end; color: var(--text-3); font: 11px var(--font-num, inherit); font-variant-numeric: tabular-nums; }
 .reply-count.is-over { color: var(--danger); }
 

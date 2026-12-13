@@ -34,7 +34,7 @@
 .image-viewer-bar a:hover { background: rgb(255 255 255 / 12%); color: #fff; }
 .image-viewer-bar .icon-btn { color: #fff; }
 .image-viewer-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 14%); }
-.image-viewer-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 46px; height: 46px; min-height: 46px; padding: 0; border: 0; border-radius: 50%;
+.image-viewer-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 48px; height: 48px; min-height: 48px; padding: 0; border: 0; border-radius: 50%;
   background: rgb(255 255 255 / 10%); color: #fff; transform: translateY(-50%); transition: background-color 140ms, transform 140ms var(--ease-out); }
 .image-viewer-nav:hover:not(:disabled) { background: rgb(255 255 255 / 20%); }
 .image-viewer-nav:active { transform: translateY(-50%) scale(0.92); }

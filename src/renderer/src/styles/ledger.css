@@ -53,11 +53,11 @@ button.ledger-card[aria-pressed='true'] { border-color: var(--accent); box-shado
 .ledger-toggle { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; }
 .ledger-reminder-form { display: flex; align-items: center; gap: 6px; }
 .ledger-reminder-form label { display: flex; align-items: center; gap: 6px; }
-.ledger-reminder-form input { width: 7em; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
+.ledger-reminder-form input { width: 7em; height: 26px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
 .ledger-reminder-form input[aria-invalid='true'] { border-color: var(--danger); }
-.ledger-reminder-form button { min-height: 28px; padding: 2px 12px; font-size: 12px; }
+.ledger-reminder-form button { min-height: 26px; padding: 0 12px; font-size: 12px; }
 .ledger-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.ledger-actions button { gap: 6px; min-height: 30px; font-size: 12px; }
+.ledger-actions button { gap: 6px; min-height: 30px; padding-block: 0; font-size: 12px; }
 .ledger-clear { color: var(--danger); }
 .ledger-clear-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--danger); }
 

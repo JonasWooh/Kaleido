@@ -36,7 +36,7 @@
 .settings-nav h2 { margin: 0 8px 14px; font-size: 18px; }
 .settings-nav [role='tablist'] { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .settings-nav-marker { position: absolute; top: 0; right: 0; left: 0; height: 34px; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); transform: translateY(calc(var(--at) * 36px)); transition: transform 240ms var(--ease-spring); pointer-events: none; }
-.settings-nav [role='tab'] { position: relative; justify-content: flex-start; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 13px; transition: color var(--dur-fast), background-color var(--dur-fast); }
+.settings-nav [role='tab'] { position: relative; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 13px; transition: color var(--dur-fast), background-color var(--dur-fast); }
 .settings-nav [role='tab'] svg { transition: transform 240ms var(--ease-spring); }
 .settings-nav [role='tab']:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
 .settings-nav [role='tab']:active:not(:disabled) { transform: none; }

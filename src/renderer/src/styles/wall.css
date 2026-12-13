@@ -94,7 +94,7 @@
 .wall-empty { position: absolute; inset: 50% 16px auto; color: rgb(255 255 255 / 70%); font-size: 14px; text-align: center; transform: translateY(-50%); }
 .wall-empty p { margin: 0 0 12px; }
 .wall-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
+.wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 8%); color: #fff; font-size: 13px; }
 .wall-empty-actions button:hover { background: rgb(255 255 255 / 18%); }
 .wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
