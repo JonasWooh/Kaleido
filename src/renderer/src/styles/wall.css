@@ -62,6 +62,51 @@
   background: rgb(0 0 0 / 62%); color: #fff; }
 .wall-tile-action:hover { background: rgb(255 255 255 / 20%); }
 .wall-tile-action:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.wall-tile-action[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--brand) 35%, rgb(0 0 0 / 62%)); }
+/* A draft waits in a tile whose input is closed: its button stays in view, alone, also while the pointer rests. */
+.wall-tile-actions:has(> .has-draft) { opacity: 1; transform: none; }
+.wall-tile-actions:has(> .has-draft) > :not(.has-draft) { opacity: 0; transition: opacity 200ms var(--ease-out); }
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-actions > :not(:disabled), .wall-tile:focus-within .wall-tile-actions > :not(:disabled) { opacity: 1; }
+.wall-send-toggle { position: relative; }
+.wall-send-toggle.has-draft::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+
+/* A tile's own input (WallSend.tsx). On a wide tile it is a row over the picture's bottom edge, and the player's bar
+   moves up by its height; like the other controls it comes with the pointer and goes when the pointer rests, unless it
+   is being typed in, holds a draft or is reporting on a send. Plain scrims, no blur: a blur over every playing picture
+   is paid for on every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme. */
+.wall-send { position: absolute; z-index: 3; right: 8px; bottom: 8px; left: 8px; opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out); }
+.wall-tile:not(:has(.live-player.phase-playing:not(.audio-only))) > .wall-send,
+.monitor-wall[data-awake] .wall-tile:hover > .wall-send, .wall-send:focus-within, .wall-send.is-busy, .monitor-wall[data-intro] .wall-send { opacity: 1; pointer-events: auto; }
+.wall-tile:has(> .wall-send:not(.is-floating)) .live-player-bar { bottom: 48px; }
+.wall-send .send-row { border-color: rgb(255 255 255 / 24%); border-radius: var(--radius); background: rgb(0 0 0 / 62%); }
+.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 65%); background: rgb(0 0 0 / 78%); box-shadow: none; }
+.wall-send .send-row textarea { color: #fff; }
+.wall-send .send-row textarea::placeholder { color: rgb(255 255 255 / 62%); }
+.wall-send .send-count { color: rgb(255 255 255 / 70%); }
+/* The row's own buttons only: the emoticon panel and the sent list are inside this element too, in the app's colours. */
+.wall-send .send-row .icon-btn { color: #fff; }
+.wall-send .send-row .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); color: #fff; }
+.wall-send .send-feedback { margin: 0 0 8px; background: rgb(0 0 0 / 78%); color: #fff; }
+.wall-send .send-feedback.error { color: #ff8f99; }
+.wall-send .send-feedback.warn { color: #ffb547; }
+.wall-send .send-feedback.ok { color: #3ccf8e; }
+.wall-send .send-feedback button { min-height: 26px; margin-left: 8px; padding: 0 8px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; font-size: 12px; }
+.wall-send .send-feedback button:hover { background: rgb(255 255 255 / 18%); color: #fff; }
+.wall-send .send-row > .send-status { margin: 0; background: #16161a; box-shadow: 0 0 0 1px rgb(255 255 255 / 24%); }
+/* A narrow tile has no room for a row: its input is a card in the top layer, wider than the tile and named after the
+   room, open only while it is typed in. */
+.wall-send.is-floating { position: fixed; inset: auto; margin: 0; padding: 8px; overflow: visible; border: 1px solid rgb(255 255 255 / 16%); border-radius: var(--radius-xl);
+  background: rgb(18 18 18 / 94%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%); color: #fff; opacity: 1; outline: none; pointer-events: auto; transition: opacity 140ms var(--ease-out); }
+@starting-style { .wall-send.is-floating:popover-open { opacity: 0; } }
+.wall-send.is-floating .send-row { background: rgb(255 255 255 / 6%); }
+.wall-send.is-floating .send-row:focus-within { background: rgb(255 255 255 / 10%); }
+.wall-send-room { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 4px 8px; color: rgb(255 255 255 / 82%); font-size: 12px; }
+.wall-send-room img { flex: none; width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
+.wall-send-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The emoticon panel and the sent list open over the wall in the app's own colours, as its menus and drawers do: the
+   wall's white text and dark native controls must not follow them in. */
+.monitor-wall :is(.emoticon-picker, .sent-history-picker) { color: var(--text); }
+:root[data-theme='light'] .monitor-wall :is(.emoticon-float, .sent-history-picker) { color-scheme: light; }
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
@@ -114,6 +159,7 @@
 .monitor-wall[data-gesture='resize-column'], .monitor-wall[data-gesture='resize-column'] * { cursor: row-resize !important; }
 .monitor-wall[data-gesture] .wall-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-gesture] .live-player-bar { opacity: 0; pointer-events: none; }
+.monitor-wall[data-gesture] .wall-grid .wall-tile > .wall-send:not(.is-floating) { opacity: 0; pointer-events: none; }
 
 .wall-gutter { position: absolute; z-index: 4; box-sizing: content-box; touch-action: none; outline: none; }
 .wall-gutter[data-axis='row'] { margin-left: -6px; padding: 0 6px; cursor: col-resize; }
@@ -228,4 +274,5 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
   .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
+  .wall-send, .wall-send.is-floating { transition: none; }
 }

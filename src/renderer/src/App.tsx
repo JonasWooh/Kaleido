@@ -37,7 +37,7 @@ import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
 import { dismissTop } from './dismissStack'
-import { focusRoomComposer } from './composerFocus'
+import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { PopMenu } from './PopMenu'
 import { RoomStrip } from './RoomStrip'
@@ -470,6 +470,8 @@ export default function App() {
     },
     openSettings: () => { if (settings) openSettings() },
     focusComposer: (index) => {
+      // On the wall the same keys go to the tile at that place.
+      if (wallActive) return openWallSend(index)
       const roomId = rooms.filter(room => !leaving.has(room.info.roomId))[index]?.info.roomId
       if (roomId === undefined) return false
       // In focus mode the other columns are hidden: bring the room forward first, then focus its input once it shows.
@@ -660,6 +662,8 @@ export default function App() {
           changed={wallHidden.size > 0 || wallRooms.length > 0}
           hidden={focused !== undefined}
           dynamicsUnread={dynamicsUnread}
+          selfUid={auth?.loggedIn ? auth.user.uid : 0}
+          historyLimit={preferences.sentHistoryLimit}
           onExit={leaveWall}
           onFocus={focusFromWall}
           onRemove={removeFromWall}

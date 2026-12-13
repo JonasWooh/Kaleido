@@ -15,6 +15,7 @@ export const SHORTCUTS: [keys: string, action: string][] = [
   ['Alt+D', '打开或关闭收藏动态'],
   ['监控室：1…9 / 方向键 / Enter / F', '切换声音、移动选择、进入聚焦、全屏'],
   ['监控室：Shift+方向键', '和相邻格子换位（一大多小里换到大画面）'],
+  ['监控室：T / Alt+1 … 9', '在选中的格子、第 1–9 个格子里发弹幕'],
   ['Ctrl+Alt+L', '锁定或解锁置顶弹幕窗（全局）'],
   ['Esc', '关闭最上层的面板或对话框'],
 ]
@@ -43,8 +44,9 @@ export function useShortcuts(actions: {
       if (document.querySelector('.settings-layout[aria-busy="true"]')) return
       // Shortcuts forwarded from the video view arrive here without passing the guide's own key handling.
       if (document.querySelector('.tour')) return
-      // Native popovers handle Escape first; it must not also exit focus mode behind them.
-      if (event.key === 'Escape' && document.querySelector(':popover-open:not(.app-tooltip)')) return
+      // Native popovers handle Escape first; it must not also exit focus mode behind them. A wall tile's input card
+      // and its emoticon panel are popovers only to escape the tile's clipping: they close through the dismiss stack.
+      if (event.key === 'Escape' && document.querySelector(':popover-open:not(.app-tooltip, .wall-send, .emoticon-float)')) return
       // A modal dialog owns Escape too. Handling it here would close something behind the dialog (or leave focus
       // mode) and, by preventing the default, keep the dialog itself open.
       if (event.key === 'Escape' && document.querySelector('dialog:modal')) return

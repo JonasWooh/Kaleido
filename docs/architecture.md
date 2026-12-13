@@ -171,6 +171,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 | 自由排布 | [shared/wallTiles.ts](../src/shared/wallTiles.ts) | 一棵分割树，叶子是房间；格子铺满整面墙、互不重叠，每路画面都有自己的矩形。初次按露出画面最多的行列均分；新房间分走最大格子的一半，关掉的房间把空间让给相邻格子；拖到格子中央交换，靠边停靠；拖缝时每格最小 160×90，在 16:9 和均分处吸附。「只看开播中」隐藏的格子仍在树里：`wallView` 记下每个可见分割对应的存储分割，隐藏期间调的大小按比例写回。 |
 | 偏好 | [wallPreferences.ts](../src/renderer/src/wallPreferences.ts)，键名在 [shared/storageKeys.ts](../src/shared/storageKeys.ts) | 布局类型、主画面、只看开播中、自由排布的树和自动布局的顺序，存在本机 `localStorage`（`wall.*.v1`）。读取时用上面两个文件的解析函数校验，格式不对的整份不用。切到别的布局时树保留，切回来还原。 |
 | 进出过渡 | [wallMorph.ts](../src/renderer/src/wallMorph.ts)，样式是 `styles/wall.css` 里的 `html.wall-morphing` | 一次 View Transition，屏幕上的每一栏变成它的格子：正在播的画面截一帧飞进格子（`requestStill`，与 `focusMorph` 共用），没有画面的栏从栏头展开，名字飞到格子角上。只有屏幕上的栏对应的格子单独移动，其余格子随整窗淡入淡出，二十个格子不会截成六十张图。过渡中再按一次就原路返回。回程中房间栏保持休眠，落定后才补消息，`App` 经 `subscribeWallMorph` 得知。 |
+| 格子里发弹幕 | [WallSend.tsx](../src/renderer/src/WallSend.tsx)，草稿在 [drafts.ts](../src/renderer/src/drafts.ts) | 每个格子自己的输入：宽格子是底边的一行，窄于 360 px 的格子是顶层的一张卡片（格子会裁掉超出的内容）。里面是房间栏用的同一个 `DanmakuInput`，草稿按账号和房间存在组件外，两处共用。`MonitorWall` 管哪些格子展开（`wall.send.v1`）、哪张卡片开着和谁该拿到键盘；`Alt+1…9` 由 `App` 经 `composerFocus.ts` 的 `openWallSend` 以事件转给墙。 |
 | 墙自己的房间列表 | `App.tsx` 的 `wallHidden`、`addToWall`、`removeFromWall`、`resetWall`、`focusFromWall`；[useRooms.ts](../src/renderer/src/useRooms.ts) 的 `wallRooms`、`joinWall`、`keepAsColumn`、`parkWallRooms`、`wakeWallRooms` | 见下文。 |
 | 主进程 | [index.ts](../src/main/index.ts) 的 `wallOnlyRooms`，判断在 [shared/settings.ts](../src/shared/settings.ts) 的 `archivesRoom` | 主进程只知道哪些房间是仅监控室的：`room:join` 带上 `wallOnly` 时在连接开始前就标记，这些房间的消息一批也不写入本地记录；加入房间栏时由 `room:wall-only` 取消标记。墙的布局和房间列表都在渲染层。 |
 
@@ -182,7 +183,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 墙打开时，抽屉里的「已打开」表示“在墙上”，抽屉的添加和关闭换成 `addToWall` 和 `removeFromWall`；从动态或开播提醒进入的房间也加到墙上（`openNotifiedRoom`）。聚焦需要房间栏，从墙上聚焦仅监控室的房间会先 `keepAsColumn`。
 
-测试：纯布局在 [wall-layout.test.ts](../tests/wall-layout.test.ts) 和 [wall-tiles.test.ts](../tests/wall-tiles.test.ts)；界面部分由 `player` 场景（[player-integration.cjs](../tests/player-integration.cjs)）依次调用 [wall-order-integration.cjs](../tests/wall-order-integration.cjs)、[wall-free-integration.cjs](../tests/wall-free-integration.cjs)、[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)、[wall-list-integration.cjs](../tests/wall-list-integration.cjs)，各自覆盖什么见 [本地测试](testing.md)。
+测试：纯布局在 [wall-layout.test.ts](../tests/wall-layout.test.ts) 和 [wall-tiles.test.ts](../tests/wall-tiles.test.ts)；界面部分由 `player` 场景（[player-integration.cjs](../tests/player-integration.cjs)）依次调用 [wall-order-integration.cjs](../tests/wall-order-integration.cjs)、[wall-free-integration.cjs](../tests/wall-free-integration.cjs)、[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)、[wall-list-integration.cjs](../tests/wall-list-integration.cjs)、[wall-send-integration.cjs](../tests/wall-send-integration.cjs)，各自覆盖什么见 [本地测试](testing.md)。
 
 ## 四、播放：一个画面涉及的全部代码
 

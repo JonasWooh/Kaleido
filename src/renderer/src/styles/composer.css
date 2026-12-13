@@ -100,6 +100,10 @@
 .self-bubble-preview { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; }
 /* Anchor the popup to the composer body so it clears the toolbar and collapse button. */
 .danmaku-input > .emoticon-picker { position: absolute; bottom: calc(100% + 8px); left: var(--composer-gutter); width: min(360px, calc(100% - 2 * var(--composer-gutter))); }
+/* In the top layer (DanmakuInput's floatPicker): placed by the input, on the side of it with room, and no taller than that room. */
+.emoticon-float { position: fixed; inset: auto; margin: 0; padding: 0; overflow: visible; border: 0; background: transparent; }
+.emoticon-float > .emoticon-picker { width: 100%; }
+.emoticon-float .emoticon-scroll { max-height: max(90px, min(250px, 35vh, var(--picker-room, 100vh) - 140px)); }
 .emoticon-picker { z-index: 6; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); box-shadow: var(--shadow-lg); overflow: hidden; opacity: 1; transform: translateY(0) scale(1); transform-origin: left bottom; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete; }
 .emoticon-picker[hidden] { display: none; opacity: 0; transform: translateY(6px) scale(0.98); pointer-events: none; }
 @starting-style {

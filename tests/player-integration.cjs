@@ -955,6 +955,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('!document.querySelector(".app.is-wall")')
     await require('./wall-morph-integration.cjs')({ win, views, ui })
     await require('./wall-list-integration.cjs')({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls })
+    await require('./wall-send-integration.cjs')({ win, ui })
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
