@@ -216,12 +216,12 @@
 .rank-tabs button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .rank-refresh { margin-left: auto; width: 22px; min-height: 22px; }
 .rank-list { margin: 2px 0 0; padding: 0; list-style: none; }
-.rank-row { display: flex; align-items: center; gap: 6px; padding: 2px 2px; border-radius: var(--radius-xs); }
+.rank-row { display: flex; align-items: center; gap: 6px; padding: 0 2px; border-radius: var(--radius-xs); }
 .rank-row.is-self { background: var(--accent-soft); }
 .rank-place { flex: none; width: 2em; color: var(--text-3); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; }
 .rank-place.place-1 { color: var(--gold); }
 .rank-place.place-2, .rank-place.place-3 { color: var(--accent); }
-.rank-name { display: block; flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rank-name { display: block; flex: 1; min-width: 0; height: 22px; min-height: 22px; padding: 0; line-height: 22px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 button.rank-name:hover { color: var(--accent); }
 .rank-value { flex: none; color: var(--text-2); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .rank-own { margin: 4px 2px 0; color: var(--accent); font-size: 11px; }
