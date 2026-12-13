@@ -1,4 +1,5 @@
 import { amountMatches, formatGold, yuan } from '@shared/money'
+import { Yen } from './Yen'
 import {
   describeTrigger, isActiveReservation, MAX_ACTIVE_SC_RESERVATIONS, normalizeScReservationRequest, SC_RESERVATION_COUNTDOWN_MS,
 } from '@shared/scReservation'
@@ -63,7 +64,7 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
 
   return <div className="sc-reserve-setup">
     <blockquote className="sc-preview" style={superChatTierStyle(tier.price)}>
-      <span className="sc-preview-head">{profile?.uname ?? `UID ${uid}`}<b>¥{tier.price}</b></span>
+      <span className="sc-preview-head">{profile?.uname ?? `UID ${uid}`}<b><Yen/>{tier.price}</b></span>
       <span className="sc-preview-body">{text}</span>
     </blockquote>
 

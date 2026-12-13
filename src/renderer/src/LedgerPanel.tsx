@@ -3,6 +3,7 @@ import {
   type LedgerEntry, type LedgerFilter, type LedgerSnapshot, type LedgerStatus, type LedgerTotals, type LedgerVerdict, MAX_LEDGER_NOTE, monthKey,
 } from '@shared/ledger'
 import { parseYuan, yuan } from '@shared/money'
+import { Yen } from './Yen'
 import type { RevenueSource } from '@shared/types'
 import { Copy, Download, Trash2 } from '@icons'
 import { useEffect, useId, useMemo, useState } from 'react'
@@ -28,7 +29,7 @@ async function act(run: () => Promise<LedgerSnapshot>, failure: string): Promise
 function TotalCard({ label, totals, active, onClick }: { label: string; totals: LedgerTotals; active?: boolean; onClick?: () => void }) {
   const body = <>
     <span>{label}</span>
-    <b>¥{yuan(totals.paidGold)}</b>
+    <b><Yen/>{yuan(totals.paidGold)}</b>
     <small>{totals.paidCount} 笔{totals.bagValueGold ? ` · 背包 ¥${yuan(totals.bagValueGold)}` : ''}</small>
   </>
   return onClick
@@ -50,7 +51,7 @@ function Detail({ entry }: { entry: LedgerEntry }) {
   }
   return <div className="ledger-detail">
     {entry.text && <blockquote className="sc-preview" style={superChatTierStyle(entry.totalGold / 1000)}>
-      <span className="sc-preview-head">醒目留言<b>¥{yuan(entry.totalGold)}</b></span>
+      <span className="sc-preview-head">醒目留言<b><Yen/>{yuan(entry.totalGold)}</b></span>
       <span className="sc-preview-body">{entry.text}</span>
     </blockquote>}
     <dl>
@@ -153,7 +154,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         <TotalCard label="全部" totals={view.all}/>
         {view.all.unknownCount > 0 && <button type="button" className="ledger-card ledger-card-unknown" aria-pressed={filter.status === 'unknown'}
           onClick={() => pick('status', filter.status === 'unknown' ? undefined : 'unknown')}>
-          <span>待核实</span><b>¥{yuan(view.all.unknownGold)}</b><small>{view.all.unknownCount} 笔，点此查看</small>
+          <span>待核实</span><b><Yen/>{yuan(view.all.unknownGold)}</b><small>{view.all.unknownCount} 笔，点此查看</small>
         </button>}
       </div>
 
@@ -192,7 +193,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         {view.ranking.map((row) => <li key={row.anchorUid}>
           <span className="ledger-ranking-name">{row.anchorName || `UID ${row.anchorUid}`}</span>
           <span className="ledger-ranking-bar"><i style={{ width: `${Math.max(2, (row.paidGold / topGold) * 100)}%` }}/></span>
-          <span className="ledger-ranking-value">¥{yuan(row.paidGold)}</span>
+          <span className="ledger-ranking-value"><Yen/>{yuan(row.paidGold)}</span>
         </li>)}
       </ol>}
 
@@ -200,7 +201,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
-            <h3><span>{dayLabel(day.at)}</span><span>¥{yuan(view.paidByDay.get(day.key) ?? 0)}</span></h3>
+            <h3><span>{dayLabel(day.at)}</span><span><Yen/>{yuan(view.paidByDay.get(day.key) ?? 0)}</span></h3>
             <ul>
               {day.entries.map((entry) => {
                 const status = ledgerStatus(entry)
@@ -212,7 +213,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
                       <b>{entry.item}{entry.quantity > 1 ? ` ×${entry.quantity}` : ''}</b>
                       <small>{entry.anchorName || `UID ${entry.anchorUid}`} · {LEDGER_SOURCE_LABEL[entry.source]}{entry.origin === 'reservation' ? ' · 预约' : ''}{entry.note ? ' · 有备注' : ''}</small>
                     </span>
-                    <span className="ledger-amount">{entry.source === 'bag' ? '背包' : `¥${yuan(entry.totalGold)}`}</span>
+                    <span className="ledger-amount">{entry.source === 'bag' ? '背包' : <><Yen/>{yuan(entry.totalGold)}</>}</span>
                     <span className="ledger-state">{stateLabel(entry)}</span>
                   </button>
                   {open && <Detail entry={entry}/>}

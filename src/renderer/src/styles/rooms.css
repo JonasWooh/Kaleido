@@ -60,7 +60,7 @@
 }
 .room-column.is-live::before { background: var(--brand); }
 
-.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); container: room-header / inline-size; }
 
 .room-slot { position: relative; display: flex; min-width: 340px; min-height: 0; }
 
@@ -200,6 +200,18 @@
 .room-open-web:hover svg { transform: translate(1px, -1px); }
 .room-sub { overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-actions { display: flex; gap: 2px; align-self: flex-start; }
+/* A narrow column (under about 400 px): on one line the five buttons left the name some 34 px, a single character and
+   an ellipsis. The name takes the whole first line and the buttons sit beside the stream's title, which gives way. */
+@container room-header (max-width: 372px) {
+  .room-identity { display: grid; grid-template: 'grip face name name' auto 'grip face sub actions' auto / auto auto minmax(0, 1fr) auto; gap: 0 10px; }
+  .room-identity .drag-grip { grid-area: grip; }
+  .room-identity .room-avatar { grid-area: face; }
+  .room-heading { display: contents; }
+  .room-name-row { grid-area: name; }
+  .room-sub { grid-area: sub; }
+  .room-actions { grid-area: actions; align-self: center; }
+  .room-actions .icon-btn { width: 28px; height: 26px; min-height: 26px; }
+}
 
 .room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-meta .chip-toggle { margin-left: auto; }

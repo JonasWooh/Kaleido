@@ -86,6 +86,9 @@ input, select, textarea { accent-color: var(--accent); }
 /* Under the pointer a drop-down's outline takes on some of its own text colour: right on a dark bar and on a light page alike. */
 select:hover:not(:disabled):not(:focus-visible) { border-color: color-mix(in srgb, currentColor 45%, transparent); }
 
+/* The currency sign of a figure that stands on its own (Yen.tsx): a step smaller, never under 11 px, and fainter. */
+.yen { margin-right: 0.05em; font-size: min(1em, max(0.8em, 11px)); font-weight: inherit; opacity: 0.5; }
+
 .hint { color: var(--text-3); font-size: 12px; }
 .error { color: var(--danger); }
 

@@ -1,7 +1,8 @@
 import type { RankKind, RoomRank, SessionRank } from '@shared/community'
+import { Yen } from './Yen'
 import { yuan } from '@shared/money'
 import { RefreshCw } from '@icons'
-import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from './toasts'
 
 type Tab = RankKind | 'local'
@@ -10,7 +11,7 @@ const OFFICIAL_REFRESH_MS = 60_000
 const LOCAL_REFRESH_MS = 5000
 const time = (ts: number): string => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
-function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value?: string; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
+function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value?: ReactNode; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
   return <li className={`rank-row${self ? ' is-self' : ''}`} title={detail} style={{ '--n': index } as CSSProperties}>
     <span className={`rank-place place-${rank}`}>{rank || '—'}</span>
     {uid > 0 ? <button type="button" className="rank-name" onClick={() => onUserCard(uid)}>{name}</button> : <span className="rank-name">{name}</span>}
@@ -73,7 +74,7 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
       ? <>
         <p className="hint">{local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。</p>
         <ol className="rank-list">{local?.entries.map((entry, index) => <Row key={entry.key} rank={index + 1} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard}
-          value={`¥${yuan(entry.paidGold)}`} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
+          value={<><Yen/>{yuan(entry.paidGold)}</>} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
         {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}
       </>
       : <>

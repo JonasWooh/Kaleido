@@ -155,6 +155,8 @@
 .history-setting { white-space: nowrap; }
 .settings-modal h3 { margin: 12px 0; font-size: 14px; }
 .settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+/* What a switch does, after its name: a step down from the name, as in the rows with their note underneath. */
+.settings-toggle small { color: var(--text-3); font-size: 12px; font-weight: 400; }
 @media (max-width: 980px) {
   .topbar { gap: 10px; padding-inline: 12px; }
   .account-hint { display: none; }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { isActiveReservation } from '@shared/scReservation'
-import { FlaskConical, LockKeyhole } from '@icons'
 import { usePaymentLock } from './paymentLock'
 import { errorMessage } from './toasts'
 
@@ -46,7 +45,7 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
     : '未启用，送礼和 SC 按钮已锁定'
   return <section className="settings-group settings-payments">
     <h4>付款功能</h4>
-    <label className="entry-setting"><span className="entry-setting-icon"><LockKeyhole size={20}/></span>
+    <label className="entry-setting">
       <span><strong>允许赠送礼物和发送 SC</strong><small>{status}</small></span>
       <input type="checkbox" aria-label="允许赠送礼物和发送 SC" checked={payments.enabled} disabled={disabled || busy || !payments.uid || !payments.known}
         onChange={event => void toggle(event.target.checked)}/>
@@ -58,7 +57,7 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
     <p className="hint">仅对当前账号生效，换账号需重新启用，修改立即生效。</p>
-    <label className="entry-setting"><span className="entry-setting-icon"><FlaskConical size={20}/></span>
+    <label className="entry-setting">
       <span><strong>实验：SC 自定义金额不限整十</strong><small>SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。</small></span>
       <input type="checkbox" aria-label="实验：SC 自定义金额不限整十" checked={anyAmount === true} disabled={disabled || anyAmount === undefined}
         onChange={event => void toggleAnyAmount(event.target.checked)}/>

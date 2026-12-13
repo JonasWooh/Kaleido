@@ -50,9 +50,6 @@
 .settings-group, .settings-body .archive-manager { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
 .settings-group:last-child, .settings-body .archive-manager:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .settings-group h4 { margin: 0 0 8px; color: var(--text-2); font-size: 13px; font-weight: 600; }
-.settings-group .entry-setting { margin-top: 8px; padding: 10px 12px; }
-.settings-group .entry-setting strong { font-size: 13px; }
-.settings-group .entry-setting small { font-size: 12px; line-height: 1.5; }
 .settings-group .reminder-options small { font-size: 12px; }
 .settings-group .hint { font-size: 12px; line-height: 1.6; }
 .settings-indent { margin: 10px 0 0 12px; }

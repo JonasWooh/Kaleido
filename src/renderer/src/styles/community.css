@@ -1,7 +1,7 @@
 /* ============================================================
    Community tools: quiet cards, one moving panel and bounded hints
    ============================================================ */
-.follow-trigger { gap: 8px; height: 38px; padding: 0 16px; color: var(--accent); border-color: transparent; background: var(--accent-soft); white-space: nowrap; }
+.follow-trigger { color: var(--accent); border-color: transparent; background: var(--accent-soft); white-space: nowrap; }
 .follow-trigger:hover:not(:disabled) { border-color: transparent; background: var(--accent-soft-strong); color: var(--accent); }
 .room-meta .display-filter-trigger { margin-left: 0; }
 .uname.user-link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: var(--radius-2xs); background: transparent; font: inherit; font-weight: 600; line-height: inherit; cursor: pointer; vertical-align: baseline; }
@@ -110,11 +110,13 @@
 .display-setting-section textarea { width: 100%; resize: vertical; min-height: 72px; max-height: 180px; margin-top: 10px; padding: 12px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); font-size: 12px; line-height: 1.8; }
 .display-setting-section textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .display-setting-section textarea::placeholder { color: var(--text-3); }
-.entry-setting { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding: 14px 12px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); }
-.entry-setting-icon { display: grid; place-items: center; width: 34px; height: 34px; color: var(--accent); background: var(--accent-soft); border-radius: var(--radius); }
-.entry-setting > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.entry-setting strong { font-size: 12px; font-weight: 600; }
-.entry-setting small { font-size: 11px; color: var(--text-3); }
+/* A switch with a note under its name. Same family as .settings-toggle (switch first, no card, no icon tile): until
+   2026-12-13 these were cards with a tinted icon square and the switch at the far end, next to plain rows. */
+.entry-setting { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; cursor: pointer; }
+.entry-setting > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.entry-setting > input { order: -1; }
+.entry-setting strong { font-size: 13px; font-weight: 400; line-height: 18px; }
+.entry-setting small { font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .entry-setting input { accent-color: var(--accent); width: 17px; height: 17px; }
 .display-setting-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 20px; }
 .display-setting-actions button { font-size: 12px; }

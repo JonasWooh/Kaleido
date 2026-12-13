@@ -105,7 +105,7 @@
 .floating-panel.dragging .floating-head { cursor: grabbing; }
 .floating-title { flex: 1; min-width: 0; }
 .floating-title h2 { margin: 0; font-size: 16px; }
-.floating-title p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floating-title p { margin: 2px 0 0; overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .floating-close { flex: none; }
 .floating-body { flex: 1 1 auto; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; overscroll-behavior: contain; text-align: left; }
 

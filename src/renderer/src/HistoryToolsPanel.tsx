@@ -1,4 +1,5 @@
 import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
+import { Yen } from './Yen'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
 import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
@@ -160,9 +161,9 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
       <dl className="stats-grid">
         <div><dt>弹幕</dt><dd>{session.danmaku.toLocaleString('zh-CN')}</dd></div>
         <div><dt>发言人数</dt><dd>{session.senders.toLocaleString('zh-CN')}</dd></div>
-        <div><dt>礼物</dt><dd>¥{yuan(session.giftGold)}<small>{session.gifts} 次</small></dd></div>
-        <div><dt>SC</dt><dd>¥{yuan(session.superChatGold)}<small>{session.superChats} 条</small></dd></div>
-        <div><dt>大航海</dt><dd>¥{yuan(session.guardGold)}<small>{session.guards} 次</small></dd></div>
+        <div><dt>礼物</dt><dd><Yen/>{yuan(session.giftGold)}<small>{session.gifts} 次</small></dd></div>
+        <div><dt>SC</dt><dd><Yen/>{yuan(session.superChatGold)}<small>{session.superChats} 条</small></dd></div>
+        <div><dt>大航海</dt><dd><Yen/>{yuan(session.guardGold)}<small>{session.guards} 次</small></dd></div>
       </dl>
       {session.curve.length > 1 && <Curve session={session}/>}
       {(session.moments ?? []).length > 0 && <section className="stats-section"><h3>高能时刻</h3>
@@ -176,7 +177,7 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
         <p className="hint">弹幕密集时段（最多 6 个），点击跳转回看。</p>
       </section>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
-        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value">¥{yuan(payer.gold)}</span>
+        <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value"><Yen/>{yuan(payer.gold)}</span>
       </li>)}</ol></section>}
       {session.words.length > 0 && <section className="stats-section"><h3>热词</h3><p className="stats-words">{session.words.map(item => <span key={item.word}>{item.word}<small>{item.count}</small></span>)}</p></section>}
       <p className="hint">仅统计已保存消息，不含断线和暂停时段（旧版记录礼物金额可能偏低）。</p>

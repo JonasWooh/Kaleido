@@ -1,7 +1,8 @@
 import { Segmented } from './Segmented'
 import { ChevronDown, History, Zap } from '@icons'
 import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { formatCny, SuperChatCard } from './ChatItem'
+import { cnyFigure, formatCny, SuperChatCard } from './ChatItem'
+import { Yen } from './Yen'
 import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
 import { usePresence } from './usePresence'
@@ -118,7 +119,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
                   '--chip-ratio': superChatRemaining(event, now),
                   '--chip-duration': `${total}ms`, '--chip-delay': `${-Math.max(0, shownAt - startsAt)}ms` } as CSSProperties}
                 onClick={() => setOpenId((id) => (id === event.id ? undefined : event.id))}>
-                {formatCny(event.price)}
+                <span><Yen/>{cnyFigure(event.price)}</span>
               </button>
             )
           }) : <span className="sc-idle">暂无 SC</span>}

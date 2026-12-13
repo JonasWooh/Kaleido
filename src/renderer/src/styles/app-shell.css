@@ -28,8 +28,8 @@
      top bar (a 预约 chip, a long account name) ran past the window instead. */
   min-width: 200px;
   max-width: 460px;
-  height: 38px;
-  padding: 3px 3px 3px 36px;
+  height: var(--bar-control);
+  padding: 2px 2px 2px 36px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface-2);
@@ -43,7 +43,13 @@
 .join-form .join-paste { flex: 0 0 30px; width: 30px; padding: 0; border-radius: 50%; }
 
 .account { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; }
-.wall-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; white-space: nowrap; }
+.wall-trigger { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* Everything in the top bar is one height (it had four: 38, 34, 30 and 22 px) and one text size. What has a label is a
+   pill; what is only an icon has no fill until the pointer is on it. */
+.topbar { --bar-control: 36px; }
+.topbar :is(.follow-trigger, .wall-trigger, .account > .playback-menu-trigger, .layout-chip, .reserve-chip, .auto-send-chip) { height: var(--bar-control); min-height: var(--bar-control); padding-block: 0; padding-inline: 12px; gap: 6px; font-size: 13px; }
+.topbar :is(.layout-chip, .reserve-chip.is-idle) { color: var(--text); }
+.topbar :is(.dynamics-trigger, .account > .icon-btn) { width: var(--bar-control); height: var(--bar-control); min-height: var(--bar-control); }
 .wall-trigger svg { flex: none; }
 .account-hint { color: var(--text-3); font-size: 12px; }
 /* Logging in or out swaps these in place. */
@@ -52,8 +58,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 3px 4px 3px 3px;
+  height: var(--bar-control);
+  padding: 2px 3px 2px 2px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--control);

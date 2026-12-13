@@ -341,7 +341,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
   .join-form button[type='submit'] { width: 30px; padding: 0; }
 }
 @media (max-width: 1000px) {
-  .topbar .playback-menu-trigger { width: 30px; padding: 0; }
+  .topbar .playback-menu-trigger { width: var(--bar-control); padding: 0; }
   .topbar .playback-summary, .topbar .playback-menu-trigger > svg:nth-of-type(2) { display: none; }
   .topbar .playback-menu-trigger > .sound-bars { position: absolute; right: 1px; bottom: 2px; height: 8px; padding: 2px; border-radius: var(--radius-2xs); background: var(--surface-1); }
 }

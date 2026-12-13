@@ -369,21 +369,21 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 43 | `PaymentSetting › status` | `登录后可以为当前账号设置` |  |
-| 44 | `PaymentSetting › status` | `正在读取…` |  |
-| 45 | `PaymentSetting › status` | `已于 ${when(payments.enabledAt)} 启用` |  |
-| 46 | `PaymentSetting › status` | `未启用，送礼和 SC 按钮已锁定` |  |
-| 48 | `PaymentSetting › <h4>` | `付款功能` |  |
-| 50 | `PaymentSetting › <strong>` | `允许赠送礼物和发送 SC` |  |
-| 51 | `PaymentSetting › 属性 aria-label` | `允许赠送礼物和发送 SC` |  |
-| 55 | `PaymentSetting › <p>` | `关闭后，当前账号的 {asking} 个预约 SC 会被取消。` |  |
-| 56 | `PaymentSetting › <button>` | `保留` |  |
-| 57 | `PaymentSetting › <button>` | `关闭并取消预约` |  |
-| 60 | `PaymentSetting › <p>` | `仅对当前账号生效，换账号需重新启用，修改立即生效。` |  |
-| 62 | `PaymentSetting › <strong>` | `实验：SC 自定义金额不限整十` |  |
-| 62 | `PaymentSetting › <small>` | `SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。` | 44 / 30 |
-| 63 | `PaymentSetting › 属性 aria-label` | `实验：SC 自定义金额不限整十` |  |
-| 66 | `PaymentSetting › <p>` | `开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。` | 32 / 30 |
+| 42 | `PaymentSetting › status` | `登录后可以为当前账号设置` |  |
+| 43 | `PaymentSetting › status` | `正在读取…` |  |
+| 44 | `PaymentSetting › status` | `已于 ${when(payments.enabledAt)} 启用` |  |
+| 45 | `PaymentSetting › status` | `未启用，送礼和 SC 按钮已锁定` |  |
+| 47 | `PaymentSetting › <h4>` | `付款功能` |  |
+| 49 | `PaymentSetting › <strong>` | `允许赠送礼物和发送 SC` |  |
+| 50 | `PaymentSetting › 属性 aria-label` | `允许赠送礼物和发送 SC` |  |
+| 54 | `PaymentSetting › <p>` | `关闭后，当前账号的 {asking} 个预约 SC 会被取消。` |  |
+| 55 | `PaymentSetting › <button>` | `保留` |  |
+| 56 | `PaymentSetting › <button>` | `关闭并取消预约` |  |
+| 59 | `PaymentSetting › <p>` | `仅对当前账号生效，换账号需重新启用，修改立即生效。` |  |
+| 61 | `PaymentSetting › <strong>` | `实验：SC 自定义金额不限整十` |  |
+| 61 | `PaymentSetting › <small>` | `SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。` | 44 / 30 |
+| 62 | `PaymentSetting › 属性 aria-label` | `实验：SC 自定义金额不限整十` |  |
+| 65 | `PaymentSetting › <p>` | `开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。` | 32 / 30 |
 
 ### [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts)（8）
 
@@ -1271,46 +1271,46 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 40 | `GUARD` | `总督` |  |
-| 40 | `GUARD` | `提督` |  |
-| 40 | `GUARD` | `舰长` |  |
-| 47 | `toLine › text` | `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}` |  |
-| 85 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
-| 85 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。在主窗口点「置顶弹幕窗」解锁` | 23 / 20 |
-| 235 | `OverlayApp › <span>` | `置顶弹幕` |  |
-| 238 | `OverlayApp › 属性 aria-label` | `缩小字号` |  |
-| 239 | `OverlayApp › 属性 aria-label` | `放大字号` |  |
-| 240 | `OverlayApp › 属性 title` | `调整背景不透明度（0% 全透明）` |  |
-| 241 | `OverlayApp › <span>` | `底色` |  |
-| 241 | `OverlayApp › 属性 aria-label` | `背景不透明度` |  |
-| 242 | `OverlayApp › 属性 aria-valuetext` | `${Math.round(background * 100)}% 不透明` |  |
-| 245 | `OverlayApp › <button>` | `透明` |  |
-| 245 | `OverlayApp › 属性 aria-label` | `消息区背景设为透明` |  |
-| 245 | `OverlayApp › 属性 title` | `设为全透明背景` |  |
-| 246 | `OverlayApp › <div>` | `弹幕` |  |
-| 246 | `OverlayApp › <div>` | `礼物` |  |
-| 247 | `OverlayApp › 属性 title` | `显示${label}` |  |
-| 248 | `OverlayApp › <button>` | `画面` |  |
-| 248 | `OverlayApp › 属性 title` | `把画面移到这里，弹幕叠在上面` |  |
-| 250 | `OverlayApp › <button>` | `保存位置` |  |
-| 251 | `OverlayApp › <button>` | `取消` |  |
-| 251 | `OverlayApp › 属性 aria-label` | `取消调整画面` |  |
-| 252 | `OverlayApp › <button>` | `调整画面` |  |
-| 252 | `OverlayApp › 属性 aria-label` | `调整画面位置` |  |
-| 252 | `OverlayApp › 属性 title` | `直接拖动画面，完成后保存位置` |  |
-| 256 | `OverlayApp › <button>` | `锁定` |  |
-| 256 | `OverlayApp › 属性 aria-label` | `锁定（鼠标穿透）` |  |
-| 256 | `OverlayApp › 属性 title` | `锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
-| 259 | `OverlayApp › 属性 aria-label` | `关闭置顶弹幕窗` |  |
-| 259 | `OverlayApp › 属性 title` | `关闭` |  |
-| 265 | `OverlayApp › <p>` | `等待 {state.roomName} 的消息…<br/>拖标题栏移动，右下角调大小，调好后点「锁定」` | 32 / 30 |
-| 295 | `ModeButton › <button>` | `列表` |  |
-| 295 | `ModeButton › 属性 aria-label` | `切换为飞过模式` |  |
-| 295 | `ModeButton › 属性 title` | `当前：列表（点击切换为飞过）` |  |
-| 296 | `ModeButton › <button>` | `飞过` |  |
-| 296 | `ModeButton › 属性 aria-label` | `切换为列表模式` |  |
-| 296 | `ModeButton › 属性 title` | `当前：飞过（点击切换为列表）` |  |
-| 310 | `ResizeGrip › 属性 title` | `拖动调整大小` |  |
+| 41 | `GUARD` | `总督` |  |
+| 41 | `GUARD` | `提督` |  |
+| 41 | `GUARD` | `舰长` |  |
+| 48 | `toLine › text` | `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}` |  |
+| 86 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
+| 86 | `OverlayApp › setHint()` | `已锁定，鼠标穿透。在主窗口点「置顶弹幕窗」解锁` | 23 / 20 |
+| 236 | `OverlayApp › <span>` | `置顶弹幕` |  |
+| 239 | `OverlayApp › 属性 aria-label` | `缩小字号` |  |
+| 240 | `OverlayApp › 属性 aria-label` | `放大字号` |  |
+| 241 | `OverlayApp › 属性 title` | `调整背景不透明度（0% 全透明）` |  |
+| 242 | `OverlayApp › <span>` | `底色` |  |
+| 242 | `OverlayApp › 属性 aria-label` | `背景不透明度` |  |
+| 243 | `OverlayApp › 属性 aria-valuetext` | `${Math.round(background * 100)}% 不透明` |  |
+| 246 | `OverlayApp › <button>` | `透明` |  |
+| 246 | `OverlayApp › 属性 aria-label` | `消息区背景设为透明` |  |
+| 246 | `OverlayApp › 属性 title` | `设为全透明背景` |  |
+| 247 | `OverlayApp › <div>` | `弹幕` |  |
+| 247 | `OverlayApp › <div>` | `礼物` |  |
+| 248 | `OverlayApp › 属性 title` | `显示${label}` |  |
+| 249 | `OverlayApp › <button>` | `画面` |  |
+| 249 | `OverlayApp › 属性 title` | `把画面移到这里，弹幕叠在上面` |  |
+| 251 | `OverlayApp › <button>` | `保存位置` |  |
+| 252 | `OverlayApp › <button>` | `取消` |  |
+| 252 | `OverlayApp › 属性 aria-label` | `取消调整画面` |  |
+| 253 | `OverlayApp › <button>` | `调整画面` |  |
+| 253 | `OverlayApp › 属性 aria-label` | `调整画面位置` |  |
+| 253 | `OverlayApp › 属性 title` | `直接拖动画面，完成后保存位置` |  |
+| 257 | `OverlayApp › <button>` | `锁定` |  |
+| 257 | `OverlayApp › 属性 aria-label` | `锁定（鼠标穿透）` |  |
+| 257 | `OverlayApp › 属性 title` | `锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁` |  |
+| 260 | `OverlayApp › 属性 aria-label` | `关闭置顶弹幕窗` |  |
+| 260 | `OverlayApp › 属性 title` | `关闭` |  |
+| 266 | `OverlayApp › <p>` | `等待 {state.roomName} 的消息…<br/>拖标题栏移动，右下角调大小，调好后点「锁定」` | 32 / 30 |
+| 296 | `ModeButton › <button>` | `列表` |  |
+| 296 | `ModeButton › 属性 aria-label` | `切换为飞过模式` |  |
+| 296 | `ModeButton › 属性 title` | `当前：列表（点击切换为飞过）` |  |
+| 297 | `ModeButton › <button>` | `飞过` |  |
+| 297 | `ModeButton › 属性 aria-label` | `切换为列表模式` |  |
+| 297 | `ModeButton › 属性 title` | `当前：飞过（点击切换为列表）` |  |
+| 311 | `ResizeGrip › 属性 title` | `拖动调整大小` |  |
 
 ### [OverlayControl.tsx](../src/renderer/src/OverlayControl.tsx)（14）
 
@@ -2009,85 +2009,85 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 15 | `STATUS_LABEL › paid` | `已支出` |  |
-| 15 | `STATUS_LABEL › unknown` | `待核实` |  |
-| 15 | `STATUS_LABEL › none` | `未扣费` |  |
-| 19 | `monthLabel › 返回值` | `${key.slice(0, 4)} 年 ${Number(key.slice(5))} 月` |  |
-| 32 | `TotalCard › <small>` | `` {totals.paidCount} 笔{totals.bagValueGold ? ` · 背包 ¥${yuan(totals.bagValueGold)}` : ''} `` |  |
-| 45 | `Detail › act()` | `保存失败` |  |
-| 49 | `Detail › toast()` | `订单号已复制` |  |
-| 49 | `Detail › toast()` | `复制失败：${errorMessage(err)}` |  |
-| 53 | `Detail › <span>` | `醒目留言<b>¥{yuan(entry.totalGold)}</b>` |  |
-| 57 | `Detail › <dt>` | `时间` |  |
-| 58 | `Detail › <dt>` | `收件主播` |  |
-| 58 | `Detail › <dd>` | `{entry.anchorName \|\| '主播'}（UID {entry.anchorUid}）· 房间 {entry.roomId}` |  |
-| 59 | `Detail › <dt>` | `付款账号` |  |
-| 60 | `Detail › <dt>` | `订单号` |  |
-| 61 | `Detail › 属性 aria-label` | `复制订单号` |  |
-| 61 | `Detail › 属性 title` | `复制订单号` |  |
-| 62 | `Detail › <dt>` | `余额` |  |
-| 63 | `Detail › <dd>` | `未刷新` |  |
-| 64 | `Detail › <dt>` | `背包礼物价值` |  |
-| 64 | `Detail › <dd>` | `¥{yuan(entry.bagValueGold)}（不扣电池，不计入支出）` |  |
-| 65 | `Detail › <dt>` | `结果` |  |
-| 67 | `Detail › 属性 aria-label` | `核实结果` |  |
-| 68 | `Detail › <span>` | `到 B 站核实后：` |  |
-| 70 | `Detail › <button>` | `撤销核实` |  |
-| 72 | `Detail › <button>` | `已扣费` |  |
-| 73 | `Detail › <button>` | `未扣费` |  |
-| 77 | `Detail › 属性 placeholder` | `备注（只保存在本机）` |  |
-| 77 | `Detail › 属性 aria-label` | `备注` |  |
-| 79 | `Detail › <button>` | `保存备注` |  |
-| 139 | `LedgerPanel › toast()` | `已导出 ${view.filtered.length} 条记录：${path}` |  |
-| 141 | `LedgerPanel › toast()` | `导出失败：${errorMessage(err)}` |  |
-| 144 | `LedgerPanel › 属性 title` | `消费账本` |  |
-| 145 | `LedgerPanel › 属性 subtitle` | `仅记录本应用内的送礼和 SC，保存在本机` |  |
-| 146 | `LedgerPanel › <p>` | `读取账本失败：{readError}` |  |
-| 146 | `LedgerPanel › <button>` | `重新读取` |  |
-| 147 | `LedgerPanel › <p>` | `正在读取…` |  |
-| 148 | `LedgerPanel › <p>` | `记账已关闭，新的付款不会记录。` |  |
-| 150 | `LedgerPanel › 属性 label` | `今日` |  |
-| 151 | `LedgerPanel › 属性 label` | `本月` |  |
-| 153 | `LedgerPanel › 属性 label` | `全部` |  |
-| 156 | `LedgerPanel › <span>` | `待核实` |  |
-| 156 | `LedgerPanel › <small>` | `{view.all.unknownCount} 笔，点此查看` |  |
-| 161 | `LedgerPanel › 属性 aria-label` | `按月份筛选` |  |
-| 162 | `LedgerPanel › <option>` | `全部月份` |  |
-| 165 | `LedgerPanel › 属性 aria-label` | `按账号筛选` |  |
-| 167 | `LedgerPanel › <option>` | `全部账号` |  |
-| 170 | `LedgerPanel › 属性 aria-label` | `按主播筛选` |  |
-| 171 | `LedgerPanel › <option>` | `全部主播` |  |
-| 174 | `LedgerPanel › 属性 aria-label` | `按类型筛选` |  |
-| 175 | `LedgerPanel › <option>` | `全部类型` |  |
-| 178 | `LedgerPanel › 属性 aria-label` | `按状态筛选` |  |
-| 179 | `LedgerPanel › <option>` | `全部状态` |  |
-| 182 | `LedgerPanel › <button>` | `清除筛选` |  |
-| 185 | `LedgerPanel › <p>` | `` {view.filtered.length} 笔 · 支出 ¥{yuan(view.totals.paidGold)} {view.totals.unknownCount > 0 && ` · 待核实 ¥${yuan(view.totals.unknownGold)}`} {view.totals.bagValueGold > 0 && ` · 背包 ¥${yuan(view.totals.bagValueGold)}`} `` |  |
-| 191 | `LedgerPanel › 属性 aria-label` | `按主播合计` |  |
-| 199 | `LedgerPanel › <p>` | `暂无记录。在本应用内送礼或发 SC 后会自动记在这里。` |  |
-| 200 | `LedgerPanel › <p>` | `没有符合筛选条件的记录。` |  |
-| 213 | `LedgerPanel › <small>` | ` · 预约` |  |
-| 213 | `LedgerPanel › <small>` | ` · 有备注` |  |
-| 215 | `LedgerPanel › <span>` | `背包` |  |
-| 224 | `LedgerPanel › <button>` | `显示更多（余 {view.filtered.length - shown.length} 条）` | 12 / 8 |
-| 228 | `LedgerPanel › <label>` | `[input] 记录新的付款` |  |
-| 230 | `LedgerPanel › act()` | `保存失败` |  |
-| 237 | `LedgerPanel › act()` | `保存失败` |  |
-| 238 | `LedgerPanel › toast()` | `已设置月度提醒线 ¥${yuan(reminderGold)}` |  |
-| 238 | `LedgerPanel › toast()` | `已关闭月度提醒` |  |
-| 242 | `LedgerPanel › <label>` | `月度提醒线 ¥ [input]` |  |
-| 243 | `LedgerPanel › 属性 placeholder` | `不提醒` |  |
-| 243 | `LedgerPanel › 属性 aria-label` | `月度提醒线（元）` |  |
-| 246 | `LedgerPanel › <button>` | `保存` |  |
-| 248 | `LedgerPanel › <p>` | `本月支出达到提醒线时在付款确认页提示，不阻止付款。` |  |
-| 250 | `LedgerPanel › <button>` | `导出 CSV{filtering ? '（当前筛选）' : ''}` |  |
-| 253 | `LedgerPanel › <span>` | `清空全部 {entries.length} 条记录，不能撤销？ [button] [button]` |  |
-| 253 | `LedgerPanel › 属性 aria-label` | `确认清空` |  |
-| 255 | `LedgerPanel › <button>` | `取消` |  |
-| 256 | `LedgerPanel › <button>` | `确认清空` |  |
-| 257 | `LedgerPanel › act()` | `清空失败` |  |
-| 259 | `LedgerPanel › <button>` | `清空账本` |  |
-| 262 | `LedgerPanel › <p>` | `仅记录本应用内的付款，不含网页端和手机端，以 B 站记录为准。` | 31 / 30 |
+| 16 | `STATUS_LABEL › paid` | `已支出` |  |
+| 16 | `STATUS_LABEL › unknown` | `待核实` |  |
+| 16 | `STATUS_LABEL › none` | `未扣费` |  |
+| 20 | `monthLabel › 返回值` | `${key.slice(0, 4)} 年 ${Number(key.slice(5))} 月` |  |
+| 33 | `TotalCard › <small>` | `` {totals.paidCount} 笔{totals.bagValueGold ? ` · 背包 ¥${yuan(totals.bagValueGold)}` : ''} `` |  |
+| 46 | `Detail › act()` | `保存失败` |  |
+| 50 | `Detail › toast()` | `订单号已复制` |  |
+| 50 | `Detail › toast()` | `复制失败：${errorMessage(err)}` |  |
+| 54 | `Detail › <span>` | `醒目留言<b>{yuan(entry.totalGold)}</b>` |  |
+| 58 | `Detail › <dt>` | `时间` |  |
+| 59 | `Detail › <dt>` | `收件主播` |  |
+| 59 | `Detail › <dd>` | `{entry.anchorName \|\| '主播'}（UID {entry.anchorUid}）· 房间 {entry.roomId}` |  |
+| 60 | `Detail › <dt>` | `付款账号` |  |
+| 61 | `Detail › <dt>` | `订单号` |  |
+| 62 | `Detail › 属性 aria-label` | `复制订单号` |  |
+| 62 | `Detail › 属性 title` | `复制订单号` |  |
+| 63 | `Detail › <dt>` | `余额` |  |
+| 64 | `Detail › <dd>` | `未刷新` |  |
+| 65 | `Detail › <dt>` | `背包礼物价值` |  |
+| 65 | `Detail › <dd>` | `¥{yuan(entry.bagValueGold)}（不扣电池，不计入支出）` |  |
+| 66 | `Detail › <dt>` | `结果` |  |
+| 68 | `Detail › 属性 aria-label` | `核实结果` |  |
+| 69 | `Detail › <span>` | `到 B 站核实后：` |  |
+| 71 | `Detail › <button>` | `撤销核实` |  |
+| 73 | `Detail › <button>` | `已扣费` |  |
+| 74 | `Detail › <button>` | `未扣费` |  |
+| 78 | `Detail › 属性 placeholder` | `备注（只保存在本机）` |  |
+| 78 | `Detail › 属性 aria-label` | `备注` |  |
+| 80 | `Detail › <button>` | `保存备注` |  |
+| 140 | `LedgerPanel › toast()` | `已导出 ${view.filtered.length} 条记录：${path}` |  |
+| 142 | `LedgerPanel › toast()` | `导出失败：${errorMessage(err)}` |  |
+| 145 | `LedgerPanel › 属性 title` | `消费账本` |  |
+| 146 | `LedgerPanel › 属性 subtitle` | `仅记录本应用内的送礼和 SC，保存在本机` |  |
+| 147 | `LedgerPanel › <p>` | `读取账本失败：{readError}` |  |
+| 147 | `LedgerPanel › <button>` | `重新读取` |  |
+| 148 | `LedgerPanel › <p>` | `正在读取…` |  |
+| 149 | `LedgerPanel › <p>` | `记账已关闭，新的付款不会记录。` |  |
+| 151 | `LedgerPanel › 属性 label` | `今日` |  |
+| 152 | `LedgerPanel › 属性 label` | `本月` |  |
+| 154 | `LedgerPanel › 属性 label` | `全部` |  |
+| 157 | `LedgerPanel › <span>` | `待核实` |  |
+| 157 | `LedgerPanel › <small>` | `{view.all.unknownCount} 笔，点此查看` |  |
+| 162 | `LedgerPanel › 属性 aria-label` | `按月份筛选` |  |
+| 163 | `LedgerPanel › <option>` | `全部月份` |  |
+| 166 | `LedgerPanel › 属性 aria-label` | `按账号筛选` |  |
+| 168 | `LedgerPanel › <option>` | `全部账号` |  |
+| 171 | `LedgerPanel › 属性 aria-label` | `按主播筛选` |  |
+| 172 | `LedgerPanel › <option>` | `全部主播` |  |
+| 175 | `LedgerPanel › 属性 aria-label` | `按类型筛选` |  |
+| 176 | `LedgerPanel › <option>` | `全部类型` |  |
+| 179 | `LedgerPanel › 属性 aria-label` | `按状态筛选` |  |
+| 180 | `LedgerPanel › <option>` | `全部状态` |  |
+| 183 | `LedgerPanel › <button>` | `清除筛选` |  |
+| 186 | `LedgerPanel › <p>` | `` {view.filtered.length} 笔 · 支出 ¥{yuan(view.totals.paidGold)} {view.totals.unknownCount > 0 && ` · 待核实 ¥${yuan(view.totals.unknownGold)}`} {view.totals.bagValueGold > 0 && ` · 背包 ¥${yuan(view.totals.bagValueGold)}`} `` |  |
+| 192 | `LedgerPanel › 属性 aria-label` | `按主播合计` |  |
+| 200 | `LedgerPanel › <p>` | `暂无记录。在本应用内送礼或发 SC 后会自动记在这里。` |  |
+| 201 | `LedgerPanel › <p>` | `没有符合筛选条件的记录。` |  |
+| 214 | `LedgerPanel › <small>` | ` · 预约` |  |
+| 214 | `LedgerPanel › <small>` | ` · 有备注` |  |
+| 216 | `LedgerPanel › <span>` | `背包` |  |
+| 225 | `LedgerPanel › <button>` | `显示更多（余 {view.filtered.length - shown.length} 条）` | 12 / 8 |
+| 229 | `LedgerPanel › <label>` | `[input] 记录新的付款` |  |
+| 231 | `LedgerPanel › act()` | `保存失败` |  |
+| 238 | `LedgerPanel › act()` | `保存失败` |  |
+| 239 | `LedgerPanel › toast()` | `已设置月度提醒线 ¥${yuan(reminderGold)}` |  |
+| 239 | `LedgerPanel › toast()` | `已关闭月度提醒` |  |
+| 243 | `LedgerPanel › <label>` | `月度提醒线 ¥ [input]` |  |
+| 244 | `LedgerPanel › 属性 placeholder` | `不提醒` |  |
+| 244 | `LedgerPanel › 属性 aria-label` | `月度提醒线（元）` |  |
+| 247 | `LedgerPanel › <button>` | `保存` |  |
+| 249 | `LedgerPanel › <p>` | `本月支出达到提醒线时在付款确认页提示，不阻止付款。` |  |
+| 251 | `LedgerPanel › <button>` | `导出 CSV{filtering ? '（当前筛选）' : ''}` |  |
+| 254 | `LedgerPanel › <span>` | `清空全部 {entries.length} 条记录，不能撤销？ [button] [button]` |  |
+| 254 | `LedgerPanel › 属性 aria-label` | `确认清空` |  |
+| 256 | `LedgerPanel › <button>` | `取消` |  |
+| 257 | `LedgerPanel › <button>` | `确认清空` |  |
+| 258 | `LedgerPanel › act()` | `清空失败` |  |
+| 260 | `LedgerPanel › <button>` | `清空账本` |  |
+| 263 | `LedgerPanel › <p>` | `仅记录本应用内的付款，不含网页端和手机端，以 B 站记录为准。` | 31 / 30 |
 
 ### [LotteryBadges.tsx](../src/renderer/src/LotteryBadges.tsx)（19）
 
@@ -2172,132 +2172,132 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 15 | `duration › 返回值` | `${seconds} 秒` |  |
-| 16 | `duration › 返回值` | `${seconds / 60} 分钟` |  |
-| 16 | `duration › 返回值` | `${seconds / 3600} 小时` |  |
-| 18 | `DEFAULT_GOLD_TABS › name` | `礼物` |  |
-| 22 | `OFFLINE_SC_WARNING` | `主播未开播，发送 SC 可能被 B 站拒绝，或主播无法看到。` |  |
-| 68 | `RevenueDialog › title` | `赠送结果` |  |
-| 68 | `RevenueDialog › title` | `确认赠送` |  |
-| 68 | `RevenueDialog › title` | `预约 SC` |  |
-| 68 | `RevenueDialog › title` | `发送醒目留言 SC` |  |
-| 68 | `RevenueDialog › title` | `赠送礼物` |  |
-| 158 | `RevenueDialog › setGuardNotice()` | `已在浏览器打开直播间，请在礼物栏开通大航海。` |  |
-| 158 | `RevenueDialog › setGuardNotice()` | `已在浏览器打开直播间，请在 B 站操作该礼物。` |  |
-| 160 | `RevenueDialog › setError()` | `无法打开浏览器：${message(error)}` |  |
-| 186 | `RevenueDialog › error` | `请输入电池数量（整数）` |  |
-| 203 | `RevenueDialog › refreshNotice` | `刷新失败（${refreshFailure}），当前显示上次结果。` |  |
-| 204 | `RevenueDialog › refreshNotice` | `更新失败（${refreshFailure}），当前显示上次内容，请刷新。` |  |
-| 262 | `RevenueDialog › result.superChatEligibilityError` | `SC 资格刷新失败，请手动刷新；订单状态以上方为准` |  |
-| 269 | `RevenueDialog › message` | `${message(err)}。请先核对 B 站余额和订单，勿重复付款` |  |
-| 286 | `RevenueDialog › superChatEligibilityError` | `资格查询失败（${message(err)}），请稍后刷新。` |  |
-| 307 | `RevenueDialog › <p>` | `订单号：<code>{receipt.orderId}</code>` |  |
-| 309 | `RevenueDialog › <p>` | `最新余额：{formatGold(receipt.wallet.gold)}` |  |
-| 310 | `RevenueDialog › <p>` | `此背包礼物剩余 {receipt.bagRemaining} 个` |  |
-| 311 | `RevenueDialog › <p>` | `本次运行已确认支出：¥{yuan(receipt.sessionSpentGold)}` |  |
-| 312 | `RevenueDialog › <p>` | `另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。` |  |
-| 313 | `RevenueDialog › <p>` | `账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}` |  |
-| 318 | `RevenueDialog › <button>` | `刷新 SC 资格` |  |
-| 318 | `RevenueDialog › 属性 aria-label` | `刷新 SC 资格` |  |
-| 320 | `RevenueDialog › <p>` | `可在 B 站直播间与消费记录中核实结果。` |  |
-| 325 | `RevenueDialog › <dt>` | `付款账号 UID` |  |
-| 326 | `RevenueDialog › <dt>` | `收件主播` |  |
-| 326 | `RevenueDialog › <b>` | `主播` |  |
-| 327 | `RevenueDialog › <dt>` | `直播间` |  |
-| 328 | `RevenueDialog › <dt>` | `赠送内容` |  |
-| 329 | `RevenueDialog › <dt>` | `单价` |  |
-| 329 | `RevenueDialog › <dd>` | `使用背包礼物` |  |
-| 330 | `RevenueDialog › <dt>` | `扣除余额` |  |
-| 331 | `RevenueDialog › <dt>` | `当前余额` |  |
-| 332 | `RevenueDialog › <dt>` | `预计剩余` |  |
-| 333 | `RevenueDialog › <dt>` | `背包数量` |  |
-| 333 | `RevenueDialog › <dd>` | `{quote.bagRemaining} → {(quote.bagRemaining ?? 0) - quote.quantity} 个` |  |
-| 334 | `RevenueDialog › <dt>` | `本次已确认支出` |  |
-| 335 | `RevenueDialog › <dt>` | `另有待核实支出` |  |
-| 336 | `RevenueDialog › <dt>` | `本月已支出` |  |
-| 336 | `RevenueDialog › <dd>` | `¥{yuan(quote.ledger.spentGold)}（账本）` |  |
-| 344 | `RevenueDialog › <p>` | `付款后本月支出将达 ¥{yuan(quote.ledger.spentGold + quote.totalGold)}，已达到提醒线 ¥{yuan(quote.ledger.reminderGold)}。` |  |
-| 346 | `RevenueDialog › <p>` | `消耗背包礼物，不扣电池余额。` |  |
-| 347 | `RevenueDialog › <p>` | `确认后将直接扣除电池余额，无需支付密码。` |  |
-| 348 | `RevenueDialog › <p>` | `主播未开播，能否送出以 B 站返回结果为准。` |  |
-| 349 | `RevenueDialog › <label>` | `大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认 [input]` |  |
-| 350 | `RevenueDialog › 属性 placeholder` | `请手动输入金额` |  |
-| 352 | `RevenueDialog › <p>` | `确认已过期，请返回刷新。` |  |
-| 352 | `RevenueDialog › <p>` | `请在 ${Math.max(0, Math.ceil((quote.expiresAt - now) / 1000))} 秒内确认。` |  |
-| 356 | `RevenueDialog › 属性 aria-label` | `礼物分类` |  |
-| 361 | `RevenueDialog › <button>` | `包裹` |  |
-| 362 | `RevenueDialog › <button>` | `醒目留言 SC` |  |
-| 364 | `RevenueDialog › <p>` | `加载中…` |  |
-| 368 | `RevenueDialog › <span>` | `主播未开启醒目留言，礼物和包裹可正常赠送。` |  |
-| 373 | `RevenueDialog › 属性 aria-label` | `SC 价格档位` |  |
-| 378 | `RevenueDialog › <label>` | `其他金额 [input] 电池` |  |
-| 379 | `RevenueDialog › 属性 aria-label` | `自定义 SC 金额（电池）` |  |
-| 380 | `RevenueDialog › 属性 placeholder` | `电池数量` |  |
-| 380 | `RevenueDialog › 属性 placeholder` | `整十的电池数量` |  |
-| 385 | `RevenueDialog › <small>` | `¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字` |  |
-| 386 | `RevenueDialog › <small>` | `非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。` |  |
-| 389 | `RevenueDialog › <p>` | `房间信息显示未开启 SC，实际能否发送以 B 站校验为准。` |  |
-| 390 | `RevenueDialog › <p>` | `未获取到 SC 档位，请刷新或到 B 站核实。` |  |
-| 391 | `RevenueDialog › <p>` | `未获取到每日优惠档位，无法确认今日剩余次数。` |  |
-| 392 | `RevenueDialog › <p>` | `每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}` |  |
-| 393 | `RevenueDialog › <p>` | `查询失败，上方可能为旧配置，请刷新。` |  |
-| 399 | `RevenueDialog › <div>` | `电池余额：{formatGold(balance)} [button]` |  |
-| 400 | `RevenueDialog › 属性 aria-label` | `刷新余额` |  |
-| 400 | `RevenueDialog › <button>` | `刷新中…` |  |
-| 400 | `RevenueDialog › <button>` | `刷新` |  |
-| 402 | `RevenueDialog › 属性 aria-label` | `包裹` |  |
-| 402 | `RevenueDialog › 属性 aria-label` | `礼物` |  |
-| 406 | `RevenueDialog › officialLabel` | `去 B 站开通` |  |
-| 406 | `RevenueDialog › officialLabel` | `去 B 站操作` |  |
-| 418 | `RevenueDialog › <small>` | `${item.availableQuantity ?? item.maxQuantity} 个` |  |
-| 418 | `RevenueDialog › <small>` | `${item.unitGold / 100} 电池` |  |
-| 419 | `RevenueDialog › <small>` | `{item.variants.length + 1} 款可选` |  |
-| 425 | `RevenueDialog › <p>` | `包裹里暂无可赠送的礼物。` |  |
-| 425 | `RevenueDialog › <p>` | `这一页暂无礼物。` |  |
-| 427 | `RevenueDialog › 属性 aria-label` | `款式` |  |
-| 434 | `RevenueDialog › <small>` | `${item.unitGold / 100} 电池` |  |
-| 434 | `RevenueDialog › <small>` | `默认 · ${item.unitGold / 100} 电池` |  |
-| 440 | `RevenueDialog › <span>` | ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` |  |
-| 442 | `RevenueDialog › <p>` | `B 站提示：{gift.warning}（能否送出以 B 站校验为准）` |  |
-| 444 | `RevenueDialog › <label>` | `数量 [input]` |  |
-| 449 | `RevenueDialog › <p>` | `最多 {gift.maxQuantity} 个` |  |
-| 453 | `RevenueDialog › <p>` | `使用背包礼物：${validCount ? count : '—'} 个 · 不扣电池` |  |
-| 454 | `RevenueDialog › <p>` | `本次扣除：${Number.isSafeInteger(totalGold) && totalGold >= 0 ? formatGold(totalGold) : '—'}` |  |
-| 455 | `RevenueDialog › <p>` | `电池余额不足` |  |
-| 461 | `RevenueDialog › <p>` | `正在刷新 SC 资格…` |  |
-| 461 | `RevenueDialog › <p>` | `正在核对并提交，请勿关闭或重复付款…` |  |
-| 461 | `RevenueDialog › <p>` | `正在核对赠送信息…` |  |
-| 464 | `RevenueDialog › <span>` | `余额 <b>{balance / 100}</b> 电池<small>¥{yuan(balance)}</small>` |  |
-| 465 | `RevenueDialog › <>` | `发送后剩余 <b>{(balance - totalGold) / 100}</b> 电池` |  |
-| 465 | `RevenueDialog › <span>` | `余额不足` |  |
-| 466 | `RevenueDialog › 属性 aria-label` | `刷新余额与 SC 资格` |  |
-| 466 | `RevenueDialog › <button>` | `刷新中…` |  |
-| 466 | `RevenueDialog › <button>` | `刷新` |  |
-| 469 | `RevenueDialog › <button>` | `取消` |  |
-| 470 | `RevenueDialog › <button>` | `预约` |  |
-| 470 | `RevenueDialog › 属性 title` | `预约只支持固定档位` |  |
-| 470 | `RevenueDialog › 属性 title` | `开播时或定时自动发这条 SC` |  |
-| 473 | `RevenueDialog › <button>` | `核对中…` |  |
-| 473 | `RevenueDialog › <>` | `下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small>` |  |
-| 473 | `RevenueDialog › <button>` | `请检查自定义金额` |  |
-| 473 | `RevenueDialog › <button>` | `请选择价格档位` |  |
-| 476 | `RevenueDialog › <button>` | `关闭` |  |
-| 476 | `RevenueDialog › <button>` | `取消` |  |
-| 478 | `RevenueDialog › <button>` | `返回修改` |  |
-| 480 | `RevenueDialog › <button>` | `处理中…` |  |
-| 480 | `RevenueDialog › <button>` | `确认使用背包礼物` |  |
-| 480 | `RevenueDialog › <button>` | `确认支付 ¥${yuan(quote.totalGold)}` |  |
-| 483 | `RevenueDialog › <button>` | `重新加载` |  |
-| 485 | `RevenueDialog › <button>` | `核对中…` |  |
-| 485 | `RevenueDialog › <button>` | `下一步：核对订单` |  |
-| 516 | `SuperChatComposer › 属性 aria-label` | `留言内容` |  |
-| 517 | `SuperChatComposer › 属性 placeholder` | `输入留言内容，传递你的心意吧` |  |
-| 517 | `SuperChatComposer › 属性 placeholder` | `先在下方选择价格档位` |  |
-| 529 | `SuperChatTierButton › <small>` | `{duration(tier.seconds)} · {tier.maxLength} 字` |  |
-| 540 | `SuperChatEligibility › <p>` | `SC 资格待确认，请点击刷新重试。` |  |
-| 541 | `SuperChatEligibility › <p>` | `所选 ¥{selectedTier.price} 档位当前不可用，可刷新重试。` |  |
-| 545 | `SuperChatEligibility › <strong>` | `¥2 SC 今日资格` |  |
-| 545 | `SuperChatEligibility › <strong>` | `¥${item.price} SC 资格` |  |
+| 16 | `duration › 返回值` | `${seconds} 秒` |  |
+| 17 | `duration › 返回值` | `${seconds / 60} 分钟` |  |
+| 17 | `duration › 返回值` | `${seconds / 3600} 小时` |  |
+| 19 | `DEFAULT_GOLD_TABS › name` | `礼物` |  |
+| 23 | `OFFLINE_SC_WARNING` | `主播未开播，发送 SC 可能被 B 站拒绝，或主播无法看到。` |  |
+| 69 | `RevenueDialog › title` | `赠送结果` |  |
+| 69 | `RevenueDialog › title` | `确认赠送` |  |
+| 69 | `RevenueDialog › title` | `预约 SC` |  |
+| 69 | `RevenueDialog › title` | `发送醒目留言 SC` |  |
+| 69 | `RevenueDialog › title` | `赠送礼物` |  |
+| 159 | `RevenueDialog › setGuardNotice()` | `已在浏览器打开直播间，请在礼物栏开通大航海。` |  |
+| 159 | `RevenueDialog › setGuardNotice()` | `已在浏览器打开直播间，请在 B 站操作该礼物。` |  |
+| 161 | `RevenueDialog › setError()` | `无法打开浏览器：${message(error)}` |  |
+| 187 | `RevenueDialog › error` | `请输入电池数量（整数）` |  |
+| 204 | `RevenueDialog › refreshNotice` | `刷新失败（${refreshFailure}），当前显示上次结果。` |  |
+| 205 | `RevenueDialog › refreshNotice` | `更新失败（${refreshFailure}），当前显示上次内容，请刷新。` |  |
+| 263 | `RevenueDialog › result.superChatEligibilityError` | `SC 资格刷新失败，请手动刷新；订单状态以上方为准` |  |
+| 270 | `RevenueDialog › message` | `${message(err)}。请先核对 B 站余额和订单，勿重复付款` |  |
+| 287 | `RevenueDialog › superChatEligibilityError` | `资格查询失败（${message(err)}），请稍后刷新。` |  |
+| 308 | `RevenueDialog › <p>` | `订单号：<code>{receipt.orderId}</code>` |  |
+| 310 | `RevenueDialog › <p>` | `最新余额：{formatGold(receipt.wallet.gold)}` |  |
+| 311 | `RevenueDialog › <p>` | `此背包礼物剩余 {receipt.bagRemaining} 个` |  |
+| 312 | `RevenueDialog › <p>` | `本次运行已确认支出：¥{yuan(receipt.sessionSpentGold)}` |  |
+| 313 | `RevenueDialog › <p>` | `另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。` |  |
+| 314 | `RevenueDialog › <p>` | `账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}` |  |
+| 319 | `RevenueDialog › <button>` | `刷新 SC 资格` |  |
+| 319 | `RevenueDialog › 属性 aria-label` | `刷新 SC 资格` |  |
+| 321 | `RevenueDialog › <p>` | `可在 B 站直播间与消费记录中核实结果。` |  |
+| 326 | `RevenueDialog › <dt>` | `付款账号 UID` |  |
+| 327 | `RevenueDialog › <dt>` | `收件主播` |  |
+| 327 | `RevenueDialog › <b>` | `主播` |  |
+| 328 | `RevenueDialog › <dt>` | `直播间` |  |
+| 329 | `RevenueDialog › <dt>` | `赠送内容` |  |
+| 330 | `RevenueDialog › <dt>` | `单价` |  |
+| 330 | `RevenueDialog › <dd>` | `使用背包礼物` |  |
+| 331 | `RevenueDialog › <dt>` | `扣除余额` |  |
+| 332 | `RevenueDialog › <dt>` | `当前余额` |  |
+| 333 | `RevenueDialog › <dt>` | `预计剩余` |  |
+| 334 | `RevenueDialog › <dt>` | `背包数量` |  |
+| 334 | `RevenueDialog › <dd>` | `{quote.bagRemaining} → {(quote.bagRemaining ?? 0) - quote.quantity} 个` |  |
+| 335 | `RevenueDialog › <dt>` | `本次已确认支出` |  |
+| 336 | `RevenueDialog › <dt>` | `另有待核实支出` |  |
+| 337 | `RevenueDialog › <dt>` | `本月已支出` |  |
+| 337 | `RevenueDialog › <dd>` | `¥{yuan(quote.ledger.spentGold)}（账本）` |  |
+| 345 | `RevenueDialog › <p>` | `付款后本月支出将达 ¥{yuan(quote.ledger.spentGold + quote.totalGold)}，已达到提醒线 ¥{yuan(quote.ledger.reminderGold)}。` |  |
+| 347 | `RevenueDialog › <p>` | `消耗背包礼物，不扣电池余额。` |  |
+| 348 | `RevenueDialog › <p>` | `确认后将直接扣除电池余额，无需支付密码。` |  |
+| 349 | `RevenueDialog › <p>` | `主播未开播，能否送出以 B 站返回结果为准。` |  |
+| 350 | `RevenueDialog › <label>` | `大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认 [input]` |  |
+| 351 | `RevenueDialog › 属性 placeholder` | `请手动输入金额` |  |
+| 353 | `RevenueDialog › <p>` | `确认已过期，请返回刷新。` |  |
+| 353 | `RevenueDialog › <p>` | `请在 ${Math.max(0, Math.ceil((quote.expiresAt - now) / 1000))} 秒内确认。` |  |
+| 357 | `RevenueDialog › 属性 aria-label` | `礼物分类` |  |
+| 362 | `RevenueDialog › <button>` | `包裹` |  |
+| 363 | `RevenueDialog › <button>` | `醒目留言 SC` |  |
+| 365 | `RevenueDialog › <p>` | `加载中…` |  |
+| 369 | `RevenueDialog › <span>` | `主播未开启醒目留言，礼物和包裹可正常赠送。` |  |
+| 374 | `RevenueDialog › 属性 aria-label` | `SC 价格档位` |  |
+| 379 | `RevenueDialog › <label>` | `其他金额 [input] 电池` |  |
+| 380 | `RevenueDialog › 属性 aria-label` | `自定义 SC 金额（电池）` |  |
+| 381 | `RevenueDialog › 属性 placeholder` | `电池数量` |  |
+| 381 | `RevenueDialog › 属性 placeholder` | `整十的电池数量` |  |
+| 386 | `RevenueDialog › <small>` | `¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字` |  |
+| 387 | `RevenueDialog › <small>` | `非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。` |  |
+| 390 | `RevenueDialog › <p>` | `房间信息显示未开启 SC，实际能否发送以 B 站校验为准。` |  |
+| 391 | `RevenueDialog › <p>` | `未获取到 SC 档位，请刷新或到 B 站核实。` |  |
+| 392 | `RevenueDialog › <p>` | `未获取到每日优惠档位，无法确认今日剩余次数。` |  |
+| 393 | `RevenueDialog › <p>` | `每日档位 ¥{item.price}：{superChatEligibilityLabel(item)}{item.eligibility?.reason ? ' · ' + item.eligibility.reason : ''}` |  |
+| 394 | `RevenueDialog › <p>` | `查询失败，上方可能为旧配置，请刷新。` |  |
+| 400 | `RevenueDialog › <div>` | `电池余额：{formatGold(balance)} [button]` |  |
+| 401 | `RevenueDialog › 属性 aria-label` | `刷新余额` |  |
+| 401 | `RevenueDialog › <button>` | `刷新中…` |  |
+| 401 | `RevenueDialog › <button>` | `刷新` |  |
+| 403 | `RevenueDialog › 属性 aria-label` | `包裹` |  |
+| 403 | `RevenueDialog › 属性 aria-label` | `礼物` |  |
+| 407 | `RevenueDialog › officialLabel` | `去 B 站开通` |  |
+| 407 | `RevenueDialog › officialLabel` | `去 B 站操作` |  |
+| 419 | `RevenueDialog › <small>` | `${item.availableQuantity ?? item.maxQuantity} 个` |  |
+| 419 | `RevenueDialog › <small>` | `${item.unitGold / 100} 电池` |  |
+| 420 | `RevenueDialog › <small>` | `{item.variants.length + 1} 款可选` |  |
+| 426 | `RevenueDialog › <p>` | `包裹里暂无可赠送的礼物。` |  |
+| 426 | `RevenueDialog › <p>` | `这一页暂无礼物。` |  |
+| 428 | `RevenueDialog › 属性 aria-label` | `款式` |  |
+| 435 | `RevenueDialog › <small>` | `${item.unitGold / 100} 电池` |  |
+| 435 | `RevenueDialog › <small>` | `默认 · ${item.unitGold / 100} 电池` |  |
+| 441 | `RevenueDialog › <span>` | ` · ${new Date(gift.expiresAt).toLocaleString()} 到期` |  |
+| 443 | `RevenueDialog › <p>` | `B 站提示：{gift.warning}（能否送出以 B 站校验为准）` |  |
+| 445 | `RevenueDialog › <label>` | `数量 [input]` |  |
+| 450 | `RevenueDialog › <p>` | `最多 {gift.maxQuantity} 个` |  |
+| 454 | `RevenueDialog › <p>` | `使用背包礼物：${validCount ? count : '—'} 个 · 不扣电池` |  |
+| 455 | `RevenueDialog › <p>` | `本次扣除：${Number.isSafeInteger(totalGold) && totalGold >= 0 ? formatGold(totalGold) : '—'}` |  |
+| 456 | `RevenueDialog › <p>` | `电池余额不足` |  |
+| 462 | `RevenueDialog › <p>` | `正在刷新 SC 资格…` |  |
+| 462 | `RevenueDialog › <p>` | `正在核对并提交，请勿关闭或重复付款…` |  |
+| 462 | `RevenueDialog › <p>` | `正在核对赠送信息…` |  |
+| 465 | `RevenueDialog › <span>` | `余额 <b>{balance / 100}</b> 电池<small>¥{yuan(balance)}</small>` |  |
+| 466 | `RevenueDialog › <>` | `发送后剩余 <b>{(balance - totalGold) / 100}</b> 电池` |  |
+| 466 | `RevenueDialog › <span>` | `余额不足` |  |
+| 467 | `RevenueDialog › 属性 aria-label` | `刷新余额与 SC 资格` |  |
+| 467 | `RevenueDialog › <button>` | `刷新中…` |  |
+| 467 | `RevenueDialog › <button>` | `刷新` |  |
+| 470 | `RevenueDialog › <button>` | `取消` |  |
+| 471 | `RevenueDialog › <button>` | `预约` |  |
+| 471 | `RevenueDialog › 属性 title` | `预约只支持固定档位` |  |
+| 471 | `RevenueDialog › 属性 title` | `开播时或定时自动发这条 SC` |  |
+| 474 | `RevenueDialog › <button>` | `核对中…` |  |
+| 474 | `RevenueDialog › <>` | `下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small>` |  |
+| 474 | `RevenueDialog › <button>` | `请检查自定义金额` |  |
+| 474 | `RevenueDialog › <button>` | `请选择价格档位` |  |
+| 477 | `RevenueDialog › <button>` | `关闭` |  |
+| 477 | `RevenueDialog › <button>` | `取消` |  |
+| 479 | `RevenueDialog › <button>` | `返回修改` |  |
+| 481 | `RevenueDialog › <button>` | `处理中…` |  |
+| 481 | `RevenueDialog › <button>` | `确认使用背包礼物` |  |
+| 481 | `RevenueDialog › <button>` | `确认支付 ¥${yuan(quote.totalGold)}` |  |
+| 484 | `RevenueDialog › <button>` | `重新加载` |  |
+| 486 | `RevenueDialog › <button>` | `核对中…` |  |
+| 486 | `RevenueDialog › <button>` | `下一步：核对订单` |  |
+| 517 | `SuperChatComposer › 属性 aria-label` | `留言内容` |  |
+| 518 | `SuperChatComposer › 属性 placeholder` | `输入留言内容，传递你的心意吧` |  |
+| 518 | `SuperChatComposer › 属性 placeholder` | `先在下方选择价格档位` |  |
+| 530 | `SuperChatTierButton › <small>` | `{duration(tier.seconds)} · {tier.maxLength} 字` |  |
+| 541 | `SuperChatEligibility › <p>` | `SC 资格待确认，请点击刷新重试。` |  |
+| 542 | `SuperChatEligibility › <p>` | `所选 ¥{selectedTier.price} 档位当前不可用，可刷新重试。` |  |
+| 546 | `SuperChatEligibility › <strong>` | `¥2 SC 今日资格` |  |
+| 546 | `SuperChatEligibility › <strong>` | `¥${item.price} SC 资格` |  |
 
 ### [RevenuePanel.tsx](../src/renderer/src/RevenuePanel.tsx)（6）
 
@@ -2314,103 +2314,103 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 11 | `PHASE_LABEL › waiting` | `等待中` |  |
-| 11 | `PHASE_LABEL › checking` | `核对中` |  |
-| 11 | `PHASE_LABEL › countdown` | `即将发送` |  |
-| 11 | `PHASE_LABEL › sending` | `提交中` |  |
-| 11 | `PHASE_LABEL › sent` | `已发送` |  |
-| 11 | `PHASE_LABEL › pending` | `待派发` |  |
-| 12 | `PHASE_LABEL › unknown` | `结果待核实` |  |
-| 12 | `PHASE_LABEL › failed` | `未发送` |  |
-| 12 | `PHASE_LABEL › cancelled` | `已取消` |  |
-| 12 | `PHASE_LABEL › expired` | `已过期` |  |
-| 20 | `remaining › 返回值` | `${h} 小时 ${m} 分` |  |
-| 20 | `remaining › 返回值` | `${m} 分 ${s} 秒` |  |
-| 20 | `remaining › 返回值` | `${s} 秒` |  |
-| 23 | `kindLabel › 返回值` | `¥${item.price} 预约 SC` |  |
-| 23 | `kindLabel › 返回值` | `预约弹幕` |  |
-| 29 | `statusText › what` | `主播发送弹幕` |  |
-| 29 | `statusText › what` | `开播` |  |
-| 29 | `statusText › what` | `改标题${trigger.orLive ? '或开播' : ''}` |  |
-| 31 | `statusText › base` | `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}` |  |
-| 32 | `statusText › base` | `` 等待${what} · ${item.watch === 'connected' ? '实时监听中' : '连接中'}${trigger.kind === 'anchor' ? '' : ` · 备用轮询 ${trigger.pollSeconds}s`} · 有效至 ${clock(item.expiresAt)} `` |  |
-| 36 | `statusText › 返回值` | `${item.message ?? '已检测到变化'}，${seconds(item.fireAt - now)} 秒后复核` |  |
-| 36 | `statusText › 返回值` | `正在核对` |  |
-| 37 | `statusText › 返回值` | `${seconds((item.fireAt ?? now) - now)} 秒后付款` |  |
-| 38 | `statusText › 返回值` | `正在提交订单，请勿重复付款…` |  |
-| 38 | `statusText › 返回值` | `正在发送弹幕…` |  |
-| 39 | `statusText › 返回值` | `（订单号 ${item.orderId}）` |  |
-| 77 | ⚙ `ScReservationCenter › .startsWith() 比较` | `已手动取消` |  |
-| 96 | `ScReservationCenter › toast()` | `取消预约失败：${errorMessage(err)}` |  |
-| 104 | `ScReservationCenter › 属性 aria-label` | `预约：${active.length} 个进行中` |  |
-| 104 | `ScReservationCenter › 属性 title` | `预约的弹幕和 SC` |  |
-| 105 | `ScReservationCenter › <span>` | `预约 {active.length}` |  |
-| 107 | `ScReservationCenter › 属性 aria-label` | `预约列表` |  |
-| 108 | `ScReservationCenter › <strong>` | `预约` |  |
-| 108 | `ScReservationCenter › <span>` | `弹幕和 SC · 保持应用运行时有效` |  |
-| 113 | `ScReservationCenter › <span>` | `弹幕` |  |
-| 116 | `ScReservationCenter › <button>` | `取消预约` |  |
-| 117 | `ScReservationCenter › 属性 aria-label` | `移除这条记录` |  |
-| 129 | `ScReservationCenter › <>` | `正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…` |  |
-| 130 | `ScReservationCenter › <>` | `<b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC` |  |
-| 131 | `ScReservationCenter › <button>` | `取消发送` |  |
+| 12 | `PHASE_LABEL › waiting` | `等待中` |  |
+| 12 | `PHASE_LABEL › checking` | `核对中` |  |
+| 12 | `PHASE_LABEL › countdown` | `即将发送` |  |
+| 12 | `PHASE_LABEL › sending` | `提交中` |  |
+| 12 | `PHASE_LABEL › sent` | `已发送` |  |
+| 12 | `PHASE_LABEL › pending` | `待派发` |  |
+| 13 | `PHASE_LABEL › unknown` | `结果待核实` |  |
+| 13 | `PHASE_LABEL › failed` | `未发送` |  |
+| 13 | `PHASE_LABEL › cancelled` | `已取消` |  |
+| 13 | `PHASE_LABEL › expired` | `已过期` |  |
+| 21 | `remaining › 返回值` | `${h} 小时 ${m} 分` |  |
+| 21 | `remaining › 返回值` | `${m} 分 ${s} 秒` |  |
+| 21 | `remaining › 返回值` | `${s} 秒` |  |
+| 24 | `kindLabel › 返回值` | `¥${item.price} 预约 SC` |  |
+| 24 | `kindLabel › 返回值` | `预约弹幕` |  |
+| 30 | `statusText › what` | `主播发送弹幕` |  |
+| 30 | `statusText › what` | `开播` |  |
+| 30 | `statusText › what` | `改标题${trigger.orLive ? '或开播' : ''}` |  |
+| 32 | `statusText › base` | `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}` |  |
+| 33 | `statusText › base` | `` 等待${what} · ${item.watch === 'connected' ? '实时监听中' : '连接中'}${trigger.kind === 'anchor' ? '' : ` · 备用轮询 ${trigger.pollSeconds}s`} · 有效至 ${clock(item.expiresAt)} `` |  |
+| 37 | `statusText › 返回值` | `${item.message ?? '已检测到变化'}，${seconds(item.fireAt - now)} 秒后复核` |  |
+| 37 | `statusText › 返回值` | `正在核对` |  |
+| 38 | `statusText › 返回值` | `${seconds((item.fireAt ?? now) - now)} 秒后付款` |  |
+| 39 | `statusText › 返回值` | `正在提交订单，请勿重复付款…` |  |
+| 39 | `statusText › 返回值` | `正在发送弹幕…` |  |
+| 40 | `statusText › 返回值` | `（订单号 ${item.orderId}）` |  |
+| 78 | ⚙ `ScReservationCenter › .startsWith() 比较` | `已手动取消` |  |
+| 97 | `ScReservationCenter › toast()` | `取消预约失败：${errorMessage(err)}` |  |
+| 105 | `ScReservationCenter › 属性 aria-label` | `预约：${active.length} 个进行中` |  |
+| 105 | `ScReservationCenter › 属性 title` | `预约的弹幕和 SC` |  |
+| 106 | `ScReservationCenter › <span>` | `预约 {active.length}` |  |
+| 108 | `ScReservationCenter › 属性 aria-label` | `预约列表` |  |
+| 109 | `ScReservationCenter › <strong>` | `预约` |  |
+| 109 | `ScReservationCenter › <span>` | `弹幕和 SC · 保持应用运行时有效` |  |
+| 114 | `ScReservationCenter › <span>` | `弹幕` |  |
+| 117 | `ScReservationCenter › <button>` | `取消预约` |  |
+| 118 | `ScReservationCenter › 属性 aria-label` | `移除这条记录` |  |
+| 130 | `ScReservationCenter › <>` | `正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…` |  |
+| 131 | `ScReservationCenter › <>` | `<b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC` |  |
+| 132 | `ScReservationCenter › <button>` | `取消发送` |  |
 
 ### [ScReservationSetup.tsx](../src/renderer/src/ScReservationSetup.tsx)（18）
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 53 | `ScReservationSetup › toast()` | `` 已预约 ${room.anchorName \|\| `直播间 ${room.roomId}`} 的 ¥${tier.price} SC：${describeTrigger(trigger)} `` |  |
-| 73 | `ScReservationSetup › <dt>` | `收件主播` |  |
-| 73 | `ScReservationSetup › <b>` | `主播` |  |
-| 74 | `ScReservationSetup › <dt>` | `直播间` |  |
-| 75 | `ScReservationSetup › <dt>` | `预约金额` |  |
-| 76 | `ScReservationSetup › <dt>` | `当前余额` |  |
-| 77 | `ScReservationSetup › <dt>` | `其他 SC 预约` |  |
-| 77 | `ScReservationSetup › <dd>` | `{active.length} 个，共 ¥{yuan(otherGold)}` |  |
-| 80 | `ScReservationSetup › <li>` | `触发后复核档位和余额，倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后付款，期间可取消。` |  |
-| 81 | `ScReservationSetup › <li>` | `只发送一次；失败或结果不确定都不会重试。` |  |
-| 82 | `ScReservationSetup › <li>` | `需保持应用运行；退出、刷新或切换账号会取消预约，重启不补发。` |  |
-| 84 | `ScReservationSetup › <label>` | `输入金额 {yuan(totalGold)} 以确认预约 [input]` |  |
-| 85 | `ScReservationSetup › 属性 aria-label` | `输入金额以确认预约` |  |
-| 85 | `ScReservationSetup › 属性 placeholder` | `请手动输入金额` |  |
-| 88 | `ScReservationSetup › <p>` | `最多同时保留 {MAX_ACTIVE_SC_RESERVATIONS} 个 SC 预约，请先取消一个。` |  |
-| 91 | `ScReservationSetup › <button>` | `返回修改` |  |
-| 93 | `ScReservationSetup › <button>` | `设置中…` |  |
-| 93 | `ScReservationSetup › <button>` | `确认预约 ¥${tier.price}` |  |
+| 54 | `ScReservationSetup › toast()` | `` 已预约 ${room.anchorName \|\| `直播间 ${room.roomId}`} 的 ¥${tier.price} SC：${describeTrigger(trigger)} `` |  |
+| 74 | `ScReservationSetup › <dt>` | `收件主播` |  |
+| 74 | `ScReservationSetup › <b>` | `主播` |  |
+| 75 | `ScReservationSetup › <dt>` | `直播间` |  |
+| 76 | `ScReservationSetup › <dt>` | `预约金额` |  |
+| 77 | `ScReservationSetup › <dt>` | `当前余额` |  |
+| 78 | `ScReservationSetup › <dt>` | `其他 SC 预约` |  |
+| 78 | `ScReservationSetup › <dd>` | `{active.length} 个，共 ¥{yuan(otherGold)}` |  |
+| 81 | `ScReservationSetup › <li>` | `触发后复核档位和余额，倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后付款，期间可取消。` |  |
+| 82 | `ScReservationSetup › <li>` | `只发送一次；失败或结果不确定都不会重试。` |  |
+| 83 | `ScReservationSetup › <li>` | `需保持应用运行；退出、刷新或切换账号会取消预约，重启不补发。` |  |
+| 85 | `ScReservationSetup › <label>` | `输入金额 {yuan(totalGold)} 以确认预约 [input]` |  |
+| 86 | `ScReservationSetup › 属性 aria-label` | `输入金额以确认预约` |  |
+| 86 | `ScReservationSetup › 属性 placeholder` | `请手动输入金额` |  |
+| 89 | `ScReservationSetup › <p>` | `最多同时保留 {MAX_ACTIVE_SC_RESERVATIONS} 个 SC 预约，请先取消一个。` |  |
+| 92 | `ScReservationSetup › <button>` | `返回修改` |  |
+| 94 | `ScReservationSetup › <button>` | `设置中…` |  |
+| 94 | `ScReservationSetup › <button>` | `确认预约 ¥${tier.price}` |  |
 
 ### [SessionRankPanel.tsx](../src/renderer/src/SessionRankPanel.tsx)（13）
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 8 | `TABS › label` | `在线榜` |  |
-| 8 | `TABS › label` | `今日贡献` |  |
-| 8 | `TABS › label` | `本机累计` |  |
-| 67 | `SessionRankPanel › 属性 aria-label` | `排行榜` |  |
-| 69 | `SessionRankPanel › 属性 aria-label` | `刷新榜单` |  |
-| 69 | `SessionRankPanel › 属性 title` | `刷新` |  |
-| 74 | `SessionRankPanel › <p>` | `` {local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。 `` | 31 / 30 |
-| 76 | `SessionRankPanel › 属性 detail` | `礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}` |  |
-| 77 | `SessionRankPanel › <p>` | `还没有收到付费消息。` |  |
-| 80 | `SessionRankPanel › <p>` | `` {tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}` : 'B 站当日贡献榜'}（贡献值不等于消费金额） `` |  |
-| 82 | `SessionRankPanel › <p>` | `暂无榜单数据。` |  |
-| 83 | `SessionRankPanel › <p>` | `B 站只返回了前 {list.entries.length} 名。` |  |
-| 84 | `SessionRankPanel › <p>` | `` 我的名次：第 {list.own.rank} 名{!list.scoresUnavailable && ` · ${list.own.score.toLocaleString('zh-CN')}`} `` |  |
+| 9 | `TABS › label` | `在线榜` |  |
+| 9 | `TABS › label` | `今日贡献` |  |
+| 9 | `TABS › label` | `本机累计` |  |
+| 68 | `SessionRankPanel › 属性 aria-label` | `排行榜` |  |
+| 70 | `SessionRankPanel › 属性 aria-label` | `刷新榜单` |  |
+| 70 | `SessionRankPanel › 属性 title` | `刷新` |  |
+| 75 | `SessionRankPanel › <p>` | `` {local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。 `` | 31 / 30 |
+| 77 | `SessionRankPanel › 属性 detail` | `礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}` |  |
+| 78 | `SessionRankPanel › <p>` | `还没有收到付费消息。` |  |
+| 81 | `SessionRankPanel › <p>` | `` {tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}` : 'B 站当日贡献榜'}（贡献值不等于消费金额） `` |  |
+| 83 | `SessionRankPanel › <p>` | `暂无榜单数据。` |  |
+| 84 | `SessionRankPanel › <p>` | `B 站只返回了前 {list.entries.length} 名。` |  |
+| 85 | `SessionRankPanel › <p>` | `` 我的名次：第 {list.own.rank} 名{!list.scoresUnavailable && ` · ${list.own.score.toLocaleString('zh-CN')}`} `` |  |
 
 ### [SuperChatBoard.tsx](../src/renderer/src/SuperChatBoard.tsx)（11）
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 13 | `HISTORY_SORTS › label` | `金额` |  |
-| 13 | `HISTORY_SORTS › title` | `金额大的在前` |  |
-| 13 | `HISTORY_SORTS › label` | `时间` |  |
-| 13 | `HISTORY_SORTS › title` | `最新发送的在前` |  |
-| 97 | `SuperChatBoard › 属性 aria-label` | `醒目留言` |  |
-| 113 | `SuperChatBoard › 属性 aria-label` | `${formatCny(event.price)} ${event.uname} 的醒目留言` |  |
-| 124 | `SuperChatBoard › <span>` | `暂无 SC` |  |
-| 127 | `SuperChatBoard › <button>` | `历史<span>{history.length}</span>` |  |
-| 127 | `SuperChatBoard › 属性 title` | `本次打开后结束或被删除的 SC` |  |
-| 145 | `SuperChatBoard › <span>` | `排序` |  |
-| 146 | `SuperChatBoard › 属性 label` | `历史 SC 排序` |  |
+| 14 | `HISTORY_SORTS › label` | `金额` |  |
+| 14 | `HISTORY_SORTS › title` | `金额大的在前` |  |
+| 14 | `HISTORY_SORTS › label` | `时间` |  |
+| 14 | `HISTORY_SORTS › title` | `最新发送的在前` |  |
+| 98 | `SuperChatBoard › 属性 aria-label` | `醒目留言` |  |
+| 114 | `SuperChatBoard › 属性 aria-label` | `${formatCny(event.price)} ${event.uname} 的醒目留言` |  |
+| 125 | `SuperChatBoard › <span>` | `暂无 SC` |  |
+| 128 | `SuperChatBoard › <button>` | `历史<span>{history.length}</span>` |  |
+| 128 | `SuperChatBoard › 属性 title` | `本次打开后结束或被删除的 SC` |  |
+| 146 | `SuperChatBoard › <span>` | `排序` |  |
+| 147 | `SuperChatBoard › 属性 label` | `历史 SC 排序` |  |
 
 ### [useLedger.ts](../src/renderer/src/useLedger.ts)（1）
 
@@ -2595,90 +2595,90 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 13 | `KIND_LABEL › danmaku` | `弹幕` |  |
-| 13 | `KIND_LABEL › gift` | `礼物` |  |
-| 13 | `KIND_LABEL › guard` | `大航海` |  |
-| 18 | `duration › 返回值` | `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟` |  |
-| 18 | `duration › 返回值` | `${minutes} 分钟` |  |
-| 29 | `eventText › 返回值` | `赠送了 ${event.giftName} ×${event.num}` |  |
-| 30 | `eventText › 返回值` | `开通大航海 ×${event.num}${event.unit}` |  |
-| 39 | `SearchHitPreview › <small>` | `直播间 ${hit.roomId}` |  |
-| 44 | `roomLabel › 返回值` | `` ${room.name \|\| `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条 `` |  |
-| 49 | `RoomSelect › <label>` | `直播间 [select]` |  |
-| 50 | `RoomSelect › 属性 aria-label` | `选择直播间` |  |
-| 51 | `RoomSelect › <option>` | `全部直播间` |  |
-| 97 | `SearchTab › 属性 aria-label` | `搜索内容` |  |
-| 97 | `SearchTab › 属性 placeholder` | `弹幕、SC 或昵称，空格分隔多个词` |  |
-| 98 | `SearchTab › <button>` | `{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索` |  |
-| 102 | `SearchTab › <label>` | `类型[select]` |  |
-| 102 | `SearchTab › 属性 aria-label` | `消息类型` |  |
-| 103 | `SearchTab › <option>` | `全部` |  |
-| 103 | `SearchTab › <option>` | `弹幕` |  |
-| 107 | `SearchTab › <p>` | `较早记录正在后台建立索引，结果可能暂不全。` |  |
-| 108 | `SearchTab › <p>` | `未找到「{result.query.text}」。` |  |
-| 116 | `SearchTab › <p>` | `读取上下文…` |  |
-| 117 | `SearchTab › <button>` | `在弹幕栏查看` |  |
-| 117 | `SearchTab › 属性 title` | `在弹幕栏查看上下文` |  |
-| 123 | `SearchTab › <button>` | `加载中…` |  |
-| 123 | `SearchTab › <button>` | `加载更多` |  |
-| 134 | `Curve › 属性 aria-label` | `弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条` |  |
-| 135 | `Curve › <figcaption>` | `弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条` |  |
-| 154 | `StatsTab › <p>` | `正在统计，请稍候…` |  |
-| 155 | `StatsTab › <p>` | `这个直播间没有可统计的记录。` |  |
-| 156 | `StatsTab › <label>` | `场次[select]` |  |
-| 156 | `StatsTab › 属性 aria-label` | `选择场次` |  |
-| 161 | `StatsTab › <dt>` | `弹幕` |  |
-| 162 | `StatsTab › <dt>` | `发言人数` |  |
-| 163 | `StatsTab › <dt>` | `礼物` |  |
-| 163 | `StatsTab › <small>` | `{session.gifts} 次` |  |
-| 164 | `StatsTab › <small>` | `{session.superChats} 条` |  |
-| 165 | `StatsTab › <dt>` | `大航海` |  |
-| 165 | `StatsTab › <small>` | `{session.guards} 次` |  |
-| 168 | `StatsTab › <h3>` | `高能时刻` |  |
-| 170 | `StatsTab › 属性 title` | `在弹幕栏定位到此时刻` |  |
-| 172 | `StatsTab › <span>` | `` {moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条 `` |  |
-| 176 | `StatsTab › <p>` | `弹幕密集时段（最多 6 个），点击跳转回看。` |  |
-| 178 | `StatsTab › <h3>` | `付费排行（本地记录）` |  |
-| 181 | `StatsTab › <h3>` | `热词` |  |
-| 182 | `StatsTab › <p>` | `仅统计已保存消息，不含断线和暂停时段（旧版记录礼物金额可能偏低）。` | 33 / 30 |
-| 196 | `ExportTab › setDone()` | `已导出 ${saved.count.toLocaleString('zh-CN')} 条：${saved.path}` |  |
-| 197 | `ExportTab › toast()` | `导出失败：${errorMessage(err)}` |  |
-| 202 | `ExportTab › <label>` | `格式[select]` |  |
-| 202 | `ExportTab › 属性 aria-label` | `导出格式` |  |
-| 203 | `ExportTab › <option>` | `CSV（表格）` |  |
-| 203 | `ExportTab › <option>` | `TXT（纯文本）` |  |
-| 203 | `ExportTab › <option>` | `JSONL（逐行）` | 9 / 8 |
-| 205 | `ExportTab › <legend>` | `内容` |  |
-| 205 | `ExportTab › 属性 aria-label` | `导出${KIND_LABEL[kind]}` |  |
-| 208 | `ExportTab › <label>` | `开始时间[input]` |  |
-| 208 | `ExportTab › 属性 aria-label` | `开始时间` |  |
-| 209 | `ExportTab › <label>` | `结束时间[input]` |  |
-| 209 | `ExportTab › 属性 aria-label` | `结束时间` |  |
-| 211 | `ExportTab › <label>` | `[input]包含用户 UID` |  |
-| 211 | `ExportTab › 属性 aria-label` | `导出包含 UID` |  |
-| 212 | `ExportTab › <p>` | `导出文件包含其他观众的昵称和发言，分享前请留意。` |  |
-| 213 | `ExportTab › <button>` | `导出中…` |  |
-| 213 | `ExportTab › <button>` | `选择位置并导出` |  |
-| 225 | `ManageTab › toast()` | `已清空这个房间的本地记录` |  |
-| 226 | `ManageTab › toast()` | `清空失败：${errorMessage(err)}` |  |
-| 230 | `ManageTab › <p>` | `只删除本地记录，不影响当前弹幕显示。` |  |
-| 232 | `ManageTab › 属性 title` | `直播间 ${room.roomId}` |  |
-| 232 | `ManageTab › <strong>` | `直播间 ${room.roomId}` |  |
-| 232 | `ManageTab › <small>` | `` {room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''} `` |  |
-| 233 | `ManageTab › <button>` | `取消` |  |
-| 234 | `ManageTab › 属性 aria-label` | `清空 ${room.name \|\| room.roomId} 的本地记录` |  |
-| 235 | `ManageTab › <button>` | `清空中…` |  |
-| 235 | `ManageTab › <button>` | `确认清空` |  |
-| 235 | `ManageTab › <button>` | `清空` |  |
-| 257 | `HistoryToolsPanel › 属性 title` | `本地记录工具` |  |
-| 257 | `HistoryToolsPanel › 属性 subtitle` | `搜索、统计、导出和清理本机保存的记录` |  |
-| 258 | `HistoryToolsPanel › 属性 aria-label` | `工具` |  |
-| 259 | `HistoryToolsPanel › <div>` | `搜索` |  |
-| 259 | `HistoryToolsPanel › <div>` | `单场统计` |  |
-| 259 | `HistoryToolsPanel › <div>` | `导出` |  |
-| 259 | `HistoryToolsPanel › <div>` | `管理` |  |
-| 262 | `HistoryToolsPanel › <p>` | `读取中…` |  |
-| 263 | `HistoryToolsPanel › <p>` | `暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。` |  |
+| 14 | `KIND_LABEL › danmaku` | `弹幕` |  |
+| 14 | `KIND_LABEL › gift` | `礼物` |  |
+| 14 | `KIND_LABEL › guard` | `大航海` |  |
+| 19 | `duration › 返回值` | `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟` |  |
+| 19 | `duration › 返回值` | `${minutes} 分钟` |  |
+| 30 | `eventText › 返回值` | `赠送了 ${event.giftName} ×${event.num}` |  |
+| 31 | `eventText › 返回值` | `开通大航海 ×${event.num}${event.unit}` |  |
+| 40 | `SearchHitPreview › <small>` | `直播间 ${hit.roomId}` |  |
+| 45 | `roomLabel › 返回值` | `` ${room.name \|\| `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条 `` |  |
+| 50 | `RoomSelect › <label>` | `直播间 [select]` |  |
+| 51 | `RoomSelect › 属性 aria-label` | `选择直播间` |  |
+| 52 | `RoomSelect › <option>` | `全部直播间` |  |
+| 98 | `SearchTab › 属性 aria-label` | `搜索内容` |  |
+| 98 | `SearchTab › 属性 placeholder` | `弹幕、SC 或昵称，空格分隔多个词` |  |
+| 99 | `SearchTab › <button>` | `{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索` |  |
+| 103 | `SearchTab › <label>` | `类型[select]` |  |
+| 103 | `SearchTab › 属性 aria-label` | `消息类型` |  |
+| 104 | `SearchTab › <option>` | `全部` |  |
+| 104 | `SearchTab › <option>` | `弹幕` |  |
+| 108 | `SearchTab › <p>` | `较早记录正在后台建立索引，结果可能暂不全。` |  |
+| 109 | `SearchTab › <p>` | `未找到「{result.query.text}」。` |  |
+| 117 | `SearchTab › <p>` | `读取上下文…` |  |
+| 118 | `SearchTab › <button>` | `在弹幕栏查看` |  |
+| 118 | `SearchTab › 属性 title` | `在弹幕栏查看上下文` |  |
+| 124 | `SearchTab › <button>` | `加载中…` |  |
+| 124 | `SearchTab › <button>` | `加载更多` |  |
+| 135 | `Curve › 属性 aria-label` | `弹幕速率，峰值每 ${session.bucketMinutes} 分钟 ${peak} 条` |  |
+| 136 | `Curve › <figcaption>` | `弹幕速率 · 峰值每 {session.bucketMinutes} 分钟 {peak.toLocaleString('zh-CN')} 条` |  |
+| 155 | `StatsTab › <p>` | `正在统计，请稍候…` |  |
+| 156 | `StatsTab › <p>` | `这个直播间没有可统计的记录。` |  |
+| 157 | `StatsTab › <label>` | `场次[select]` |  |
+| 157 | `StatsTab › 属性 aria-label` | `选择场次` |  |
+| 162 | `StatsTab › <dt>` | `弹幕` |  |
+| 163 | `StatsTab › <dt>` | `发言人数` |  |
+| 164 | `StatsTab › <dt>` | `礼物` |  |
+| 164 | `StatsTab › <small>` | `{session.gifts} 次` |  |
+| 165 | `StatsTab › <small>` | `{session.superChats} 条` |  |
+| 166 | `StatsTab › <dt>` | `大航海` |  |
+| 166 | `StatsTab › <small>` | `{session.guards} 次` |  |
+| 169 | `StatsTab › <h3>` | `高能时刻` |  |
+| 171 | `StatsTab › 属性 title` | `在弹幕栏定位到此时刻` |  |
+| 173 | `StatsTab › <span>` | `` {moment.minutes > 1 ? `持续 ${moment.minutes} 分钟 · ` : ''}最高每分钟 {moment.peak.toLocaleString('zh-CN')} 条 `` |  |
+| 177 | `StatsTab › <p>` | `弹幕密集时段（最多 6 个），点击跳转回看。` |  |
+| 179 | `StatsTab › <h3>` | `付费排行（本地记录）` |  |
+| 182 | `StatsTab › <h3>` | `热词` |  |
+| 183 | `StatsTab › <p>` | `仅统计已保存消息，不含断线和暂停时段（旧版记录礼物金额可能偏低）。` | 33 / 30 |
+| 197 | `ExportTab › setDone()` | `已导出 ${saved.count.toLocaleString('zh-CN')} 条：${saved.path}` |  |
+| 198 | `ExportTab › toast()` | `导出失败：${errorMessage(err)}` |  |
+| 203 | `ExportTab › <label>` | `格式[select]` |  |
+| 203 | `ExportTab › 属性 aria-label` | `导出格式` |  |
+| 204 | `ExportTab › <option>` | `CSV（表格）` |  |
+| 204 | `ExportTab › <option>` | `TXT（纯文本）` |  |
+| 204 | `ExportTab › <option>` | `JSONL（逐行）` | 9 / 8 |
+| 206 | `ExportTab › <legend>` | `内容` |  |
+| 206 | `ExportTab › 属性 aria-label` | `导出${KIND_LABEL[kind]}` |  |
+| 209 | `ExportTab › <label>` | `开始时间[input]` |  |
+| 209 | `ExportTab › 属性 aria-label` | `开始时间` |  |
+| 210 | `ExportTab › <label>` | `结束时间[input]` |  |
+| 210 | `ExportTab › 属性 aria-label` | `结束时间` |  |
+| 212 | `ExportTab › <label>` | `[input]包含用户 UID` |  |
+| 212 | `ExportTab › 属性 aria-label` | `导出包含 UID` |  |
+| 213 | `ExportTab › <p>` | `导出文件包含其他观众的昵称和发言，分享前请留意。` |  |
+| 214 | `ExportTab › <button>` | `导出中…` |  |
+| 214 | `ExportTab › <button>` | `选择位置并导出` |  |
+| 226 | `ManageTab › toast()` | `已清空这个房间的本地记录` |  |
+| 227 | `ManageTab › toast()` | `清空失败：${errorMessage(err)}` |  |
+| 231 | `ManageTab › <p>` | `只删除本地记录，不影响当前弹幕显示。` |  |
+| 233 | `ManageTab › 属性 title` | `直播间 ${room.roomId}` |  |
+| 233 | `ManageTab › <strong>` | `直播间 ${room.roomId}` |  |
+| 233 | `ManageTab › <small>` | `` {room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''} `` |  |
+| 234 | `ManageTab › <button>` | `取消` |  |
+| 235 | `ManageTab › 属性 aria-label` | `清空 ${room.name \|\| room.roomId} 的本地记录` |  |
+| 236 | `ManageTab › <button>` | `清空中…` |  |
+| 236 | `ManageTab › <button>` | `确认清空` |  |
+| 236 | `ManageTab › <button>` | `清空` |  |
+| 258 | `HistoryToolsPanel › 属性 title` | `本地记录工具` |  |
+| 258 | `HistoryToolsPanel › 属性 subtitle` | `搜索、统计、导出和清理本机保存的记录` |  |
+| 259 | `HistoryToolsPanel › 属性 aria-label` | `工具` |  |
+| 260 | `HistoryToolsPanel › <div>` | `搜索` |  |
+| 260 | `HistoryToolsPanel › <div>` | `单场统计` |  |
+| 260 | `HistoryToolsPanel › <div>` | `导出` |  |
+| 260 | `HistoryToolsPanel › <div>` | `管理` |  |
+| 263 | `HistoryToolsPanel › <p>` | `读取中…` |  |
+| 264 | `HistoryToolsPanel › <p>` | `暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。` |  |
 
 ## 弹幕栏与输入区
 
@@ -2701,18 +2701,18 @@
 
 | 行 | 位置 | 文字 | 超出 |
 | ---: | --- | --- | ---: |
-| 113 | `UserName › displayName` | `用户 ${uid}` |  |
-| 113 | `UserName › displayName` | `匿名用户` |  |
-| 114 | `UserName › 属性 title` | `查看 ${displayName} 的资料` |  |
-| 127 | `ActionsPlace › 属性 aria-label` | `弹幕操作` |  |
-| 150 | `DanmakuItem › <span>` | `房管` |  |
-| 156 | `DanmakuItem › 属性 title` | `已合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}）` | 19 / 16 |
-| 185 | `GiftItem › 属性 title` | `连击 ${totals!.sends} 次` |  |
-| 237 | `SuperChatCard › 属性 title` | `发送时间` |  |
-| 238 | `SuperChatCard › 属性 title` | `剩余展示时间` |  |
-| 239 | `SuperChatCard › <span>` | `已删除` |  |
-| 239 | `SuperChatCard › <span>` | `已结束` |  |
-| 254 | `GuardItem › <span>` | `开通了 <b>{GUARD_NAMES[event.guardLevel] ?? '大航海'}</b> ×{event.num}{event.unit}` |  |
+| 115 | `UserName › displayName` | `用户 ${uid}` |  |
+| 115 | `UserName › displayName` | `匿名用户` |  |
+| 116 | `UserName › 属性 title` | `查看 ${displayName} 的资料` |  |
+| 129 | `ActionsPlace › 属性 aria-label` | `弹幕操作` |  |
+| 152 | `DanmakuItem › <span>` | `房管` |  |
+| 158 | `DanmakuItem › 属性 title` | `已合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}）` | 19 / 16 |
+| 187 | `GiftItem › 属性 title` | `连击 ${totals!.sends} 次` |  |
+| 239 | `SuperChatCard › 属性 title` | `发送时间` |  |
+| 240 | `SuperChatCard › 属性 title` | `剩余展示时间` |  |
+| 241 | `SuperChatCard › <span>` | `已删除` |  |
+| 241 | `SuperChatCard › <span>` | `已结束` |  |
+| 256 | `GuardItem › <span>` | `开通了 <b>{GUARD_NAMES[event.guardLevel] ?? '大航海'}</b> ×{event.num}{event.unit}` |  |
 
 ### [compactCount.ts](../src/renderer/src/compactCount.ts)（2）
 

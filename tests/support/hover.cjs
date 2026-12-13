@@ -145,6 +145,9 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
   // KALEIDO_HOVER_SHOTS=<folder>: a picture of each surface in each scheme with every control in its pointer-over state.
   const shots = process.env.KALEIDO_HOVER_SHOTS && resolve(process.env.KALEIDO_HOVER_SHOTS)
   if (shots) mkdirSync(shots, { recursive: true })
+  // KALEIDO_SURFACE_PROBE=<file>: a one-off look at every surface the walk reaches. The file exports a function that
+  // runs in the page with the surface's selector and returns lines; they are printed once each, and assert nothing.
+  const probe = process.env.KALEIDO_SURFACE_PROBE && require(resolve(process.env.KALEIDO_SURFACE_PROBE)).toString(), probed = new Set()
   let measured = 0, surfaces = 0
   return {
     run: task => exports.withDebugger(contents, ui, async () => {
@@ -161,6 +164,7 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
       // Long ones are not entrances (an SC chip's fill drains over the SC's minutes) and are left where they are.
       await ui.evaluate(`document.getAnimations().forEach(a=>{const t=a.effect?.getComputedTiming();if(a.playState!=='finished'&&a.playState!=='idle'&&t&&t.iterations!==Infinity&&t.duration<=1500)a.finish()});void 0`)
       surfaces++
+      if (probe) for (const line of await ui.evaluate(`(${probe})(${JSON.stringify(scope)})`) ?? []) probed.add(line)
       for (const [theme, palette] of SCHEMES) {
         await ui.evaluate(`Object.assign(document.documentElement.dataset,{theme:${JSON.stringify(theme)},palette:${JSON.stringify(palette)}});void 0`)
         await ui.frames()
@@ -176,6 +180,7 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
       }
     },
     finish: what => {
+      if (probe) console.log(`probe: ${probed.size} lines\n  ${[...probed].sort().join('\n  ')}`)
       if (process.env.KALEIDO_HOVER_NOTES) console.log(`hover: ${quiet.size} controls do not react to the pointer:\n  ${[...quiet].join('\n  ')}`)
       if (found.length) throw Error(`Controls that go wrong under the pointer (${found.length}):\n  ${found.join('\n  ')}`)
       console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body.`)

@@ -1,4 +1,5 @@
 import { ACTIVE_RESERVATION_PHASES, describeTrigger, isActiveReservation, type ScReservation, type ScReservationPhase } from '@shared/scReservation'
+import { Yen } from './Yen'
 import { AlarmClock, X } from '@icons'
 import { useEffect, useRef, useState } from 'react'
 import { useScReservations } from './scReservations'
@@ -110,7 +111,7 @@ export function ScReservationCenter() {
           {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase} action-${item.action}`}
             style={item.action === 'superchat' ? superChatTierStyle(item.price) : undefined}>
             <div className="reserve-item-head">
-              <span className="reserve-price">{item.action === 'superchat' ? `¥${item.price}` : '弹幕'}</span>
+              <span className="reserve-price">{item.action === 'superchat' ? <><Yen/>{item.price}</> : '弹幕'}</span>
               <span className="reserve-target">{item.anchorName}<small>{describeTrigger(item.trigger)}</small></span>
               {isActiveReservation(item)
                 ? item.phase !== 'sending' && <button type="button" className="reserve-cancel" onClick={() => cancel(item.id)}>取消预约</button>

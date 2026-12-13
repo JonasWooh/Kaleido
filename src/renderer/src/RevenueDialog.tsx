@@ -1,4 +1,5 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
+import { Yen } from './Yen'
 import { amountMatches, formatGold, yuan } from '@shared/money'
 import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel, SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
 import { AlarmClock, ExternalLink } from '@icons'
@@ -336,7 +337,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               {quote.ledger && <><dt>本月已支出</dt><dd>¥{yuan(quote.ledger.spentGold)}（账本）</dd></>}
             </dl>
             {quote.text && <blockquote className="sc-preview" style={tierStyle(quote.totalGold / 1000)}>
-              <span className="sc-preview-head">{profile?.uname ?? `UID ${quote.uid}`}<b>¥{yuan(quote.totalGold)}</b></span>
+              <span className="sc-preview-head">{profile?.uname ?? `UID ${quote.uid}`}<b><Yen/>{yuan(quote.totalGold)}</b></span>
               <span className="sc-preview-body">{quote.text}</span>
             </blockquote>}
             {quote.notices?.map((notice) => <p key={notice} className="revenue-warning">{notice}</p>)}
@@ -511,7 +512,7 @@ function SuperChatComposer({ tier, price = tier?.price, profile, uid, text, leng
         ? <img className="sc-composer-avatar" src={profile.face} alt="" draggable={false}/>
         : <span className="sc-composer-avatar">{name.slice(0, 1)}</span>}
       <span className="sc-composer-name">{name}</span>
-      {tier && <span className="sc-composer-price">¥{price ?? tier.price}</span>}
+      {tier && <span className="sc-composer-price"><Yen/>{price ?? tier.price}</span>}
     </div>
     <textarea aria-label="留言内容" value={text} disabled={disabled} rows={3}
       placeholder={tier ? '输入留言内容，传递你的心意吧' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
@@ -525,7 +526,7 @@ function SuperChatTierButton({ tier, selected, disabled, onSelect }: { tier: Sup
   return <button type="button" className={`sc-tier${blocked ? ' sc-tier-blocked' : ''}`} style={tierStyle(tier.price)} data-tier-id={tier.id}
     aria-pressed={selected} disabled={disabled || !!blocked} title={blocked} onClick={onSelect}>
     {badge && <span className="sc-tier-badge">{badge}</span>}
-    <span className="sc-tier-price">¥{tier.price}</span>
+    <span className="sc-tier-price"><Yen/>{tier.price}</span>
     <small>{duration(tier.seconds)} · {tier.maxLength} 字</small>
     {blocked && blocked !== badge && <small className="sc-tier-reason">{blocked}</small>}
   </button>

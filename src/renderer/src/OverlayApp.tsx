@@ -1,4 +1,5 @@
 import { DEFAULT_DISPLAY, displayFilter, highlightMatcher } from '@shared/display'
+import { Yen } from './Yen'
 import './styles.css'
 import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
 import type { ChatEvent } from '@shared/types'
@@ -281,7 +282,7 @@ const FlyingLine = memo(function FlyingLine({ line }: { line: Line }) {
 const LineView = memo(function LineView({ line }: { line: Line }) {
   if (line.kind === 'superchat') {
     return <div className={line.highlighted ? 'overlay-line overlay-sc is-highlight' : 'overlay-line overlay-sc'} style={superChatTierStyle(line.price ?? 0)}>
-      <span className="overlay-sc-head">{line.uname}<b>¥{line.price}</b></span><span className="overlay-sc-body">{line.text}</span>
+      <span className="overlay-sc-head">{line.uname}<b><Yen/>{line.price}</b></span><span className="overlay-sc-body">{line.text}</span>
     </div>
   }
   return <div className={`overlay-line kind-${line.kind}${line.highlighted ? ' is-highlight' : ''}`}>
