@@ -21,6 +21,15 @@ test('the runtime id covers every file the start-up entry is made of', () => {
   expect(BOOT_SOURCES).toContain('src/main/boot.ts')
 })
 
+// The runtime of the latest release. Changing Electron, a file in BOOT_SOURCES, the package's `build` or the icon gives
+// another id, and then every installed copy has to download and install the whole package again. Change this value
+// only once the user has agreed to that; the release is then made with `bun run package`.
+const RELEASED_RUNTIME = '1fbf3672e33a8194'
+
+test('the runtime is still the one installed copies run, so a code bundle can update them', () => {
+  expect(runtimeId(root), 'runtime changed: every installed copy would have to reinstall (see RELEASED_RUNTIME)').toBe(RELEASED_RUNTIME)
+})
+
 test('the id is stable for the same inputs and has the shape manifests are checked for', () => {
   expect(runtimeId(root)).toMatch(RUNTIME_ID)
   expect(runtimeId(root)).toBe(runtimeId(root))

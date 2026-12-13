@@ -19,6 +19,9 @@
     "test:all": "node tests/run-tests.cjs all",
     "test:integration": "node tests/run-tests.cjs integration",
     "test:desktop": "node tests/run-tests.cjs desktop",
+    "test:changed": "node tests/run-tests.cjs changed",
+    "release": "bun scripts/release.mts",
+    "prepare": "bun scripts/install-hooks.mjs",
     "test:text": "bun tests/text-corpus.ts",
     "icons": "electron build/logo/render.cjs"
   },
