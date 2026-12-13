@@ -48,7 +48,7 @@
 .follow-egg-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 68px; margin-left: 80px; }
 .follow-egg-ask { margin: 0 0 1px; color: var(--text-2); font-size: 14px; }
 .follow-egg h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; }
-.follow-egg h2 strong { margin-right: 6px; color: var(--accent); font-size: 24px; font-weight: 800; letter-spacing: 0.01em; }
+.follow-egg h2 strong { margin-right: 6px; color: var(--accent); font-size: 24px; font-weight: 600; letter-spacing: 0.01em; }
 .follow-egg-pig { position: absolute; top: -22px; left: -46px; width: 132px; height: auto; pointer-events: none; transform-origin: 50% 90%; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 22%)); animation: egg-pig 3.2s ease-in-out infinite; }
 .app-idle .follow-egg-pig { animation-play-state: paused; }
 @keyframes egg-pig { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-3px); } }
@@ -57,7 +57,7 @@
 .follow-egg-links a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); color: var(--text); font-size: 12px; text-decoration: none; transition: background-color var(--dur-fast); }
 .follow-egg-links a:hover { background: var(--accent-soft); }
 .follow-egg-links span { flex: none; width: 3.4em; color: var(--text-2); }
-.follow-egg-links b { flex: 1; min-width: 0; overflow: hidden; color: var(--accent); font: 500 12px var(--font-num); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.follow-egg-links b { flex: 1; min-width: 0; overflow: hidden; color: var(--accent); font: 400 12px var(--font-num); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .follow-egg-links svg { flex: none; color: var(--text-2); }
 .follow-egg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .follow-egg-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; }

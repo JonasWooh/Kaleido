@@ -1,9 +1,15 @@
 /* ============================================================
    Design tokens — dark is the default, light via [data-theme]
    ============================================================ */
+/* Figures at 600 are drawn with Segoe UI's bold face. Segoe UI has a semibold and the text fonts on Windows do not
+   (600 is their bold), so a price at 600 came out lighter than the name beside it. Both faces are on every Windows
+   machine; nothing is downloaded or bundled. */
+@font-face { font-family: 'Kaleido Figures'; src: local('Segoe UI'); font-weight: 400; }
+@font-face { font-family: 'Kaleido Figures'; src: local('Segoe UI Bold'); font-weight: 600; }
+
 :root {
   --font-sans: 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-num: 'Barlow', 'DIN Alternate', 'Segoe UI', var(--font-sans);
+  --font-num: 'Barlow', 'DIN Alternate', 'Kaleido Figures', 'Segoe UI', var(--font-sans);
 
   /* Brand fills (buttons, rings, live markers). `--accent` is the readable text and icon color. */
   --brand: #ff6699;

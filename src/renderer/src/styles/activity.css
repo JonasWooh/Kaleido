@@ -40,7 +40,7 @@
 .room-chip-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .room-chip-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); transition: background-color var(--dur); }
 .room-chip.is-live .room-chip-dot { background: var(--brand-strong); }
-.room-chip-unread { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand); color: var(--accent-fg); font: 700 11px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; animation: count-bump 280ms var(--ease-spring); }
+.room-chip-unread { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand); color: var(--accent-fg); font: 600 11px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; animation: count-bump 280ms var(--ease-spring); }
 /* 独轮车 in the top bar. */
 .auto-send-chip { gap: 4px; border-color: transparent; background: var(--accent-soft); color: var(--accent); animation: fade-up 220ms var(--ease-spring); }
 .auto-send-chip svg { transition: transform var(--dur); }

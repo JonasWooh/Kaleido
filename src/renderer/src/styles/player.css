@@ -75,7 +75,7 @@
 .focus-avatar { display: grid; flex: none; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 50%; background: var(--surface-3);
   object-fit: cover; font-weight: 600; }
 .focus-heading { display: flex; flex-direction: column; min-width: 0; }
-.focus-name { overflow: hidden; color: var(--text); font-size: 16px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
+.focus-name { overflow: hidden; color: var(--text); font-size: 16px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
 .focus-title { overflow: hidden; color: var(--text-2); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 .focus-live { flex: none; }
 .focus-live.is-live { border-color: transparent; background: var(--brand); color: var(--accent-fg); }
@@ -218,7 +218,7 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 /* The previewed room's chat, as a card of its own under the list. */
 .focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .focus-preview-caption { display: flex; flex: none; align-items: center; gap: 8px; margin: 0; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border); }
-.focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-size: 12px; font-weight: 700; }
+.focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-size: 12px; font-weight: 600; }
 .focus-preview-face img { width: 100%; height: 100%; object-fit: cover; }
 .focus-preview-title { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
 .focus-preview-title strong { overflow: hidden; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
@@ -355,11 +355,11 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 /* Real-time picture danmaku stays beneath controls and occupies only the fitted video. */
 .picture-danmaku { position: absolute; overflow: hidden; pointer-events: none; color: #fff; contain: layout paint; }
 .picture-danmaku-line { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 0.1em; width: max-content; min-height: 1.5em;
-  white-space: pre; font-weight: 650; text-shadow: 0 1px 2px #000, 1px 0 2px #000; opacity: var(--picture-danmaku-opacity);
+  white-space: pre; font-weight: 600; text-shadow: 0 1px 2px #000, 1px 0 2px #000; opacity: var(--picture-danmaku-opacity);
   animation: picture-danmaku-fly linear both; }
 .picture-danmaku-line[data-measuring] { visibility: hidden; animation: none; }
 /* The message list's highlight, over a picture: gold and heavier, with the same outline as the other lines. */
-.picture-danmaku-line.is-highlight { color: #ffe08a; font-weight: 700; }
+.picture-danmaku-line.is-highlight { color: #ffe08a; font-weight: 600; }
 .picture-danmaku-line img { display: inline-block; height: 1.25em; object-fit: contain; }
 @keyframes picture-danmaku-fly { from { transform: translateX(var(--picture-danmaku-start)); } to { transform: translateX(-100%); } }
 /* The 更多 menu: three rows of the same shape (sound only, picture danmaku, diagnostics); the last two open in place.

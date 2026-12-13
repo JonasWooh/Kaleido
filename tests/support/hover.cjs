@@ -119,6 +119,13 @@ const OFF_HEIGHT = function (scope, allowed) {
     const s = getComputedStyle(shape), line = parseFloat(s.strokeWidth) * (s.vectorEffect === 'non-scaling-stroke' ? 1 : r.width / 24)
     if (line > 1.55) out.push(`a ${Math.round(r.width)} px icon in ${svg.parentElement ? tag(svg.parentElement) : '?'} draws a ${line.toFixed(2)} px line, over 1.5`)
   }
+  // Text weights, as computed: headings, strong and b get 700 from the browser's own sheet unless a rule says otherwise,
+  // which no check of the style sheets can see.
+  for (const el of root.querySelectorAll('*')) {
+    if (![...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()) || !el.checkVisibility()) continue
+    const weight = getComputedStyle(el).fontWeight
+    if (weight !== '400' && weight !== '600') out.push(`text in ${[el.parentElement, el].filter(Boolean).map(tag).join(' > ')} has weight ${weight}, not 400 or 600`)
+  }
   return [...new Set(out)]
 }
 
@@ -216,8 +223,8 @@ exports.hoverAudit = (contents, ui, { reveal = '' } = {}) => {
     finish: what => {
       if (probe) console.log(`probe: ${probed.size} lines\n  ${[...probed].sort().join('\n  ')}`)
       if (process.env.KALEIDO_HOVER_NOTES) console.log(`hover: ${quiet.size} controls do not react to the pointer:\n  ${[...quiet].join('\n  ')}`)
-      if (found.length) throw Error(`Controls that go wrong under the pointer or are off the height scale (${found.length}):\n  ${found.join('\n  ')}`)
-      console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body; control heights and icon lines are on the scale.`)
+      if (found.length) throw Error(`Controls that go wrong under the pointer, or heights, icon lines and weights off their scales (${found.length}):\n  ${found.join('\n  ')}`)
+      console.log(`PASS: ${measured} hover states on ${surfaces} ${what} in four colour schemes keep a readable label and a visible body; control heights, icon lines and text weights are on the scale.`)
     },
   }
 }

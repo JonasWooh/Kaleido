@@ -66,7 +66,7 @@
 }
 .avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
 /* A face that did not load is a letter on a plain disc, here and on every other list: the accent is for what is chosen. */
-.avatar-fallback { display: grid; place-items: center; background: var(--control-hover); color: var(--text-2); font-weight: 700; }
+.avatar-fallback { display: grid; place-items: center; background: var(--control-hover); color: var(--text-2); font-weight: 600; }
 .account-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 13px; }
 
 /* App-wide notices; live-start notices can use any corner (toasts.tsx). */

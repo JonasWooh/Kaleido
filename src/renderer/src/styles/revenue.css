@@ -1,9 +1,9 @@
 /* Who the money goes to. Deliberately the loudest thing in the panel's title bar, so a wrong room is noticed before paying. */
 .revenue-target.is-payee { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); animation: payee-ring 900ms var(--ease-out) 120ms; }
-.revenue-target.is-payee b { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.revenue-target.is-payee b { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .revenue-target.is-payee small { flex: none; font-size: 11px; font-weight: 400; opacity: 0.8; }
 @keyframes payee-ring { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 8px transparent; } }
-.revenue-payee { padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.revenue-payee { padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .revenue-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
 .revenue-tabs button { min-height: 30px; padding: 4px 14px; border-color: transparent; background: transparent; color: var(--text-2); font-size: 13px; }
 /* The chosen tab keeps its own look under the pointer. */
@@ -37,7 +37,7 @@
 .eligibility-unavailable .sc-eligibility-heading > span { color: var(--danger); }
 .eligibility-unknown .sc-eligibility-heading > span { color: var(--warn); }
 .revenue-field :focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
-.revenue-amount { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.revenue-amount { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .revenue-closed { display: grid; gap: 6px; justify-items: center; margin: 0; padding: 32px 16px; text-align: center; color: var(--text-3); font-size: 13px; }
 .revenue-closed strong { color: var(--text); font-size: 14px; font-weight: 600; }
 .revenue-warning { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 13px; box-shadow: inset 3px 0 0 var(--warn); }
@@ -77,7 +77,7 @@
   box-shadow: 0 0 0 2px rgb(255 255 255 / 85%);
 }
 .sc-composer-name { min-width: 0; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sc-composer-price { margin-left: auto; color: var(--sc-body); font: 700 16px var(--font-num); font-variant-numeric: tabular-nums; }
+.sc-composer-price { margin-left: auto; color: var(--sc-body); font: 600 16px var(--font-num); font-variant-numeric: tabular-nums; }
 .sc-composer textarea {
   display: block;
   width: 100%;
@@ -93,7 +93,7 @@
 }
 .sc-composer textarea::placeholder { color: rgb(255 255 255 / 62%); }
 .sc-composer-count { position: absolute; right: 12px; bottom: 8px; color: rgb(255 255 255 / 72%); font: 12px var(--font-num); font-variant-numeric: tabular-nums; pointer-events: none; }
-.sc-composer-count.over { padding: 0 8px; border-radius: 999px; background: var(--danger); color: #fff; font-weight: 700; }
+.sc-composer-count.over { padding: 0 8px; border-radius: 999px; background: var(--danger); color: #fff; font-weight: 600; }
 /* An outline paints above the header, unlike an inset shadow. */
 .sc-composer-idle { --sc-body: var(--surface-2); --sc-head: var(--surface-3); outline: 1px solid var(--border-strong); outline-offset: -1px; box-shadow: none; }
 .sc-composer-idle:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -174,7 +174,7 @@
 .revenue-modal .sc-actions { flex-wrap: nowrap; align-items: stretch; margin-top: 12px; }
 .sc-actions > button:first-child { flex: none; min-width: 76px; border-radius: 999px; }
 .sc-actions .sc-submit { flex: 1; flex-direction: column; gap: 1px; min-height: 48px; border-radius: 999px; font-size: 16px; font-weight: 600; }
-.sc-submit small { font: 500 11px var(--font-num); font-variant-numeric: tabular-nums; opacity: 0.85; }
+.sc-submit small { font: 400 11px var(--font-num); font-variant-numeric: tabular-nums; opacity: 0.85; }
 
 /* SC reservations: setup view in the SC panel, a topbar entry and the last-chance countdown banner. */
 .sc-actions .sc-reserve { flex: none; gap: 4px; min-width: 76px; border-radius: 999px; }
@@ -219,7 +219,7 @@
 .reserve-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .reserve-item { padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--sc-body); }
 .reserve-item-head { display: flex; align-items: center; gap: 10px; }
-.reserve-price { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--sc-body); color: #fff; font: 700 13px var(--font-num); font-variant-numeric: tabular-nums; }
+.reserve-price { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--sc-body); color: #fff; font: 600 13px var(--font-num); font-variant-numeric: tabular-nums; }
 .reserve-target { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; }
 .reserve-target small { color: var(--text-3); font-size: 12px; font-weight: 400; }
 .reserve-cancel { flex: none; min-height: 26px; padding: 2px 10px; font-size: 12px; }

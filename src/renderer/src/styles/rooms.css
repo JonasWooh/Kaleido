@@ -151,7 +151,7 @@
   object-fit: cover;
   background: var(--control-hover);
   color: var(--text-2);
-  font-weight: 700;
+  font-weight: 600;
   box-shadow: none;
   transition: box-shadow var(--dur);
 }
@@ -174,7 +174,7 @@
   background: var(--brand);
   color: var(--accent-fg);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 14px;
   white-space: nowrap;
   box-shadow: 0 0 0 2px var(--surface-1);
@@ -186,7 +186,7 @@
   overflow: hidden;
   color: var(--text);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;

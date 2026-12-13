@@ -54,6 +54,14 @@ test('type sizes use the type scale', () => {
   expect(off.map(where), `off the type scale${hint}`).toEqual([])
 })
 
+test('text has two weights', () => {
+  // Measured in the running app: with HarmonyOS Sans SC and with Microsoft YaHei, 600, 650, 700 and 800 are one bold
+  // face, and 500 is regular under YaHei. Six written weights were two drawn ones.
+  const weight = (d: Declaration): string | undefined => d.prop === 'font-weight' ? d.value : d.prop === 'font' ? d.value.match(/^(?:italic\s+)?(\d{3}|bold|bolder|lighter)\b/)?.[1] : undefined
+  const off = declarations.filter(d => { const w = weight(d); return w !== undefined && !['400', '600', 'normal', 'inherit'].includes(w) })
+  expect(off.map(where), `a weight other than 400 or 600${hint}`).toEqual([])
+})
+
 test('the numeric font always comes with tabular figures', () => {
   // `font:` resets font-variant-numeric, so the declaration has to follow it within the rule.
   const numeric = declarations.filter(d => (d.prop === 'font' || d.prop === 'font-family') && d.value.includes('var(--font-num'))

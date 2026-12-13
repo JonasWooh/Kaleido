@@ -14,6 +14,11 @@ body {
 
 button, input, select, textarea { font: inherit; color: inherit; }
 
+/* Two weights: 400 and 600 (docs/ui-scale.md). The fonts this is drawn with on Windows have no semibold, so 600, 650,
+   700 and 800 all came out as the same bold face, and 500 as regular wherever the font is Microsoft YaHei. Headings,
+   strong and b would otherwise compute to 700 from the browser's own sheet. */
+:is(h1, h2, h3, h4, h5, h6, strong, b, th) { font-weight: 600; }
+
 ::selection { background: var(--accent-soft-strong); }
 
 /* Labels, titles and controls are not text to copy: a drag or a double click across them used to leave large parts

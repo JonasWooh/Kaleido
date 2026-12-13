@@ -222,7 +222,7 @@
 .auto-send-body details > summary:hover::after { border-color: var(--text); }
 .auto-send-body details[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
 .auto-send-body .risk-dictionary { border-radius: var(--radius); }
-.auto-send-body .risk-dictionary > summary { font-size: 12px; font-weight: 500; }
+.auto-send-body .risk-dictionary > summary { font-size: 12px; font-weight: 400; }
 .auto-send-notes { margin: 14px 2px 0; color: var(--text-3); font-size: 12px; }
 .auto-send-notes > summary { color: var(--text-2); }
 .auto-send-notes .hint { margin: 8px 0 0; }
