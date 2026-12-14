@@ -87,6 +87,7 @@ module.exports = async ({ win, ui }) => {
     assert.equal(await key('.monitor-wall', { key: 't', code: 'KeyT' }), true, 'T is taken, so the letter is not typed')
     await ui.wait(focused(field))
     assert.equal(await value(field), '')
+    await shot('wall-send-empty-focus')
 
     // The emoticon panel is in the top layer, so the tile does not clip it; Esc closes it first.
     await ui.click(`${inline} [aria-label=打开直播表情]`)

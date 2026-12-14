@@ -72,15 +72,24 @@
 
 /* A tile's own input (WallSend.tsx): a field in the player's control bar where the tile has one with room to spare, a
    card opened from the tile's button otherwise. Plain scrims, no blur: a blur over every playing picture is paid for on
-   every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme. */
-.wall-send .send-row { border-color: rgb(255 255 255 / 25%); border-radius: var(--radius); background: rgb(0 0 0 / 45%); }
-.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 70%); background: rgb(0 0 0 / 72%); box-shadow: none; }
-.wall-send .send-row textarea { color: #fff; }
+   every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme.
+   Drawn as one of the bar's own controls, in the bar and on the card alike: a box like its drop-downs (the same line,
+   scrim and corner, the line brighter under the pointer and brightest while typed in), 12 px text like theirs, and
+   buttons like its icon buttons. Send is one of them, white, faint until there is something to send: the accent in
+   the bar is kept for what is on (收听中). */
+.wall-send .send-row { gap: 4px; min-height: 30px; padding: 1px; border-color: rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%);
+  transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.wall-send .send-row:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 70%); background: rgb(0 0 0 / 60%); box-shadow: none; }
+.wall-send .send-row textarea { min-height: 26px; max-height: 70px; padding: 2px 0; color: #fff; font-size: 12px; }
 .wall-send .send-row textarea::placeholder { color: rgb(255 255 255 / 62%); }
-.wall-send .send-count { color: rgb(255 255 255 / 70%); }
+/* A reading like the bar's buffer seconds. */
+.wall-send .send-count { padding-bottom: 6px; color: rgb(255 255 255 / 75%); font-weight: 400; }
 /* The row's own buttons only: the emoticon panel and the sent list are inside this element too, in the app's colours. */
-.wall-send .send-row .icon-btn { color: #fff; }
-.wall-send .send-row .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); color: #fff; }
+.wall-send .send-row :is(.icon-btn, .send-btn) { width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: var(--radius-xs); background: transparent; color: #fff; }
+.wall-send .send-row :is(.icon-btn, .send-btn):hover:not(:disabled) { background: rgb(255 255 255 / 16%); color: #fff; }
+.wall-send .send-row .emoticon-toggle[aria-expanded='true'] { background: rgb(255 255 255 / 16%); }
+.wall-send .send-btn .send-label { display: none; }
 .wall-send .send-feedback { margin: 0 0 8px; background: rgb(0 0 0 / 78%); color: #fff; }
 .wall-send .send-feedback.error { color: #ff8f99; }
 .wall-send .send-feedback.warn { color: #ffb547; }
@@ -88,29 +97,22 @@
 .wall-send .send-feedback button { min-height: 26px; margin-left: 8px; padding: 0 8px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; font-size: 12px; }
 .wall-send .send-feedback button:hover { background: rgb(255 255 255 / 18%); color: #fff; }
 .wall-send .send-row > .send-status { margin: 0; background: #16161a; box-shadow: 0 0 0 1px rgb(255 255 255 / 24%); }
-/* In the control bar, after the sound controls: one width, never the rest of the bar. The bar keeps its height: a
-   second line of text, or a notice about a send, grows upwards over the picture. */
+/* In the control bar, after the sound controls and set off from them by the step 收听 has before the volume: one width,
+   never the rest of the bar. The bar keeps its height: a second line of text, or a notice about a send, grows upwards
+   over the picture. */
 .player-bar-slot { display: contents; }
-.wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 8px; }
+.wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 4px; }
 .wall-send.is-inline .danmaku-input { position: absolute; right: 0; bottom: 0; left: 0; }
-.wall-send.is-inline .send-row { gap: 4px; min-height: 30px; padding: 1px 1px 1px 2px; border-radius: var(--radius-sm); }
-.wall-send.is-inline .send-row .icon-btn { width: 26px; height: 26px; min-height: 26px; border-radius: var(--radius-xs); }
-.wall-send.is-inline .send-row textarea { min-height: 26px; max-height: 70px; padding: 2px 0; font-size: 13px; }
-.wall-send.is-inline .send-count { padding-bottom: 6px; }
-.wall-send.is-inline .send-btn { height: 26px; min-height: 26px; padding: 0 8px; border-radius: var(--radius-xs); }
-.wall-send.is-inline .send-btn .send-label { display: none; }
-/* With nothing to send the button is only its outline of an icon; the fill comes with the text. A dimmed fill in every
-   bar read as a blank block. */
-.wall-send.is-inline .send-btn:disabled { background: transparent; color: #fff; }
 /* A send under way or just reported keeps the bar in view until the report has gone. */
 .wall-tile .live-player.phase-playing .live-player-bar:has(.wall-send.is-busy) { opacity: 1; pointer-events: auto; }
 /* A tile with no control bar, or too narrow a one: the input is a card in the top layer, opened from the tile's
    button, named after the room and open only while it is typed in. */
-.wall-send.is-floating { position: fixed; inset: auto; margin: 0; padding: 8px; overflow: visible; border: 1px solid rgb(255 255 255 / 16%); border-radius: var(--radius-xl);
+.wall-send.is-floating { position: fixed; inset: auto; margin: 0; padding: 8px; overflow: visible; border: 1px solid rgb(255 255 255 / 16%); border-radius: var(--radius-lg);
   background: rgb(18 18 18 / 94%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%); color: #fff; outline: none; transition: opacity 140ms var(--ease-out); }
 @starting-style { .wall-send.is-floating:popover-open { opacity: 0; } }
+/* On the card's own dark ground the field is a step lighter than it, not a scrim. */
 .wall-send.is-floating .send-row { background: rgb(255 255 255 / 6%); }
-.wall-send.is-floating .send-row:focus-within { background: rgb(255 255 255 / 10%); }
+.wall-send.is-floating .send-row:is(:hover, :focus-within) { background: rgb(255 255 255 / 10%); }
 .wall-send-room { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 4px 8px; color: rgb(255 255 255 / 82%); font-size: 12px; }
 .wall-send-room img { flex: none; width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
 .wall-send-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

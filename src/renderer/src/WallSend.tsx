@@ -4,8 +4,8 @@ import { DanmakuInput } from './DanmakuInput'
 import type { ComposerInputState } from './RoomComposer'
 import { useDismissable } from './dismissStack'
 
-/** What the field takes of its player's control bar: its 280 px (wall.css), the 8 px before it and the bar's 2 px gap. */
-export const WALL_SEND_FIELD = 290
+/** What the field takes of its player's control bar: its 280 px (wall.css), the 4 px before it and the bar's 2 px gap. */
+export const WALL_SEND_FIELD = 286
 /** The bar holds the field once it has this much room free: the field and 40 px left clear, so that the field never
  *  reads as filling the bar. Having it, the bar keeps it until the room falls below the second figure: a control
  *  whose label changes width (the buffer's seconds) must not flip the field in and out. */
