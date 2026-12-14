@@ -12,7 +12,11 @@ import { inDomPlayers } from './playerMode'
 import { PlayerSurfaceInDom } from './PlayerSurfaceInDom'
 import { watchPlayerFullscreen } from './playerFullscreen'
 
-interface Props { roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void }
+interface Props {
+  roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void
+  /** Receives an element in the control bar to draw into, and null whenever the bar is not there (PlayerChrome). */
+  barSlot?: (element: HTMLElement | null) => void
+}
 
 /**
  * Where a room's picture shows. The five callers (column, focus stage, wall tile, picture window, overlay) only know
@@ -23,7 +27,7 @@ export function PlayerSurface(props: Props) {
 }
 
 /** Geometry uses a shared frame scheduler; only actual playback state enters React. */
-function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }: Props) {
+function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus, barSlot }: Props) {
   const slot = useRef<HTMLDivElement>(null)
   const registration = useRef<ReturnType<typeof registerPlayerSurface>>(undefined)
   const [id] = useState(() => crypto.randomUUID()), [state, setState] = useState<PlayerViewState>()
@@ -93,7 +97,7 @@ function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus }
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
       </div> : !state?.surfaceId ? <div className="player-placeholder" role="status">{error || '画面未播放'} <button onClick={() => registration.current?.activate()}>播放</button></div> : <>
       {state.effect === 'conceal' && <span className="player-concealed" role="status">已暂时隐藏画面，播放保持连接</span>}
-      <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined} onFocus={onFocus}/>
+      <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} liveStatus={liveStatus} state={ui?.roomId === roomId ? ui : undefined} onFocus={onFocus} barSlot={barSlot}/>
     </>}
   </div>
 }

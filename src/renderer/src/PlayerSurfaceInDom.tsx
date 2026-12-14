@@ -13,8 +13,9 @@ import { watchPlayerFullscreen } from './playerFullscreen'
  * and the overlay's picture the slot gets a mirror instead. The controls are the same `PlayerChrome` the native mode
  * draws over its view; the overlay's are drawn by the overlay's own page, above its picture (PlayerSurfaceRemote.tsx).
  */
-export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onFocus, picture }: {
+export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onFocus, barSlot, picture }: {
   roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; onFocus?: () => void
+  barSlot?: (element: HTMLElement | null) => void
   /** The overlay's picture: the overlay's background behind the picture, and where the picture sits in the window. */
   picture?: { backdrop: number; position: OverlayVideoPosition }
 }) {
@@ -66,6 +67,6 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
     </div> : !view?.surfaceId ? <div className="player-placeholder" role="status">{room?.error || '画面未播放'} <button onClick={() => handle.current?.activate()}>播放</button></div>
       : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} showPictureDanmaku={active &&
-        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot}/>}
+        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot} barSlot={barSlot}/>}
   </div>
 }

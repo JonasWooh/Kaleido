@@ -11,8 +11,6 @@ export interface WallPreferences {
   tiles?: WallNode
   /** 等分宫格 and 一大多小 order after tiles were dragged; absent means the room columns' order. */
   order?: number[]
-  /** Rooms whose tile keeps its send row open (at most 64, the latest opened last). */
-  send?: number[]
 }
 
 const DEFAULTS: WallPreferences = { layout: 'grid', liveOnly: false }
@@ -28,10 +26,7 @@ function readSaved(): WallPreferences {
     const main = Number(localStorage.getItem(STORAGE_KEYS.wallMain))
     const tiles = readJson(STORAGE_KEYS.wallTiles, parseWallTree)
     const order = readJson(STORAGE_KEYS.wallOrder, parseWallOrder)
-    // The same shape as an order: distinct room ids.
-    const send = readJson(STORAGE_KEYS.wallSend, parseWallOrder)
     return {
-      ...(send ? { send } : {}),
       layout: layout === 'spotlight' || layout === 'free' ? layout : 'grid',
       ...(Number.isSafeInteger(main) && main > 0 ? { main } : {}),
       liveOnly: localStorage.getItem(STORAGE_KEYS.wallLiveOnly) === 'true',
@@ -59,16 +54,14 @@ function publish(next: WallPreferences): void {
     else localStorage.setItem(STORAGE_KEYS.wallMain, String(next.main))
     localStorage.setItem(STORAGE_KEYS.wallLiveOnly, String(next.liveOnly))
     if (next.tiles !== previous.tiles) writeJson(STORAGE_KEYS.wallTiles, next.tiles)
-    if (next.order !== previous.order) writeJson(STORAGE_KEYS.wallOrder, next.order)
-    if (next.send !== previous.send) writeJson(STORAGE_KEYS.wallSend, next.send)
-  } catch { /* Wall preferences are optional. */ }
+    if (next.order !== previous.order) writeJson(STORAGE_KEYS.wallOrder, next.order)  } catch { /* Wall preferences are optional. */ }
   for (const listener of listeners) listener()
 }
 
 export function updateWallPreferences(patch: Partial<WallPreferences>): void {
   const next = { ...preferences, ...patch }
   if (next.layout === preferences.layout && next.main === preferences.main && next.liveOnly === preferences.liveOnly &&
-    next.tiles === preferences.tiles && next.order === preferences.order && next.send === preferences.send) return
+    next.tiles === preferences.tiles && next.order === preferences.order) return
   publish(next)
 }
 

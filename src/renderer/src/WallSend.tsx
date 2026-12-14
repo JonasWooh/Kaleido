@@ -4,9 +4,14 @@ import { DanmakuInput } from './DanmakuInput'
 import type { ComposerInputState } from './RoomComposer'
 import { useDismissable } from './dismissStack'
 
-/** A tile narrower than this has no room for a send row: its input opens as a card that reaches past the tile. */
-export const WALL_SEND_MIN = 360
-const CARD_MIN = 320
+/** What the field takes of its player's control bar: its 280 px (wall.css), the 8 px before it and the bar's 2 px gap. */
+export const WALL_SEND_FIELD = 290
+/** The bar holds the field once it has this much room free: the field and 40 px left clear, so that the field never
+ *  reads as filling the bar. Having it, the bar keeps it until the room falls below the second figure: a control
+ *  whose label changes width (the buffer's seconds) must not flip the field in and out. */
+export const WALL_SEND_ROOM = { enter: WALL_SEND_FIELD + 40, leave: WALL_SEND_FIELD + 24 }
+/** The card's width; a wall narrower than that has it edge to edge. */
+const CARD_WIDTH = 360
 const EDGE = 8
 
 interface Props {
@@ -17,7 +22,10 @@ interface Props {
   rect: WallRect
   selfUid: number
   historyLimit: number
-  /** Narrow tile: a card in the top layer, open only while it is being typed in. */
+  /**
+   * False: a field in the tile's control bar, of a fixed width, there whenever the bar is. True: a card in the top
+   * layer opened from the tile's button, for a tile with no bar or too narrow a one; open only while it is typed in.
+   */
   floating: boolean
   /** Changes when the field should take the keyboard. */
   focusRequest: number
@@ -38,7 +46,8 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
   const root = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<ComposerInputState>({ hasDraft: false, sending: false })
   const [place, setPlace] = useState<CSSProperties>()
-  const busy = state.hasDraft || state.sending || Boolean(state.feedback)
+  // A send under way or just reported keeps the bar in view; a draft alone does not hold the controls over the picture.
+  const busy = state.sending || Boolean(state.feedback)
 
   const close = (): void => {
     const element = root.current
@@ -48,6 +57,13 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
   }
   // Esc reaches the card after anything opened over it (the emoticon panel) has closed.
   useDismissable(floating, close)
+  // However it goes away (closed, its tile narrowed or taken off the wall), a field holding the keyboard hands it back
+  // to the wall. Closing cannot do that ahead of time: a field still reading its send config takes the keyboard when
+  // the config arrives, which can be between the close and the removal.
+  useLayoutEffect(() => {
+    const element = root.current
+    return () => { if (element?.contains(document.activeElement)) wallOf(element)?.focus({ preventScroll: true }) }
+  }, [])
 
   useLayoutEffect(() => {
     const card = root.current, grid = card?.closest<HTMLElement>('.wall-grid')
@@ -55,7 +71,7 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
     // From the tile's place in the wall, not its box on screen: the box may still be gliding there.
     const position = (): void => {
       const wall = grid.getBoundingClientRect()
-      const width = Math.max(0, Math.min(Math.max(CARD_MIN, rect.width - EDGE * 2), wall.width - EDGE * 2))
+      const width = Math.max(0, Math.min(CARD_WIDTH, wall.width - EDGE * 2))
       setPlace({
         left: Math.max(wall.left + EDGE, Math.min(wall.left + rect.x + EDGE, wall.right - width - EDGE)),
         bottom: Math.max(EDGE, innerHeight - (wall.top + rect.y + rect.height) + EDGE),
@@ -98,7 +114,7 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
   }
 
   const input = <DanmakuInput key={selfUid} roomId={roomId} selfUid={selfUid} historyLimit={historyLimit} onStateChange={setState} floatPicker focusRequest={focusRequest}/>
-  if (!floating) return <div ref={root} className={`wall-send${busy ? ' is-busy' : ''}`} onFocus={() => onPick(roomId)} onKeyDown={onKeyDown}>{input}</div>
+  if (!floating) return <div ref={root} className={`wall-send is-inline${busy ? ' is-busy' : ''}`} onFocus={() => onPick(roomId)} onKeyDown={onKeyDown}>{input}</div>
   return <div ref={root} popover="manual" tabIndex={-1} className="wall-send is-floating" style={place} role="group" aria-label={`发弹幕到${title}`}
     onFocus={() => onPick(roomId)} onBlur={onBlur}>
     <div className="wall-send-room">{face && <img src={face} alt="" draggable={false}/>}<span>{title}</span></div>

@@ -70,16 +70,11 @@
 .wall-send-toggle { position: relative; }
 .wall-send-toggle.has-draft::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
 
-/* A tile's own input (WallSend.tsx). On a wide tile it is a row over the picture's bottom edge, and the player's bar
-   moves up by its height; like the other controls it comes with the pointer and goes when the pointer rests, unless it
-   is being typed in, holds a draft or is reporting on a send. Plain scrims, no blur: a blur over every playing picture
-   is paid for on every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme. */
-.wall-send { position: absolute; z-index: 3; right: 8px; bottom: 8px; left: 8px; opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out); }
-.wall-tile:not(:has(.live-player.phase-playing:not(.audio-only))) > .wall-send,
-.monitor-wall[data-awake] .wall-tile:hover > .wall-send, .wall-send:focus-within, .wall-send.is-busy, .monitor-wall[data-intro] .wall-send { opacity: 1; pointer-events: auto; }
-.wall-tile:has(> .wall-send:not(.is-floating)) .live-player-bar { bottom: 48px; }
-.wall-send .send-row { border-color: rgb(255 255 255 / 24%); border-radius: var(--radius); background: rgb(0 0 0 / 62%); }
-.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 65%); background: rgb(0 0 0 / 78%); box-shadow: none; }
+/* A tile's own input (WallSend.tsx): a field in the player's control bar where the tile has one with room to spare, a
+   card opened from the tile's button otherwise. Plain scrims, no blur: a blur over every playing picture is paid for on
+   every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme. */
+.wall-send .send-row { border-color: rgb(255 255 255 / 25%); border-radius: var(--radius); background: rgb(0 0 0 / 45%); }
+.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 70%); background: rgb(0 0 0 / 72%); box-shadow: none; }
 .wall-send .send-row textarea { color: #fff; }
 .wall-send .send-row textarea::placeholder { color: rgb(255 255 255 / 62%); }
 .wall-send .send-count { color: rgb(255 255 255 / 70%); }
@@ -93,10 +88,26 @@
 .wall-send .send-feedback button { min-height: 26px; margin-left: 8px; padding: 0 8px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; font-size: 12px; }
 .wall-send .send-feedback button:hover { background: rgb(255 255 255 / 18%); color: #fff; }
 .wall-send .send-row > .send-status { margin: 0; background: #16161a; box-shadow: 0 0 0 1px rgb(255 255 255 / 24%); }
-/* A narrow tile has no room for a row: its input is a card in the top layer, wider than the tile and named after the
-   room, open only while it is typed in. */
+/* In the control bar, after the sound controls: one width, never the rest of the bar. The bar keeps its height: a
+   second line of text, or a notice about a send, grows upwards over the picture. */
+.player-bar-slot { display: contents; }
+.wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 8px; }
+.wall-send.is-inline .danmaku-input { position: absolute; right: 0; bottom: 0; left: 0; }
+.wall-send.is-inline .send-row { gap: 4px; min-height: 30px; padding: 1px 1px 1px 2px; border-radius: var(--radius-sm); }
+.wall-send.is-inline .send-row .icon-btn { width: 26px; height: 26px; min-height: 26px; border-radius: var(--radius-xs); }
+.wall-send.is-inline .send-row textarea { min-height: 26px; max-height: 70px; padding: 2px 0; font-size: 13px; }
+.wall-send.is-inline .send-count { padding-bottom: 6px; }
+.wall-send.is-inline .send-btn { height: 26px; min-height: 26px; padding: 0 8px; border-radius: var(--radius-xs); }
+.wall-send.is-inline .send-btn .send-label { display: none; }
+/* With nothing to send the button is only its outline of an icon; the fill comes with the text. A dimmed fill in every
+   bar read as a blank block. */
+.wall-send.is-inline .send-btn:disabled { background: transparent; color: #fff; }
+/* A send under way or just reported keeps the bar in view until the report has gone. */
+.wall-tile .live-player.phase-playing .live-player-bar:has(.wall-send.is-busy) { opacity: 1; pointer-events: auto; }
+/* A tile with no control bar, or too narrow a one: the input is a card in the top layer, opened from the tile's
+   button, named after the room and open only while it is typed in. */
 .wall-send.is-floating { position: fixed; inset: auto; margin: 0; padding: 8px; overflow: visible; border: 1px solid rgb(255 255 255 / 16%); border-radius: var(--radius-xl);
-  background: rgb(18 18 18 / 94%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%); color: #fff; opacity: 1; outline: none; pointer-events: auto; transition: opacity 140ms var(--ease-out); }
+  background: rgb(18 18 18 / 94%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%); color: #fff; outline: none; transition: opacity 140ms var(--ease-out); }
 @starting-style { .wall-send.is-floating:popover-open { opacity: 0; } }
 .wall-send.is-floating .send-row { background: rgb(255 255 255 / 6%); }
 .wall-send.is-floating .send-row:focus-within { background: rgb(255 255 255 / 10%); }
@@ -159,8 +170,6 @@
 .monitor-wall[data-gesture='resize-column'], .monitor-wall[data-gesture='resize-column'] * { cursor: row-resize !important; }
 .monitor-wall[data-gesture] .wall-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-gesture] .live-player-bar { opacity: 0; pointer-events: none; }
-.monitor-wall[data-gesture] .wall-grid .wall-tile > .wall-send:not(.is-floating) { opacity: 0; pointer-events: none; }
-
 .wall-gutter { position: absolute; z-index: 4; box-sizing: content-box; touch-action: none; outline: none; }
 .wall-gutter[data-axis='row'] { margin-left: -6px; padding: 0 6px; cursor: col-resize; }
 .wall-gutter[data-axis='column'] { margin-top: -6px; padding: 6px 0; cursor: row-resize; }
@@ -274,5 +283,5 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
   .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
-  .wall-send, .wall-send.is-floating { transition: none; }
+  .wall-send.is-floating { transition: none; }
 }

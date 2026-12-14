@@ -27,8 +27,10 @@ function readHeight(): number {
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
-export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, showPictureDanmaku = false }: {
+export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, barSlot, showPictureDanmaku = false }: {
   state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void
+  /** Receives an element in the control bar, after the sound controls, for the caller to draw into (a wall tile's input). */
+  barSlot?: (element: HTMLElement | null) => void
   /** Option B: receives the element, under the controls and inside the stage, that the room's picture is moved into. */
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
@@ -117,6 +119,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={16}/></button>}
       {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
+      {barSlot && <span className="player-bar-slot" ref={barSlot}/>}
       <span className="live-player-spacer"/>
       {buffer && <span className="live-player-buffer"
         title={`缓冲时长：目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 较 FLV 延迟高 1–2 秒）' : ''}`}>

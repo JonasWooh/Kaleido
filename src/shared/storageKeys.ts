@@ -16,7 +16,6 @@ export const STORAGE_KEYS = {
   wallLiveOnly: 'wall.liveOnly.v1',
   wallTiles: 'wall.tiles.v1',
   wallOrder: 'wall.order.v1',
-  wallSend: 'wall.send.v1',
   replyRecentEmotes: 'replies.recentEmotes.v1',
   transferJournal: 'settingsTransfer.pending.v1',
   /** Belongs to this install, so the settings transfer does not carry it. */
