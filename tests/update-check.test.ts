@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { newerVersion, platformManifestName, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
+import { newerVersion, platformManifestName, releaseLine, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
 import { publisher, release } from './support/bundles'
 
 const REPO = 'https://github.com/example/app'
@@ -122,48 +122,92 @@ test('a release is installable in the app only with our signed manifest for this
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-test('a Mac reads the manifest a release publishes for Macs, and a release without one is a link there', async () => {
+test('a Mac asks for the releases tagged mac-v and never for the one GitHub calls the latest', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
   try {
     expect(platformManifestName('1.2.1')).toBe('Kaleido-1.2.1-update.json')
     expect(platformManifestName('1.2.1', 'win32')).toBe('Kaleido-1.2.1-update.json')
     expect(platformManifestName('1.2.1', 'linux')).toBe('Kaleido-1.2.1-update.json')
     expect(platformManifestName('1.2.1', 'darwin')).toBe('Kaleido-1.2.1-update-mac.json')
+    for (const [platform, tag, version] of [['win32', 'v1.2.1', '1.2.1'], ['win32', '1.2.1', '1.2.1'], ['win32', 'mac-v1.2.1', ''], ['darwin', 'mac-v1.2.1', '1.2.1'], ['darwin', 'v1.2.1', ''], ['darwin', '1.2.1', ''], ['darwin', 'mac-v1.2', ''], ['darwin', 'mac-v1.2.1-beta', '']] as const)
+      expect(releaseLine(platform).version(tag)).toBe(version)
 
-    const WINDOWS = '0123456789abcdef', MAC = 'fedcba9876543210', ours = publisher()
-    const base = `${REPO}/releases/download/v1.2.1/`
-    // One bundle file; each platform's manifest names it and carries that platform's runtime.
-    const manifests: Record<string, string> = {
-      'Kaleido-1.2.1-update.json': release(ours.privateKey, '1.2.1', WINDOWS).text,
-      'Kaleido-1.2.1-update-mac.json': release(ours.privateKey, '1.2.1', MAC).text,
+    const WINDOWS = '0123456789abcdef', MAC = 'fedcba9876543210', ours = publisher(), API = 'https://api.github.com/repos/example/app/'
+    const macRelease = release(ours.privateKey, '1.10.0', MAC), windowsRelease = release(ours.privateKey, '1.12.0', WINDOWS)
+    // The repository as GitHub shows it: Windows releases (one of them the latest) and Mac releases side by side.
+    let tags = ['mac-v1.2.1', 'mac-v1.10.0', 'mac-v1.9.3', 'mac-vNext', 'mac-v1.99.0-beta']
+    const releases: Record<string, object | number> = {
+      'mac-v1.10.0': { tag_name: 'mac-v1.10.0', html_url: `${REPO}/releases/tag/mac-v1.10.0`, assets: [{ name: 'Kaleido-1.10.0-update-mac.json' }, { name: 'Kaleido-1.10.0-code.asar.gz' }] },
     }
-    let assets = [{ name: 'Kaleido-1.2.1-update.json' }, { name: 'Kaleido-1.2.1-code.asar.gz' }]
+    let latest: object = { tag_name: 'v1.12.0', html_url: `${REPO}/releases/tag/v1.12.0`, assets: [{ name: 'Kaleido-1.12.0-update.json' }] }
+    const files: Record<string, string> = {
+      [`${REPO}/releases/download/mac-v1.10.0/Kaleido-1.10.0-update-mac.json`]: macRelease.text,
+      [`${REPO}/releases/download/v1.12.0/Kaleido-1.12.0-update.json`]: windowsRelease.text,
+    }
     const requests: string[] = []
     const request = (async (url: string) => {
       requests.push(url)
-      if (url.startsWith(base)) return url.slice(base.length) in manifests ? new Response(manifests[url.slice(base.length)]) : new Response('', { status: 404 })
-      return Response.json({ tag_name: 'v1.2.1', html_url: `${REPO}/releases/tag/v1.2.1`, assets })
+      if (url === `${API}releases/latest`) return Response.json(latest)
+      if (url === `${API}git/matching-refs/tags/mac-v?per_page=100`) return Response.json(tags.map(tag => ({ ref: `refs/tags/${tag}` })))
+      if (url.startsWith(`${API}releases/tags/`)) {
+        const found = releases[url.slice(`${API}releases/tags/`.length)]
+        return typeof found === 'object' ? Response.json(found) : new Response('', { status: found ?? 404 })
+      }
+      return url in files ? new Response(files[url]) : new Response('', { status: 404 })
     }) as unknown as typeof fetch
     let n = 0
-    const check = (runtime: string, platform?: NodeJS.Platform) => new UpdateChecker({ file: join(dir, `check-${n++}.json`), current: '1.2.0', now: () => 1_000_000, fetch: request,
-      bundles: { runtime, publicKey: ours.publicKey, platform } }).check(REPO, true)
-    const link = { current: '1.2.0', latest: '1.2.1', url: `${REPO}/releases/tag/v1.2.1`, checkedAt: 1_000_000 }
-    const size = JSON.parse(JSON.parse(manifests['Kaleido-1.2.1-update.json']).manifest).size
+    const check = (platform: NodeJS.Platform, current: string, runtime: string | null, force = true) => new UpdateChecker({ file: join(dir, `check-${n++}.json`), current, now: () => 1_000_000, fetch: request, platform,
+      bundles: runtime ? { runtime, publicKey: ours.publicKey, platform } : undefined }).check(REPO, force)
+    const asked = (): string[] => requests.splice(0).map(url => url.replace(API, '').replace(`${REPO}/releases/download/`, ''))
 
-    // A release made for Windows alone: the Mac does not even read the Windows manifest, whatever runtime it names.
-    expect(await check(MAC, 'darwin')).toEqual(link)
-    expect(await check(WINDOWS, 'darwin')).toEqual(link)
-    expect(requests.filter(url => url.startsWith(base))).toEqual([])
-    expect(await check(WINDOWS, 'win32')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
+    // The highest version among the mac-v tags, not the last one listed and nothing that is not a plain version.
+    const link = { current: '1.9.3', latest: '1.10.0', url: `${REPO}/releases/tag/mac-v1.10.0`, checkedAt: 1_000_000 }
+    const installable = { ...link, code: { size: macRelease.packed.length, tag: 'mac-v1.10.0' } }
+    expect(await check('darwin', '1.9.3', MAC)).toEqual(installable)
+    expect(asked()).toEqual(['git/matching-refs/tags/mac-v?per_page=100', 'releases/tags/mac-v1.10.0', 'mac-v1.10.0/Kaleido-1.10.0-update-mac.json'])
+    // Remembered like any answer; its tag is a Mac tag.
+    const kept = new UpdateChecker({ file: join(dir, 'kept.json'), current: '1.9.3', now: () => 1_000_000, fetch: request, platform: 'darwin', bundles: { runtime: MAC, publicKey: ours.publicKey, platform: 'darwin' } })
+    expect(await kept.check(REPO, true)).toEqual(installable)
+    asked()
+    expect(await kept.check(REPO)).toEqual(installable)
+    expect(asked()).toEqual([])
+    // Another runtime (a Mac package put together differently): the release page. A run that cannot take bundles: too.
+    expect(await check('darwin', '1.9.3', WINDOWS)).toEqual(link)
+    expect(await check('darwin', '1.9.3', null)).toEqual(link)
+    expect(asked()).toEqual(['git/matching-refs/tags/mac-v?per_page=100', 'releases/tags/mac-v1.10.0', 'mac-v1.10.0/Kaleido-1.10.0-update-mac.json', 'git/matching-refs/tags/mac-v?per_page=100', 'releases/tags/mac-v1.10.0'])
+    // Already there: the list of tags answers it, and the newer Windows release is nothing to a Mac.
+    expect(await check('darwin', '1.10.0', MAC)).toEqual({ current: '1.10.0', checkedAt: 1_000_000 })
+    expect(asked()).toEqual(['git/matching-refs/tags/mac-v?per_page=100'])
 
-    // The release lists the Mac's manifest too: each platform reads its own, and only its own runtime is accepted.
-    assets = [...assets, { name: 'Kaleido-1.2.1-update-mac.json' }]
-    requests.length = 0
-    expect(await check(MAC, 'darwin')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
-    expect(requests.at(-1)).toBe(`${base}Kaleido-1.2.1-update-mac.json`)
-    expect(await check(WINDOWS, 'darwin')).toEqual(link)
-    expect(await check(WINDOWS, 'win32')).toEqual({ ...link, code: { size, tag: 'v1.2.1' } })
-    expect(requests.at(-1)).toBe(`${base}Kaleido-1.2.1-update.json`)
-    expect(await check(MAC, 'win32')).toEqual(link)
+    // Windows is as before: the latest release, and no Mac release in sight.
+    expect(await check('win32', '1.11.0', WINDOWS)).toEqual({ current: '1.11.0', latest: '1.12.0', url: `${REPO}/releases/tag/v1.12.0`, checkedAt: 1_000_000, code: { size: windowsRelease.packed.length, tag: 'v1.12.0' } })
+    expect(asked()).toEqual(['releases/latest', 'v1.12.0/Kaleido-1.12.0-update.json'])
+    // Should a Mac release ever be marked as the latest, Windows reads no version in its tag: nothing new, nothing fetched.
+    latest = { tag_name: 'mac-v9.9.9', html_url: `${REPO}/releases/tag/mac-v9.9.9`, assets: [{ name: 'Kaleido-9.9.9-update.json' }, { name: 'Kaleido-9.9.9-update-mac.json' }] }
+    expect(await check('win32', '1.11.0', WINDOWS)).toEqual({ current: '1.11.0', checkedAt: 1_000_000 })
+    expect(asked()).toEqual(['releases/latest'])
+
+    // A tag whose release is not out, is a draft or a pre-release: nothing new, and no word about it.
+    tags = [...tags, 'mac-v1.11.0']
+    for (const state of [404, { tag_name: 'mac-v1.11.0', draft: true }, { tag_name: 'mac-v1.11.0', prerelease: true }]) {
+      releases['mac-v1.11.0'] = state
+      expect(await check('darwin', '1.9.3', MAC)).toEqual({ current: '1.9.3', checkedAt: 1_000_000 })
+    }
+    asked()
+    // GitHub failing on it is a failed check: said when asked for, quiet otherwise.
+    releases['mac-v1.11.0'] = 503
+    await expect(check('darwin', '1.9.3', MAC)).rejects.toThrow('检查更新失败：GitHub 返回 503')
+    expect(await check('darwin', '1.9.3', MAC, false)).toEqual({ current: '1.9.3', checkedAt: 0, attemptedAt: 1_000_000 })
+    // No Mac release at all yet, whatever else the repository has published.
+    tags = []
+    await expect(check('darwin', '1.9.3', MAC)).rejects.toThrow('检查更新失败：还没有发布的版本')
+    expect(await check('darwin', '1.9.3', MAC, false)).toEqual({ current: '1.9.3', checkedAt: 0, attemptedAt: 1_000_000 })
+    asked()
+
+    // A Mac release that carries only the Windows manifest's name (uploaded to the wrong place) is a link.
+    tags = ['mac-v1.10.0']
+    releases['mac-v1.10.0'] = { tag_name: 'mac-v1.10.0', html_url: `${REPO}/releases/tag/mac-v1.10.0`, assets: [{ name: 'Kaleido-1.10.0-update.json' }, { name: 'Kaleido-1.10.0-code.asar.gz' }] }
+    expect(await check('darwin', '1.9.3', MAC)).toEqual(link)
+    expect(asked()).toEqual(['git/matching-refs/tags/mac-v?per_page=100', 'releases/tags/mac-v1.10.0'])
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

@@ -11,17 +11,19 @@
 //
 // The bundle is taken from dist/win-unpacked, so it is byte for byte the code of the whole package of this version.
 //
-// The code in a bundle is the same on every platform (JavaScript and assets, nothing compiled for one system), but each
-// platform's packages have a runtime id of their own (scripts/runtime-id.mts). So a release says per platform whether
-// its bundle may run there, with one signed manifest each for the one bundle file:
-//   --platforms=win32,darwin   also writes Kaleido-<version>-update-mac.json, which Mac installations read.
-// Without the option only the Windows manifest is written, as before, and a Mac shows the release as a link. Add
-// `darwin` only for a release whose code was run on a Mac: the manifest is the publisher's word that it works there.
-//   --asar=<file>              takes the bundle from another packaged app, for instance a Mac build's
-//                              Kaleido.app/Contents/Resources/app.asar (`bun run package:code:mac`).
+// A bundle is JavaScript and assets, nothing compiled for one system, so it can be put together on any machine. What
+// differs is whose code it is: Windows is released from `main`, the Mac from `macos-port`, each in releases of its own
+// (src/main/update-check.ts `releaseLine`), and each platform's packages have a runtime id of their own
+// (scripts/runtime-id.mts). A manifest is signed for the platform whose release it goes into:
+//   --platforms=darwin         writes Kaleido-<version>-update-mac.json, which Mac installations read, in place of the
+//                              Windows manifest. `bun run package:code:mac` passes it. Only for code that was run on a
+//                              Mac: the manifest is the publisher's word that it works there.
+//   --asar=<file>              takes the bundle from another packaged app than dist/win-unpacked.
+//   --out=<folder>             where the bundle and the manifest are written; dist/ unless given. The Mac's go to
+//                              dist/mac/: a bundle's file name is the same on both platforms, and so may its version be.
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { RUNTIME_PLATFORMS, runtimeId } from './runtime-id.mts'
 import { privateKeyPath } from './update-key.mjs'
@@ -34,8 +36,8 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`the version must be plain x.y.z, not ${version}`)
 
 const option = name => process.argv.slice(2).find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
-const unknown = process.argv.slice(2).filter(arg => !/^--(platforms|asar)=./.test(arg))
-if (unknown.length) fail(`unknown argument ${unknown.join(' ')}; the options are --platforms=win32,darwin and --asar=<file>`)
+const unknown = process.argv.slice(2).filter(arg => !/^--(platforms|asar|out)=./.test(arg))
+if (unknown.length) fail(`unknown argument ${unknown.join(' ')}; the options are --platforms=win32,darwin, --asar=<file> and --out=<folder>`)
 const platforms = [...new Set((option('platforms') ?? 'win32').split(','))]
 if (!platforms.length || platforms.some(platform => !RUNTIME_PLATFORMS.includes(platform))) fail(`--platforms takes ${RUNTIME_PLATFORMS.join(' and ')}, not ${option('platforms')}`)
 /** The manifest's name among the release's files; the app asks for the one of its platform (src/main/update-check.ts). */
@@ -63,11 +65,13 @@ if (createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString
 // Level 9 and no timestamp in the header: the same code gives the same file.
 const packed = gzipSync(asar, { level: 9 })
 const file = `Kaleido-${version}-code.asar.gz`
-writeFileSync(join(root, 'dist', file), packed)
-console.log(`Code bundle ${version}: dist/${file} ${(packed.length / 1048576).toFixed(2)} MB`)
+const out = resolve(root, option('out') ?? 'dist'), shown = relative(root, out).replaceAll('\\', '/')
+mkdirSync(out, { recursive: true })
+writeFileSync(join(out, file), packed)
+console.log(`Code bundle ${version}: ${shown}/${file} ${(packed.length / 1048576).toFixed(2)} MB`)
 for (const platform of platforms) {
   const manifest = JSON.stringify({ version, runtime: runtimeId(root, platform), file, size: packed.length, sha256: sha256(packed), asarSize: asar.length, asarSha256: sha256(asar) })
   const signature = sign(null, Buffer.from(manifest, 'utf8'), privateKey).toString('base64')
-  writeFileSync(join(root, 'dist', manifestName(platform)), JSON.stringify({ manifest, signature }))
-  console.log(`  ${platform} (runtime ${JSON.parse(manifest).runtime}): dist/${manifestName(platform)}`)
+  writeFileSync(join(out, manifestName(platform)), JSON.stringify({ manifest, signature }))
+  console.log(`  ${platform} (runtime ${JSON.parse(manifest).runtime}): ${shown}/${manifestName(platform)}`)
 }

@@ -21,10 +21,12 @@
 
 ## macOS 分支（`macos-port`）
 
-这个分支在 `main` 之上加了 macOS 的适配，做法和边界见 `docs/dev-macos-sync-2026-12-12.md`。在这里工作时：
+Mac 版在这个分支上开发和发布，不并回 `main`；`main` 的改动合进来（`git merge origin/main`）。做法见 `docs/dev-macos-release-line-2026-12-13.md`。
 
-- **不要改启动入口和 Windows 的打包设置**：`src/main/boot.ts`、`code-bundle.ts`、`user-data.ts`、`update-key.ts`、`build/icon.ico`，以及 `package.json` 里 `build` 的 `win`、`nsis`、`portable` 和两个平台共用的字段。它们决定 Windows 的底层指纹，改了之后并回 `main` 时所有 Windows 用户都要重新下载安装。Mac 需要的差别放在这些文件之外。改完用 `bun run release check --no-tests` 核对，Windows 指纹应和最近一个发布的清单一致；Mac 的指纹用 `runtimeId(process.cwd(), 'darwin')`。
-- **打包**：用户明确要求时执行 `bun run package:mac`，交付 `dist/Kaleido-<版本>-mac-<架构>.dmg` 和 `.zip`。测试包是 ad-hoc 签名、未公证。`bun run package` 和 `package:internal` 只打 Windows 包。
-- **发布**：一个发布只有一个代码包。要让 Mac 也能在应用内更新，发布必须从含有 Mac 代码的提交构建，先在 Mac 上跑过 `bun run test:all`，再用 `bun scripts/release-code.mjs --platforms=win32,darwin` 多签一份 `Kaleido-<版本>-update-mac.json` 一起上传。不带这个选项的发布在 Mac 上只是一个链接。
+- **发布各走各的**：Windows 只从 `main` 发（`v<版本>`，GitHub 的「最新发布」）；Mac 只从这里发（`mac-v<版本>`，不是最新发布）。在这个分支上，上面「提交与发布」里的每条 `bun run release …` 都加 `--mac`，推送后的未发布列表也是；不跑 `bun run package:code` 和 `bun run package`。
+- **Mac 发布**（用户同意后）：`bun run release check --mac`（它说要发完整包时，先告诉用户所有 Mac 安装都要重装，等同意）→ 问用户这份代码在 Mac 上跑过 `bun run test:all` 没有，脚本查不了 → 版本提交（`package.json` 的版本、`docs/release-mac-<版本>.md`、README 里的「Mac 当前版本」）→ `bun run package:code:mac`（在有私钥的电脑上，不限系统，产物在 `dist/mac/`；发完整包时还要用户在 Mac 上 `bun run package:mac`，把 DMG 和 ZIP 拷进 `dist/mac/`）→ 运行 `bun run release sums <版本> --mac` 给出的 `gh release create`，`--latest=false` 不能去掉 → `bun run release verify <版本> --mac`，结果补进发行记录并 push → 汇报，写明打包后的 Mac 应用有没有实际更新过一次。
+- **版本号**：只要比上一个 Mac 发布大，不必等于 `main` 的；发行记录写明基于 `main` 的哪个版本。合并 `main` 时 `package.json` 的版本取较大的。
+- **合并 `main`**：界面文字取 `main` 的，句子里的按键名换成 `keyLabel(...)`（`src/shared/keys.ts`），不写死 `Ctrl`、`Alt`。`onboarding.ts` 的 `TOUR_STEPS`、`ROOM_GUIDE` 原样保留，按键名在显示时换。文字因此和 `main` 不同的，从 `tests/ui-text-known.json` 去掉对应条目。
+- **启动入口**（`src/main/boot.ts`、`code-bundle.ts`、`user-data.ts`、`update-key.ts`）能不改就不改：改了所有 Mac 安装都要重装，以后合并 `main` 也容易冲突。Windows 的打包设置（`package.json` 里 `build` 的 `win`、`nsis`、`portable`，`build/icon.ico`）不改。
+- **打包**：用户明确要求时执行 `bun run package:mac`（只能在 Mac 上），交付 `dist/Kaleido-<版本>-mac-<架构>.dmg` 和 `.zip`，ad-hoc 签名、未公证。
 - **测试**：`bun run test:all` 使用隐藏窗口，可以在用户使用电脑时运行。`bun run test:desktop` 会在前台显示窗口并夺走焦点约 40 秒：先告诉用户，等用户回复可以开始后再启动，失败后重跑也要再问一次；用户同时在用电脑时它会在聚焦处超时。开发模式（`bun run dev`）使用真实的数据目录；只为检查而启动时要隔离 `userData`。
-- 界面上出现按键名的地方用 `keyLabel(...)`（`src/shared/keys.ts`），不要写死 `Ctrl`、`Alt`。

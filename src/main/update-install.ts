@@ -2,7 +2,7 @@ import { gunzip } from 'node:zlib'
 import { promisify } from 'node:util'
 import { dirname } from 'node:path'
 import { type BundleFs, bundleArchive, bundleManifest, newerVersion, readState, sha256, stageBundle } from './code-bundle'
-import { type BundleTarget, REPOSITORY, TAG, UPDATE_HEADERS, fetchManifest, releaseFile } from './update-check'
+import { type BundleTarget, REPOSITORY, UPDATE_HEADERS, fetchManifest, releaseFile, releaseLine } from './update-check'
 
 import type { UpdateProgress } from '@shared/types'
 
@@ -46,8 +46,9 @@ export class UpdateInstaller {
 
   download(repository: unknown, tag: unknown): Promise<void> {
     if (typeof repository !== 'string' || !REPOSITORY.test(repository)) return Promise.reject(new Error('无效的项目地址'))
-    if (typeof tag !== 'string' || !TAG.test(tag)) return Promise.reject(new Error('无效的版本号'))
-    const version = tag.replace(/^v/, '')
+    // Only a tag of this platform's own line of releases (update-check.ts): a Mac never downloads from a Windows release.
+    const version = typeof tag === 'string' ? releaseLine(this.deps.platform).version(tag) : ''
+    if (typeof tag !== 'string' || !version) return Promise.reject(new Error('无效的版本号'))
     if (this.active) return this.active.version === version ? this.active.done : Promise.reject(new Error('正在下载另一个版本'))
     const abort = new AbortController()
     const done = this.run(repository, tag, version, abort.signal).finally(() => { this.active = undefined })

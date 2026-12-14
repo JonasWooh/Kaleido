@@ -502,9 +502,9 @@ app.whenReady().then(() => {
   // for some users, and nothing here needs it. While off, not even the remembered answer is read.
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
-  // A release lists one signed manifest per platform (update-check.ts); this installation reads its own.
+  // Each platform has releases of its own (update-check.ts `releaseLine`); this installation asks for its platform's.
   const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY, platform: process.platform } : undefined
-  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: appVersion(), bundles })
+  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: appVersion(), bundles, platform: process.platform })
   const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, dir: boot.updates, current: appVersion(), fs: plainFs(),
     onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {

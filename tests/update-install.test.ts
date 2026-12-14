@@ -126,23 +126,28 @@ test('the status says what a restart would do and what could not start', () => {
   write({ next: '1.2.1', failed: { version: '1.2.0', at: 1 } }); expect(updates.status()).toEqual({})
 })
 
-test('a Mac installs the same bundle file by the manifest published for Macs, and the start-up entry accepts it', async () => {
-  const MAC = 'fedcba9876543210', base = `${REPO}/releases/download/v1.2.1/`
-  // One bundle, one manifest per platform: same file and hashes, each with its platform's runtime.
-  const windows = release(ours.privateKey, '1.2.1', RUNTIME, 'the same code'), mac = release(ours.privateKey, '1.2.1', MAC, 'the same code')
-  expect(mac.packed.equals(windows.packed)).toBe(true)
-  const files = { [`${base}Kaleido-1.2.1-update.json`]: windows.text, [`${base}Kaleido-1.2.1-update-mac.json`]: mac.text, [`${base}Kaleido-1.2.1-code.asar.gz`]: windows.packed }
+test('a Mac installs from a release of its own line, by the manifest published for Macs, and the start-up entry accepts it', async () => {
+  const MAC = 'fedcba9876543210', base = `${REPO}/releases/download/mac-v1.2.1/`, windowsBase = `${REPO}/releases/download/v1.2.1/`
+  // Two releases of the same number, each its platform's own code: same file name, different bytes.
+  const windows = release(ours.privateKey, '1.2.1', RUNTIME, 'the code of main'), mac = release(ours.privateKey, '1.2.1', MAC, 'the code of macos-port')
+  expect(mac.packed.equals(windows.packed)).toBe(false)
+  const files = {
+    [`${windowsBase}Kaleido-1.2.1-update.json`]: windows.text, [`${windowsBase}Kaleido-1.2.1-code.asar.gz`]: windows.packed,
+    [`${base}Kaleido-1.2.1-update-mac.json`]: mac.text, [`${base}Kaleido-1.2.1-code.asar.gz`]: mac.packed,
+  }
   const { request, requests } = site(files)
-  await installer(request, { runtime: MAC, platform: 'darwin' }).download(REPO, 'v1.2.1')
+  await installer(request, { runtime: MAC, platform: 'darwin' }).download(REPO, 'mac-v1.2.1')
   expect(requests.map(item => item.url)).toEqual([`${base}Kaleido-1.2.1-update-mac.json`, `${base}Kaleido-1.2.1-code.asar.gz`])
-  // The manifest kept beside the archive is the Mac's: it is what the start-up entry checks against the Mac's runtime.
+  // What is kept is the Mac's code and the Mac's manifest: the start-up entry checks both against the Mac's runtime.
+  expect(fs.readFileSync(join(dir, '1.2.1', 'code.asar')).equals(mac.archive)).toBe(true)
   expect(fs.readFileSync(join(dir, '1.2.1', 'manifest.json'), 'utf8')).toBe(mac.text)
   expect(chooseBundle({ dir, baseVersion: '1.2.0', runtime: MAC, publicKey: ours.publicKey, fs }).version).toBe('1.2.1')
 
-  // A release made for Windows alone has nothing a Mac can install, and nothing is kept.
+  // Each platform takes tags of its own line only, before any request: a Mac never downloads from a Windows release.
   fs.rmSync(dir, { recursive: true, force: true })
-  const windowsOnly = site({ [`${base}Kaleido-1.2.1-update.json`]: windows.text, [`${base}Kaleido-1.2.1-code.asar.gz`]: windows.packed })
-  await expect(installer(windowsOnly.request, { runtime: MAC, platform: 'darwin' }).download(REPO, 'v1.2.1')).rejects.toThrow('下载更新失败：读取更新清单失败（404）')
-  expect(windowsOnly.requests.map(item => item.url)).toEqual([`${base}Kaleido-1.2.1-update-mac.json`])
+  const other = site(files)
+  for (const tag of ['v1.2.1', '1.2.1']) await expect(installer(other.request, { runtime: MAC, platform: 'darwin' }).download(REPO, tag)).rejects.toThrow('无效的版本号')
+  await expect(installer(other.request).download(REPO, 'mac-v1.2.1')).rejects.toThrow('无效的版本号')
+  expect(other.requests).toEqual([])
   expect(fs.existsSync(join(dir, '1.2.1'))).toBe(false)
 })

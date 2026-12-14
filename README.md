@@ -293,7 +293,7 @@ third-party/       随包分发的第三方资源及其许可
 
 双击 DMG 后可将应用拖到「应用程序」。ZIP 先完整解压。测试包使用本地 ad-hoc 签名和 Hardened Runtime。若 Gatekeeper 拦截来源已确认的测试包，尝试打开一次，再到「系统设置 → 隐私与安全性」对该应用选择「仍要打开」。
 
-Mac 的应用内更新和 Windows 用同一个代码包，但各有自己的底层指纹和签名清单：Mac 读 `Kaleido-<版本>-update-mac.json`，用 `bun scripts/release-code.mjs --platforms=win32,darwin` 和 Windows 的清单一起生成。发布里没有这份清单时，Mac 上只显示发布页链接，不会换上只为 Windows 做的代码包。Mac 的图标用 `bun run icons:mac` 生成。做法和边界见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)。
+Mac 版从这个分支单独发布，不并回 `main`：标签是 `mac-v<版本>`，不占 GitHub 的「最新发布」。Mac 上的「检查更新」只看这些发布，Windows 只看最新发布，两边互不影响。只改了应用自身代码的 Mac 版本同样在应用内下载更新：`bun run package:code:mac` 在 `dist/mac/` 生成代码包和给 Mac 签名的清单 `Kaleido-<版本>-update-mac.json`，在保管私钥的电脑上执行，不限系统。发布步骤见 [AGENTS.md](AGENTS.md) 的「macOS 分支」，做法和取舍见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。Mac 的图标用 `bun run icons:mac` 生成。
 
 包内只有编译输出和运行依赖，不包含源码、测试结果或本机登录信息。单文件自解压版启动较慢，默认不生成；需要时执行 `bun run package:portable`。
 
@@ -309,7 +309,7 @@ Mac 的应用内更新和 Windows 用同一个代码包，但各有自己的底�
 ### 平台与发行状态
 
 - 当前版本 `1.2.7`（2026-12-13），只通过应用内更新发布，没有安装包，代码包发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.7)，见 [1.2.7 发行记录](docs/release-1.2.7.md)；之前的 [1.2.6](docs/release-1.2.6.md) 和 [1.2.5](docs/release-1.2.5.md)（都在同一天早些时候）、[1.2.4](docs/release-1.2.4.md)（2026-12-11）、[1.2.3](docs/release-1.2.3.md)（2026-12-09）和 [1.2.2](docs/release-1.2.2.md)（2026-12-08）同样只有代码包，同一天早些时候的 [1.2.1](docs/release-1.2.1.md) 是第一个只通过应用内更新发布的版本；安装包用 `1.2.0`（2026-12-07，第一个可以在应用内更新的版本），它的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0)，见 [1.2.0 发行记录](docs/release-1.2.0.md)。再上一个版本 [1.1.0](docs/release-1.1.0.md) 的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)；[1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
-- `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支（本分支）：已合入 `main` 的 1.2.7，支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（ad-hoc 签名、未公证）。合入的范围、Mac 上的不同做法和验证结果见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)，移植本身见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
+- `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支（本分支），单独发布：已合入 `main` 的 1.2.7，支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（ad-hoc 签名、未公证）。Mac 还没有发布过版本；发布方式见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。合入 1.2.4 时的范围、Mac 上的不同做法和验证结果见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)，移植本身见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
 - 未配置代码签名（Authenticode）。设置 → 关于 可以检查是否有新版本（向 GitHub 查询，自动检查默认关闭）：只改了应用自身代码的版本可在应用内下载并更新，更新包有自己的签名校验；其余版本需要自己下载安装。应用不会自己下载或安装任何东西。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 
