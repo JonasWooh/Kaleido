@@ -1,4 +1,4 @@
-// The release steps a script can do or check; AGENTS.md「发布」 keeps the decisions (whether to release, code bundle or
+// The release steps a script can do or check; AGENTS.md「提交与发布」 and 「macOS 分支」 keep the decisions (whether to release, code bundle or
 // whole packages, the notes). Uses git and an authenticated gh.
 //   bun scripts/release.mts unreleased          what is on origin/main and not in the latest release
 //   bun scripts/release.mts check [--no-tests]  before the version commit: clean, pushed, `bun run test:all`, and
@@ -11,8 +11,9 @@
 //
 // `--mac` with any of them: the Mac's own line of releases instead (src/main/update-check.ts `releaseLine`). The Mac is
 // released from origin/macos-port as `mac-v<version>`, never marked as the latest release, with its files in dist/mac/
-// and its record in docs/release-mac-<version>.md. Without the option everything is as on `main`, and `check` refuses
-// a checkout that is not origin/main: Windows is never released from the Mac's branch.
+// and its record in docs/release-mac-<version>.md; `verify --mac` checks that releases/latest is still the Windows
+// release and that the app on a Mac finds this one by its tag. Without the option everything is as on `main`, and
+// `check` refuses a checkout that is not origin/main: Windows is never released from the Mac's branch.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -119,6 +120,9 @@ function sums(version: string): void {
   const file = join(dist, `SHA256SUMS-${version}.txt`)
   writeFileSync(file, present.map(name => `${sha256(readFileSync(join(dist, name)))}  ${name}`).join('\n') + '\n')
   const upload = [...present, `SHA256SUMS-${version}.txt`].map(name => `${LINE.dist}/${name}`)
+  // Whole packages go into the release only if they are here: one that was forgotten is not missed by anything later.
+  const absent = LINE.packages(version).filter(name => !present.includes(name))
+  console.log(absent.length ? `Not in ${LINE.dist}/, so not in this release: ${absent.join(', ')}. Right for a code bundle only; for whole packages, put them there and run this again.` : `All whole packages of ${version} are in ${LINE.dist}/.`)
   console.log(`Runtime ${manifest.runtime}, bundle ${(manifest.size / 1048576).toFixed(2)} MB. After the user agreed, with the notes in a temporary file:`)
   // --latest=false: the release GitHub calls the latest is what every installed Windows copy asks for.
   console.log(`gh release create ${LINE.tag(version)} --target ${run(['git', 'rev-parse', 'HEAD'])}${MAC ? ' --latest=false' : ''} --title "${LINE.title(version)}" --notes-file <notes> ${upload.join(' ')}`)

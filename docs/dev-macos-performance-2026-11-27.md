@@ -13,7 +13,7 @@
 | `tests/player-integration.cjs`、`tests/research/video-in-dom.cjs`、`tests/research/video-in-dom/e3.cjs` | 本次唯一的文本冲突在测试窗口显示逻辑。Windows 保留后台窗口、遮挡检测开关和独立的 QoS 辅助进程。macOS 保留 A 的前台激活、B 的测试窗口层级，并将 E3 窗口约束在实际工作区。回归 Windows 的默认后台运行和 `--on-top`。 |
 | `tests/research/video-in-dom/e5.cjs`、`tests/integration/desktop.cjs` | E5 在 macOS 等待原生全屏进出事件，仍检查 DOM 全屏、画面尺寸和同一上游连接。桌面场景给 macOS 原生事件等待加上超时诊断。Windows 继续运行已有的全屏和退出检查。 |
 
-这次共享应用代码的更新来自 `main`。Mac 自己的改动集中在测试平台分支；播放依赖、方案 B 默认值和 E1–E9 判据沿用移植基线。合并后的 Mac 桌面与后台检查均已通过，Windows 复测项目仍按[移植记录](dev-macos-port-2026-11-27.md#需要在-windows-复测的共享入口)执行。
+这次共享应用代码的更新来自 `main`。Mac 自己的改动集中在测试平台分支；播放依赖、方案 B 默认值和 E1–E9 判据沿用移植基线。合并后的 Mac 桌面与后台检查均已通过，Windows 复测项目仍按[移植记录](dev-macos-port-2026-11-27.md#需要在-windows-复测的共享入口)执行。（2026-12-13 起这个分支不并回 `main`，见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)。）
 
 ## 实验结果与取舍
 

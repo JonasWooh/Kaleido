@@ -2,7 +2,7 @@
 
 Mac 版要和 Windows 一样在应用内更新，又不把 `macos-port` 并回 `main`：两个系统能用的特性和值得做的优化不同，代码会一直是两份。这里记下怎么让两份代码各自发布、各自更新，以及为此合入 `main` 1.2.7 的情况。
 
-背景见 [macOS 同步记录](dev-macos-sync-2026-12-12.md) 第 1 节：指纹和清单已经按平台分开，但那时假设「一个发布只有一个代码包」，Mac 的应用内更新要等分支并回 `main` 才生效。这个假设现在不成立，那一节的「现状和边界」由本文取代。
+背景见 [macOS 同步记录](dev-macos-sync-2026-12-12.md) 第 1 节：指纹和清单已经按平台分开，但那时假设「一个发布只有一个代码包」，Mac 的应用内更新要等分支并回 `main` 才生效。这个假设现在不成立，那一节从「一个代码包，每个平台一份签名清单」起的内容由本文取代。
 
 ## 为什么不能放进同一个发布
 
@@ -33,8 +33,11 @@ Mac 版要和 Windows 一样在应用内更新，又不把 `macos-port` 并回 `
 取舍：
 
 - 发布有了两条线，发布页上 Windows 和 Mac 的版本混排。另开一个只放 Mac 发布的仓库可以不改检查逻辑，但说明、链接和发布页要维护两处，没有选。
-- Mac 用户要先装一次带启动入口的 DMG，之后才是应用内更新。Mac 指纹（Electron 版本、启动入口、`mac` 打包设置、图标、entitlements）变化时要再装一次。
-- 标签比发布先存在时（先推了标签），Mac 在发布出来之前查到的是「没有新版本」。草稿和预发布同样略过。
+- Mac 用户要先装一次带启动入口的 DMG，之后才是应用内更新。Mac 指纹（Electron 版本、启动入口、`package.json` 里 `build` 的 `mac`、`dmg` 和两个平台共用的字段、图标、entitlements）变化时要再装一次。
+- 只看版本最高的那个标签：它的发布还没出来、是草稿或预发布时，Mac 查到的是「没有新版本」，不会退到下一个标签。
+- Mac 指纹在两台电脑上各算一次：打 DMG 的 Mac 把它写进应用，签清单的电脑把它写进清单。输入里有装在 `node_modules` 里的 Electron 版本，所以两边要在同一个提交、用 `bun install --frozen-lockfile` 安装。不一致时没有任何检查会报错，装好的 Mac 只会看到发布页链接。发完整包前在两边各跑一次 `bun -e "import { runtimeId } from './scripts/runtime-id.mts'; console.log(runtimeId(process.cwd(), 'darwin'))"`，输出要相同。
+- 在 Windows 上构建的 Mac 代码包里，启动入口那一份写着 Windows 的指纹。它不会运行：运行的是装在应用里的启动入口，它只从代码包加载 `out/main/index.js`。
+- `release-code.mjs` 一次只为一个平台签名（`--platform=darwin`），不能再给一个代码包签两份清单。
 
 ## 合入 `main` 1.2.7
 
@@ -70,8 +73,16 @@ Mac 版要和 Windows 一样在应用内更新，又不把 `macos-port` 并回 `
 
 ## 第一次发布要做的
 
-1. 在 Mac 上拉取这个分支，`bun run test:all`。
-2. 定版本号，写版本提交（`package.json`、`docs/release-mac-<版本>.md`、README 的「Mac 当前版本」）。
-3. 在 Mac 上 `bun run package:mac`，把 DMG 和 ZIP 拷到发布用电脑的 `dist/mac/`；在发布用电脑上 `bun run package:code:mac`。
-4. `bun run release sums <版本> --mac`，运行它给出的 `gh release create`，再 `bun run release verify <版本> --mac`。
-5. 从 DMG 安装。之后发一个只改代码的版本，在这台 Mac 上「检查更新 → 下载并更新 → 重启」，确认切换和回退。
+1. 在 Mac 上拉取这个分支，`bun install --frozen-lockfile`，`bun run test:all`。
+2. 在发布用的电脑上 `bun run release check --mac`。第一次它会说要发完整包。
+3. 定版本号，写版本提交并 push：
+   - `package.json` 的版本。
+   - `docs/release-mac-<版本>.md`。第一份没有可照的 Mac 记录，结构照带安装包的 Windows 记录（`docs/release-1.2.0.md`），另写明基于 `main` 的哪个版本。
+   - README「平台与发行状态」里写成 `` Mac 当前版本 `<版本>` ``。`release sums --mac` 按这几个字检查。
+   - README「下载使用」加上 Mac 从哪个发布下载。
+4. 在 Mac 上拉到这个提交，再 `bun run package:mac`（文件名带版本号，所以要在版本提交之后打）。把 `Kaleido-<版本>-mac-arm64.dmg`、`.zip` 和 `-mac-x64` 的两个拷到发布用电脑的 `dist/mac/`。两台电脑算出的 Mac 指纹要相同，见上文「取舍」。
+5. 在发布用的电脑上 `bun run package:code:mac`，再 `bun run release sums <版本> --mac`。它会列出没放进 `dist/mac/` 的完整包；缺了不报错，要自己看四个文件都在。运行它给出的 `gh release create`，再 `bun run release verify <版本> --mac`。
+6. 从 DMG 安装。之后发一个只改代码的版本，在这台 Mac 上「检查更新 → 下载并更新 → 重启」，确认切换和回退。
+7. 把 Mac 指纹钉进 `tests/runtime-id.test.ts`，放在 Windows 的 `RELEASED_RUNTIME` 旁边。现在只钉了 Windows 的：改到 Mac 指纹的提交要到 `release check --mac` 才会被发现。
+
+以后只改代码的 Mac 版本没有 DMG：发行记录和 README 要写明新用户去哪个 `mac-v` 发布下载安装包，和 Windows 的做法一样。

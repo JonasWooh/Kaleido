@@ -10,8 +10,11 @@
 // One id per platform. A Windows package and a Mac package are put together differently (their own sections of `build`,
 // their own icon, the Mac's entitlements), and a change to one of them says nothing about the other: the Windows id
 // reads no Mac section, so adding or changing the Mac packaging never makes Windows users install a whole package, and
-// the other way round. Every input is a file of the repository, so either id can be computed on any machine: the
-// publisher's computer signs a manifest for each platform from the one code bundle (scripts/release-code.mjs).
+// the other way round. Every input is a file of the repository or of its installed packages, so either id can be
+// computed on any machine: the publisher's computer, which is not a Mac, also signs the Mac's manifest, for the Mac's
+// own bundle built from `macos-port` (scripts/package-mac.cjs --code). For that the two machines have to have the same
+// Electron installed (the same commit and `bun install --frozen-lockfile`), or the id signed here is not the one the
+// Mac's package was built with.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

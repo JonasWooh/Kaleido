@@ -1,8 +1,8 @@
 // `bun run package:mac [--arm64 | --x64]`: the Mac test packages (DMG and ZIP per architecture), into dist/.
 // `bun run package:code:mac [release-code options]`: no package; the code bundle of this build and its signed manifest
 //   for Macs, into dist/mac/ (scripts/release-code.mjs, which needs the publisher's key). This one runs on any system:
-//   the bundle is JavaScript and assets, the same whichever system's application they are taken out of, and the key
-//   stays on the publisher's computer, which is not the Mac. The code must have been run on a Mac before it is signed.
+//   the bundle is JavaScript and assets, and the key stays on the publisher's computer, which is not the Mac. The code
+//   must have been run on a Mac before it is signed.
 const { build, Platform, Arch } = require('electron-builder')
 const { spawnSync } = require('node:child_process')
 const { copyFile, mkdir, mkdtemp, readdir, rm } = require('node:fs/promises')
@@ -21,14 +21,16 @@ async function packageMac() {
   const stage = await mkdtemp(join(tmpdir(), 'kaleido-mac-build-'))
   try {
     if (code) {
-      // The bundle is the app's own code, the same for every architecture and system: one unpacked app of this machine's
-      // is enough (electron-builder makes a Mac app only on a Mac), and nothing of it is shipped, so it is not signed.
+      // The bundle is the app's own code, which runs the same on every architecture and system: one unpacked app of this
+      // machine's is enough (electron-builder makes a Mac app only on a Mac), and nothing of it is shipped, so it is not
+      // signed. One file in it does differ by where it was built: its copy of the start-up entry has this machine's
+      // runtime id written in. That copy never runs: the installed entry does, and loads out/main/index.js from the bundle.
       const mac = process.platform === 'darwin'
       await build({ targets: (mac ? Platform.MAC : Platform.WINDOWS).createTarget(['dir']), config: { directories: { output: stage }, ...(mac ? { mac: { identity: null } } : {}) } })
       const inside = mac ? 'Kaleido.app/Contents/Resources/app.asar' : 'resources/app.asar'
       const apps = (await readdir(stage)).map(name => join(stage, name, inside)).filter(existsSync)
       if (apps.length !== 1) throw new Error(`没有找到打好的应用（${stage}）`)
-      const options = [...(extra.some(arg => arg.startsWith('--platforms=')) ? [] : ['--platforms=darwin']), ...(extra.some(arg => arg.startsWith('--out=')) ? [] : ['--out=dist/mac']), ...extra]
+      const options = [...(extra.some(arg => arg.startsWith('--platform=')) ? [] : ['--platform=darwin']), ...(extra.some(arg => arg.startsWith('--out=')) ? [] : ['--out=dist/mac']), ...extra]
       const result = spawnSync('bun', [join(__dirname, 'release-code.mjs'), `--asar=${apps[0]}`, ...options], { cwd: resolve(__dirname, '..'), stdio: 'inherit' })
       if (result.error) throw result.error
       if (result.status !== 0) process.exitCode = result.status ?? 1

@@ -50,6 +50,8 @@ Windows 的做法是：安装包里留一个很小的启动入口，发布时把
 
 现在的做法：
 
+（2026-12-13 起，下面第 2、3、4 条和「现状和边界」由 [Mac 发布线](dev-macos-release-line-2026-12-13.md) 取代：这个分支不并回 `main`，Mac 不读 Windows 的发布，每条发布线有自己的代码包和清单，`release-code.mjs` 一次只为一个平台签名。第 1 条和最后一条仍然有效。）
+
 - **每个平台一个指纹**（[runtime-id.mts](../scripts/runtime-id.mts)）。Windows 的指纹不读 `mac`、`dmg` 两节，四个字段和顺序与原来完全一样，在这个分支上算出来仍是 `1fbf3672e33a8194`，和已发布的 1.2.4 一致。Mac 的指纹不读 `win`、`nsis`、`portable`，改读 `build/icon.icns` 和 `build/entitlements.mac.plist`，并写明平台，所以两个指纹不会相同。改 Mac 的打包设置不影响 Windows 用户，反过来也一样。
 - **一个代码包，每个平台一份签名清单。** 清单很小（几百字节），内容是版本、指纹和代码包的大小与 SHA-256。Windows 继续读 `Kaleido-<版本>-update.json`，Mac 读 `Kaleido-<版本>-update-mac.json`（[update-check.ts](../src/main/update-check.ts) 的 `platformManifestName`）。两份清单指向同一个 `Kaleido-<版本>-code.asar.gz`。
 - **没有 Mac 清单的发布，在 Mac 上只是一个链接。** `main` 现有的发布都只有 Windows 清单，Mac 不会去读它，也就不会换上那些代码包。这一点由清单是否存在决定，不靠指纹碰巧不同。
@@ -94,10 +96,12 @@ Windows 的做法是：安装包里留一个很小的启动入口，发布时把
 ### 6. 其余和系统有关的地方
 
 - **不在前台时保持全速**：这是针对 Windows 11 把后台进程放到能效核的做法，实现是调用 PowerShell 设置进程属性。Mac 上没有这个开关，主进程一侧也不执行。Mac 上对应的机制是 App Nap，目前只在录像时处理（见第 2 点）；播放时窗口隐藏的长时间表现仍是[移植记录](dev-macos-port-2026-11-27.md#待验证)里的待验证项。
-- **关于页**：Mac 上说明测试包是本机临时签名、未经公证，以及更新只接受给 Mac 签名的清单；Windows 上的文字不变。
+- **关于页**：Mac 上说明安装包未公证、首次打开要在「系统设置 → 隐私与安全性」里选「仍要打开」；Windows 上的文字不变。（合入 1.2.7 时改短；更新的文字从那时起两边相同。）
 - **H.265**：`MediaSource.isTypeSupported` 在运行时回答，Mac 上由系统的 VideoToolbox 解码，不需要像 Windows 那样另装扩展。实机播放 H.265 房间还没有验证。
 
 ## 需要在 Windows 复测的共享入口
+
+（2026-12-13 起这个分支不并回 `main`，见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)，下表不再是一份待办。其中仍然要守住的只有 Windows 指纹不变，由 `tests/runtime-id.test.ts` 检查；`release-code.mjs` 那一行说的 `--platforms` 选项已经换成一次一个平台的 `--platform`。）
 
 这次为 Mac 改动的共享文件如下。并回 `main` 之前在 Windows 上跑 `bun run test:all`，并核对指纹。
 

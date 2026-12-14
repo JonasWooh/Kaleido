@@ -104,7 +104,7 @@ Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React
 | [直播表情](docs/emoticons.md) | 通用、房间、主播充电和账号装扮表情，带最近使用和未解锁条件 |
 | 弹幕右键菜单 | 复制、+1、高亮、屏蔽；点击昵称打开用户卡片 |
 | [直播列表与开播提醒](docs/community.md) | 本机收藏和 B 站关注列表；收藏及已打开的房间开播时提醒 |
-| [收藏动态](docs/community.md) | 默认关闭，需登录；`Alt+D` 打开，浏览收藏主播的动态，看大图、点赞、看评论和发评论（可用 UP 的充电表情） |
+| [收藏动态](docs/community.md) | 默认关闭，需登录；`Alt+D`（Mac 为 `⇧⌘D`）打开，浏览收藏主播的动态，看大图、点赞、看评论和发评论（可用 UP 的充电表情） |
 | 粉丝牌 | 查看、佩戴或摘下已有粉丝牌 |
 | [独轮车](docs/auto-send.md) | 重复发送文字或表情，或把长文本拆段发完；每次手动开始，失败或被屏蔽即暂停 |
 | [预约弹幕](docs/reservations.md) | 在开播、改标题、主播发弹幕或指定时间发送一条弹幕 |
@@ -153,6 +153,8 @@ Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React
 
 之后的更新在 设置 → 关于 →「检查更新」里看：只改了应用自身代码的版本可以点「下载并更新」（几 MB，下次启动生效，启动不了会自动退回）；改动了底层组件的版本会提示到这里重新下载安装。这个功能从 1.2.0 开始有，从 1.1.0 或更早的版本升级需要手动安装一次。
 
+Mac 版还没有发布过安装包，目前要从这个分支的源码运行，或自己打测试包，见「平台与发行状态」。
+
 > [!NOTE]
 > `v1.1.0` 是 Releases 上第一个以 Kaleido 为名的版本。更早的 `v0.2.5` 那时还叫 Laplace Chat Nexus（文件名 `LaplaceChatNexus-…`），0.2.6 改名 LapChat Nexus，1.0.0 起叫 Kaleido（0.2.6 和 1.0.0 没有发布）。从旧版升级后，第一次启动会把旧数据自动搬到新目录；安装版会和旧版各占一个安装项，旧版需要手动卸载一次，卸载不删数据。
 
@@ -185,7 +187,7 @@ bun run dev
 | `Ctrl+R` | `⌘R` | 重新加载界面 |
 | `Esc` | `Esc` | 关闭最上层的面板、对话框或表情框 |
 
-在监控室里：`1 … 9` 切换声音，方向键移动选择，`Enter` 进入聚焦，`F` 全屏，`Shift+方向键` 和相邻格子换位（一大多小里换到大画面），`T` 或 `Alt+1 … 9` 在格子里发弹幕。完整列表也在「设置 → 快捷键」里。
+在监控室里：`1 … 9` 切换声音，方向键移动选择，`Enter` 进入聚焦，`F` 全屏，`Shift+方向键` 和相邻格子换位（一大多小里换到大画面），`T` 或 `Alt+1 … 9`（Mac 为 `⌥⌘1…9`）在格子里发弹幕。完整列表也在「设置 → 快捷键」里。
 
 ## 隐私与本机数据
 
@@ -231,6 +233,10 @@ bun run dev
 | `bun run build` | 编译到 `out/`，不生成应用包 |
 | `bun run package` | 编译并生成 Windows x64 的 ZIP 和 Setup，输出到 `dist/` |
 | `bun run release unreleased` | 已推送、还没发布的提交；`check`、`sums <版本>`、`verify <版本>` 是发布前后的核对（`scripts/release.mts`） |
+| `bun run release unreleased --mac` | 同一组命令加 `--mac` 就是 Mac 的发布线（`mac-v<版本>`、`dist/mac/`）；这个分支上只用带 `--mac` 的 |
+| `bun run package:mac` | 只能在 macOS 上：生成 DMG 和 ZIP 测试包，输出到 `dist/` |
+| `bun run package:code:mac` | Mac 的代码包和给 Mac 签名的清单，输出到 `dist/mac/`；需要签名私钥，不限系统 |
+| `bun run icons:mac` | 重新生成 `build/icon.icns` |
 | `bun run icons` | 按 `build/logo/logo.cjs` 重新生成图标（`build/icon.svg/png/ico` 与界面里的 `assets/logo.svg`） |
 
 日常修改后用 `bun run dev` 体验、`bun run test` 检查，不需要编译生产版本。场景范围、报告位置和专项测试见 [本地测试](docs/testing.md)。
@@ -285,9 +291,9 @@ third-party/       随包分发的第三方资源及其许可
 | `win-unpacked/` | 解包目录，可直接运行，需保留同目录的其他文件 |
 | `Kaleido-<版本>-code.asar.gz`、`Kaleido-<版本>-update.json` | 应用内更新用的代码包和签名清单，和上面两个包一起传到同一个发布里 |
 
-只改了应用自身代码的版本，可以只执行 `bun run package:code` 生成后两个文件；已安装的版本会在「检查更新」里直接下载它。这样的发布里没有安装包，发布说明要写明新用户去哪个版本下载安装。改了 Electron 版本、启动入口、图标或安装程序设置的版本必须用 `bun run package` 发完整包，旧版本会提示重新下载安装（两者由脚本算出的「底层指纹」自动区分，见 [roadmap](docs/roadmap.md) 文末）。清单用 `bun run update:key` 生成的私钥签名，私钥在仓库之外，丢失或泄露的后果见同一节。
+只改了应用自身代码的版本，可以只执行 `bun run package:code` 生成后两个文件；已安装的版本会在「检查更新」里直接下载它。这样的发布里没有安装包，发布说明要写明新用户去哪个版本下载安装。改了 Electron 版本、启动入口、图标或安装程序设置的版本必须用 `bun run package` 发完整包，旧版本会提示重新下载安装（两者由脚本算出的「底层指纹」自动区分，见 [roadmap](docs/roadmap.md) 的「应用内增量更新」）。清单用 `bun run update:key` 生成的私钥签名，私钥在仓库之外，丢失或泄露的后果见同一节。
 
-推送到 `main` 不等于发布：已安装的应用只从 GitHub Releases 的最新发布取更新。发布一个版本的完整步骤（判断能否只发代码包、版本提交、上传、发布后核对）见 [AGENTS.md](AGENTS.md) 的「发布」。
+推送不等于发布：已安装的 Windows 版只从 GitHub Releases 的最新发布取更新，Mac 版只看 `mac-v` 标签的发布。上面两段说的是 Windows，从 `main` 发布；这个分支上不执行 `bun run package` 和 `bun run package:code`。发布一个版本的完整步骤（判断能否只发代码包、版本提交、上传、发布后核对）见 [AGENTS.md](AGENTS.md) 的「提交与发布」和「macOS 分支」。
 
 在 macOS 上运行 `bun run package:mac` 会为 Apple Silicon（`arm64`）和 Intel（`x64`）各生成一份 `dist/Kaleido-<版本>-mac-<架构>.dmg` 和 `.zip`。可用 `bun run package:mac --arm64` 或 `bun run package:mac --x64` 只构建一种架构。
 
@@ -311,7 +317,7 @@ Mac 版从这个分支单独发布，不并回 `main`：标签是 `mac-v<版本>
 - 当前版本 `1.2.7`（2026-12-13），只通过应用内更新发布，没有安装包，代码包发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.7)，见 [1.2.7 发行记录](docs/release-1.2.7.md)；之前的 [1.2.6](docs/release-1.2.6.md) 和 [1.2.5](docs/release-1.2.5.md)（都在同一天早些时候）、[1.2.4](docs/release-1.2.4.md)（2026-12-11）、[1.2.3](docs/release-1.2.3.md)（2026-12-09）和 [1.2.2](docs/release-1.2.2.md)（2026-12-08）同样只有代码包，同一天早些时候的 [1.2.1](docs/release-1.2.1.md) 是第一个只通过应用内更新发布的版本；安装包用 `1.2.0`（2026-12-07，第一个可以在应用内更新的版本），它的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0)，见 [1.2.0 发行记录](docs/release-1.2.0.md)。再上一个版本 [1.1.0](docs/release-1.1.0.md) 的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)；[1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
 - `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支（本分支），单独发布：已合入 `main` 的 1.2.7，支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（ad-hoc 签名、未公证）。Mac 还没有发布过版本；发布方式见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。合入 1.2.4 时的范围、Mac 上的不同做法和验证结果见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)，移植本身见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
 - 未配置代码签名（Authenticode）。设置 → 关于 可以检查是否有新版本（向 GitHub 查询，自动检查默认关闭）：只改了应用自身代码的版本可在应用内下载并更新，更新包有自己的签名校验；其余版本需要自己下载安装。应用不会自己下载或安装任何东西。
-- 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
+- 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`（macOS 为 `~/Library/Application Support/Kaleido`）。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 
 ## 文档
 

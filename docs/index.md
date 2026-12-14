@@ -1,6 +1,6 @@
 # 文档导航与当前状态
 
-当前版本、安装包和应用内更新见 README 的「下载使用」和「平台与发行状态」；每一版的变化和核对结果见 `release-<版本>.md`。其他历史测量和调查仍保留各自的日期与验证边界。
+当前版本、安装包和应用内更新见 README 的「下载使用」和「平台与发行状态」；每一版的变化和核对结果见 `release-<版本>.md`（Mac 的发布记在 `release-mac-<版本>.md`）。其他历史测量和调查仍保留各自的日期与验证边界。
 
 ## 当前使用与开发
 
@@ -51,9 +51,9 @@
 - 2026-11-20 [客户端复查](client-review-2026-11-20.md)：基线 `7644f09`。实测确认 11 处交互问题和 2 处性能问题，已全部修复并加入 `interaction` 回归场景，另补做了让房间栏只为自己的房间渲染（P05）；含各功能使用方式的检查表、改前改后的数字和复现命令。这些修复在 0.2.6 的包之后，尚未打包。
 - 2026-11-17 [客户端修改建议](client-revision-plan-2026-11-17.md)：22 项功能、交互与流畅性发现，含代码位置、修改办法、验收条件和实测范围。
 
-- 发行快照：`release-<版本>.md`，从 0.2.0 起每版一份。
+- 发行快照：`release-<版本>.md`，从 0.2.0 起每版一份；Mac 的发布另记在 `release-mac-<版本>.md`。
 - 早期启动和性能：[启动测量](startup.md)、[高弹幕量测量](performance.md)、[修复前审计](audit-2026-10-31.md)、[运行修复](automation-and-runtime.md)、[播放与后台优化](runtime-optimization-2026-10-31.md)。
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。
 - 昵称缺失仍是未确认调查：[样本与假设](nickname-anomaly.md)、[按需诊断开关](identity-diagnostics.md)。没有新的根因证据，不因其他修复将其标记为解决。
 
-macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)；合入 `main` 1.2.4 的范围、Mac 上的不同做法（更新清单、录像时保持唤醒、图标、菜单）和需要在 Windows 复测的入口见 [macOS 同步记录](dev-macos-sync-2026-12-12.md)；Mac 怎样不并回 `main` 而单独发布和更新、合入 1.2.7 的情况见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)。平台与发行状态见 [README](../README.md#平台与发行状态)。
+macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)；合入 `main` 1.2.4 的范围和 Mac 上的不同做法（录像时保持唤醒、图标、菜单）见 [macOS 同步记录](dev-macos-sync-2026-12-12.md)。Mac 不并回 `main`，单独发布和更新：做法、合入 1.2.7 的情况和第一次发布的步骤见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)，它取代了同步记录里关于更新清单和「并回 `main` 前在 Windows 复测」的部分。平台与发行状态见 [README](../README.md#平台与发行状态)。
