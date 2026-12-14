@@ -17,7 +17,20 @@ const labels = {
 export type ShortcutId = keyof typeof labels
 export const shortcutLabel = (id: ShortcutId, platform: string): string => labels[id][platform === 'darwin' ? 1 : 0]
 
-type Modifiers = { ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }
+/** The Windows names, longest first, so that `Ctrl+Shift+R` is not read as `Ctrl+Shift+` followed by an R. */
+const WINDOWS_NAMES = new RegExp(Object.values(labels).map(([windows]) => windows).sort((a, b) => b.length - a.length)
+  .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
+const MAC_NAME = new Map<string, string>(Object.values(labels).map(([windows, mac]) => [windows, mac]))
+
+/**
+ * A text written with the Windows key names, as this platform shows it. For texts kept word for word as `main` has them
+ * (the guide): they stay one string that the wording checks can read, and the names are swapped where the text is shown.
+ * Anything else names its keys with `shortcutLabel`.
+ */
+export const platformKeys = (text: string, platform: string): string =>
+  platform === 'darwin' ? text.replace(WINDOWS_NAMES, name => MAC_NAME.get(name) ?? name) : text
+
+type Modifiers ={ ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }
 export function primaryShortcut(event: Modifiers, platform: string): boolean {
   return !event.altKey && (platform === 'darwin' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
 }

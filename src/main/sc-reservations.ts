@@ -171,8 +171,8 @@ export class ScReservationService {
     const trigger = request.trigger
     if ((trigger.kind === 'live' || (trigger.kind === 'title' && trigger.orLive)) && room.liveStatus === 1) {
       throw new Error(trigger.kind === 'live'
-        ? '主播正在直播。「开播时发送」需要在未开播时设置，现在可直接发送或改用定时'
-        : '主播正在直播，「开播也算」已经没有意义。可以取消勾选，只检测改标题')
+        ? '主播正在直播，无法设置「开播时」，请直接发送或改用定时'
+        : '主播正在直播，请取消勾选「开播时也触发」')
     }
     if (this.count(request.action) >= limit) throw new Error(full)
     const now = this.now()
@@ -365,7 +365,7 @@ export class ScReservationService {
     task.timer = undefined
     if (!this.current(task) || task.state.phase !== 'waiting' || task.state.trigger.kind !== 'time') return
     if (this.now() - task.state.trigger.at > RESERVATION_LATE_TOLERANCE_MS) {
-      this.finish(task, 'expired', '错过了预定时间（电脑可能休眠或应用被挂起），未发送'); return
+      this.finish(task, 'expired', '已错过预定时间（可能因电脑休眠），未发送'); return
     }
     task.state.phase = 'checking'
     task.state.message = '正在核对直播间'
@@ -481,7 +481,7 @@ export class ScReservationService {
       return false
     }
     if (task.paymentDeadline !== undefined && this.now() > task.paymentDeadline) {
-      this.finish(task, 'expired', '付款倒计时已超时（电脑可能休眠或应用被挂起），未发送')
+      this.finish(task, 'expired', '付款倒计时超时（可能因电脑休眠），未发送')
       return false
     }
     return true
@@ -492,7 +492,7 @@ export class ScReservationService {
     if (task.submitted) return
     const trigger = task.state.trigger
     this.finish(task, 'expired', trigger.kind === 'time'
-      ? '错过了预定时间（电脑可能休眠或应用被挂起），未发送'
+      ? '已错过预定时间（可能因电脑休眠），未发送'
       : task.state.phase !== 'waiting' ? '预约已超过有效期，未发送'
       : trigger.kind === 'anchor' ? '有效期内未检测到主播弹幕，未发送'
       : trigger.kind === 'live' ? '有效期内未检测到开播，未发送'

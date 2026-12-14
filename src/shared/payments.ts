@@ -7,22 +7,22 @@
 /** Accounts remembered; enabling one more forgets the one enabled longest ago, which locks it again. */
 export const MAX_PAYMENT_ACCOUNTS = 50
 
-/** The words agreed with the user on 2026-11-29. Change them only together with the user. */
+/** The words agreed with the user on 2026-11-29 and reworded by the user on 2026-12-12. Change them only together with the user. */
 export const PAYMENT_UNLOCK = {
-  title: '您确定要启用该功能吗？',
-  intro: '启用后可以在本软件内赠送礼物、发送 SC 和预约 SC：',
+  title: '启用付款功能？',
+  intro: '启用后可在客户端内赠送礼物、发送和预约 SC：',
   points: [
-    '付款直接扣除 B 站账号的电池余额，B 站不会再要求输入密码。',
-    '这不是 B 站官方客户端，用它付款可能不符合 B 站用户协议，由此带来的账号或资金影响需要自行承担。',
-    '每笔付款仍会显示金额和余额并需要确认。网络中断时可能出现「待核实」，请以 B 站账单为准。',
-    '随时可以在 设置 → 弹幕与礼物 中关闭。',
+    '付款直接扣除 B 站电池余额，无需输入支付密码。',
+    '本客户端非 B 站官方软件，用它付款可能违反 B 站用户协议，相关账号或资金风险需自行承担。',
+    '每笔付款仍需二次确认；网络中断时可能显示「待核实」，请以 B 站账单为准。',
+    '随时可在「设置 → 弹幕与礼物」中关闭。',
   ],
   agree: '我已了解上述风险，愿意自行承担',
   confirm: '启用付款功能',
 } as const
 
 /** What the main process says when a payment meets the lock. */
-export const PAYMENTS_LOCKED = '这个账号的付款功能未启用。点赠送礼物或发送 SC 按钮，确认后才能使用'
+export const PAYMENTS_LOCKED = '当前账号未启用付款功能，请点送礼或 SC 按钮确认开启'
 export const PAYMENTS_LOCKED_RESERVATION = '付款功能已关闭，预约 SC 已取消'
 
 const UID = /^[1-9]\d{0,15}$/

@@ -19,10 +19,10 @@
 .empty-state { margin: auto; max-width: 420px; text-align: center; animation: fade-up var(--dur-slow) var(--ease-out); }
 /* Leaving (FADE_EXIT_MS in usePresence.ts): out of the row's layout, in the same place, so the first column can take its slot. */
 .empty-state[data-leaving] { position: absolute; top: 50%; left: 50%; width: min(420px, calc(100% - 28px)); margin: 0; translate: -50% -50%; pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
-.empty-state h1 { margin: 22px 0 8px; font-size: 20px; }
+.empty-state h1 { margin: 20px 0 8px; font-size: 20px; }
 .auto-send-skip { display: flex; align-items: flex-start; gap: 8px; margin: 2px 0 10px; color: var(--text); font-size: 13px; line-height: 1.5; }
-.auto-send-skip input { flex: none; margin-top: 3px; }
-.auto-send-skip small { display: block; color: var(--text-3); font-size: 11.5px; }
+.auto-send-skip input { flex: none; margin-top: 4px; }
+.auto-send-skip small { display: block; color: var(--text-3); font-size: 12px; }
 .auto-send-skipped li { overflow-wrap: anywhere; margin: 6px 0; }
 .auto-send-skipped small { display: block; color: var(--text-3); }
 .empty-state p { margin: 0; color: var(--text-2); }
@@ -30,13 +30,12 @@
 .empty-art .bubble {
   position: absolute;
   height: 30px;
-  border-radius: 16px 16px 16px 4px;
-  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-2xs);
   animation: float 4.2s ease-in-out infinite;
 }
-.empty-art .b1 { left: 0; top: 8px; width: 110px; background: linear-gradient(135deg, var(--brand), var(--brand-tint)); }
-.empty-art .b2 { right: 0; top: 44px; width: 120px; background: linear-gradient(135deg, #7aa8ff, var(--blue)); border-radius: 16px 16px 4px 16px; animation-delay: -1.4s; }
-.empty-art .b3 { left: 22px; top: 80px; width: 84px; background: linear-gradient(135deg, var(--gold), #ffd36e); animation-delay: -2.8s; }
+.empty-art .b1 { left: 0; top: 8px; width: 110px; background: var(--brand); }
+.empty-art .b2 { right: 0; top: 44px; width: 120px; background: color-mix(in srgb, var(--brand) 55%, var(--surface-2)); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-2xs) var(--radius-lg); animation-delay: -1.4s; }
+.empty-art .b3 { left: 22px; top: 80px; width: 84px; background: color-mix(in srgb, var(--brand) 28%, var(--surface-2)); animation-delay: -2.8s; }
 
 .room-column {
   position: relative;
@@ -48,7 +47,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-1);
-  box-shadow: var(--shadow-md);
   overflow: hidden;
   scroll-snap-align: start;
   animation: column-in var(--dur) var(--ease-out);
@@ -58,11 +56,11 @@
   position: absolute;
   inset: 0 0 auto;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+  background: transparent;
 }
-.room-column.is-live::before { background: var(--live-gradient); }
+.room-column.is-live::before { background: var(--brand); }
 
-.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--accent-wash), transparent 85%); }
+.room-header { flex-shrink: 0; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); container: room-header / inline-size; }
 
 .room-slot { position: relative; display: flex; min-width: 340px; min-height: 0; }
 
@@ -94,7 +92,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-1);
-  box-shadow: var(--shadow-md);
 }
 /* A failed placeholder stays until it is retried or removed; nothing is loading, so its shimmer rests. */
 .room-placeholder.is-error .skeleton { animation: none; }
@@ -133,7 +130,7 @@
   left: 50%;
   width: 4px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   background: var(--accent);
   transform: translate(-50%, -50%) scaleY(0.6);
   opacity: 0;
@@ -152,10 +149,10 @@
   height: 100%;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--surface-3);
+  background: var(--control-hover);
   color: var(--text-2);
-  font-weight: 700;
-  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--border-strong);
+  font-weight: 600;
+  box-shadow: none;
   transition: box-shadow var(--dur);
 }
 .is-live .room-avatar img, .is-live .room-avatar-fallback { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--brand); }
@@ -172,12 +169,12 @@
   left: 50%;
   bottom: -7px;
   transform: translateX(-50%);
-  padding: 0 5px;
-  border-radius: 6px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
   background: var(--brand);
   color: var(--accent-fg);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 14px;
   white-space: nowrap;
   box-shadow: 0 0 0 2px var(--surface-1);
@@ -188,8 +185,8 @@
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 600;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -197,12 +194,24 @@
 }
 .room-name-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .room-name-row .room-name, .room-name-row .focus-name { min-width: 0; }
-.room-open-web { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-3); transition: color var(--dur-fast), background-color var(--dur-fast); }
+.room-open-web { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--text-3); transition: color var(--dur-fast), background-color var(--dur-fast); }
 .room-open-web svg { transition: transform var(--dur-fast) var(--ease-out); }
 .room-open-web:hover, .room-open-web:focus-visible { background: var(--surface-hover); color: var(--accent); }
 .room-open-web:hover svg { transform: translate(1px, -1px); }
 .room-sub { overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-actions { display: flex; gap: 2px; align-self: flex-start; }
+/* A narrow column (under about 400 px): on one line the five buttons left the name some 34 px, a single character and
+   an ellipsis. The name takes the whole first line and the buttons sit beside the stream's title, which gives way. */
+@container room-header (max-width: 372px) {
+  .room-identity { display: grid; grid-template: 'grip face name name' auto 'grip face sub actions' auto / auto auto minmax(0, 1fr) auto; gap: 0 10px; }
+  .room-identity .drag-grip { grid-area: grip; }
+  .room-identity .room-avatar { grid-area: face; }
+  .room-heading { display: contents; }
+  .room-name-row { grid-area: name; }
+  .room-sub { grid-area: sub; }
+  .room-actions { grid-area: actions; align-self: center; }
+  .room-actions .icon-btn { width: 28px; height: 26px; min-height: 26px; }
+}
 
 .room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-meta .chip-toggle { margin-left: auto; }

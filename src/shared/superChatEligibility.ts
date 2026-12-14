@@ -6,7 +6,7 @@ export const isDailySuperChatTier = (tier: SuperChatTier): boolean => tier.price
 export function superChatBlockedReason(tier: SuperChatTier): string | undefined {
   if (tier.eligibility?.status === 'unavailable') return tier.eligibility.reason || '该 SC 档位当前不可购买'
   if (tier.eligibility?.status === 'unknown' || (isDailySuperChatTier(tier) && tier.eligibility?.status !== 'available')) {
-    return '暂无法确认该 SC 档位的购买资格，请刷新后再试'
+    return '暂无法确认该档位资格，请刷新后再试'
   }
 }
 
@@ -39,6 +39,6 @@ export function customSuperChat(tiers: readonly SuperChatTier[], batteries: unkn
   if (!anyAmount && batteries % 10 !== 0) return { error: '请输入整十的电池数量' }
   const tier = tiers.filter(item => item.price * 10 <= batteries).reduce((high, item) => item.price > high.price ? item : high, lowest)
   const blocked = superChatBlockedReason(tier)
-  if (blocked) return { error: `这个金额按 ¥${tier.price} 档位发送，而该档位：${blocked}` }
+  if (blocked) return { error: `该金额对应 ¥${tier.price} 档位（${blocked}）` }
   return { tier, totalGold: batteries * 100 }
 }

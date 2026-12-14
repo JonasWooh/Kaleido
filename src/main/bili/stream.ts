@@ -93,8 +93,8 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   const playable = offered.filter(o => o.kind.codec === 'avc' || decoders[o.kind.codec])
   if (!playable.length) {
     const needs = [...new Set(offered.map(o => CODEC_NAMES[o.kind.codec]))].join(' / ')
-    throw new Error(needs ? `这个直播间只提供 ${needs} 画面，这台电脑不支持解码（需要显卡硬件解码）`
-      : `这个直播间目前只提供本应用暂不支持的直播流（${[...new Set(unknown)].join('、') || '未知格式'}）`)
+    throw new Error(needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
+      : `暂不支持该直播间的流格式（${[...new Set(unknown)].join('、') || '未知格式'}）`)
   }
   const reachable = playable.filter(o => o.urls.length)
   if (!reachable.length) throw new Error('没有可用的直播流地址')

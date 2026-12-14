@@ -3,6 +3,7 @@ import {
   type LedgerEntry, type LedgerFilter, type LedgerSnapshot, type LedgerStatus, type LedgerTotals, type LedgerVerdict, MAX_LEDGER_NOTE, monthKey,
 } from '@shared/ledger'
 import { parseYuan, yuan } from '@shared/money'
+import { Yen } from './Yen'
 import type { RevenueSource } from '@shared/types'
 import { Copy, Download, Trash2 } from '@icons'
 import { useEffect, useId, useMemo, useState } from 'react'
@@ -28,7 +29,7 @@ async function act(run: () => Promise<LedgerSnapshot>, failure: string): Promise
 function TotalCard({ label, totals, active, onClick }: { label: string; totals: LedgerTotals; active?: boolean; onClick?: () => void }) {
   const body = <>
     <span>{label}</span>
-    <b>¥{yuan(totals.paidGold)}</b>
+    <b><Yen/>{yuan(totals.paidGold)}</b>
     <small>{totals.paidCount} 笔{totals.bagValueGold ? ` · 背包 ¥${yuan(totals.bagValueGold)}` : ''}</small>
   </>
   return onClick
@@ -50,7 +51,7 @@ function Detail({ entry }: { entry: LedgerEntry }) {
   }
   return <div className="ledger-detail">
     {entry.text && <blockquote className="sc-preview" style={superChatTierStyle(entry.totalGold / 1000)}>
-      <span className="sc-preview-head">醒目留言<b>¥{yuan(entry.totalGold)}</b></span>
+      <span className="sc-preview-head">醒目留言<b><Yen/>{yuan(entry.totalGold)}</b></span>
       <span className="sc-preview-body">{entry.text}</span>
     </blockquote>}
     <dl>
@@ -58,7 +59,7 @@ function Detail({ entry }: { entry: LedgerEntry }) {
       <dt>收件主播</dt><dd>{entry.anchorName || '主播'}（UID {entry.anchorUid}）· 房间 {entry.roomId}</dd>
       <dt>付款账号</dt><dd>UID {entry.uid}</dd>
       {entry.orderId && <><dt>订单号</dt><dd><code>{entry.orderId}</code>
-        <button type="button" className="icon-btn" aria-label="复制订单号" title="复制订单号" onClick={() => copy(entry.orderId!)}><Copy size={13}/></button></dd></>}
+        <button type="button" className="icon-btn" aria-label="复制订单号" title="复制订单号" onClick={() => copy(entry.orderId!)}><Copy size={14}/></button></dd></>}
       {entry.balanceBefore !== undefined && <><dt>余额</dt>
         <dd>¥{yuan(entry.balanceBefore)} → {entry.balanceAfter !== undefined ? `¥${yuan(entry.balanceAfter)}` : '未刷新'}</dd></>}
       {!!entry.bagValueGold && <><dt>背包礼物价值</dt><dd>¥{yuan(entry.bagValueGold)}（不扣电池，不计入支出）</dd></>}
@@ -142,7 +143,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
   })
 
   return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="kaleido.ledgerPanel.position" title="消费账本"
-    subtitle="在本应用里的赠送和 SC，只保存在本机" onClose={onClose}>
+    subtitle="仅记录本应用内的送礼和 SC，保存在本机" onClose={onClose}>
     {readError && <div className="revenue-warning"><p role="alert">读取账本失败：{readError}</p><button type="button" onClick={readLedger}>重新读取</button></div>}
     {!ledger ? !readError && <p className="hint" role="status">正在读取…</p> : <>
       {!preferences?.enabled && <p className="revenue-warning">记账已关闭，新的付款不会记录。</p>}
@@ -153,7 +154,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         <TotalCard label="全部" totals={view.all}/>
         {view.all.unknownCount > 0 && <button type="button" className="ledger-card ledger-card-unknown" aria-pressed={filter.status === 'unknown'}
           onClick={() => pick('status', filter.status === 'unknown' ? undefined : 'unknown')}>
-          <span>待核实</span><b>¥{yuan(view.all.unknownGold)}</b><small>{view.all.unknownCount} 笔，点此查看</small>
+          <span>待核实</span><b><Yen/>{yuan(view.all.unknownGold)}</b><small>{view.all.unknownCount} 笔，点此查看</small>
         </button>}
       </div>
 
@@ -192,15 +193,15 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         {view.ranking.map((row) => <li key={row.anchorUid}>
           <span className="ledger-ranking-name">{row.anchorName || `UID ${row.anchorUid}`}</span>
           <span className="ledger-ranking-bar"><i style={{ width: `${Math.max(2, (row.paidGold / topGold) * 100)}%` }}/></span>
-          <span className="ledger-ranking-value">¥{yuan(row.paidGold)}</span>
+          <span className="ledger-ranking-value"><Yen/>{yuan(row.paidGold)}</span>
         </li>)}
       </ol>}
 
-      {!entries.length ? <p className="ledger-empty">还没有记录。以后在本应用里赠送礼物或发送 SC，结果会自动记在这里。</p>
+      {!entries.length ? <p className="ledger-empty">暂无记录。在本应用内送礼或发 SC 后会自动记在这里。</p>
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
-            <h3><span>{dayLabel(day.at)}</span><span>¥{yuan(view.paidByDay.get(day.key) ?? 0)}</span></h3>
+            <h3><span>{dayLabel(day.at)}</span><span><Yen/>{yuan(view.paidByDay.get(day.key) ?? 0)}</span></h3>
             <ul>
               {day.entries.map((entry) => {
                 const status = ledgerStatus(entry)
@@ -212,7 +213,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
                       <b>{entry.item}{entry.quantity > 1 ? ` ×${entry.quantity}` : ''}</b>
                       <small>{entry.anchorName || `UID ${entry.anchorUid}`} · {LEDGER_SOURCE_LABEL[entry.source]}{entry.origin === 'reservation' ? ' · 预约' : ''}{entry.note ? ' · 有备注' : ''}</small>
                     </span>
-                    <span className="ledger-amount">{entry.source === 'bag' ? '背包' : `¥${yuan(entry.totalGold)}`}</span>
+                    <span className="ledger-amount">{entry.source === 'bag' ? '背包' : <><Yen/>{yuan(entry.totalGold)}</>}</span>
                     <span className="ledger-state">{stateLabel(entry)}</span>
                   </button>
                   {open && <Detail entry={entry}/>}
@@ -222,7 +223,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </li>)}
         </ol>}
       {view.filtered.length > shown.length && <button type="button" className="ledger-more" onClick={() => setLimit((n) => n + PAGE)}>
-        显示更多（还有 {view.filtered.length - shown.length} 条）</button>}
+        显示更多（余 {view.filtered.length - shown.length} 条）</button>}
 
       <footer className="ledger-footer">
         <label className="settings-toggle ledger-toggle">
@@ -245,7 +246,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </label>
           <button type="submit" disabled={busy || reminder === undefined || reminderGold === undefined}>保存</button>
         </form>
-        <p className="hint">本月支出达到提醒线时，确认付款页会显示提示，不会阻止付款。</p>
+        <p className="hint">本月支出达到提醒线时在付款确认页提示，不阻止付款。</p>
         <div className="ledger-actions">
           <button type="button" disabled={busy || !view.filtered.length} onClick={() => void exportCsv()}>
             <Download size={14} aria-hidden/>导出 CSV{filtering ? '（当前筛选）' : ''}</button>
@@ -259,7 +260,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
             : <button type="button" className="ledger-clear" disabled={busy || !entries.length} onClick={() => setClearing(true)}>
               <Trash2 size={14} aria-hidden/>清空账本</button>}
         </div>
-        <p className="hint">只记录本应用发出的付款，不含网页端或手机上的消费；以 B 站记录为准。</p>
+        <p className="hint">仅记录本应用内的付款，不含网页端和手机端，以 B 站记录为准。</p>
       </footer>
     </>}
   </FloatingPanel>

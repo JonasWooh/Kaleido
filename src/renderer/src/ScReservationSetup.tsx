@@ -1,4 +1,5 @@
 import { amountMatches, formatGold, yuan } from '@shared/money'
+import { Yen } from './Yen'
 import {
   describeTrigger, isActiveReservation, MAX_ACTIVE_SC_RESERVATIONS, normalizeScReservationRequest, SC_RESERVATION_COUNTDOWN_MS,
 } from '@shared/scReservation'
@@ -63,7 +64,7 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
 
   return <div className="sc-reserve-setup">
     <blockquote className="sc-preview" style={superChatTierStyle(tier.price)}>
-      <span className="sc-preview-head">{profile?.uname ?? `UID ${uid}`}<b>¥{tier.price}</b></span>
+      <span className="sc-preview-head">{profile?.uname ?? `UID ${uid}`}<b><Yen/>{tier.price}</b></span>
       <span className="sc-preview-body">{text}</span>
     </blockquote>
 
@@ -77,9 +78,9 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
       {active.length > 0 && <><dt>其他 SC 预约</dt><dd>{active.length} 个，共 ¥{yuan(otherGold)}</dd></>}
     </dl>
     <ul className="sc-reserve-rules">
-      <li>触发后先重新核对直播间、档位、资格和余额，再倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒才付款，期间可以取消。</li>
+      <li>触发后复核档位和余额，倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后付款，期间可取消。</li>
       <li>只发送一次；失败或结果不确定都不会重试。</li>
-      <li>需要保持应用运行。退出、刷新界面或切换账号都会取消预约，重启后不会补发。</li>
+      <li>需保持应用运行；退出、刷新或切换账号会取消预约，重启不补发。</li>
     </ul>
     <label className="revenue-field">输入金额 {yuan(totalGold)} 以确认预约
       <input value={amount} inputMode="decimal" autoComplete="off" aria-label="输入金额以确认预约" placeholder="请手动输入金额" disabled={busy} onChange={(e) => setAmount(e.target.value)}/>

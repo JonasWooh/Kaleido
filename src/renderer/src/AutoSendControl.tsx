@@ -54,8 +54,8 @@ export function AutoSendControl({ roomId, uid, extra, onStateChange }: { roomId:
       <div className="auto-send-actions">{active && <>
         <button type="button" aria-label={state.phase === 'running' ? '暂停独轮车' : '继续独轮车'} disabled={busy || state.replySending || (state.phase !== 'running' && state.sending)}
           onClick={() => { if (state.phase === 'paused' && state.error) setOpen(true); else void control(state.phase === 'running' ? 'pause' : 'resume') }}>
-          {state.phase === 'running' ? <Pause size={13}/> : <Play size={13}/>}</button>
-        <button type="button" aria-label="停止独轮车" disabled={busy} onClick={() => void control('stop')}><Square size={13}/></button>
+          {state.phase === 'running' ? <Pause size={14}/> : <Play size={14}/>}</button>
+        <button type="button" aria-label="停止独轮车" disabled={busy} onClick={() => void control('stop')}><Square size={14}/></button>
       </>}
       {state?.phase === 'stopped' && state.reaction === '等待回复' && <button type="button" onClick={() => void control('stop')}>取消回复</button>}
       {extra}
@@ -198,7 +198,7 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
           <h3>内容</h3>
           {emoticonMode ? <div className="auto-send-emoticon">
             <button ref={pickerButton} type="button" className="auto-send-emoticon-select" aria-label="选择独轮车表情" aria-expanded={pickerOpen} onClick={() => setPickerOpen(value => !value)}>
-              <span className="auto-send-emoticon-tile">{selected ? <img className="auto-send-emoticon-image" src={selected.image} alt=""/> : <Smile size={22}/>}</span>
+              <span className="auto-send-emoticon-tile">{selected ? <img className="auto-send-emoticon-image" src={selected.image} alt=""/> : <Smile size={24}/>}</span>
               <span>{selected?.name ?? '选择表情'}<small>{selected ? '点击更换' : '房间、充电和账号表情'}</small></span>
             </button>
             <EmoticonPicker roomId={roomId} open={pickerOpen} busy={busy || Boolean(active)} selection onCatalog={setCatalog}
@@ -217,7 +217,7 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
                   if (validLength(value)) try { localStorage.setItem(LENGTH_KEY, String(value)) } catch { /* optional */ }
                 }}/><span>字</span></label>
             </div>
-            <p className="hint">按你账号实际能发的字数填写，应用不会替你判断。超过时 B 站会拒绝，任务随即暂停。</p>
+            <p className="hint">按账号实际字数上限填写，超限会被 B 站拒绝并暂停任务。</p>
           </>}
         </section>
 
@@ -238,11 +238,11 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
               onChange={e => update({ maxSeconds: e.target.value === '' ? Number.NaN : Number(e.target.value) })}/><span>秒</span></label></>}
           </div>
           {draft.mode === 'split' && <label className="settings-toggle auto-send-skip"><input type="checkbox" aria-label="句子被屏蔽时自动跳过" checked={draft.skipBlocked === true} onChange={e => update({ skipBlocked: e.target.checked })}/>
-            <span>句子被屏蔽时自动跳过并继续<small>B 站提示含屏蔽词（只有你自己能看到）时不暂停，直接发下一句。连续 {MAX_BLOCKED_STREAK} 句都被屏蔽仍会暂停；其他发送失败也照常暂停。</small></span></label>}
+            <span>句子被屏蔽时自动跳过并继续<small>连续 {MAX_BLOCKED_STREAK} 句被屏蔽，或其他发送失败时仍暂停</small></span></label>}
         </section>
 
         <section className="auto-send-card">
-          <h3>遇到这些情况时<small>每次触发一次；启动或手动继续后重新监听</small></h3>
+          <h3>触发条件<small>单次生效，启动或手动继续后重新监听</small></h3>
           {(['anchor', 'title', 'live'] as const).map(when => {
             const rule = draft.rules?.find(r => r.when === when)
             const change = (patch: Partial<NonNullable<AutoSendRequest['rules']>[number]>) => update({ rules: [...(draft.rules ?? []).filter(r => r.when !== when), { when, action: rule?.action ?? (when === 'anchor' ? 'stop' : 'pause'), reply: rule?.reply, ...patch }] })
@@ -255,29 +255,29 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
         </section>
       </fieldset>
       {!emoticonMode && <RiskDictionaryEditor value={dictionary} onSaved={setDictionary}/>}
-      {!emoticonMode && !active && !validation && input.limit !== undefined && !currentPreview && <p role="status">正在后台检查词库并规划发送内容…</p>}
+      {!emoticonMode && !active && !validation && input.limit !== undefined && !currentPreview && <p role="status">正在检查词库并拆分内容…</p>}
       {!emoticonMode && !active && !!currentPreview?.plan?.matches?.length && <details className="auto-send-preview risk-matches" open>
         <summary>过滤说明 · {currentPreview.plan.replacements} 处替换</summary>
-        <p className="hint">最多列出 12 项命中。停用会保存词典并重新预览，其他房间的独轮车会暂停；原始草稿保留。</p>
+        <p className="hint">最多展示 12 项。停用会保存词典并暂停其他房间的独轮车。</p>
         <ul>{currentPreview.plan.matches.map((match, i) => <li key={i}>
           <span>{match.original} → ***</span><small> · 命中「{match.word}」 · {match.sources.map(source => RISK_SOURCE_LABELS[source]).join('、')}</small>{' '}
           <button type="button" disabled={busy} aria-label={`停用过滤词 ${match.word}`} onClick={() => void disableWord(match.word)}>停用此词</button>
         </li>)}</ul>
       </details>}
-      {!!skippedCount && <details className="auto-send-skipped" open><summary>已跳过 {skippedCount} 句：无法在当前上限内安全拆分</summary><p className="hint">这些句子不会发送；可提高字数上限或修改草稿后重新创建任务。仅展示前 12 句。</p><ul>{skipped?.map((item, i) => <li key={i}>{item.text}<small> · {item.reason}</small></li>)}</ul></details>}
-      {!!state?.blockedCount && <details className="auto-send-skipped"><summary>有 {state.blockedCount} 句被 B 站屏蔽，已跳过</summary><p className="hint">这些句子已提交，但只有你自己能看到；仅展示前 12 句。</p><ul>{state.blocked?.map((text, i) => <li key={i}>{text}</li>)}</ul></details>}
+      {!!skippedCount && <details className="auto-send-skipped" open><summary>已跳过 {skippedCount} 句（超出字数上限且无法拆分）</summary><p className="hint">以下句子不会发送（最多展示 12 句），请调高字数上限或修改内容。</p><ul>{skipped?.map((item, i) => <li key={i}>{item.text}<small> · {item.reason}</small></li>)}</ul></details>}
+      {!!state?.blockedCount && <details className="auto-send-skipped"><summary>有 {state.blockedCount} 句被 B 站屏蔽，已跳过</summary><p className="hint">以下句子仅自己可见（最多展示 12 句）。</p><ul>{state.blocked?.map((text, i) => <li key={i}>{text}</li>)}</ul></details>}
       {active && state.preview?.length ? <details className="auto-send-preview"><summary>当前任务后续预览</summary><ol>{state.preview.map((text, i) => <li key={i}>{text}</li>)}</ol></details> : null}
       {!active && chunks.length > 0 && <details className="auto-send-preview" open>
         <summary>发送预览 · {draft.mode === 'split' ? `${chunks.length} 段` : `${draft.repeatCount || '不限'} 次`}{!emoticonMode && ` · 每条最多 ${autoSendMaxLength(draft, config!.maxLength)} 字`}</summary>
         <ol>{chunks.slice(0, 12).map((text, i) => <li key={i}>{text}</li>)}</ol>
         {chunks.length > 12 && <small>另有 {chunks.length - 12} 段，将按顺序继续发送。</small>}
       </details>}
-      <details className="auto-send-notes"><summary>间隔至少 1.5 秒；发送失败或被拦截时自动暂停；关闭面板后任务继续</summary>
-        <p className="hint">间隔至少 1.5 秒，与手动弹幕和表情共用限速。随机区间每次重新取值，不能保证避开平台风控；发送失败或被拦截时自动暂停。</p>
-        {emoticonMode ? <p className="hint">选择表情不会立即发送。每次发送前检查可用性，资格变化或发送失败时暂停。</p> : <p className="hint">长文本优先按句号、分句标点和完整词语切分，也参考助动词、连接词的前后边界；无法安全拆分就跳过整句，不强拆词语。断句保护不会免除风险过滤。</p>}
-        <p className="hint">关闭此面板后任务继续，房间输入区可随时暂停或停止。关闭房间、退出登录、刷新窗口或退出应用会停止，重启后不会自动发送。</p>
+      <details className="auto-send-notes"><summary>间隔至少 1.5 秒，失败或被拦截时暂停，关闭面板后继续</summary>
+        <p className="hint">与手动发送共用限速；随机间隔不保证避开风控。</p>
+        {emoticonMode ? <p className="hint">选表情不会立即发送；资格失效或发送失败时暂停。</p> : <p className="hint">长文本按标点和词语切分，超长整句跳过；断句保护词仍受风险过滤。</p>}
+        <p className="hint">可在输入区暂停或停止。关闭房间、退出登录或关闭应用后终止，重启不续发。</p>
       </details>
-      {state?.sending && <p className="hint">暂停或停止会取消尚未发出的请求；已经发出的本条请求可能仍会返回结果。</p>}
+      {state?.sending && <p className="hint">暂停或停止只取消未发请求，已提交的本条可能仍会送达。</p>}
     </div>
     {(error || (config && !config.canSend) || shownValidation) && <p className="error auto-send-error" role="alert">{error || (config && !config.canSend ? config.reason || '当前不能发送弹幕' : shownValidation)}</p>}
     <div className="modal-actions">

@@ -424,7 +424,7 @@ test('a title push the HTTP recheck does not confirm goes back to waiting; polli
   expect(f.latest()[0].phase).toBe('countdown')
 })
 
-test('"开播也算": whichever comes first; a live start requires live at payment; refused while already live', async () => {
+test('"开播时也触发": whichever comes first; a live start requires live at payment; refused while already live', async () => {
   const f = fixture()
   await f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))
   f.set({ live: 1 })
@@ -432,7 +432,7 @@ test('"开播也算": whichever comes first; a live start requires live at payme
   expect(f.latest()[0]).toMatchObject({ phase: 'checking', detectedBy: 'live' })
   await f.advance(10_000)
   expect(f.payments[0].requireLive).toBe(true)
-  await expect(f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))).rejects.toThrow('开播也算')
+  await expect(f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))).rejects.toThrow('开播时也触发')
   // Only watching the title is still allowed while live.
   await expect(f.service.create(liveRequest({ trigger: titleTrigger() }))).resolves.toMatchObject({ phase: 'waiting' })
 })

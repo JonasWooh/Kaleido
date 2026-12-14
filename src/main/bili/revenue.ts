@@ -110,12 +110,12 @@ export class RevenueService {
     origin: LedgerOrigin = 'manual'): Promise<RevenueReceipt> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请勿重复点击')
     const prepared = this.quotes.get(id)
-    if (!prepared) throw new Error('确认已失效或已使用，请重新核对赠送信息')
+    if (!prepared) throw new Error('确认已失效，请重新核对订单')
     this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
     this.unlocked(prepared.quote.uid)
     if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
     if (prepared.quote.requiresAmountInput && (typeof amountText !== 'string' || !amountMatches(amountText, prepared.quote.totalGold))) {
-      throw new Error('请输入本次人民币合计金额以确认大额支付')
+      throw new Error('请输入本次应付金额以确认大额支付')
     }
     this.busy = true
     this.busyRoom = prepared.quote.room.roomId
@@ -155,7 +155,7 @@ export class RevenueService {
         }))
       } catch (err) {
         if (!submitted) throw err
-        receipt = { state: 'unknown', message: '赠送请求已发出，但结果无法确认。请先到 B 站查看余额和订单记录，勿重复赠送或付款' }
+        receipt = { state: 'unknown', message: '请求已提交，结果待确认。请先核对 B 站余额和订单，勿重复付款' }
       }
       if (entry) this.recorder!.settle(entry, receipt)
       if (receipt.state === 'accepted' || receipt.state === 'pending') this.spentGold += fresh.quote.totalGold
@@ -178,7 +178,7 @@ export class RevenueService {
                 receipt.bagRemaining = remaining?.availableQuantity ?? remaining?.maxQuantity ?? 0
               }
             }
-          } catch { receipt.refreshWarning = '赠送结果已保留，余额或背包刷新失败，请到 B 站核实' }
+          } catch { receipt.refreshWarning = '余额或背包刷新失败，请以 B 站记录为准' }
         })(),
         (async () => {
           if (prepared.request.source !== 'superchat' || generation !== this.generation || roomLeft()) return
@@ -186,7 +186,7 @@ export class RevenueService {
             const tiers = await this.api.tiers(fresh.quote.room)
             if (generation === this.generation && !roomLeft()) receipt.superChatTiers = tiers
           } catch {
-            receipt.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；赠送结果仍以上方订单状态为准'
+            receipt.superChatEligibilityError = 'SC 资格刷新失败，请手动刷新；订单状态以上方为准'
           }
         })(),
       ])
@@ -234,10 +234,10 @@ export class RevenueService {
         tier = custom.tier
         totalGold = integer(custom.totalGold, 'SC 总价', 1)
         description = `醒目留言 SC · 自定义 ${request.customBatteries} 电池`
-        notices.push(`自定义金额按 ¥${tier.price} 档位发送：最多 ${tier.maxLength} 字，展示时长与该档位相同。`)
+        notices.push(`按 ¥${tier.price} 档位发送（最多 ${tier.maxLength} 字，展示时长同该档位）。`)
         if (request.customBatteries % 10 !== 0) {
           experimental = true
-          notices.push('实验性功能：这个金额不是整十电池，B 站网页端不允许这样输入。服务器可能拒绝，也可能照此扣款或按别的金额处理，结果未知，请到 B 站核对订单和余额。')
+          notices.push('实验功能：非整十电池可能被 B 站拒绝或按其他规则扣款，提交后请到 B 站核对账单。')
         }
       } else {
         tier = catalog.tiers.find((t) => t.id === request.tierId)
@@ -260,7 +260,7 @@ export class RevenueService {
       if (!gift) throw new Error('礼物已不可用，请刷新礼物列表')
       if (gift.disabledReason) throw new Error(gift.disabledReason)
       if (request.quantity > gift.maxQuantity) throw new Error(`礼物数量超过上限（${gift.maxQuantity}）`)
-      if (gift.warning) notices.push(`B 站提示：${gift.warning}。能否赠送由 B 站服务器决定，被拒绝时不会扣费。`)
+      if (gift.warning) notices.push(`B 站提示：${gift.warning}。能否送出以 B 站校验为准，被拒不扣费。`)
       if (gift.notice) notices.push(gift.notice)
       totalGold = request.source === 'bag' ? 0 : integer(gift.unitGold * request.quantity, '礼物总价', 1)
       unitGold = gift.unitGold

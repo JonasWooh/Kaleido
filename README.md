@@ -7,7 +7,7 @@
 <p><strong>把多个哔哩哔哩直播间放进一个窗口：并排看弹幕、看画面、发弹幕，数据只留在本机。</strong></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.2.4-74bb45?style=flat-square" alt="版本 1.2.4">
+  <img src="https://img.shields.io/badge/version-1.2.7-74bb45?style=flat-square" alt="版本 1.2.7">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078d4?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/macOS-实验分支-8e8e93?style=flat-square&logo=apple&logoColor=white" alt="macOS 实验分支">
   <img src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white" alt="Electron 45">
@@ -89,7 +89,7 @@ Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React
 | 网页同款样式 | 荣耀等级、粉丝牌、大航海气泡框、行内表情、礼物图标和 SC 官方配色，深浅色各一套 |
 | SC 置顶栏 | 展示中的 SC 固定在弹幕上方，按 B 站服务器时间显示剩余时间，结束后移入「历史 SC」 |
 | [直播画面](docs/player.md) | 栏内播放直播与轮播；多画面单声音或多声音，可选清晰度、延迟模式、仅听声音和小窗 |
-| 监控室 | 把已打开房间的画面铺成画面墙：等分宫格、一大多小或自由排布；开播的房间自动播放，拖动格子即可换位 |
+| 监控室 | 把已打开房间的画面铺成画面墙：等分宫格、一大多小或自由排布；开播的房间自动播放，拖动格子即可换位，每个格子能直接发弹幕 |
 | [聚焦模式](docs/focus.md) | 一个直播间占满窗口，画面在左、弹幕在右；其他房间保持连接，进出不重新加载 |
 | [置顶弹幕窗](docs/overlay.md) | 透明、始终在最上层的弹幕小窗，可盖在游戏或播放器上；锁定后鼠标穿透 |
 | [画面增强](docs/player.md#聚焦与全屏画面增强) | 聚焦或全屏时可选轻量增强（CAS 锐化）或动漫超分（Anime4K），各有弱、中、强三档；按住「对比」看原画；使用本机 WebGPU，显卡跟不上时自动降档 |
@@ -145,7 +145,7 @@ Kaleido 是一个给**观众**用的本地直播工具（Electron + Vite + React
 
 ### 下载使用
 
-1. 在 [Releases 的 v1.2.0](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0) 下载安装包（之后的 1.2.1、1.2.2、1.2.3、1.2.4 只有应用内更新用的文件，装好 1.2.0 后在 设置 → 关于 里更新到最新的）：
+1. 在 [Releases 的 v1.2.0](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0) 下载安装包（之后的 1.2.1 至 1.2.7 只有应用内更新用的文件，装好 1.2.0 后在 设置 → 关于 里更新到最新的）：
    - **免安装版** `Kaleido-<版本>-win-x64.zip`：完整解压一次，之后直接运行其中的 `Kaleido.exe`。
    - **安装版** `Kaleido-<版本>-win-x64-Setup.exe`：安装到当前用户，从快捷方式启动。
 2. 在顶栏输入直播间号或链接，添加直播间。
@@ -185,7 +185,7 @@ bun run dev
 | `Ctrl+R` | `⌘R` | 重新加载界面 |
 | `Esc` | `Esc` | 关闭最上层的面板、对话框或表情框 |
 
-在监控室里：`1 … 9` 切换声音，方向键移动选择，`Enter` 进入聚焦，`F` 全屏，`Shift+方向键` 和相邻格子换位（一大多小里换到大画面）。完整列表也在「设置 → 快捷键」里。
+在监控室里：`1 … 9` 切换声音，方向键移动选择，`Enter` 进入聚焦，`F` 全屏，`Shift+方向键` 和相邻格子换位（一大多小里换到大画面），`T` 或 `Alt+1 … 9` 在格子里发弹幕。完整列表也在「设置 → 快捷键」里。
 
 ## 隐私与本机数据
 
@@ -222,6 +222,7 @@ bun run dev
 | --- | --- |
 | `bun run dev` | 开发模式 |
 | `bun run test` | 日常检查：类型检查 + 逻辑测试，不启动窗口 |
+| `bun run test:changed` | 日常检查加上改动的文件对应的集成场景（样式改动量悬停，组件改动量悬停和排版）；push 前由钩子自动运行 |
 | `bun run test:all` | 完整回归：上述检查 + 全部后台集成场景 |
 | `bun run test:integration -- --suite=chat,player` | 只跑指定的集成场景，可加 `--repeat=20` 复测 |
 | `bun run test:desktop` | 桌面专项：会显示窗口、最小化恢复并进入全屏 |
@@ -229,6 +230,7 @@ bun run dev
 | `bun run typecheck` | 只做类型检查 |
 | `bun run build` | 编译到 `out/`，不生成应用包 |
 | `bun run package` | 编译并生成 Windows x64 的 ZIP 和 Setup，输出到 `dist/` |
+| `bun run release unreleased` | 已推送、还没发布的提交；`check`、`sums <版本>`、`verify <版本>` 是发布前后的核对（`scripts/release.mts`） |
 | `bun run icons` | 按 `build/logo/logo.cjs` 重新生成图标（`build/icon.svg/png/ico` 与界面里的 `assets/logo.svg`） |
 
 日常修改后用 `bun run dev` 体验、`bun run test` 检查，不需要编译生产版本。场景范围、报告位置和专项测试见 [本地测试](docs/testing.md)。
@@ -306,8 +308,8 @@ Mac 的应用内更新和 Windows 用同一个代码包，但各有自己的底�
 
 ### 平台与发行状态
 
-- 当前版本 `1.2.4`（2026-12-11），只通过应用内更新发布，没有安装包，代码包发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.4)，见 [1.2.4 发行记录](docs/release-1.2.4.md)；之前的 [1.2.3](docs/release-1.2.3.md)（2026-12-09）和 [1.2.2](docs/release-1.2.2.md)（2026-12-08）同样只有代码包，同一天早些时候的 [1.2.1](docs/release-1.2.1.md) 是第一个只通过应用内更新发布的版本；安装包用 `1.2.0`（2026-12-07，第一个可以在应用内更新的版本），它的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0)，见 [1.2.0 发行记录](docs/release-1.2.0.md)。再上一个版本 [1.1.0](docs/release-1.1.0.md) 的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)；[1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
-- `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支（本分支）：已合入 `main` 的 1.2.4，支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（ad-hoc 签名、未公证）。合入的范围、Mac 上的不同做法和验证结果见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)，移植本身见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
+- 当前版本 `1.2.7`（2026-12-13），只通过应用内更新发布，没有安装包，代码包发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.7)，见 [1.2.7 发行记录](docs/release-1.2.7.md)；之前的 [1.2.6](docs/release-1.2.6.md) 和 [1.2.5](docs/release-1.2.5.md)（都在同一天早些时候）、[1.2.4](docs/release-1.2.4.md)（2026-12-11）、[1.2.3](docs/release-1.2.3.md)（2026-12-09）和 [1.2.2](docs/release-1.2.2.md)（2026-12-08）同样只有代码包，同一天早些时候的 [1.2.1](docs/release-1.2.1.md) 是第一个只通过应用内更新发布的版本；安装包用 `1.2.0`（2026-12-07，第一个可以在应用内更新的版本），它的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0)，见 [1.2.0 发行记录](docs/release-1.2.0.md)。再上一个版本 [1.1.0](docs/release-1.1.0.md) 的 Windows x64 ZIP 和 Setup 发布在 [GitHub Releases](https://github.com/JonasWooh/Kaleido/releases/tag/v1.1.0)；[1.0.0](docs/release-1.0.0.md) 只在本机生成，没有发布。在 设置 → 关于 打开「每天自动检查一次新版本」后，应用每天检查一次 Releases 并提示新版本；这个开关在 1.1.0 里默认开启，之后的版本默认关闭。
+- `main` 只配置并验收了 Windows x64。Mac 移植在 [`macos-port`](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支（本分支）：已合入 `main` 的 1.2.7，支持源码开发、本地 Electron 检查和 macOS 13 及以上的测试包（ad-hoc 签名、未公证）。合入的范围、Mac 上的不同做法和验证结果见 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)，移植本身见 [macOS 移植记录](docs/dev-macos-port-2026-11-27.md)。
 - 未配置代码签名（Authenticode）。设置 → 关于 可以检查是否有新版本（向 GitHub 查询，自动检查默认关闭）：只改了应用自身代码的版本可在应用内下载并更新，更新包有自己的签名校验；其余版本需要自己下载安装。应用不会自己下载或安装任何东西。
 - 应用名称为 Kaleido（2026-11-29 由 LapChat Nexus 更名），安装标识 `local.kaleido.desktop`，数据目录 `%APPDATA%\Kaleido`。旧版的数据会自动迁移，旧版导出的设置文件照常可以导入；取舍见 [功能路线](docs/roadmap.md) 的「更名 Kaleido 与新图标」。
 

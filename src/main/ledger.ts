@@ -35,7 +35,7 @@ interface Deps {
   id?: () => string
 }
 
-export const INTERRUPTED_MESSAGE = '应用在提交付款时退出，结果未知。请到 B 站核实余额和订单，勿直接重复付款'
+export const INTERRUPTED_MESSAGE = '提交付款时应用意外退出，结果未知，请到 B 站核对余额和订单，勿重复付款'
 
 export class LedgerService implements PaymentRecorder {
   private entries = new Map<string, LedgerEntry>()
@@ -163,7 +163,7 @@ export class LedgerService implements PaymentRecorder {
   setPreferences(patch: unknown): LedgerSnapshot {
     this.load()
     if (!this.loaded) throw new Error('账本尚未读取，请稍后重试')
-    if (!validLedgerPreferencesPatch(patch)) throw new Error('无效的账本设置（提醒线须为 0–1,000,000 元）')
+    if (!validLedgerPreferencesPatch(patch)) throw new Error('提醒线须为 0–1,000,000 元')
     const next = { ...this.prefs, ...patch }
     this.deps.db.savePreferences(next)
     this.prefs = next

@@ -62,8 +62,8 @@ describe('parsePlayInfo', () => {
     const hevcOnly = data([flvStream(codec('hevc'))])
     expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).toMatchObject({ codec: 'hevc' })
     expect(parsePlayInfo(5, hevcOnly, { hevc: true, av1: false })).not.toHaveProperty('format')
-    expect(() => parsePlayInfo(5, hevcOnly)).toThrow('只提供 H.265 画面，这台电脑不支持解码')
-    expect(() => parsePlayInfo(5, data([hlsStream(codec('av1'))]), { hevc: true, av1: false })).toThrow('只提供 AV1 画面')
+    expect(() => parsePlayInfo(5, hevcOnly)).toThrow('仅提供 H.265 画面，当前显卡不支持解码')
+    expect(() => parsePlayInfo(5, data([hlsStream(codec('av1'))]), { hevc: true, av1: false })).toThrow('仅提供 AV1 画面')
     expect(parsePlayInfo(5, data([hlsStream(codec('av1'))]), allDecoders)).toMatchObject({ format: 'hls', codec: 'av1' })
   })
 
@@ -88,7 +88,7 @@ describe('parsePlayInfo', () => {
   test('explains offline rooms and unknown streams instead of guessing', () => {
     expect(() => parsePlayInfo(5, { live_status: 0, playurl_info: null })).toThrow('主播未开播')
     expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'ts', codec: [codec('hevc')] }] }]), allDecoders))
-      .toThrow('暂不支持的直播流（HLS/ts/H.265）')
+      .toThrow('暂不支持该直播间的流格式（HLS/ts/H.265）')
     expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))
       .toThrow('没有可用的直播流地址')
   })

@@ -127,19 +127,19 @@ function panelGift(entry: ObjectData, gift: ObjectData): GiftOption {
 
   if (showsLock && tagList(entry.gift_tag).includes(GIFT_TAG_INTIMACY_JOURNEY)) return locked(tips ?? '收集亲密度后才能赠送')
   if (scene?.scene === 'guard_gift' || [5, 6, 7].includes(Number(gift.goods_id))) {
-    return { ...locked('大航海需要独立购买流程，请在 B 站操作'), officialAction: 'guard', guardDescription: String(gift.desc || '此礼物会开通大航海') }
+    return { ...locked('开通大航海请到 B 站操作'), officialAction: 'guard', guardDescription: String(gift.desc || '此礼物会开通大航海') }
   }
   if (specialType === 4) return { ...locked('红包请在 B 站直播间发送'), officialAction: 'special' }
-  if (specialType === 10) return { ...locked('此礼物需在 B 站的专属页面操作'), officialAction: 'special' }
+  if (specialType === 10) return { ...locked('请到 B 站专属页面操作此礼物'), officialAction: 'special' }
   if (scene?.pay_type === 'interactive_pay') return {
-    ...locked(showsLock && tips ? `${tips}（需在 B 站购买）` : '此礼物需要独立购买流程，请在 B 站操作'), officialAction: 'special',
+    ...locked(showsLock && tips ? `${tips}（需在 B 站购买）` : '请到 B 站单独购买此礼物'), officialAction: 'special',
   }
   if (scene && scene.pay_type !== 'send_gift') return locked('此礼物的赠送方式暂不支持')
   if (gift.coin_type !== 'gold') return locked('暂不支持此类礼物')
   if (Number(gift.draw) !== 0) return locked('抽奖类礼物暂不支持')
   if (unitGold <= 0) return locked('此礼物无法直接赠送')
   return { ...common, unitGold, maxQuantity: integer(gift.max_send_limit, '礼物数量上限', 1), presets: presets(gift.count_map),
-    ...(showsLock ? { warning: tips ?? 'B 站将此礼物标记为当前不可用' } : {}),
+    ...(showsLock ? { warning: tips ?? '当前不可赠送此礼物' } : {}),
     ...(specialType === 3 ? { notice: '送出后会加入该主播的粉丝团' } : {}) }
 }
 
@@ -228,18 +228,18 @@ export function parseReceipt(source: 'gold' | 'bag' | 'superchat', response: Bil
   if (response.code !== 0) return { state: 'failed', message: response.code === 1300012
     ? `电池余额不足：${response.message || response.msg || '未完成支付'} [${response.code}]`
     : `${response.message || response.msg || '发送被拒绝'} [${response.code}]` }
-  if (source !== 'superchat') return { state: 'accepted', message: '礼物赠送请求已受理，请以直播间记录为准' }
+  if (source !== 'superchat') return { state: 'accepted', message: '礼物已受理，请以直播间记录为准' }
   const data = object(response.data)
   const orderId = data.order_id == null ? undefined : String(data.order_id)
   switch (String(data.status)) {
     case '5': case 'DISPATCH_SUCCESS':
-      return { state: 'accepted', orderId, message: 'SC 订单已支付并派发，请以直播间记录为准' }
+      return { state: 'accepted', orderId, message: 'SC 已发送，请以直播间记录为准' }
     case '2': case '4': case 'WAITING_DISPATCH': case 'DISPATCH_PENDING':
-      return { state: 'pending', orderId, message: 'SC 订单已受理，正在等待派发或审核，请勿重复付款' }
+      return { state: 'pending', orderId, message: 'SC 订单已受理，等待派发或审核，请勿重复付款' }
     case '12':
       return { state: 'failed', orderId, message: 'SC 支付失败' }
     default:
-      return { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查看订单记录，勿重复付款' }
+      return { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查账，勿重复付款' }
   }
 }
 

@@ -1,7 +1,8 @@
 import { Segmented } from './Segmented'
 import { ChevronDown, History, Zap } from '@icons'
 import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { formatCny, SuperChatCard } from './ChatItem'
+import { cnyFigure, formatCny, SuperChatCard } from './ChatItem'
+import { Yen } from './Yen'
 import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
 import { usePresence } from './usePresence'
@@ -96,7 +97,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
   return (
     <section className="sc-board" aria-label="醒目留言">
       <div className="sc-board-head">
-        <span className="sc-board-label"><Zap size={13} aria-hidden />SC</span>
+        <span className="sc-board-label"><Zap size={14} aria-hidden />SC</span>
         <div className="sc-chips" role="list" ref={chipsRef}>
           {shown.length ? shown.map(({ event }) => {
             const leaving = !activeIds.has(event.id)
@@ -118,7 +119,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
                   '--chip-ratio': superChatRemaining(event, now),
                   '--chip-duration': `${total}ms`, '--chip-delay': `${-Math.max(0, shownAt - startsAt)}ms` } as CSSProperties}
                 onClick={() => setOpenId((id) => (id === event.id ? undefined : event.id))}>
-                {formatCny(event.price)}
+                <span><Yen/>{cnyFigure(event.price)}</span>
               </button>
             )
           }) : <span className="sc-idle">暂无 SC</span>}
@@ -127,7 +128,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
           <button type="button" className="sc-history-toggle" aria-expanded={historyOpen} title="本次打开后结束或被删除的 SC"
             onClick={() => setHistoryOpen((v) => !v)}>
             {/* Keyed by the count, so it bumps whenever an SC moves into history. */}
-            <History size={13} aria-hidden />历史<span key={history.length} className="sc-count">{history.length}</span>
+            <History size={14} aria-hidden />历史<span key={history.length} className="sc-count">{history.length}</span>
             <ChevronDown size={14} className="chevron" aria-hidden />
           </button>
         )}

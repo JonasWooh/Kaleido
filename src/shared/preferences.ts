@@ -54,7 +54,7 @@ export const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('设置文件中的对象格式不正确')
   return value as Record<string, unknown>
 }
-const check = (valid: unknown, name: string): void => { if (!valid) throw new Error(`设置文件中的“${name}”无效或超出上限`) }
+const check = (valid: unknown, name: string): void => { if (!valid) throw new Error(`设置文件中的「${name}」无效或超出上限`) }
 const integer = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
 const roomId = (value: unknown): value is number => integer(value, 1, Number.MAX_SAFE_INTEGER)
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
@@ -112,7 +112,7 @@ function layouts(value: unknown): SavedLayout[] {
 export function sanitizePreferences(value: unknown): PreferenceFile {
   const file = record(value)
   check(file.format === PREFERENCE_FORMAT || LEGACY_PREFERENCE_FORMATS.includes(file.format), '文件标识')
-  if (file.version !== 1) throw new Error('不支持这个设置文件版本，请使用兼容版本的客户端')
+  if (file.version !== 1) throw new Error('不支持该设置文件版本，请更新客户端后再试')
   check(text(file.exportedAt, 40) && Number.isFinite(Date.parse(file.exportedAt)), '导出时间')
   check(text(file.appVersion, 80), '应用版本')
   const input = record(file.groups), groups: PreferenceData = {}

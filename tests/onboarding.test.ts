@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, roomGuide, guideSteps, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
+import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, roomGuide, guideSteps, TOUR_STEPS, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
 import { STORAGE_KEYS } from '../src/shared/storageKeys'
 
 const store = (values: Record<string, string> = {}) => ({
@@ -34,13 +34,52 @@ test('only logged-out users get the login step, which carries the safety stateme
 })
 
 test('the safety statement says what the login relies on and does not present the app itself as official', () => {
-  for (const claim of ['B 站官方的扫码登录', '不需要输入密码', '加密保存在本机', '只用于访问 B 站', '不会上传给开发者或其他第三方']) expect(LOGIN_SAFETY).toContain(claim)
+  for (const claim of ['B 站官方扫码登录', '无需输入密码', '加密保存在本机', '不上传给开发者']) expect(LOGIN_SAFETY).toContain(claim)
   expect(LOGIN_SAFETY).not.toContain('官方客户端')
 })
 
 test('the room guide stays reference text and does not become steps with targets', () => {
   expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '本地记录', '录像', '礼物和 SC', '收藏动态'])
   expect(roomGuide('win32').every(item => !('target' in item))).toBe(true)
+})
+
+// The limits of docs/ui-text-style.md. A text that needs more room is saying more than one thing.
+test('the guide keeps to the wording style: short steps, at most five short points a subject', () => {
+  for (const step of TOUR_STEPS) {
+    // The sign-in step states in full what happens to the credentials.
+    if (!step.loggedOutOnly) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
+    expect(step.body.endsWith('。'), step.body).toBe(true)
+  }
+  const points = ROOM_GUIDE.flatMap(topic => topic.points)
+  // The page keys its list items by their text.
+  expect(new Set(points).size).toBe(points.length)
+  for (const topic of ROOM_GUIDE) {
+    expect(topic.points.length).toBeGreaterThan(0)
+    expect(topic.points.length, topic.title).toBeLessThanOrEqual(5)
+  }
+  for (const point of points) {
+    expect([...point].length, point).toBeLessThanOrEqual(24)
+    // A phrase, not a sentence: no full stop, no chain of clauses.
+    expect(point).not.toMatch(/[。；]/)
+  }
+  for (const text of [...TOUR_STEPS.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
+})
+
+test('Windows reads the guide as it is written; a Mac reads its own key names in every place', () => {
+  expect(guideSteps('win32')).toEqual([...TOUR_STEPS])
+  expect(roomGuide('win32')).toEqual(ROOM_GUIDE.map(topic => ({ title: topic.title, points: [...topic.points] })))
+  const written = [...TOUR_STEPS.map(step => step.body), ...ROOM_GUIDE.flatMap(topic => topic.points)]
+  const mac = [...guideSteps('darwin').map(step => step.body), ...roomGuide('darwin').flatMap(topic => topic.points)]
+  expect(mac).toHaveLength(written.length)
+  // A key the guide names and the table (shared/keys.ts) does not know would be left as Windows calls it.
+  for (const text of mac) expect(text).not.toMatch(/Ctrl\+|Alt\+/)
+  expect(guideSteps('darwin')[0].body).toContain('⌘L')
+  expect(mac).toContain('⌥⌘W 进入，Esc 退出')
+  expect(mac).toContain('⌥⌘1…9 跳到对应直播间的输入框')
+  // Only key names change.
+  expect(mac.filter((text, at) => text !== written[at]).length).toBe(written.filter(text => /Ctrl\+|Alt\+/.test(text)).length)
+  // The page keys its list items by their text.
+  expect(new Set(roomGuide('darwin').flatMap(topic => topic.points)).size).toBe(ROOM_GUIDE.flatMap(topic => topic.points).length)
 })
 
 test('the card stays fully inside the window next to its target', () => {

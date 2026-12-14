@@ -5,20 +5,23 @@ export interface MenuActions {
   about(): void
 }
 
+/** The system's own items are named after the application (关于 <名称>, 隐藏 <名称>, 退出 <名称>): its name is filled in. */
+const APP = 'Kaleido'
+
 /** The Mac menu bar as a template; a function of its own so that it can be checked without Electron's menu. */
 export function macMenuTemplate(actions: MenuActions): MenuItemConstructorOptions[] {
   return [
-    { label: 'Kaleido', submenu: [
+    { label: APP, submenu: [
       // The system's own About panel would show Electron's copyright and nothing of ours; the app has a page for it.
-      { label: '关于 Kaleido', click: () => actions.about() },
+      { label: `关于 ${APP}`, click: () => actions.about() },
       // Where a Mac user looks for it. The check itself stays on the page: it says what it asks GitHub and is never automatic.
       { label: '检查更新…', click: () => actions.about() },
       { type: 'separator' },
-      { role: 'hide', label: '隐藏 Kaleido' },
+      { role: 'hide', label: `隐藏 ${APP}` },
       { role: 'hideOthers', label: '隐藏其他应用' },
       { role: 'unhide', label: '全部显示' },
       { type: 'separator' },
-      { role: 'quit', label: '退出 Kaleido' },
+      { role: 'quit', label: `退出 ${APP}` },
     ] },
     { label: '编辑', submenu: [
       { role: 'undo', label: '撤销' },

@@ -90,7 +90,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
     ? <img src={lottery.icon} alt="" draggable={false} onError={() => setFailed(true)}/>
     : <Gift size={16} aria-hidden/>}</span>
   return <div className="lottery-badge-row">
-    {speaking && <span className="lottery-popup" role="status">当前有一个新的抽奖可以参与</span>}
+    {speaking && <span className="lottery-popup" role="status">直播间有新抽奖</span>}
     {/* One pill, two targets: the countdown opens Bilibili, the ⓘ opens the details here. */}
     <div className="lottery-pill">
       <button type="button" className={`lottery-badge kind-${lottery.kind}${fresh ? ' is-new' : ''}`} aria-label={`${lottery.title}，剩余 ${countdown}，在 B 站打开`}
@@ -99,7 +99,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
         {icon}<span className="lottery-time">{countdown}</span>
       </button>
       <button type="button" className="lottery-details-button" popoverTarget={detailsId} aria-label={`查看${lottery.title}详情`}
-        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={13}/></button>
+        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={14}/></button>
     </div>
     <div id={detailsId} ref={details} popover="auto" className={`lottery-details kind-${lottery.kind}`} aria-label="抽奖详情"
       onBeforeToggle={event => setExpanded(event.newState === 'open')}>
@@ -112,7 +112,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
             : '以 B 站页面为准'}</dd></div>
         </dl>
         <button type="button" className="primary" disabled={left <= 0} onClick={event => openOfficial(event.detail)}><ExternalLink size={14} aria-hidden/>去 B 站参与</button>
-        <p>参与和开奖都在 B 站完成，这里只提醒。</p>
+        <p>仅作提醒，参与和开奖请在 B 站完成。</p>
       </>}
     </div>
   </div>

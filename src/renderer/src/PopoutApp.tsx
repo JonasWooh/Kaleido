@@ -17,7 +17,7 @@ export function PopoutApp() {
       <span className="popout-title" title={state.subtitle}>{state.title}</span>
       <ListenButton roomId={state.roomId}/><PlaybackMenu compact/>
       <button type="button" className="popout-close" aria-label="关闭小窗" title="关闭小窗（回到栏内播放）"
-        disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}><X size={15}/></button>
+        disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}><X size={16}/></button>
     </header>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <PlayerSurface key={state.roomId} variant="popout" roomId={state.roomId} liveStatus={state.liveStatus} title={state.title} subtitle={state.subtitle}/>

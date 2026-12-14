@@ -27,7 +27,7 @@ const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', {
 const shown = new Set<string>()
 
 function Empty({ title, detail, children }: { title: string; detail?: string; children?: ReactNode }) {
-  return <div className="community-empty dynamic-empty"><span><Newspaper size={26}/></span><h3>{title}</h3>{detail && <p>{detail}</p>}{children}</div>
+  return <div className="community-empty dynamic-empty"><span><Newspaper size={24}/></span><h3>{title}</h3>{detail && <p>{detail}</p>}{children}</div>
 }
 
 /** The shape of the cards to come, while the first check (or a person's dynamics) is loading. */
@@ -223,23 +223,23 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
 
   if (!state) return <Skeleton/>
   if (state.status === 'off') return <div className="dynamic-intro">
-    <span className="dynamic-intro-icon" aria-hidden><Newspaper size={22}/></span>
+    <span className="dynamic-intro-icon" aria-hidden><Newspaper size={24}/></span>
     <h3>收藏主播的动态</h3>
-    <p>收藏的主播发了新视频、图文或专栏，会在角落提醒你。</p>
+    <p>收藏的主播发新视频、图文或专栏时弹出提醒。</p>
     <ul>
-      <li>用当前账号每 2 分钟查一次；自动查询不会点赞、评论或转发</li>
-      <li>可以在这里点赞和评论，只在你点按钮时发出</li>
-      <li>只包括你在 B 站关注了的主播</li>
+      <li>使用当前账号每 2 分钟检查一次新动态</li>
+      <li>支持直接点赞和评论</li>
+      <li>仅支持已在 B 站关注的收藏主播</li>
       <li>转发默认不提醒，可在设置里调整</li>
     </ul>
     <div className="dynamic-intro-actions">
-      <button type="button" className="primary" disabled={busy === 'enable'} onClick={() => void run('enable', onEnable)}><Bell size={15} aria-hidden/>{busy === 'enable' ? '正在开启…' : '开启'}</button>
-      <button type="button" onClick={onOpenSettings}><Settings size={15} aria-hidden/>提醒设置</button>
+      <button type="button" className="primary" disabled={busy === 'enable'} onClick={() => void run('enable', onEnable)}><Bell size={16} aria-hidden/>{busy === 'enable' ? '正在开启…' : '开启'}</button>
+      <button type="button" onClick={onOpenSettings}><Settings size={16} aria-hidden/>提醒设置</button>
     </div>
     {!uid && <p className="community-caption">开启后需要扫码登录。</p>}
     {error && <div className="community-error" role="alert">{error}</div>}
   </div>
-  if (!uid || state.status === 'login-required') return <Empty title="登录后查看动态" detail={uid ? '登录已失效，请重新登录。' : '动态来自你的 B 站关注，需要先登录。'}>
+  if (!uid || state.status === 'login-required') return <Empty title="登录后查看动态" detail={uid ? '登录已失效，请重新登录。' : '需登录后读取 B 站关注动态。'}>
     <button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button>
   </Empty>
 
@@ -261,17 +261,17 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
         : <small>{state.checking ? '正在检查…' : state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
       <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
-        <RefreshCw size={15} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
-      <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={15}/></button>
+        <RefreshCw size={16} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
+      <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={16}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">
       {authors.map(a => <AuthorButton key={a.uid} author={a} face={a.face ?? liveRooms[a.roomId]?.anchorFace} selected={author === a.uid} onSelect={pick}/>)}
     </div>}
     {selected && <p className="dynamic-author-note" role="status">
       {reading === selected.uid ? `正在加载「${selected.name}」的动态…`
-        : selected.followed === false ? <>你没有关注「{selected.name}」，不会收到提醒。<a href={`https://space.bilibili.com/${selected.uid}`} target="_blank" rel="noreferrer">去关注</a></>
-        : selected.followed === undefined ? `还不确定是否关注了「${selected.name}」`
-        : selected.muted ? `已关闭「${selected.name}」的提醒，动态仍会显示在这里` : `只看「${selected.name}」，再次点击头像取消`}
+        : selected.followed === false ? <>未关注「{selected.name}」，不会收到提醒。<a href={`https://space.bilibili.com/${selected.uid}`} target="_blank" rel="noreferrer">去关注</a></>
+        : selected.followed === undefined ? `正在确认「${selected.name}」的关注状态`
+        : selected.muted ? `已关闭「${selected.name}」的提醒（动态仍会显示）` : `只看「${selected.name}」，再次点击头像取消`}
     </p>}
     <nav className="dynamic-filters" aria-label="按类型筛选">
       <i className="dynamic-filters-marker" aria-hidden style={{ '--at': FILTERS.findIndex(f => f.id === filter) } as CSSProperties}/>
@@ -289,9 +289,9 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
       })}
       {!reached && <div ref={end} className="dynamic-end" aria-hidden/>}
     </div>
-      : !authors.length && !state.resolving ? <Empty title="还没有收藏的主播" detail="在「直播列表 → 我的收藏」里添加后，这里会显示他们的动态。"/>
+      : !authors.length && !state.resolving ? <Empty title="还没有收藏的主播" detail="在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。"/>
       : !state.checkedAt || reading !== undefined ? <Skeleton/>
-      : followedNone && author === undefined ? <Empty title="收藏的主播都还没关注" detail="动态来自你的 B 站关注，关注后才能看到。"/>
+      : followedNone && author === undefined ? <Empty title="收藏的主播都未关注" detail="在 B 站关注对应主播后才能看到动态。"/>
       : <Empty title={filter !== 'all' || author !== undefined ? '没有符合条件的动态' : '暂时没有动态'}/>}
     {reached && state.hasMore && items.length > 0 && <button type="button" className="community-more" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void more()}>{busy === 'more' ? '加载中…' : '加载更早的动态'}</button>}
     {reached && state.full && items.length > 0 && !message && <p className="community-caption dynamic-limit">最多保留最近 300 条动态</p>}

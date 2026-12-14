@@ -64,13 +64,13 @@ export class CookieJar {
         await this.save()
         if (legacyPlaintext && this.storage.mode !== 'encrypted') {
           await rm(this.file, { force: true })
-          if (this.storage.mode !== 'memory') this.report({ mode: 'memory', message: '登录加密失败，旧明文已移除，本次登录仅在内存中保留。' })
+          if (this.storage.mode !== 'memory') this.report({ mode: 'memory', message: '登录信息加密失败，旧明文文件已移除，本次登录仅在运行期间保留。' })
         }
       }
     } catch (err) {
       this.cookies.clear()
       this.preserveUnreadableSession = true
-      this.report({ mode: 'error', message: '本地登录信息无法读取，请重新登录。原文件未删除。' })
+      this.report({ mode: 'error', message: '本地登录信息无法读取（原文件已保留），请重新登录。' })
       if (decryptError) {
         console.warn('[cookies] stored session could not be decrypted (encryption key changed?); please log in again', decryptError)
       } else {
@@ -97,7 +97,7 @@ export class CookieJar {
         } else {
           // Never fall back to plaintext, and never leave an older session to reappear after logout/restart.
           await rm(this.file, { force: true })
-          this.report({ mode: 'memory', message: '系统加密暂不可用，登录仅在本次运行中保留，重启后需要重新登录。' })
+          this.report({ mode: 'memory', message: '系统加密不可用，本次登录仅在运行期间保留' })
         }
       })
       .catch((err) => { this.report({ mode: 'error', message: '本地登录信息保存失败，请检查磁盘或权限。' }); console.error('[cookies] failed to save session', err) })

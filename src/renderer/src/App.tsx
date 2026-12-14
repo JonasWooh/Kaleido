@@ -38,7 +38,7 @@ import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
 import { dismissTop } from './dismissStack'
-import { focusRoomComposer } from './composerFocus'
+import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { PopMenu } from './PopMenu'
 import { RoomStrip } from './RoomStrip'
@@ -169,7 +169,7 @@ export default function App() {
     else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
   }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
-  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={17}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
+  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={16}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
@@ -361,7 +361,7 @@ export default function App() {
     close: roomId => {
       void window.api.autoSend.state(roomId).catch(() => undefined).then(state => {
         if (state?.phase === 'running' || state?.phase === 'paused') {
-          toast('这个直播间的独轮车还在运行，关闭会停止它', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
+          toast('独轮车运行中，关闭会停止', 'info', { duration: 8000, action: { label: '仍然关闭', run: () => closeRoomById(roomId) } })
         } else closeRoomById(roomId)
       })
     },
@@ -478,6 +478,8 @@ export default function App() {
     },
     openSettings: () => { if (settings) openSettings() },
     focusComposer: (index) => {
+      // On the wall the same keys go to the tile at that place.
+      if (wallActive) return openWallSend(index)
       const roomId = rooms.filter(room => !leaving.has(room.info.roomId))[index]?.info.roomId
       if (roomId === undefined) return false
       // In focus mode the other columns are hidden: bring the room forward first, then focus its input once it shows.
@@ -528,7 +530,7 @@ export default function App() {
   // The all-rooms switch says how the open rooms actually stand, since each room can be set on its own.
   const recordingCount = settings ? rooms.filter(room => recordsRoom(settings, room.info.roomId)).length : 0
   const recordingNote = !settings ? '' : rooms.length && recordingCount === rooms.length ? '打开的房间都在保存到本机'
-    : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，已有记录不受影响；房间栏可单独开启')
+    : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，可在房间栏单独开启')
     : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
   const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
@@ -597,15 +599,15 @@ export default function App() {
               else spotlightRoom(roomId)
             }}/>
             <PopMenu className={`icon-btn tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存本地记录）' : '工具'} items={[
-              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={15}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
-              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={15}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
-              { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={15}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
-              { label: '保存本地记录（所有房间）', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={15}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
-            ]}><Wrench size={17} aria-hidden/></PopMenu>
-            <button type="button" className="icon-btn" aria-label="打开设置" title={`设置（${keyLabel('settings')}）`} disabled={!settings} onClick={() => openSettings()}><Settings size={17} /></button>
+              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
+              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
+              { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
+              { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+            ]}><Wrench size={16} aria-hidden/></PopMenu>
+            <button type="button" className="icon-btn" aria-label="打开设置" title={`设置（${keyLabel('settings')}）`} disabled={!settings} onClick={() => openSettings()}><Settings size={16} /></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
-              <ThemeIcon size={17} />
+              <ThemeIcon size={16} />
             </button>
             {auth === undefined ? null : auth.loggedIn ? (
               <div className="account-chip" title={auth.user.uname}>
@@ -615,7 +617,7 @@ export default function App() {
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
                 <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
                 <button type="button" className="icon-btn" onClick={() => void onLogout()} title="退出登录" aria-label="退出登录">
-                  <LogOut size={15} />
+                  <LogOut size={16} />
                 </button>
               </div>
             ) : (
@@ -643,15 +645,15 @@ export default function App() {
                 <span className="bubble b3" />
               </div>
               <h1>还没有打开直播间</h1>
-              <p>在上方输入房间号或粘贴直播间链接，可以同时打开多个。</p>
+              <p>在上方输入房间号或粘贴链接，支持同时打开多个。</p>
               <div className="empty-actions">
-                <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={15} aria-hidden/>打开直播列表</button>
-                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={15} aria-hidden/>扫码登录</button>}
+                <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={16} aria-hidden/>打开直播列表</button>
+                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={16} aria-hidden/>扫码登录</button>}
               </div>
               <ul className="empty-tips">
                 <li><kbd>{keyLabel('join')}</kbd> 定位到房间号输入框</li>
-                <li>{auth && !auth.loggedIn ? '登录后才能发弹幕、送礼物和看到完整昵称' : '在弹幕上点右键，可以复制、+1、屏蔽或高亮'}</li>
-                <li>顶栏的「布局」可以把一组直播间存成方案</li>
+                <li>{auth && !auth.loggedIn ? '登录后可发弹幕、送礼物并查看完整昵称' : '右键弹幕可复制、+1、屏蔽或高亮'}</li>
+                <li>顶栏「布局」可将一组直播间保存为方案</li>
               </ul>
             </div>
           )}
@@ -668,6 +670,8 @@ export default function App() {
           changed={wallHidden.size > 0 || wallRooms.length > 0}
           hidden={focused !== undefined}
           dynamicsUnread={dynamicsUnread}
+          selfUid={auth?.loggedIn ? auth.user.uid : 0}
+          historyLimit={preferences.sentHistoryLimit}
           onExit={leaveWall}
           onFocus={focusFromWall}
           onRemove={removeFromWall}

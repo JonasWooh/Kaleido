@@ -59,7 +59,7 @@ module.exports = async ({ ui, views, proxy, liveReads, fixture, hls }) => {
   assert.notEqual(alone.stream.format, 'hls')
   assert.ok(!alone.audioOnly, 'the viewer did not choose 仅听声音')
   assert.equal(liveReads.get(202), 2, 'refused once, then served')
-  assert.match(await overlay(202), /只有声音，没有画面/)
+  assert.match(await overlay(202), /当前清晰度仅有声音/)
   // The harness's window is hidden, and a hidden window's animations are held at their first frame: let them run for the picture.
   if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate('document.documentElement.classList.remove("window-hidden", "app-idle");void 0'); await ui.evaluate('new Promise(resolve => setTimeout(resolve, 600))'); await require('../support/shots.cjs')(ui, 'sound-only-stream') }
   const heard = () => ui.evaluate(`(() => { const v = ${video(202)}; return v ? v.currentTime : -1 })()`)

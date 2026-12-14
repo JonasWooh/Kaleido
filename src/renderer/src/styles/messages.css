@@ -17,9 +17,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 1px 0;
-  padding: 5px 10px;
-  border-radius: 10px;
+  margin: 2px 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
   word-break: break-word;
   transition: background-color var(--dur-fast);
 }
@@ -49,7 +49,7 @@
   flex-shrink: 0;
   align-self: flex-end;
   color: color-mix(in srgb, var(--text-3) 55%, transparent);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 22px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -65,7 +65,7 @@
 .room-column .message-actions { min-width: 46px; }
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
-.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; padding: 0 3px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
+.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 20px; padding: 0 2px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
 .message-actions button[aria-label^='加一'] { width: 20px; }
 .message-actions button:hover { color: var(--text); background: var(--surface-hover); }
 /* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
@@ -77,7 +77,7 @@
 .history-skeleton > span, .skeleton {
   display: block;
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%);
   background-size: 400% 100%;
   animation: shimmer 1.4s ease infinite;
@@ -88,7 +88,7 @@
 /* Local records and rankings share one row and one panel below it. */
 .room-folds { flex: none; margin: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-3); font-size: 11px; }
 .room-fold-bar { display: flex; gap: 2px; padding: 2px 0; }
-.room-fold-toggle { flex: 1 1 0; display: flex; justify-content: flex-start; align-items: center; gap: 5px; min-width: 0; min-height: 26px; padding: 2px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
+.room-fold-toggle { flex: 1 1 0; display: flex; justify-content: flex-start; align-items: center; gap: 4px; min-width: 0; min-height: 26px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 .room-fold-toggle:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-2); border-color: transparent; }
 .room-fold-toggle:active:not(:disabled) { transform: none; }
 .room-fold-toggle[aria-expanded='true'], .room-fold-toggle[aria-expanded='true']:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
@@ -103,25 +103,25 @@
 .room-fold-panel { padding: 2px 2px 6px; font-size: 11px; animation: fade-up 180ms var(--ease-out); }
 .room-fold-panel .hint { margin: 4px 0; font-size: 11px; }
 .memory-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.memory-presets button, .memory-estimate button { padding: 3px 8px; min-height: 26px; font-size: 11px; }
+.memory-presets button, .memory-estimate button { padding: 0 8px; min-height: 26px; font-size: 11px; }
 .memory-presets button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
-.memory-estimate { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; }
+.memory-estimate { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
 /* 本地记录工具 → 管理: one row per room with saved records. */
 .history-manage { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
-.history-manage li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.history-manage li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-2); }
 .history-manage li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .history-manage strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .history-manage small { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.history-manage button { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 3px 10px; font-size: 12px; }
+.history-manage button { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 4px 10px; font-size: 12px; }
 .history-manage .history-clear { color: var(--danger); }
 
 /* "Load earlier" at the top of the list: quiet, one line, the same height loading or not. */
 .history-more { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 2px 8px; list-style: none; }
-.history-more button { min-height: 24px; padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 11.5px; }
+.history-more button { min-height: 24px; padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 12px; }
 .history-more button:hover:not(:disabled) { background: var(--surface-2); color: var(--accent); }
 .history-more button:disabled { opacity: 1; color: var(--text-3); }
-.history-more .error { overflow: hidden; color: var(--danger); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.repeat-count { display: inline-flex; align-items: center; margin: 0 4px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); border-radius: 6px; background: var(--accent-soft); color: var(--accent); font: 650 11px/1.6 var(--font-num); white-space: nowrap; vertical-align: 1px; }
+.history-more .error { overflow: hidden; color: var(--danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.repeat-count { display: inline-flex; align-items: center; margin: 0 4px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font: 600 11px/1.6 var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: 1px; }
 /* Marks where unread messages begin after returning to the latest one; fades out on its own. */
 .new-divider { display: flex; align-items: center; gap: 10px; padding: 6px 8px; color: var(--accent); font-size: 11px; animation: new-divider 4s linear forwards; }
 .new-divider::before, .new-divider::after { content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -130,14 +130,14 @@
    them apart: a rule down their left edge, a line wherever one sitting ends and the next begins, and a labelled line
    where they end. (A fourth, the note pinned to the top of the list while they are being read, is below.) */
 .event-chunk.is-saved { position: relative; }
-.event-chunk.is-saved::before { content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 2px; border-radius: 1px;
+.event-chunk.is-saved::before { content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 2px; border-radius: 2px;
   background: color-mix(in srgb, var(--text-3) 45%, transparent); pointer-events: none; }
-.history-gap { display: flex; align-items: center; gap: 10px; padding: 12px 8px 6px 12px; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: center; list-style: none; }
+.history-gap { display: flex; align-items: center; gap: 10px; padding: 12px 8px 6px 12px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; list-style: none; }
 .history-gap::before, .history-gap::after { content: ''; flex: 1; min-width: 10px; border-top: 1px solid var(--border-strong); }
 .history-boundary { display: flex; align-items: center; gap: 10px; padding: 14px 8px; list-style: none; }
 .history-boundary::before, .history-boundary::after { content: ''; flex: 1; min-width: 8px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
-.history-boundary-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; background: var(--accent-soft); color: var(--text); }
-.history-boundary-label > svg { flex: none; color: var(--accent); }
+.history-boundary-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); }
+.history-boundary-label > svg { flex: none; color: var(--text-3); }
 .history-boundary-label > span { display: flex; flex-direction: column; min-width: 0; }
 .history-boundary strong { font-size: 12px; font-weight: 600; }
 .history-boundary small { color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -148,13 +148,15 @@
    lies over the first row's time (which it says itself) and not over who said what. */
 .history-reading { position: relative; z-index: 2; flex: none; height: 0; pointer-events: none; }
 .history-reading > span { position: absolute; top: 8px; right: 14px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding: 4px 12px;
-  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--text); font-size: 11.5px;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-3); box-shadow: var(--shadow-md); color: var(--text); font-size: 12px;
   font-variant-numeric: tabular-nums; white-space: nowrap; transition: top var(--dur-fast); animation: fade-in 160ms var(--ease-out); }
 .history-reading.is-low > span { top: 40px; }
-.history-reading svg { flex: none; color: var(--accent); }
+.history-reading svg { flex: none; color: var(--text-3); }
 .history-setting { white-space: nowrap; }
 .settings-modal h3 { margin: 12px 0; font-size: 14px; }
 .settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+/* What a switch does, after its name: a step down from the name, as in the rows with their note underneath. */
+.settings-toggle small { color: var(--text-3); font-size: 12px; font-weight: 400; }
 @media (max-width: 980px) {
   .topbar { gap: 10px; padding-inline: 12px; }
   .account-hint { display: none; }
@@ -167,7 +169,7 @@
 .uname { color: var(--text-2); font-weight: 600; cursor: default; }
 .sep { color: var(--text-3); margin-right: 1px; }
 .text { color: var(--text); }
-.emote { max-height: 56px; max-width: 120px; vertical-align: middle; border-radius: 6px; }
+.emote { max-height: 56px; max-width: 120px; vertical-align: middle; border-radius: var(--radius-xs); }
 .inline-emot { height: 22px; width: auto; margin: 0 1px; vertical-align: -6px; }
 
 .tag {
@@ -175,9 +177,9 @@
   align-items: center;
   height: 16px;
   margin-right: 4px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: var(--radius-2xs);
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
 }
@@ -188,7 +190,7 @@
 .ev-danmaku.guard-2 .uname { color: var(--guard-2); }
 .ev-danmaku.guard-1 .uname { color: var(--guard-1); }
 .ev-danmaku.has-bubble,
-.ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 7px 12px; }
+.ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 8px 12px; }
 .ev-danmaku.has-bubble { border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--bubble-dark-image); border-image-slice: var(--bubble-dark-slice); border-image-width: var(--bubble-dark-width); background: var(--bubble-dark-background); }
 :root[data-theme='light'] .ev-danmaku.has-bubble { border-image-source: var(--bubble-light-image); border-image-slice: var(--bubble-light-slice); border-image-width: var(--bubble-light-width); background: var(--bubble-light-background); }
 .ev-danmaku.has-bubble:hover { background: transparent; filter: brightness(1.04); }
@@ -206,7 +208,7 @@
   /* The longhand, not `border-image: none`: the production CSS minifier writes that shorthand out as an empty
      declaration, and the room's bubble artwork then stays painted over the chosen colour. */
   border-image-source: none;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
   filter: none;
 }
@@ -225,26 +227,26 @@
   height: 16px;
   margin-right: 4px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: #fff;
-  font: 700 10.5px/1 var(--font-num);
-  background: linear-gradient(90deg, #8c9ab8, #6f7d99);
+  font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums;
+  background: #7d8aa8;
 }
-.badge-wealth-text.tier-2 { background: linear-gradient(90deg, #6fb2ff, #4b8cf0); }
-.badge-wealth-text.tier-3 { background: linear-gradient(90deg, #7d7bff, #5c58e6); }
-.badge-wealth-text.tier-4 { background: linear-gradient(90deg, #b16dff, #8d45f0); }
-.badge-wealth-text.tier-5 { background: linear-gradient(90deg, #ff74b4, #f0468f); }
-.badge-wealth-text.tier-6 { background: linear-gradient(90deg, #ff9a52, #f06a2a); }
-.badge-wealth-text.tier-7, .badge-wealth-text.tier-8 { background: linear-gradient(90deg, #ffcf4d, #f29c11); color: #4a2a00; }
+.badge-wealth-text.tier-2 { background: #5a9cf5; }
+.badge-wealth-text.tier-3 { background: #6b69f0; }
+.badge-wealth-text.tier-4 { background: #9d58f5; }
+.badge-wealth-text.tier-5 { background: #f55a9f; }
+.badge-wealth-text.tier-6 { background: #f5803c; }
+.badge-wealth-text.tier-7, .badge-wealth-text.tier-8 { background: #f8b52c; color: #4a2a00; }
 
 /* 榜1–3 */
 .badge-rank { display: inline-flex; align-items: center; height: 16px; margin-right: 4px; vertical-align: middle; }
 .badge-rank-img { height: 16px; width: auto; }
 .badge-rank-img + .badge-rank-text { display: none; }
-.badge-rank-text { display: inline-grid; place-items: center; height: 16px; padding: 0 5px; border-radius: 8px; color: #fff; font-size: 10.5px; font-weight: 700; }
-.rank-1 .badge-rank-text { background: linear-gradient(90deg, #ff8d4f, #ff5b43); }
-.rank-2 .badge-rank-text { background: linear-gradient(90deg, #ffb24f, #ff8a3a); }
-.rank-3 .badge-rank-text { background: linear-gradient(90deg, #ffcd5a, #f7a832); }
+.badge-rank-text { display: inline-grid; place-items: center; height: 16px; padding: 0 4px; border-radius: var(--radius-sm); color: #fff; font-size: 11px; font-weight: 600; }
+.rank-1 .badge-rank-text { background: #ff7048; }
+.rank-2 .badge-rank-text { background: #ff9c44; }
+.rank-3 .badge-rank-text { background: #fbb944; }
 
 /* 粉丝牌 — colors come from Bilibili per medal (see Badges.tsx). */
 .fans-medal {
@@ -257,10 +259,10 @@
   display: inline-flex;
   align-items: center;
   height: 18px;
-  margin-right: 5px;
+  margin-right: 4px;
   padding-left: 6px;
   border: 1px solid var(--medal-border);
-  border-radius: 9px;
+  border-radius: 999px;
   background: linear-gradient(90deg, var(--medal-start), var(--medal-end));
   color: var(--medal-text);
   font-size: 11px;
@@ -276,11 +278,11 @@
   place-items: center;
   min-width: 18px;
   height: 100%;
-  margin-left: 5px;
-  padding: 0 5px;
-  border-radius: 0 8px 8px 0;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--medal-level);
-  font: 700 11px/1 var(--font-num);
+  font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums;
 }
 .fans-medal.unlit { filter: saturate(0.2); opacity: 0.75; }
 

@@ -58,18 +58,18 @@ test('nothing is kept unless everything matches what was signed', async () => {
   }
   const manifestAt = `${REPO}/releases/download/v1.2.1/Kaleido-1.2.1-update.json`, bundleAt = `${REPO}/releases/download/v1.2.1/Kaleido-1.2.1-code.asar.gz`
   // A manifest signed by someone else, or for another version than asked.
-  await refused(published('1.2.1', release(stranger.privateKey, '1.2.1', RUNTIME)), '签名不正确')
-  await refused({ ...published('1.2.1', good), [manifestAt]: release(ours.privateKey, '1.2.2', RUNTIME).text }, '签名不正确')
+  await refused(published('1.2.1', release(stranger.privateKey, '1.2.1', RUNTIME)), '签名校验失败')
+  await refused({ ...published('1.2.1', good), [manifestAt]: release(ours.privateKey, '1.2.2', RUNTIME).text }, '签名校验失败')
   // Ours, but built for another runtime: that release is installed as a whole package.
-  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', 'fedcba9876543210')), '需要重新下载安装')
+  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', 'fedcba9876543210')), '不支持应用内更新')
   // The file is not the one the manifest describes: other bytes of the same length, a longer file, a shorter one.
   const flipped = Buffer.from(good.packed); flipped[flipped.length - 1] ^= 1
-  await refused({ ...published('1.2.1', good), [bundleAt]: flipped }, '和发布的不一致')
+  await refused({ ...published('1.2.1', good), [bundleAt]: flipped }, '更新包校验失败')
   await refused({ ...published('1.2.1', good), [bundleAt]: Buffer.concat([good.packed, Buffer.alloc(10)]) }, '文件比发布的大')
-  await refused({ ...published('1.2.1', good), [bundleAt]: good.packed.subarray(0, 10) }, '和发布的不一致')
+  await refused({ ...published('1.2.1', good), [bundleAt]: good.packed.subarray(0, 10) }, '更新包校验失败')
   // The packed file is as signed, but what comes out of it is not (a manifest that lies about the archive).
-  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', RUNTIME, undefined, { asarSha256: 'a'.repeat(64) })), '和发布的不一致')
-  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', RUNTIME, 'y'.repeat(5000), { asarSize: 100 })), '无法解开')
+  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', RUNTIME, undefined, { asarSha256: 'a'.repeat(64) })), '更新包校验失败')
+  await refused(published('1.2.1', release(ours.privateKey, '1.2.1', RUNTIME, 'y'.repeat(5000), { asarSize: 100 })), '更新包解压失败')
   // Missing files and failing servers.
   await refused({}, '读取更新清单失败（404）')
   await refused({ [manifestAt]: good.text }, '服务器返回 404')

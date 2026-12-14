@@ -124,6 +124,6 @@ export function frameInterval(presented: number, elapsedMs: number): number {
 /** The hover text: what is done, from which size to which, and what it costs. */
 export function enhancementDetail(plan: EnhancementPlan, width: number, height: number, averageMs: number | undefined, frameIntervalMs: number, steppedDown: boolean, saturated = false): string {
   const sizes = plan.width === width && plan.height === height ? `${width}×${height}` : `${width}×${height} → ${plan.width}×${plan.height}`
-  const cost = averageMs === undefined ? '' : `，每帧约 ${averageMs < 10 ? averageMs.toFixed(1) : Math.round(averageMs)} 毫秒（每帧间隔 ${Math.round(frameIntervalMs)} 毫秒）`
-  return `${plan.label}：${sizes}${cost}${steppedDown ? '。显卡处理不过来，已自动降了一档' : ''}${saturated ? '。显卡仍然处理不过来，画面可能掉帧' : ''}`
+  const cost = averageMs === undefined ? '' : `，每帧约 ${averageMs < 10 ? averageMs.toFixed(1) : Math.round(averageMs)} ms（帧间隔 ${Math.round(frameIntervalMs)} ms）`
+  return `${plan.label}：${sizes}${cost}${steppedDown ? '。显卡负载过高，已自动降档' : ''}${saturated ? '。显卡负载过高，画面可能掉帧' : ''}`
 }

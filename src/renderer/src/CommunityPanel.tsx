@@ -16,7 +16,7 @@ const labels = { following: '直播列表', dynamics: '动态', medals: '粉丝�
 const TABS = [['following', Heart], ['dynamics', Newspaper], ['medals', Medal]] as const
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)
 function Empty({ icon: Icon, title, detail }: { icon: typeof Heart; title: string; detail?: string }) {
-  return <div className="community-empty"><span><Icon size={26} /></span><h3>{title}</h3>{detail && <p>{detail}</p>}</div>
+  return <div className="community-empty"><span><Icon size={24} /></span><h3>{title}</h3>{detail && <p>{detail}</p>}</div>
 }
 function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>
@@ -104,7 +104,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
         {tab === 'medals' && <>
           {rooms.length ? <div className="community-toolbar"><label className="community-room-select">直播间<select value={roomId} disabled={busy} onChange={e => setRoomId(Number(e.target.value))}>{rooms.map(r=><option key={r.roomId} value={r.roomId}>{r.name} · {r.roomId}</option>)}</select></label>
             <button type="button" className="icon-btn" disabled={loading || busy || !roomId} onClick={refresh} aria-label="刷新粉丝牌" title="刷新"><RefreshCw size={16} className={loading ? 'spin' : undefined} /></button></div>
-            : <Empty icon={Medal} title="请先打开一个直播间" detail="B 站的粉丝牌接口需要指定直播间。" />}
+            : <Empty icon={Medal} title="请先打开一个直播间" />}
           {roomId > 0 && <>
             <div className="wearing-medal"><div><small>当前佩戴</small>{current ? <MedalBadge medal={current} /> : <strong>{loading?'加载中…':medals?.hasMore?'不在已加载的列表里':'未佩戴'}</strong>}</div>{current && <button type="button" disabled={busy || loading} onClick={()=>void wear(null)}>摘下</button>}</div>
             {loading ? <div className="community-loading" role="status"><LoaderCircle className="spin" size={20} />加载中…</div> : medals?.items.length ? <div className="medal-list">

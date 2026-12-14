@@ -124,7 +124,7 @@ test('API failures release room cooldown; accepted filtered sends keep their war
   await expect(s.sender.send(101, 'rejected')).rejects.toThrow('rejected')
   expect(s.sender.availableIn(101)).toBe(0)
   s.onSubmit(async () => ({ code: 0, message: 'f' }))
-  expect(await s.sender.send(101, 'filtered')).toEqual({ warning: '弹幕可能含屏蔽词，只有你自己能看到' })
+  expect(await s.sender.send(101, 'filtered')).toEqual({ warning: '弹幕可能含屏蔽词，仅自己可见' })
   expect(s.sender.availableIn(101)).toBeGreaterThan(0)
 })
 

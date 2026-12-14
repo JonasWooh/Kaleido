@@ -30,16 +30,16 @@
 .wall-tile .live-player { display: flex; width: 100%; height: 100%; flex-direction: column; min-width: 0; margin: 0; }
 .wall-tile .live-player-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
 .wall-tile .live-player-stage video { width: 100%; height: 100%; object-fit: contain; }
-.wall-tile .live-player-overlay { padding: 12px 14px 42px; background: rgb(0 0 0 / 22%); }
+.wall-tile .live-player-overlay { padding: 12px 14px 44px; background: rgb(0 0 0 / 22%); }
 .wall-tile-state { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
   background: rgb(0 0 0 / 38%); color: #fff; font-size: 13px; text-align: center; }
-.wall-tile-state strong { font-size: 15px; }
-.wall-tile-state button { min-height: 30px; padding: 3px 12px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; }
+.wall-tile-state strong { font-size: 16px; }
+.wall-tile-state button { min-height: 30px; padding: 4px 12px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; }
 .wall-tile-state button:hover { background: rgb(255 255 255 / 18%); }
 /* The room's name sits top-left, clear of the controls at the bottom. Over a playing picture it comes and goes with
    the controls; a tile without a picture (未开播, 轮播, over the limit) keeps it, since nothing there needs uncovering. */
 .wall-tile-tag { position: absolute; z-index: 3; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
-  padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none;
+  padding: 4px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none;
   opacity: 0; transform: translateY(-3px); transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 .wall-tile:not(:has(.live-player.phase-playing:not(.audio-only))) .wall-tile-tag,
 .monitor-wall[data-awake] .wall-tile:hover .wall-tile-tag, .wall-tile:focus-within .wall-tile-tag, .monitor-wall[data-intro] .wall-tile-tag { opacity: 1; transform: none; }
@@ -62,37 +62,97 @@
   background: rgb(0 0 0 / 62%); color: #fff; }
 .wall-tile-action:hover { background: rgb(255 255 255 / 20%); }
 .wall-tile-action:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.wall-tile-action[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--brand) 35%, rgb(0 0 0 / 62%)); }
+/* A draft waits in a tile whose input is closed: its button stays in view, alone, also while the pointer rests. */
+.wall-tile-actions:has(> .has-draft) { opacity: 1; transform: none; }
+.wall-tile-actions:has(> .has-draft) > :not(.has-draft) { opacity: 0; transition: opacity 200ms var(--ease-out); }
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-actions > :not(:disabled), .wall-tile:focus-within .wall-tile-actions > :not(:disabled) { opacity: 1; }
+.wall-send-toggle { position: relative; }
+.wall-send-toggle.has-draft::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+
+/* A tile's own input (WallSend.tsx): a field in the player's control bar where the tile has one with room to spare, a
+   card opened from the tile's button otherwise. Plain scrims, no blur: a blur over every playing picture is paid for on
+   every frame. Written in white, as everything drawn over a picture is, whatever the colour scheme.
+   Drawn as one of the bar's own controls, in the bar and on the card alike: a box like its drop-downs (the same line,
+   scrim and corner, the line brighter under the pointer and brightest while typed in), 12 px text like theirs, and
+   buttons like its icon buttons. Send is one of them, white, faint until there is something to send: the accent in
+   the bar is kept for what is on (收听中). */
+.wall-send .send-row { gap: 4px; min-height: 30px; padding: 1px; border-color: rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%);
+  transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.wall-send .send-row:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+.wall-send .send-row:focus-within { border-color: rgb(255 255 255 / 70%); background: rgb(0 0 0 / 60%); box-shadow: none; }
+.wall-send .send-row textarea { min-height: 26px; max-height: 70px; padding: 2px 0; color: #fff; font-size: 12px; }
+.wall-send .send-row textarea::placeholder { color: rgb(255 255 255 / 62%); }
+/* A reading like the bar's buffer seconds. */
+.wall-send .send-count { padding-bottom: 6px; color: rgb(255 255 255 / 75%); font-weight: 400; }
+/* The row's own buttons only: the emoticon panel and the sent list are inside this element too, in the app's colours. */
+.wall-send .send-row :is(.icon-btn, .send-btn) { width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: var(--radius-xs); background: transparent; color: #fff; }
+.wall-send .send-row :is(.icon-btn, .send-btn):hover:not(:disabled) { background: rgb(255 255 255 / 16%); color: #fff; }
+.wall-send .send-row .emoticon-toggle[aria-expanded='true'] { background: rgb(255 255 255 / 16%); }
+.wall-send .send-btn .send-label { display: none; }
+.wall-send .send-feedback { margin: 0 0 8px; background: rgb(0 0 0 / 78%); color: #fff; }
+.wall-send .send-feedback.error { color: #ff8f99; }
+.wall-send .send-feedback.warn { color: #ffb547; }
+.wall-send .send-feedback.ok { color: #3ccf8e; }
+.wall-send .send-feedback button { min-height: 26px; margin-left: 8px; padding: 0 8px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; font-size: 12px; }
+.wall-send .send-feedback button:hover { background: rgb(255 255 255 / 18%); color: #fff; }
+.wall-send .send-row > .send-status { margin: 0; background: #16161a; box-shadow: 0 0 0 1px rgb(255 255 255 / 24%); }
+/* In the control bar, after the sound controls and set off from them by the step 收听 has before the volume: one width,
+   never the rest of the bar. The bar keeps its height: a second line of text, or a notice about a send, grows upwards
+   over the picture. */
+.player-bar-slot { display: contents; }
+.wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 4px; }
+.wall-send.is-inline .danmaku-input { position: absolute; right: 0; bottom: 0; left: 0; }
+/* A send under way or just reported keeps the bar in view until the report has gone. */
+.wall-tile .live-player.phase-playing .live-player-bar:has(.wall-send.is-busy) { opacity: 1; pointer-events: auto; }
+/* A tile with no control bar, or too narrow a one: the input is a card in the top layer, opened from the tile's
+   button, named after the room and open only while it is typed in. */
+.wall-send.is-floating { position: fixed; inset: auto; margin: 0; padding: 8px; overflow: visible; border: 1px solid rgb(255 255 255 / 16%); border-radius: var(--radius-lg);
+  background: rgb(18 18 18 / 94%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%); color: #fff; outline: none; transition: opacity 140ms var(--ease-out); }
+@starting-style { .wall-send.is-floating:popover-open { opacity: 0; } }
+/* On the card's own dark ground the field is a step lighter than it, not a scrim. */
+.wall-send.is-floating .send-row { background: rgb(255 255 255 / 6%); }
+.wall-send.is-floating .send-row:is(:hover, :focus-within) { background: rgb(255 255 255 / 10%); }
+.wall-send-room { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 4px 8px; color: rgb(255 255 255 / 82%); font-size: 12px; }
+.wall-send-room img { flex: none; width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
+.wall-send-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The emoticon panel and the sent list open over the wall in the app's own colours, as its menus and drawers do: the
+   wall's white text and dark native controls must not follow them in. */
+.monitor-wall :is(.emoticon-picker, .sent-history-picker) { color: var(--text); }
+:root[data-theme='light'] .monitor-wall :is(.emoticon-float, .sent-history-picker) { color-scheme: light; }
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
-.wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 12px 12px;
+.wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
 /* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
 .monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
 @media (max-width: 1180px) {
   .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
-  .wall-bar > button { padding-inline: 7px; }
+  .wall-bar > button { padding-inline: 8px; }
 }
-.wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 30px; padding: 3px 9px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
+.wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 30px; padding: 4px 8px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
 .wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background: rgb(255 255 255 / 16%); }
 .wall-bar > button:disabled { opacity: .5; }
 .wall-bar .playback-menu { flex: none; }
 .wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 30px; padding: 4px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
 .wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
-.wall-layout-choice { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.wall-bar .wall-exit:hover:not(:disabled) { background: var(--brand-hover); }
+.wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
+.wall-layout-choice { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .wall-layout-choice select { padding-right: 20px; }
 .wall-layout-choice select option { background: #202228; color: #f3f4f6; }
 .wall-bar .wall-panel-button { position: relative; }
 .wall-bar .wall-panel-button b { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand);
-  color: var(--accent-fg); font: 600 10px/16px var(--font-num, inherit); text-align: center; animation: pop-in 180ms var(--ease-out); }
+  color: var(--accent-fg); font: 600 10px/16px var(--font-num, inherit); font-variant-numeric: tabular-nums; text-align: center; animation: pop-in 180ms var(--ease-out); }
 .wall-bar-divider { flex: none; width: 1px; height: 18px; background: rgb(255 255 255 / 18%); }
-.wall-live-filter { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.wall-live-filter { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .wall-live-filter input { accent-color: var(--brand); }
-.wall-playback-count { overflow: hidden; margin-left: auto; color: rgb(255 255 255 / 82%); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.wall-playback-count { overflow: hidden; margin-left: auto; color: rgb(255 255 255 / 82%); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .wall-empty { position: absolute; inset: 50% 16px auto; color: rgb(255 255 255 / 70%); font-size: 14px; text-align: center; transform: translateY(-50%); }
 .wall-empty p { margin: 0 0 12px; }
 .wall-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
+.wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 8%); color: #fff; font-size: 13px; }
 .wall-empty-actions button:hover { background: rgb(255 255 255 / 18%); }
 .wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
@@ -112,10 +172,9 @@
 .monitor-wall[data-gesture='resize-column'], .monitor-wall[data-gesture='resize-column'] * { cursor: row-resize !important; }
 .monitor-wall[data-gesture] .wall-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-gesture] .live-player-bar { opacity: 0; pointer-events: none; }
-
 .wall-gutter { position: absolute; z-index: 4; box-sizing: content-box; touch-action: none; outline: none; }
-.wall-gutter[data-axis='row'] { margin-left: -5px; padding: 0 5px; cursor: col-resize; }
-.wall-gutter[data-axis='column'] { margin-top: -5px; padding: 5px 0; cursor: row-resize; }
+.wall-gutter[data-axis='row'] { margin-left: -6px; padding: 0 6px; cursor: col-resize; }
+.wall-gutter[data-axis='column'] { margin-top: -6px; padding: 6px 0; cursor: row-resize; }
 .wall-gutter::before { content: ''; position: absolute; border-radius: 999px; background: rgb(255 255 255 / 72%); opacity: 0;
   transition: opacity 140ms var(--ease-out), transform 200ms var(--ease-out), background-color 140ms; }
 .wall-gutter[data-axis='row']::before { top: 8px; bottom: 8px; left: 50%; width: 3px; transform: translateX(-50%) scaleY(0.4); }
@@ -124,15 +183,15 @@
 .wall-gutter[data-axis='row']:is(:hover, :focus-visible, [data-active])::before { transform: translateX(-50%); }
 .wall-gutter[data-axis='column']:is(:hover, :focus-visible, [data-active])::before { transform: translateY(-50%); }
 .wall-gutter[data-active]::before { background: var(--brand); transition-delay: 0ms; }
-.wall-gutter[data-snap]::before { background: #fff; box-shadow: 0 0 0 1px var(--brand), 0 0 12px color-mix(in srgb, var(--brand) 70%, transparent); }
+.wall-gutter[data-snap]::before { background: #fff; box-shadow: 0 0 0 1px var(--brand); }
 .wall-gutter[data-snap]::after { content: '16:9'; position: absolute; top: 50%; left: 50%; padding: 1px 8px; border-radius: 999px; background: var(--brand);
-  color: var(--accent-fg); font: 600 11px/18px var(--font-num, inherit); white-space: nowrap; pointer-events: none; transform: translate(-50%, -50%);
+  color: var(--accent-fg); font: 600 11px/18px var(--font-num, inherit); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; transform: translate(-50%, -50%);
   animation: wall-snap 180ms var(--ease-spring, var(--ease-out)); }
 .wall-gutter[data-snap='equal']::after { content: '均分'; }
 @keyframes wall-snap { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } to { opacity: 1; transform: translate(-50%, -50%); } }
 
 /* The label sits at the top so the chip under the pointer never covers it. */
-.wall-drop-preview { position: absolute; z-index: 6; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; padding-top: 14px; border-radius: 8px; pointer-events: none;
+.wall-drop-preview { position: absolute; z-index: 6; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; padding-top: 14px; border-radius: var(--radius-sm); pointer-events: none;
   background: color-mix(in srgb, var(--brand) 24%, transparent); box-shadow: inset 0 0 0 2px var(--brand), 0 10px 32px rgb(0 0 0 / 38%);
   transition: left 170ms var(--ease-out), top 170ms var(--ease-out), width 170ms var(--ease-out), height 170ms var(--ease-out);
   animation: wall-drop-in 160ms var(--ease-out); }
@@ -140,9 +199,9 @@
 .wall-drop-preview span { max-width: calc(100% - 24px); overflow: hidden; padding: 4px 12px; border-radius: 999px; background: rgb(0 0 0 / 62%);
   color: #fff; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes wall-drop-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
-.wall-drag-chip { position: absolute; z-index: 7; top: 0; left: 0; display: inline-flex; align-items: center; gap: 7px; max-width: 220px;
-  margin: 14px 0 0 14px; padding: 4px 12px 4px 5px; border-radius: 999px; background: rgb(18 18 18 / 90%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%);
-  color: #fff; font-size: 12.5px; pointer-events: none; will-change: transform; }
+.wall-drag-chip { position: absolute; z-index: 7; top: 0; left: 0; display: inline-flex; align-items: center; gap: 8px; max-width: 220px;
+  margin: 14px 0 0 14px; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgb(18 18 18 / 90%); box-shadow: 0 8px 26px rgb(0 0 0 / 45%);
+  color: #fff; font-size: 12px; pointer-events: none; will-change: transform; }
 .wall-drag-chip[hidden] { display: none; }
 .wall-drag-chip > * { animation: pop-in 160ms var(--ease-out); }
 .wall-drag-chip img { flex: none; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
@@ -226,4 +285,5 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
   .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
+  .wall-send.is-floating { transition: none; }
 }

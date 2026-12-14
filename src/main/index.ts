@@ -129,7 +129,7 @@ app.whenReady().then(() => {
   const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
   const reportArchiveError = (error: unknown): void => {
     console.error('[archive] save failed', error)
-    const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，未保存消息保留在内存中，将在下次保存时重试'
+    const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，将在下次自动重试'
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message)
   }
   const archive = new BufferedArchive(archiveClient, reportArchiveError)
@@ -166,7 +166,7 @@ app.whenReady().then(() => {
       console.error('[ledger]', error)
       if (Date.now() - ledgerErrorAt < 10_000 || !mainWindow || mainWindow.isDestroyed()) return
       ledgerErrorAt = Date.now()
-      mainWindow.webContents.send(IPC.ledgerError, '消费账本写入失败，付款本身不受影响；请检查磁盘空间或权限，并以 B 站记录为准')
+      mainWindow.webContents.send(IPC.ledgerError, '消费账本写入失败（不影响付款），请检查磁盘空间或权限，并以 B 站记录为准')
     },
   })
   void sessionReady.then(() => ledger.ready())
@@ -514,7 +514,7 @@ app.whenReady().then(() => {
   })
   // Only ever on the user's own click in 设置 → 关于 (update-install.ts). It takes effect at the next start.
   handle(IPC.appDownloadUpdate, async (repository: unknown, tag: unknown) => {
-    if (!installer) throw new Error('这个版本不能在应用内更新，请到发布页下载')
+    if (!installer) throw new Error('此版本不支持应用内更新，请到发布页下载')
     await installer.download(repository, tag)
     return installer.status()
   })

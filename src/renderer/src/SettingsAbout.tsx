@@ -21,7 +21,7 @@ const THIRD_PARTY: [string, string, string][] = [
 ]
 
 const megabytes = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB`
-/** A Mac reads the manifest a release publishes for Macs (update-check.ts), and its packages are made and signed differently. */
+/** A Mac's packages are made and signed differently, which is what its note below says. */
 const onMac = (): boolean => window.api.platform === 'darwin'
 
 /**
@@ -30,7 +30,6 @@ const onMac = (): boolean => window.api.platform === 'darwin'
  * any other is a link to the release page. Absent from an internal build, which has no address to ask about.
  */
 function UpdateSection({ repository }: { repository: string }) {
-  const mac = onMac()
   const [auto, setAuto] = useState<boolean>()
   const [update, setUpdate] = useState<UpdateInfo>()
   const [busy, setBusy] = useState(false)
@@ -67,12 +66,12 @@ function UpdateSection({ repository }: { repository: string }) {
     <h3>版本更新</h3>
     <p role="status">{progress && latest
       ? `正在下载 ${latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}`
-      : offer ? <>有新版本 <b>{latest}</b>（当前 {current}）。可以直接在这里更新，下载约 {megabytes(offer.size)}。</>
+      : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。</>
       : staged ? <><b>{staged}</b> 已下载，重启后生效（当前 {current}）。</>
-      : latest ? <>有新版本 <b>{latest}</b>（当前 {current}）。{mac ? '这个版本不能在这台 Mac 上直接更新：它的发布里没有给 Mac 的更新清单，或者改动了底层组件。Mac 版需要用新的源码重新构建。' : '这个版本需要重新下载安装。'}</>
+      : latest ? <>有新版本 <b>{latest}</b>（当前 {current}），需前往发布页重新安装。</>
       : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '还没有检查过。'}</p>
     {progress && <progress className="about-progress" aria-label="下载进度" max={progress.total} value={progress.received}/>}
-    {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 没能启动，已自动回到 {current}。可以重新下载再试一次，或到发布页下载完整安装包。</p>}
+    {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 启动失败，已回退到 {current}。请重试或到发布页下载安装包。</p>}
     {update?.attemptedAt && <p role="status">最近一次检查失败。{update.checkedAt ? '上方显示上次成功检查的结果。' : '请检查网络后重试。'}</p>}
     {failure && <p className="error" role="alert">{failure}</p>}
     <div className="about-actions">
@@ -83,7 +82,7 @@ function UpdateSection({ repository }: { repository: string }) {
       {latest && update?.url && <a className="about-link" href={update.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>查看发布页</a>}
     </div>
     <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto ?? false} disabled={auto === undefined} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
-    <p className="hint">默认关闭，关闭时只在你点「检查更新」时查询。检查时向 GitHub 查询这个项目最新发布的版本，不带登录信息，也不带任何能认出你或这台电脑的内容。检查不会下载任何东西：只改了应用自身代码的版本，可以点「下载并更新」在这里更新，校验签名后在下次启动时生效，启动不了会自动退回原来的版本；改动了底层组件的版本，需要到发布页重新下载安装。{mac && 'Mac 只接受发布里专门给 Mac 签名的更新清单，只为 Windows 发布的版本在这里只显示链接。'}</p>
+    <p className="hint">仅向 GitHub 查询最新版本号，不上传任何个人或设备信息，也不自动下载。</p>
   </section>
 }
 
@@ -119,10 +118,10 @@ export function SettingsAbout() {
     <section>
       <h3>说明</h3>
       <ul className="about-notes">
-        <li>非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。</li>
+        <li>非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效。</li>
         <li>登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。</li>
-        <li>运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。</li>
-        <li>不会自己下载或安装更新，新版本要你点了才下载（见上面的「版本更新」）；{mac ? 'Mac 测试包是本机临时签名，没有经过 Apple 公证，第一次打开可能要到「系统设置 → 隐私与安全性」里选「仍要打开」。' : '安装包未签名，Windows 可能提示未知发布者。'}</li>
+        <li>运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上。</li>
+        <li>更新需手动确认后才会下载。{mac ? '安装包未公证，首次打开需在「系统设置 → 隐私与安全性」选「仍要打开」。' : '安装包未签名，Windows 可能提示未知发布者。'}</li>
       </ul>
     </section>
     <section>

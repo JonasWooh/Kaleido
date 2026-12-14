@@ -32,7 +32,7 @@ export class PlaybackPolicy {
   snapshot() { return { mode: this.mode, playing: [...this.playing], listening: [...this.listening] } }
   open(roomId: number): void {
     if (this.playing.has(roomId)) return
-    if (this.mode !== 'single' && this.limit !== null && this.playing.size >= this.limit) throw new Error(`已播放 ${this.playing.size} 路，请先暂停一个房间或调整播放上限`)
+    if (this.mode !== 'single' && this.limit !== null && this.playing.size >= this.limit) throw new Error(`已播放 ${this.playing.size} 路，请先暂停其他画面或调高上限`)
     const audible = !this.started || (this.mode === 'single' && this.listening.size > 0)
     if (this.mode === 'single') { this.playing.clear(); this.listening.clear() }
     this.playing.add(roomId)

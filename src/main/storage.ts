@@ -115,10 +115,10 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   if (same(from, to)) {
     // Versions before the file above saved such a run as an ordinary database in the data folder; it is taken in too.
     if (reachable(to)) return same(to, userData) ? reached(at(to)) : reached(at(to), at(userData))
-    return { file: offline, problem: `记录文件夹「${to}」现在无法使用（磁盘没有连接？），这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，暂存的记录会自动并入其中。` }
+    return { file: offline, problem: `记录目录「${to}」不可用，本次记录暂存于默认位置，恢复后重启应用将自动合并。` }
   }
   if (!reachable(from)) {
-    return { file: offline, pending: to, problem: `原来的记录文件夹「${from}」现在无法使用（磁盘没有连接？），记录没有移动，这一次的记录暂存在默认位置。那个文件夹恢复后重启应用，会继续移动并并入暂存的记录。` }
+    return { file: offline, pending: to, problem: `原记录目录「${from}」不可用，迁移未执行，本次记录暂存于默认位置，恢复后重启将继续迁移。` }
   }
   const fallback = (problem: string): RecordsPlace => fs.existsSync(at(from))
     ? { ...reached(at(from)), pending: to, problem: problem + '。记录仍保存在原位置。' }
@@ -126,7 +126,7 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   if (!usable(to, fs)) return fallback(`记录文件夹「${to}」无法写入`)
   try {
     if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
-      return { ...reached(at(from)), pending: to, problem: `「${to}」里已经有一份记录（${RECORDS_FILE}），没有覆盖它。记录仍保存在原位置；请先移走那份文件，或换一个文件夹。` }
+      return { ...reached(at(from)), pending: to, problem: `「${to}」中已有记录文件（${RECORDS_FILE}），未覆盖；请移走该文件或更换目录。` }
     }
     moveRecords(from, to, fs)
   } catch (error) {
@@ -138,7 +138,7 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   try {
     writeLocation(userData, { ...(location.directory ? { directory: location.directory, applied: location.directory } : {}) }, fs)
   } catch (error) {
-    return { ...reached(at(to)), problem: `记录已经在「${to}」，这一次也保存在那里；但新位置没能记下来（${error instanceof Error ? error.message : String(error)}），下次启动时会再记一次。` }
+    return { ...reached(at(to)), problem: `记录已移至「${to}」，但路径配置保存失败（${error instanceof Error ? error.message : String(error)}），下次启动再试。` }
   }
   return reached(at(to))
 }
@@ -151,7 +151,7 @@ export function requestRecordsFolder(userData: string, folder: string | undefine
   if (folder !== undefined) {
     if (typeof folder !== 'string' || !isAbsolute(folder) || folder.length >= 1024) throw new Error('请选择一个文件夹')
     if (!usable(folder, fs)) throw new Error('这个文件夹无法写入，请换一个')
-    if (!same(folder, now) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`这个文件夹里已经有一份记录（${RECORDS_FILE}），请先移走它或换一个文件夹`)
+    if (!same(folder, now) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`该目录已有记录文件（${RECORDS_FILE}），请移走该文件或更换目录`)
   }
   writeLocation(userData, { ...(folder !== undefined && !same(folder, userData) ? { directory: folder } : {}), ...(location.applied ? { applied: location.applied } : {}) }, fs)
   return { file: current.file, ...(current.absorb ? { absorb: current.absorb } : {}), ...(same(target, now) ? {} : { pending: target }) }

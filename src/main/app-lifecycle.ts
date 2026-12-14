@@ -59,7 +59,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
   const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
     const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() })
     if (!lines.length) return Promise.resolve(true)
-    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n这些任务不会在之后自动恢复。`,
+    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
       buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
     return asking
   }
@@ -99,7 +99,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     // in the page (option B) they stopped with it, and its picture window and leases are already taken back.
     if (details.reason === 'clean-exit' || recovering || closing || mainWindow.isDestroyed()) return
     recovering = true
-    void dialog.showMessageBox(mainWindow, { type: 'error', title: 'Kaleido', message: '界面意外退出', detail: '重新加载后，已打开的直播间会重新连接；进行中的独轮车和预约已取消。',
+    void dialog.showMessageBox(mainWindow, { type: 'error', title: 'Kaleido', message: '界面意外退出', detail: '重新加载后直播间会重新连接。进行中的独轮车和预约已取消。',
       buttons: ['重新加载界面', '退出应用'], defaultId: 0, cancelId: 0, noLink: true }).then(({ response }) => {
       if (response === 1) { app.quit(); return }
       if (!mainWindow.isDestroyed()) mainWindow.webContents.reload()
@@ -151,7 +151,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     // The dynamics cache is small and its write never fails the quit; it only waits for the coalescing delay.
     const dynamicsSaved = dynamicsStore.flush()
     // Recordings end on a whole tag or segment: what was received is written out and the files are closed.
-    const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`等待录像或录像文件保存失败：${String(error)}`) })
+    const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`录像保存失败：${String(error)}`) })
     void Promise.race([Promise.allSettled([archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
       for (const result of results) if (result.status === 'rejected') throw result.reason
     }), timeout]).catch((error) => {

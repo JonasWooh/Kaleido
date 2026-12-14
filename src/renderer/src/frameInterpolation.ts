@@ -138,9 +138,9 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
   }
   const fail = (reason: unknown = '显卡处理出错'): void => { if (!stopped) { dispose(); events.failed(reason instanceof Error ? reason.message : String(reason)) } }
   const report = (): void => { if (checked) events.active({ averageMs: stats.average, sourceFps: stats.sourceFps, outputFps: stats.outputFps, enhancement: plan && { label: plan.label, steppedDown: stepped,
-      detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。接在补帧后面，真实帧和补出来的帧每张都做，所以是单独开超分时的两倍工作量；耗时算在补帧的读数里${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} 毫秒）`}${stepped ? '。显卡处理不过来，已自动降了一档' : ''}` },
+      detail: `${plan.label}：${video.videoWidth}×${video.videoHeight}${plan.width !== video.videoWidth || plan.height !== video.videoHeight ? ` → ${plan.width}×${plan.height}` : ''}。与补帧同开，负载加倍${stats.average === undefined ? '' : `（每对帧约 ${stats.average < 10 ? stats.average.toFixed(1) : Math.round(stats.average)} ms）`}${stepped ? '；显卡负载过高，已自动降档' : ''}` },
     detail: interpolationDetail(video.videoWidth, video.videoHeight, { sourceFps: stats.sourceFps, outputFps: stats.outputFps, averageMs: stats.average, intervalMs: interval, between: stats.share })
-      + (plan ? `。每张画面再做超分（${plan.label}）：输出 ${plan.width}×${plan.height}，耗时已算在内${stepped ? '；显卡处理不过来，超分已自动降了一档' : ''}` : '') }) }
+      + (plan ? `；每帧同步超分（${plan.label}），输出 ${plan.width}×${plan.height}${stepped ? '（负载过高，超分已降档）' : ''}` : '') }) }
   /** Too slow with 超分 on top: its next cheaper plan, if there is one. Counted once until that plan is in place (see `recordFailure`). */
   const stepDown = (): boolean => { if (!plan || lastPlan) return false; recordFailure(failed, plan); slowInARow = 0; windowsOver = 0; stats.since = 0; stats.average = undefined; return true }
   const next = (): void => { if (!stopped) callback = video.requestVideoFrameCallback((now, metadata) => { void draw(now, metadata).catch(fail) }) }
@@ -229,9 +229,9 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
    */
   const rebuild = async (): Promise<void> => {
     const width = video.videoWidth, height = video.videoHeight, gpu = device!
-    if (!width || !height || width * height > 3840 * 2160 || Math.max(width, height) > gpu.limits.maxTextureDimension2D) throw Error('画面尺寸超出了支持的范围')
+    if (!width || !height || width * height > 3840 * 2160 || Math.max(width, height) > gpu.limits.maxTextureDimension2D) throw Error('画面分辨率超出支持范围')
     const size = enhance ? enhancementSize(width, height, video.clientWidth, video.clientHeight, devicePixelRatio) : undefined
-    if (enhance && (!size || Math.max(size.width, size.height) > gpu.limits.maxTextureDimension2D)) throw Error('画面尺寸超出了支持的范围')
+    if (enhance && (!size || Math.max(size.width, size.height) > gpu.limits.maxTextureDimension2D)) throw Error('画面分辨率超出支持范围')
     const key = keyOf(width, height, size, failed)
     if (liveKey === key) return
     if (ready && ready.asked === key) { const built = ready; ready = undefined; install(built); return }
@@ -313,7 +313,7 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (lastTick && displaySteps.length < 60) { displaySteps.push(time - lastTick); if (displaySteps.length >= 20) displayInterval = median(displaySteps) }
     lastTick = time
     if (displayInterval !== undefined && interval !== undefined && !displayFastEnough(displayInterval, interval)) {
-      fail(`显示器每秒刷新约 ${Math.round(1000 / displayInterval)} 次，不到直播流帧率的两倍，放不下补出来的帧`); return
+      fail(`显示器刷新率（约 ${Math.round(1000 / displayInterval)} Hz）过低，无法补帧`); return
     }
     if (!checked && displayInterval !== undefined && interval !== undefined) { checked = true; if (!first) report() }
     if (!device || !queue.length) return
@@ -338,20 +338,20 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     stats.sourceFps = stats.frames / seconds; stats.outputFps = stats.shown / seconds; stats.share = stats.frames ? stats.betweens / stats.frames : undefined
     windowsOver = stats.average !== undefined && interval !== undefined && overBudget(stats.average, interval) ? windowsOver + 1 : 0
     stats.since = now; stats.pairs = 0; stats.ms = 0; stats.works = 0; stats.workMs = 0; stats.frames = 0; stats.shown = 0; stats.betweens = 0
-    if (windowsOver >= WINDOWS_TO_STOP) { if (stepDown()) return; fail(plan ? '显卡来不及在一帧时间内算出中间帧并做完超分' : '显卡来不及在一帧时间内算出中间帧'); return }
+    if (windowsOver >= WINDOWS_TO_STOP) { if (stepDown()) return; fail(plan ? '显卡性能不足，无法实时完成补帧和超分' : '显卡性能不足，无法实时补帧'); return }
     report()
   }
   const start = async (): Promise<void> => {
-    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('这台电脑的图形环境不支持 WebGPU')
-    initializing = setTimeout(() => fail('准备超过 10 秒没有完成'), 10000)
+    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('当前设备不支持 WebGPU')
+    initializing = setTimeout(() => fail('初始化超时（超过 10 秒）'), 10000)
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter || stopped) { if (!stopped) fail('没有可用的显卡（WebGPU 没有返回适配器）'); return }
-    if (adapter.info.isFallbackAdapter) throw Error('只有软件渲染可用，没有硬件显卡加速')
+    if (!adapter || stopped) { if (!stopped) fail('未检测到可用的 WebGPU 显卡'); return }
+    if (adapter.info.isFallbackAdapter) throw Error('仅支持软件渲染，缺少硬件加速')
     const gpu = await adapter.requestDevice()
     if (stopped) { gpu.destroy(); return }
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('无法创建画布')
-    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); fail(event.error?.message ?? '显卡报告了错误') })
+    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); fail(event.error?.message ?? '显卡运行出错') })
     void gpu.lost.then(() => { if (!stopped) fail('显卡设备丢失') })
     animation = requestAnimationFrame(tick)
     next()

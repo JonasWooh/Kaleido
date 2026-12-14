@@ -52,7 +52,7 @@ const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, o
       <div className="reply-meta">
         <span>{relativeTime(reply.at, now)}</span>
         <button type="button" className="reply-like" aria-pressed={reply.liked} aria-label={`${reply.liked ? '取消点赞' : '点赞'}${reply.likes ? `，${reply.likes} 个赞` : ''}`} onClick={() => onLike(reply)}>
-          <ThumbsUp size={13} aria-hidden/>{reply.likes > 0 && <span>{compactCount(reply.likes)}</span>}
+          <ThumbsUp size={14} aria-hidden/>{reply.likes > 0 && <span>{compactCount(reply.likes)}</span>}
         </button>
         <button type="button" className="reply-answer" onClick={() => onAnswer(reply)}>回复</button>
       </div>
@@ -290,7 +290,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
         {thread?.error && <p className="reply-thread-error" role="alert">{thread.error}</p>}
         {thread?.loading ? <span className="reply-thread-more" role="status"><LoaderCircle className="spin" size={12}/>加载中…</span>
           : thread?.open && thread.hasMore ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply, thread.page + 1)}>更多回复</button>
-          : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply)}>共 {reply.replies} 条回复，展开</button>
+          : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply)}>展开 {reply.replies} 条回复</button>
           : thread?.open && thread.items.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => closeThread(reply)}>收起</button> : null}
       </div>}
     </ReplyRow>
@@ -298,9 +298,9 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
 
   return <section className="dynamic-detail" data-leaving={leaving || undefined} aria-label="动态详情" onKeyDown={onKeyDown}>
     <header className="dynamic-detail-bar">
-      <button type="button" ref={back} className="dynamic-detail-back" onClick={onBack} title="返回动态（Esc）"><ChevronLeft size={17} aria-hidden/>返回</button>
+      <button type="button" ref={back} className="dynamic-detail-back" onClick={onBack} title="返回动态（Esc）"><ChevronLeft size={16} aria-hidden/>返回</button>
       <strong>动态详情</strong>
-      <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭" title="关闭面板"><X size={17}/></button>
+      <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭" title="关闭面板"><X size={16}/></button>
     </header>
     <div className="dynamic-detail-scroll" ref={scroller}>
       <DynamicCard item={item} now={now} unread={false} arriving={false} liveRoomId={liveRoomId} full onOpenRoom={onOpenRoom} onComments={focusComposer}/>
@@ -338,10 +338,10 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
           placeholder={answer ? `回复 @${answer.name}` : '发一条友善的评论'} aria-label={answer ? `回复 ${answer.name}` : '写评论'}
           onChange={event => setText(event.target.value)} onKeyDown={onComposerKey}/>
         <button type="submit" className="primary" disabled={!target || !text.trim() || posting || length > MAX_REPLY_LENGTH} title={`发布（${keyLabel('publish')}）`}>
-          {posting ? <LoaderCircle className="spin" size={15} aria-hidden/> : <SendHorizontal size={15} aria-hidden/>}<span>发布</span>
+          {posting ? <LoaderCircle className="spin" size={16} aria-hidden/> : <SendHorizontal size={16} aria-hidden/>}<span>发布</span>
         </button>
       </div>
       {length > COUNT_FROM && <small className={`reply-count${length > MAX_REPLY_LENGTH ? ' is-over' : ''}`}>{length} / {MAX_REPLY_LENGTH}</small>}
-    </form> : <div className="reply-composer is-locked"><button type="button" className="primary" onClick={onLogin}><QrCode size={15} aria-hidden/>登录后发表评论</button></div>}
+    </form> : <div className="reply-composer is-locked"><button type="button" className="primary" onClick={onLogin}><QrCode size={16} aria-hidden/>登录后发表评论</button></div>}
   </section>
 }

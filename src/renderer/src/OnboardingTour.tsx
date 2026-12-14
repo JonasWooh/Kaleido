@@ -92,7 +92,7 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
           <h2>{step.title}</h2>
           <p>{step.body}</p>
         </div>
-        <p className="tour-hint">{last ? '点击任意位置完成' : '点击任意位置继续'}</p>
+        <p className="tour-hint">{last ? '点任意位置完成' : '点任意位置继续'}</p>
       </div>
     </div>,
     document.body,

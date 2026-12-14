@@ -1,5 +1,5 @@
 import { keyLabel } from './keyLabel'
-import { Columns3, Expand, Heart, LayoutGrid, Newspaper, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
+import { Columns3, Expand, Heart, LayoutGrid, MessageCircle, Newspaper, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
@@ -13,8 +13,16 @@ import { addLayoutMotion } from './playerLayout'
 import { playerCommand, usePlayback } from './usePlayback'
 import { useRoomProjection, type RoomView } from './useRooms'
 import { updateWallPreferences, useWallPreferences } from './wallPreferences'
+import { WALL_SEND_OPEN } from './composerFocus'
+import { useHasDraft } from './drafts'
+import { createPortal } from 'react-dom'
+import { WALL_SEND_FIELD, WALL_SEND_ROOM, WallSend } from './WallSend'
 
 export interface MonitorWallProps {
+  /** 0 when logged out. */
+  selfUid: number
+  /** How many sent lines an input keeps for ↑. */
+  historyLimit: number
   /** The wall's own list: the columns minus those taken off the wall, plus the rooms opened in the wall only. */
   rooms: RoomView[]
   /** Rooms in `rooms` that have no column. */
@@ -51,8 +59,9 @@ const PREVIEW_INSET = 4
 const IDLE_MS = 2500
 
 const readLiveStatus = (room: RoomView): LiveStatus => room.status.liveStatus ?? room.info.liveStatus
+/** Presses and keys here belong to the control, not to the tile: no selecting, no dragging, no wall shortcuts. */
 const isInteractive = (target: EventTarget | null): boolean =>
-  target instanceof Element && Boolean(target.closest('button, input, select, textarea, a, [popover], [contenteditable="true"]'))
+  target instanceof Element && Boolean(target.closest('button, input, select, textarea, a, [popover], [contenteditable="true"], .wall-send'))
 const roomTitle = (room: RoomView | undefined): string => room ? room.info.anchorName || `直播间 ${room.info.roomId}` : ''
 const sameDrop = (a: WallDrop | undefined, b: WallDrop | undefined): boolean => a?.target === b?.target && a?.edge === b?.edge
 const contains = (rect: WallRect | undefined, x: number, y: number): boolean =>
@@ -113,10 +122,20 @@ function openPlaybackMenu(): void {
 
 const WallTile = memo(function WallTile({
   room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
+  selfUid, historyLimit, sendFloating, sendFocus, onSendToggle, onSendClose, onSendPick,
 }: {
   room: RoomView
   rect: WallRect
   index: number
+  selfUid: number
+  historyLimit: number
+  /** This tile's input card is open (a tile with no control bar, or too narrow a one, to hold the field). */
+  sendFloating: boolean
+  /** Changes when this tile's field should take the keyboard; 0 otherwise. */
+  sendFocus: number
+  onSendToggle: (roomId: number) => void
+  onSendClose: (roomId: number) => void
+  onSendPick: (roomId: number) => void
   wallOnly: boolean
   /** Disconnected while the wall was not in use: no player until it is connected again. */
   parked: boolean
@@ -143,6 +162,34 @@ const WallTile = memo(function WallTile({
   const title = roomTitle(room)
   const style = { left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
   const activate = (): void => onSelect(room.info.roomId)
+  // The input is a field in the player's control bar where there is one with room to spare. A tile without a player
+  // (未开播, 轮播 not started, over the limit) or with a full bar has a button instead, which opens the input as a card.
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
+  // Room is what the bar's spacer has, plus the field's own share when it is already there: measured, not taken from
+  // the tile's width, since what else is in the bar differs by room and machine (回到最新, 超分 and 补帧, a longer
+  // 清晰度 name).
+  const [barRoom, setBarRoom] = useState(false)
+  useLayoutEffect(() => {
+    const spacer = barSlot?.parentElement?.querySelector<HTMLElement>(':scope > .live-player-spacer')
+    if (!barSlot || !spacer) { setBarRoom(false); return }
+    const measure = (): void => {
+      const room = spacer.offsetWidth + (barSlot.firstElementChild ? WALL_SEND_FIELD : 0)
+      setBarRoom(has => room >= (has ? WALL_SEND_ROOM.leave : WALL_SEND_ROOM.enter))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(spacer)
+    return () => observer.disconnect()
+  }, [barSlot])
+  const inline = !parked && barSlot !== null && barRoom
+  const cardOpen = !parked && !inline && sendFloating
+  const hasDraft = useHasDraft(selfUid, room.info.roomId)
+  const draftWaiting = hasDraft && !cardOpen
+  // The field reads the room's send config when it mounts: not for every tile on entering the wall, but once the
+  // pointer comes to the tile (its bar is hidden until then), it is asked for by key, or a draft is waiting in it.
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { if (sendFocus || hasDraft) setArmed(true) }, [sendFocus, hasDraft])
+  useEffect(() => { if (sendFloating && (inline || parked)) onSendClose(room.info.roomId) }, [sendFloating, inline, parked, onSendClose, room.info.roomId])
 
   function selectAudio(): void {
     if (playing && !listening) playerCommand(room.info.roomId, 'mute')
@@ -165,6 +212,8 @@ const WallTile = memo(function WallTile({
     style={style}
     data-room-id={room.info.roomId}
     data-index={index}
+    data-send={inline ? 'inline' : undefined}
+    onPointerEnter={armed ? undefined : () => setArmed(true)}
     role="group"
     aria-label={`${title}${listening ? '，正在出声' : ''}`}
     onClick={onClick}
@@ -172,14 +221,14 @@ const WallTile = memo(function WallTile({
     onPointerDown={movable ? event => onMoveStart(room.info.roomId, event) : undefined}
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
-    {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)}/>}
+    {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}/>}
     {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
       ? <strong>正在连接…</strong>
       : <><strong>未连接</strong>{room.status.message && <span>{room.status.message}</span>}<button type="button" onClick={onReconnect}>重新连接</button></>}</div>}
     {!parked && liveStatus === 0 && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
     {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
     {!parked && liveStatus === 1 && !admitted && <div className="wall-tile-state" role="status">
-      <strong>已播放 {playingCount} 路，请先暂停一个房间或调整播放上限</strong>
+      <strong>已播放 {playingCount} 路，请先暂停其他画面或调高上限</strong>
       {limit !== null && <span>当前上限 {limit} 路</span>}
       <button type="button" onClick={openPlaybackMenu}>调整上限</button>
     </div>}
@@ -191,12 +240,18 @@ const WallTile = memo(function WallTile({
     </div>
     {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
     <div className="wall-tile-actions">
-      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏：普通模式里也打开这个房间"
+      {!inline && <button type="button" className={`wall-tile-action wall-send-toggle${draftWaiting ? ' has-draft' : ''}`} aria-label={draftWaiting ? '发弹幕，有草稿' : '发弹幕'} title="发弹幕（T）"
+        aria-pressed={cardOpen} disabled={parked} onClick={() => onSendToggle(room.info.roomId)}><MessageCircle size={14}/></button>}
+      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏（退出监控室后保留）"
         onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
       <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭这个直播间' : '从监控室移除'}
-        title={wallOnly ? '关闭这个直播间（它只在监控室里打开）' : '从监控室移除（Delete），房间栏里的这个房间不受影响'}
+        title={wallOnly ? '关闭直播间（只在监控室打开）' : '移出监控室（Delete），不影响房间栏'}
         onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
     </div>
+    {inline && (armed || sendFocus !== 0) && createPortal(<WallSend roomId={room.info.roomId} title={title} rect={rect} selfUid={selfUid} historyLimit={historyLimit}
+      floating={false} focusRequest={sendFocus} onPick={onSendPick} onClose={onSendClose}/>, barSlot)}
+    {cardOpen && <WallSend roomId={room.info.roomId} title={title} face={room.info.anchorFace} rect={rect} selfUid={selfUid} historyLimit={historyLimit}
+      floating focusRequest={sendFocus} onPick={onSendPick} onClose={onSendClose}/>}
   </div>
 }, (previous, next) =>
   previous.room.info === next.room.info &&
@@ -208,12 +263,15 @@ const WallTile = memo(function WallTile({
   previous.listening === next.listening && previous.playing === next.playing &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
   previous.movable === next.movable && previous.moving === next.moving && previous.wallOnly === next.wallOnly &&
+  previous.selfUid === next.selfUid && previous.historyLimit === next.historyLimit &&
+  previous.sendFloating === next.sendFloating && previous.sendFocus === next.sendFocus &&
+  previous.onSendToggle === next.onSendToggle && previous.onSendClose === next.onSendClose && previous.onSendPick === next.onSendPick &&
   previous.onSelect === next.onSelect && previous.onFocus === next.onFocus && previous.onPromote === next.onPromote &&
   previous.onMoveStart === next.onMoveStart && previous.onRemove === next.onRemove && previous.onKeepAsColumn === next.onKeepAsColumn)
 
 interface Moving { room: number; drop?: WallDrop; preview?: WallRect }
 
-export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dynamicsUnread, onExit, onFocus, onRemove, onKeepAsColumn, onReconnect, onReset, onOpenPanel }: MonitorWallProps) {
+export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dynamicsUnread, selfUid, historyLimit, onExit, onFocus, onRemove, onKeepAsColumn, onReconnect, onReset, onOpenPanel }: MonitorWallProps) {
   const root = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLDivElement>(null)
@@ -222,6 +280,11 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const [nearTop, setNearTop] = useState(false)
   const [windowFullscreen, setWindowFullscreen] = useState(false)
   const [moving, setMoving] = useState<Moving>()
+  /** The tile whose input card is open; one at a time, since it can reach over its neighbours. */
+  const [sendFloating, setSendFloating] = useState<number>()
+  /** The tile whose field was asked to take the keyboard, until it has. */
+  const [sendFocus, setSendFocus] = useState<{ room: number; tick: number }>()
+  const sendTick = useRef(0)
   // The bar shows for a moment on entry, so its controls (and the way to add rooms) are found without hunting.
   const [intro, setIntro] = useState(true)
   useEffect(() => {
@@ -311,8 +374,8 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const placed = useMemo(() => new Map(visibleRooms.map((room, index) => [room.info.roomId, rectangles[index] ?? ZERO] as const)), [visibleRooms, rectangles])
 
   // Gesture handlers read the newest arrangement without being recreated, so memoised tiles stay put.
-  const latest = useRef({ tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms })
-  latest.current = { tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms }
+  const latest = useRef({ tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms, sendFloating, connecting })
+  latest.current = { tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms, sendFloating, connecting }
 
   useEffect(() => {
     if (visibleRooms.length && !visibleRooms.some(room => room.info.roomId === selectedRoom)) setSelectedRoom(visibleRooms[0].info.roomId)
@@ -345,6 +408,40 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     setSelectedRoom(roomId)
     root.current?.focus({ preventScroll: true })
   }, [])
+  /** Gives the tile's input the keyboard: the field in its control bar, or else its card, opened for this. */
+  const openSend = useCallback((roomId: number) => {
+    const now = latest.current
+    if (!now.placed.has(roomId) || now.connecting.has(roomId)) return
+    // Which of the two a tile has is the tile's own matter (its player may or may not be there); it says so on itself.
+    const inline = grid.current?.querySelector<HTMLElement>(`.wall-tile[data-room-id="${roomId}"]`)?.dataset.send === 'inline'
+    setSelectedRoom(roomId)
+    setSendFloating(inline ? undefined : roomId)
+    setSendFocus({ room: roomId, tick: ++sendTick.current })
+  }, [])
+  /** A tile's 发弹幕 button: opens its card, or closes it. */
+  const toggleSend = useCallback((roomId: number) => {
+    if (latest.current.sendFloating !== roomId) { openSend(roomId); return }
+    setSelectedRoom(roomId)
+    setSendFloating(undefined)
+    // Its field is gone: the keyboard stays with the wall.
+    root.current?.focus({ preventScroll: true })
+  }, [openSend])
+  // Hidden behind focus mode, the wall has no tile for a card to belong to.
+  useEffect(() => { if (hidden) setSendFloating(undefined) }, [hidden])
+  const closeSendCard = useCallback((roomId: number) => setSendFloating(current => current === roomId ? undefined : current), [])
+  /** A tile's field got the keyboard: that tile is the selected one, and the keyboard stays where it is. */
+  const pickSend = useCallback((roomId: number) => {
+    setSelectedRoom(roomId)
+    setSendFocus(current => current?.room === roomId ? undefined : current)
+  }, [])
+  // Alt+1…9 (shortcuts.ts) arrives as an event, since the wall's code is loaded apart from the app's.
+  useEffect(() => {
+    const element = root.current
+    if (!element) return
+    const onOpen = (event: Event): void => openSend((event as CustomEvent<number>).detail)
+    element.addEventListener(WALL_SEND_OPEN, onOpen)
+    return () => element.removeEventListener(WALL_SEND_OPEN, onOpen)
+  }, [openSend])
   // The button pressed goes with its tile; the keyboard stays with the wall.
   const removeTile = useCallback((roomId: number) => {
     onRemove(roomId)
@@ -607,6 +704,13 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       return
     }
 
+    if (plainKey && event.code === 'KeyT') {
+      const room = visibleRooms[selectedIndex]
+      // Prevented, or the letter would be typed into the field that is about to take the keyboard.
+      if (room) { event.preventDefault(); openSend(room.info.roomId) }
+      return
+    }
+
     if (plainKey && event.code === 'KeyF') {
       const fullscreen = grid.current?.querySelector<HTMLButtonElement>('.wall-tile.is-selected [aria-label="全屏"], .wall-tile.is-selected [aria-label="退出画面全屏"]')
       if (fullscreen && !fullscreen.disabled) { event.preventDefault(); fullscreen.click() }
@@ -674,9 +778,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   >
     <div className="wall-bar" data-near={(nearTop && !moving) || undefined}>
       <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
-      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={15}/><span className="wall-bar-label">直播列表</span></button>
+      <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={16}/><span className="wall-bar-label">直播列表</span></button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title={`收藏主播的动态（${keyLabel('dynamics')}）`}
-        aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={15}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
+        aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'}><Newspaper size={16}/><span className="wall-bar-label">动态</span>{dynamicsUnread > 0 && <b key={dynamicsUnread}>{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}</button>
       <span className="wall-bar-divider" aria-hidden/>
       <label className="wall-layout-choice"><span>布局</span><select aria-label="监控室布局类型" value={preferences.layout}
         onPointerDown={() => { pickedByPointer.current = true }} onKeyDown={() => { pickedByPointer.current = false }} onChange={event => {
@@ -687,16 +791,16 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         }}>
         <option value="grid">等分宫格</option><option value="spotlight">一大多小</option><option value="free">自由排布</option>
       </select></label>
-      {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复和房间栏一样的顺序'}><LayoutGrid size={15}/><span className="wall-bar-label">重新排列</span></button>}
-      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="监控室回到和房间栏一样的房间；只在监控室里打开的房间会关闭"><RotateCcw size={15}/><span className="wall-bar-label">按房间栏重置</span></button>}
+      {(free || preferences.order) && <button type="button" onClick={resetTiles} aria-label="重新排列" title={free ? '按画面数量重新均分' : '恢复为房间栏顺序'}><LayoutGrid size={16}/><span className="wall-bar-label">重新排列</span></button>}
+      {changed && <button type="button" onClick={onReset} aria-label="按房间栏重置" title="重置为房间栏列表（关闭仅监控室房间）"><RotateCcw size={16}/><span className="wall-bar-label">按房间栏重置</span></button>}
       <label className="wall-live-filter"><input type="checkbox" checked={preferences.liveOnly} onChange={event => {
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
       }}/>只看开播中</label>
-      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={15}/> : <Volume2 size={15}/>}<span className="wall-bar-label">全部静音</span></button>
+      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">全部静音</span></button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
-        {windowFullscreen ? <Shrink size={15}/> : <Expand size={15}/>}<span className="wall-bar-label">窗口全屏</span>
+        {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
       <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>
@@ -719,6 +823,13 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           moving={moving?.room === room.info.roomId}
           wallOnly={wallOnly.has(room.info.roomId)}
           parked={connecting.has(room.info.roomId)}
+          selfUid={selfUid}
+          historyLimit={historyLimit}
+          sendFloating={sendFloating === room.info.roomId}
+          sendFocus={sendFocus?.room === room.info.roomId ? sendFocus.tick : 0}
+          onSendToggle={toggleSend}
+          onSendClose={closeSendCard}
+          onSendPick={pickSend}
           onReconnect={onReconnect}
           onSelect={selectRoom}
           onFocus={onFocus}
@@ -759,12 +870,12 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         <span>{roomTitle(movingRoom)}</span>
       </div>
       {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开${swapLabel}` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
-      {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">当前没有正在开播的已打开房间</div>}
+      {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">已打开的房间均未开播</div>}
       {!preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty" role="status">
         <p>监控室里没有画面</p>
         <div className="wall-empty-actions">
-          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={15}/>打开直播列表</button>
-          {changed && <button type="button" onClick={onReset}><RotateCcw size={15}/>按房间栏重置</button>}
+          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={16}/>打开直播列表</button>
+          {changed && <button type="button" onClick={onReset}><RotateCcw size={16}/>按房间栏重置</button>}
         </div>
       </div>}
     </div>

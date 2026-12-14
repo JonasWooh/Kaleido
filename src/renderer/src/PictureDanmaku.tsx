@@ -79,12 +79,12 @@ export function PictureDanmakuControls() {
       <output>{value[key]}<small>{unit}</small></output></label>
   // The sliders only show while the layer is on: off (the default) the menu stays three rows tall.
   return <div className="picture-danmaku-settings" role="group" aria-label="实时画面弹幕">
-    <label className="menu-switch" title="聚焦和画面全屏时，把实时弹幕叠在画面上"><MessageSquareText size={15} aria-hidden/><span>画面弹幕</span>
+    <label className="menu-switch" title="聚焦和全屏时把弹幕叠在画面上"><MessageSquareText size={16} aria-hidden/><span>画面弹幕</span>
       <input type="checkbox" aria-label="显示实时弹幕" checked={value.enabled} onChange={event => update({ enabled: event.target.checked })}/></label>
     {value.enabled && <div className="picture-danmaku-options">
       {slider('字号', 'fontSize', 14, 36, 'px')}
       {slider('不透明度', 'opacity', 20, 100, '%')}
-      {slider('显示区域', 'coverage', 15, 80, '%', '从画面顶部算起，弹幕最多占画面高度的多少')}
+      {slider('显示区域', 'coverage', 15, 80, '%', '弹幕从顶部起最多占用的画面高度')}
       <div className="picture-danmaku-density"><span>密度</span>
         <div role="group" aria-label="弹幕密度">{([[1, '低'], [2, '中'], [3, '高']] as const).map(([level, name]) =>
           <button key={level} type="button" aria-pressed={value.density === level} onClick={() => update({ density: level })}>{name}</button>)}</div>

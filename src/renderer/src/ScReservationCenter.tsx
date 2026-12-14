@@ -1,4 +1,5 @@
 import { ACTIVE_RESERVATION_PHASES, describeTrigger, isActiveReservation, type ScReservation, type ScReservationPhase } from '@shared/scReservation'
+import { Yen } from './Yen'
 import { AlarmClock, X } from '@icons'
 import { useEffect, useRef, useState } from 'react'
 import { useScReservations } from './scReservations'
@@ -29,7 +30,7 @@ function statusText(item: ScReservation, now: number): string {
       const what = trigger.kind === 'anchor' ? '主播发送弹幕' : trigger.kind === 'live' ? '开播' : trigger.kind === 'title' ? `改标题${trigger.orLive ? '或开播' : ''}` : ''
       const base = trigger.kind === 'time'
         ? `将于 ${clock(trigger.at)} 发送，还有 ${remaining(trigger.at - now)}`
-        : `等待${what} · ${item.watch === 'connected' ? '实时连接已连上' : '实时连接中'}${trigger.kind === 'anchor' ? ' · 仅实时发言' : ` · 每 ${trigger.pollSeconds} 秒备用检测`} · 有效至 ${clock(item.expiresAt)}`
+        : `等待${what} · ${item.watch === 'connected' ? '实时监听中' : '连接中'}${trigger.kind === 'anchor' ? '' : ` · 备用轮询 ${trigger.pollSeconds}s`} · 有效至 ${clock(item.expiresAt)}`
       return item.message ? `${item.message}。${base}` : base
     }
     case 'checking':
@@ -102,7 +103,7 @@ export function ScReservationCenter() {
     <div className="reserve-center" ref={root} onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
       <button type="button" className={`chip reserve-chip${urgent.length ? ' is-urgent' : ''}${active.length ? '' : ' is-idle'}`}
         aria-expanded={open} aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
-        <AlarmClock size={13} aria-hidden/><span>预约 {active.length}</span>
+        <AlarmClock size={14} aria-hidden/><span>预约 {active.length}</span>
       </button>
       {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="预约列表" data-closing={presence.closing || undefined} inert={presence.closing}>
         <div className="reserve-popover-head"><strong>预约</strong><span>弹幕和 SC · 保持应用运行时有效</span></div>
@@ -110,7 +111,7 @@ export function ScReservationCenter() {
           {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase} action-${item.action}`}
             style={item.action === 'superchat' ? superChatTierStyle(item.price) : undefined}>
             <div className="reserve-item-head">
-              <span className="reserve-price">{item.action === 'superchat' ? `¥${item.price}` : '弹幕'}</span>
+              <span className="reserve-price">{item.action === 'superchat' ? <><Yen/>{item.price}</> : '弹幕'}</span>
               <span className="reserve-target">{item.anchorName}<small>{describeTrigger(item.trigger)}</small></span>
               {isActiveReservation(item)
                 ? item.phase !== 'sending' && <button type="button" className="reserve-cancel" onClick={() => cancel(item.id)}>取消预约</button>

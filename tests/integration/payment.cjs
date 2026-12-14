@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
 // The words agreed with the user (src/shared/payments.ts).
-const PAYMENT_UNLOCK = { title: '您确定要启用该功能吗？', points: { length: 4 }, confirm: '启用付款功能' }
+const PAYMENT_UNLOCK = { title: '启用付款功能？', points: { length: 4 }, confirm: '启用付款功能' }
 // Starts as a new install does: the account has not switched payments on.
 exports.options = { payments: false }
 exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send, paymentConsent, settingsStore }) => {
@@ -48,7 +48,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   assert.deepEqual(await customState(), { note: '¥45 · 按 ¥30 档位发送：1 分钟 · 40 字', submit: false, reserve: true, pressed: 0, price: '¥45' }, 'a valid amount: its price, the tier it is sent as, and no reservation')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-custom-amount')
   await ui.click('.sc-submit'); await ui.wait('document.querySelector("[data-payment=true]")')
-  assert.equal(await ui.evaluate(`(() => { const text = document.querySelector('.revenue-modal').textContent; return text.includes('自定义 450 电池') && text.includes('自定义金额按 ¥30 档位发送') && document.querySelector('[data-payment=true]').textContent.includes('¥45') })()`), true, 'the review names the amount and the tier')
+  assert.equal(await ui.evaluate(`(() => { const text = document.querySelector('.revenue-modal').textContent; return text.includes('自定义 450 电池') && text.includes('按 ¥30 档位发送（最多') && document.querySelector('[data-payment=true]').textContent.includes('¥45') })()`), true, 'the review names the amount and the tier')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-custom-review')
   await ui.button('.revenue-modal', '返回修改'); await ui.wait('document.querySelector(".sc-custom") && !document.querySelector("[data-payment=true]")')
   assert.equal(data.postCount, 0, 'looking at a custom amount never pays')
@@ -152,7 +152,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.wait('document.querySelector(".sc-custom-note.is-experimental") && !document.querySelector(".sc-submit").disabled')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-custom-experimental')
   await ui.click('.sc-submit'); await ui.wait('document.querySelector("[data-payment=true]")')
-  assert.equal(await ui.evaluate(`document.querySelector('.revenue-modal').textContent.includes('实验性功能：这个金额不是整十电池') && document.querySelector('[data-payment=true]').disabled`), true, 'the review warns and waits for the amount')
+  assert.equal(await ui.evaluate(`document.querySelector('.revenue-modal').textContent.includes('实验功能：非整十电池') && document.querySelector('[data-payment=true]').disabled`), true, 'the review warns and waits for the amount')
   await ui.fill('.revenue-modal .revenue-field input', '30.1')
   data.expectGold = 30100
   await ui.click('[data-payment=true]'); await until(() => data.postCount === 2, 'the stand-in server got the order')
@@ -179,11 +179,12 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   const toBag = async () => { await ui.button('.revenue-tabs', '包裹'); await ui.wait('!document.querySelector(".revenue-closed") && [...document.querySelectorAll(".modal-actions button")].some(b => b.textContent === "重新加载")') }
   await toBag()
   // Coming back to a closed SC page asks again, however new the answer. If that read fails, the page stays plain and its
-  // note names what asks again: it has no 刷新 to point at.
+  // note says the answer shown is the last one and does not point at a 刷新 it does not have (the user's wording of
+  // 2026-12-12 no longer says that reopening the panel asks again).
   data.tiersError = '网络不通'
   await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal").textContent.includes("网络不通")')
   const failedAgain = await ui.evaluate(closedPage)
-  assert.deepEqual([failedAgain.error, failedAgain.actions, /刷新后/.test(failedAgain.notice), failedAgain.notice.includes('重新打开面板')], [false, '取消', false, true], failedAgain.notice)
+  assert.deepEqual([failedAgain.error, failedAgain.actions, /刷新后/.test(failedAgain.notice), failedAgain.notice.includes('当前显示上次结果')], [false, '取消', false, true], failedAgain.notice)
   data.tiersError = undefined; data.scClosed = false
   await toBag()
   await ui.button('.revenue-tabs', '醒目留言 SC'); await ui.wait('document.querySelector(".sc-tier-grid button") && !document.querySelector(".revenue-closed")')
@@ -226,7 +227,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   assert.deepEqual(await variants(), { items: ['送花花/默认 · 10 电池/false/false', '贴贴/15 电池/true/false', '摸摸头/粉丝团 5 级解锁/false/true'],
     amount: '本次扣除：30 电池（¥3）', presets: '1,10', card: 'true' })
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'gift-variants')
-  await ui.button('.revenue-modal .modal-actions', '下一步：核对赠送信息'); await ui.wait('document.querySelector("[data-payment=true]")')
+  await ui.button('.revenue-modal .modal-actions', '下一步：核对订单'); await ui.wait('document.querySelector("[data-payment=true]")')
   assert.equal(await ui.evaluate(`(() => { const text = document.querySelector('.revenue-summary').textContent; return text.includes('贴贴 ×2') && text.includes('15 电池') && document.querySelector('[data-payment=true]').textContent.includes('¥3') })()`), true, 'the review names the sub-option and its price')
   await ui.button('.revenue-modal', '返回修改'); await ui.wait('document.querySelector(".gift-variants [data-gift-id=\\"35640\\"][aria-pressed=true]") && !document.querySelector("[data-payment=true]")')
   // Choosing the card again goes back to its own gift.

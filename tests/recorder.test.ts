@@ -816,7 +816,7 @@ test('a file counts once picture is in it, and the quality is weighed against wh
     await until(() => w.state(2)?.phase === 'recording', 'recording')
     expect(w.state(2)).toMatchObject({ actualQn: 150, askedQn: 150 })
     expect(savedQuality(w.state(2)!, w.current.qn)).toBe('高清')
-    expect(savedQuality({ actualQn: 400, askedQn: 10000 }, 150)).toBe('蓝光（选的是原画，这个直播间没有）')
+    expect(savedQuality({ actualQn: 400, askedQn: 10000 }, 150)).toBe('蓝光（所选原画不可用）')
     await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
@@ -1008,14 +1008,14 @@ test('what a recording tells the pages: the quality the room really gave, and wh
     stream.push(liveFlv(0, 3, BIG))
     await until(() => w.state(1)?.phase === 'recording' && w.state(1)!.ms > 0, 'recording')
     expect(w.state(1)).toMatchObject({ actualQn: 400, actualName: '蓝光' })
-    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('蓝光（选的是原画，这个直播间没有）')
+    expect(savedQuality(w.state(1)!, w.current.qn)).toBe('蓝光（所选原画不可用）')
     // The room has what was asked for: only its name.
     w.live.set(2, 1)
     w.recorder.start(2, { qn: 250 })
     ;(await w.feedOf(2)).push(liveFlv(0, 2, BIG))
     await until(() => w.state(2)?.phase === 'recording', 'recording')
     expect(savedQuality(w.state(2)!, w.current.qn)).toBe('超清')
-    expect(savedQuality({ actualQn: 80, qn: 150 }, 10000)).toBe('80（选的是高清，这个直播间没有）')
+    expect(savedQuality({ actualQn: 80, qn: 150 }, 10000)).toBe('80（所选高清不可用）')
     // Nothing is remembered as ended while they run.
     expect(w.recorder.finished()).toEqual([])
     // The broadcast ends by itself: remembered with what was saved and the last file.

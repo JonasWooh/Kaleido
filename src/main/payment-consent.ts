@@ -35,7 +35,7 @@ export class PaymentConsentStore {
       const had = this.accounts.delete(uid)
       if (!had && !this.enabling.has(uid)) return null
       try { await this.queue(() => this.write(this.file, serializePaymentAccounts(this.accounts))) }
-      catch (error) { throw new Error(`付款功能已在本次运行中关闭，但保存失败，下次启动可能恢复为启用：${error instanceof Error ? error.message : String(error)}`) }
+      catch (error) { throw new Error(`本次运行已关闭付款，但保存失败（重启可能恢复）：${error instanceof Error ? error.message : String(error)}`) }
       return null
     }
     const revision = this.revisions.get(uid) ?? 0

@@ -54,7 +54,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.deepEqual(await ui.evaluate(`[${keep}.value,[...${keep}.options].map(o=>o.textContent).join()]`), ['0', '全部保留,最近 30 天,最近 90 天,最近 180 天,最近 365 天'])
   assert.equal(await ui.evaluate(`${keep}.closest("section").textContent.includes("默认全部保留")`), true)
   await ui.evaluate(`(()=>{const s=${keep};Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,"90");s.dispatchEvent(new Event("change",{bubbles:true}))})()`)
-  await ui.wait(`${keep}.closest("section").textContent.includes("早于 90 天的记录会在后台分批删除")`)
+  await ui.wait(`${keep}.closest("section").textContent.includes("永久删除 90 天前的记录")`)
   // A cancelled folder dialog changes nothing.
   await ui.button('.settings-disk', '更改记录位置…'); await ui.frames()
   assert.equal(await ui.evaluate(`Boolean(${disk}.querySelector(".about-pending"))`), false)
@@ -83,15 +83,13 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.deepEqual(data.updateChecks.at(-1), ['https://github.com/JonasWooh/Kaleido', true])
   assert.equal(await ui.evaluate(`!${about}.querySelector("[role=alert]")`), true)
   assert.deepEqual(await ui.evaluate(`(()=>{const a=${about}.querySelector("a");return [a.href,a.target]})()`), ['https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.0', '_blank'])
-  // A Mac says why in its own words: there, the usual reason is a release that lists no manifest for Macs (SettingsAbout.tsx).
-  const linkOnly = process.platform === 'darwin' ? '不能在这台 Mac 上直接更新' : '需要重新下载安装'
-  assert.equal(await ui.evaluate(`${about}.querySelector("[role=status]").textContent.includes(${JSON.stringify(linkOnly)}) && ![...${about}.querySelectorAll("button")].some(b=>b.textContent.includes("下载并更新"))`), true, 'a release that is not a code bundle for this installation is only a link')
+  assert.equal(await ui.evaluate(`${about}.querySelector("[role=status]").textContent.includes("需前往发布页重新安装") && ![...${about}.querySelectorAll("button")].some(b=>b.textContent.includes("下载并更新"))`), true, 'a release that is not a code bundle for this installation is only a link')
 
   // A release that only changed the app's own code: offered here with its size, downloaded only on the click, with
   // progress and a way out; then it waits for a restart.
   const status = `${about}.querySelector("[role=status]").textContent`, buttons = `[...${about}.querySelectorAll(".about-actions button")].map(b=>b.textContent).join()`
   data.update = { current: '1.0.0', latest: '1.2.1', url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.1', checkedAt: Date.now(), code: { size: 2411724, tag: 'v1.2.1' } }
-  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.1（当前 1.0.0）。可以直接在这里更新，下载约 2.3 MB。")`)
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.1（当前 1.0.0），可直接更新，约 2.3 MB。")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
   assert.equal(data.updateDownloads, undefined, 'nothing is downloaded by a check')
   let releaseDownload; data.downloadGate = new Promise(resolve => { releaseDownload = resolve })
@@ -104,10 +102,10 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.about-update', '取消下载'); await until(() => data.updateCancels === 1, 'the page asks the main process to cancel')
   // The main process ends a cancelled download with this refusal; it is not shown as a failure.
   data.downloadFailure = '已取消下载'; releaseDownload()
-  await ui.wait(`${status}.includes("可以直接在这里更新") && !${about}.querySelector("[role=alert]") && !${about}.querySelector("progress")`)
+  await ui.wait(`${status}.includes("可直接更新") && !${about}.querySelector("[role=alert]") && !${about}.querySelector("progress")`)
   // A refused download says why and leaves the offer in place.
-  data.downloadGate = undefined; data.downloadFailure = '下载的文件和发布的不一致，已丢弃。请重试。'
-  await ui.button('.about-update', '下载并更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("和发布的不一致") && ${buttons}==='下载并更新,检查更新'`)
+  data.downloadGate = undefined; data.downloadFailure = '更新包校验失败，已清理，请重试。'
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("更新包校验失败") && ${buttons}==='下载并更新,检查更新'`)
   data.downloadFailure = undefined
   await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("1.2.1 已下载，重启后生效（当前 1.0.0）。") && !${about}.querySelector("[role=alert]")`)
   assert.equal(await ui.evaluate(buttons), '立即重启,检查更新')
@@ -115,7 +113,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.about-update', '立即重启'); await until(() => data.relaunches === 1, 'restart is asked of the main process')
   // An update that could not start: said here, with the version the app went back to, and it can be tried again.
   data.update = { ...data.update, failed: '1.2.1' }
-  await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 没能启动，已自动回到 1.0.0")`)
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 启动失败，已回退到 1.0.0")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-failed')
   await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===true)")

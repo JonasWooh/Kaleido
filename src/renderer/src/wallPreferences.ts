@@ -54,8 +54,7 @@ function publish(next: WallPreferences): void {
     else localStorage.setItem(STORAGE_KEYS.wallMain, String(next.main))
     localStorage.setItem(STORAGE_KEYS.wallLiveOnly, String(next.liveOnly))
     if (next.tiles !== previous.tiles) writeJson(STORAGE_KEYS.wallTiles, next.tiles)
-    if (next.order !== previous.order) writeJson(STORAGE_KEYS.wallOrder, next.order)
-  } catch { /* Wall preferences are optional. */ }
+    if (next.order !== previous.order) writeJson(STORAGE_KEYS.wallOrder, next.order)  } catch { /* Wall preferences are optional. */ }
   for (const listener of listeners) listener()
 }
 

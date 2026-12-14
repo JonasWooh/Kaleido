@@ -8,14 +8,16 @@ import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Bad
 import { highlightParts } from './displayPreferences'
 import { GiftImage, ThumbnailImage } from './ThumbnailImage'
 import type { GiftTotals } from './foldRepeated'
+import { Yen } from './Yen'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const giftAmount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
 const fullTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const formatTime = (ts: number): string => timeFormat.format(ts)
 
-export const formatCny = (value: number): string =>
-  `¥${Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toFixed(1)}`
+/** The figure of a price in yuan, without its sign. */
+export const cnyFigure = (value: number): string => Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toFixed(1)
+export const formatCny = (value: number): string => `¥${cnyFigure(value)}`
 
 /** Bilibili's SC price tiers, used only when a payload lacks its own colors. */
 const scTier = (cny: number): number => [2000, 1000, 500, 100, 50].find((tier) => cny >= tier) ?? 30
@@ -153,7 +155,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
         {event.emoteUrl
           ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
           : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}
-        {mergedCount>1 && <span className="repeat-count" title={`合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}），显示的是第一条的发送者`}>×{mergedCount}</span>}
+        {mergedCount>1 && <span className="repeat-count" title={`已合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}）`}>×{mergedCount}</span>}
         <span className="message-end">
           <ActionsPlace focusable={event.uid <= 0}/>
           <Time ts={event.ts} />
@@ -187,7 +189,7 @@ function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
       {image
         ? <GiftImage className="gift-thumb" src={image} still={still} pixels={cny >= 100 ? 80 : 60} alt="" loading="lazy" draggable={false} />
         : <Gift className="gift-thumb-icon" size={18} aria-hidden />}
-      {paid && <span className="price-pill">¥{giftAmount.format(cny)}</span>}
+      {paid && <span className="price-pill"><Yen/>{giftAmount.format(cny)}</span>}
       <Time ts={endTs ?? event.ts} />
     </li>
   )
@@ -231,11 +233,11 @@ export const SuperChatCard = memo(function SuperChatCard({ event, mode = 'inline
             <FansMedal medal={event.medal} />
             <UserName uid={event.uid} name={event.uname}/>
           </span>
-          <span className="sc-price">{formatCny(event.price)}</span>
+          <span className="sc-price"><Yen/>{cnyFigure(event.price)}</span>
         </div>
         <div className="sc-when">
           <time className="sc-sent-time" dateTime={new Date(event.ts).toISOString()} title="发送时间">{formatTime(event.ts)}</time>
-          {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={11} aria-hidden />{formatRemaining(remaining)}</span>}
+          {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={12} aria-hidden />{formatRemaining(remaining)}</span>}
           {mode === 'history' && <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>}
         </div>
       </div>
@@ -255,7 +257,8 @@ function GuardItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'guard'
           开通了 <b>{GUARD_NAMES[event.guardLevel] ?? '大航海'}</b> ×{event.num}{event.unit}
         </span>
       </div>
-      <span className="price-pill">{formatCny(event.price / 1000)}</span>
+      {/* A guard notice can come without its price: no tag then, rather than ¥NaN. */}
+      {event.price > 0 && <span className="price-pill"><Yen/>{cnyFigure(event.price / 1000)}</span>}
       <Time ts={event.ts} />
     </li>
   )

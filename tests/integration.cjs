@@ -49,6 +49,8 @@ async function run(name, context) {
     const recovery = require('./integration/recovery.cjs')(name)
     return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
   }
+  // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
+  if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
     showWindow: name === 'desktop' && process.platform === 'darwin',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
@@ -65,8 +67,10 @@ app.whenReady().then(async () => {
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
       active = { name, iteration }; report.cases.push(active); save()
-      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s.
-      const limit = name === 'tour' ? 240000 : 45000
+      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s. The player suite
+      // takes about 40 s on a quiet machine, so on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs,
+      // each time as a different failed assertion); it gets twice that.
+      const limit = name === 'tour' ? 240000 : name === 'player' ? 90000 : 45000
       const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })

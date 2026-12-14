@@ -1,0 +1,3 @@
+#!/bin/sh
+# A push waits for the quick checks and for the interface suites the changed files call for (tests/support/suites.cjs).
+exec bun tests/run-tests.cjs changed

@@ -460,7 +460,7 @@ describe('Bilibili revenue response contracts', () => {
     // special_type 3 (粉丝团灯牌) is a normal send on the web; the notice survives the merge with the 粉丝团 page.
     expect(byId.get(3)!.disabledReason).toBeUndefined()
     expect(byId.get(3)!.notice).toContain('粉丝团')
-    expect(byId.get(4)!.disabledReason).toContain('独立购买')
+    expect(byId.get(4)!.disabledReason).toContain('单独购买')
     expect(byId.get(5)).toMatchObject({ guardDescription: '开通1个月舰长', maxQuantity: 1 })
     expect(byId.get(5)!.disabledReason).toContain('大航海')
     // The web click handler itself only enforces the lock for 亲密之旅 (gift_tag 2004)…
@@ -763,7 +763,7 @@ describe('an SC amount typed in by hand', () => {
     expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES + 1, true)).toEqual({ error: '单次最多 100 万电池' })
     // An amount that would be sent as a tier that cannot be bought is refused here, not left to the server.
     const used = [{ ...tiers[0], eligibility: { status: 'unavailable' as const, reason: '今日已用' } }, ...tiers.slice(1)]
-    expect(customSuperChat(used, 250, false)).toEqual({ error: '这个金额按 ¥2 档位发送，而该档位：今日已用' })
+    expect(customSuperChat(used, 250, false)).toEqual({ error: '该金额对应 ¥2 档位（今日已用）' })
     expect(customSuperChat(used, 300, false)).toMatchObject({ tier: tiers[1] })
   })
 
@@ -772,7 +772,7 @@ describe('an SC amount typed in by hand', () => {
     expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(true)
     const quote = await f.service.prepare(custom(f, 450))
     expect(quote).toMatchObject({ totalGold: 45_000, unitGold: 45_000, description: '醒目留言 SC · 自定义 450 电池', requiresAmountInput: false, quantity: 1 })
-    expect(quote.notices).toEqual(['自定义金额按 ¥30 档位发送：最多 40 字，展示时长与该档位相同。'])
+    expect(quote.notices).toEqual(['按 ¥30 档位发送（最多 40 字，展示时长同该档位）。'])
     expect((await f.service.confirm(quote.id)).state).toBe('accepted')
     expect(f.posts).toHaveLength(1)
     expect(f.posts[0].form).toMatchObject({ pay_gold: 45_000, goods_id: 12, goods_num: 1, ruid: 789 })
@@ -808,8 +808,8 @@ describe('an SC amount typed in by hand', () => {
     on = true
     const quote = await f.service.prepare(custom(f, 301))
     expect(quote).toMatchObject({ totalGold: 30_100, requiresAmountInput: true, description: '醒目留言 SC · 自定义 301 电池' })
-    expect(quote.notices?.some(notice => notice.startsWith('实验性功能：这个金额不是整十电池'))).toBe(true)
-    await expect(f.service.confirm(quote.id)).rejects.toThrow('请输入本次人民币合计金额')
+    expect(quote.notices?.some(notice => notice.startsWith('实验功能：非整十电池'))).toBe(true)
+    await expect(f.service.confirm(quote.id)).rejects.toThrow('请输入本次应付金额')
     // Switched off between the review and the payment: the order is built again and refused.
     const second = await f.service.prepare(custom(f, 301))
     on = false
@@ -818,7 +818,7 @@ describe('an SC amount typed in by hand', () => {
     on = true
     const third = await f.service.prepare(custom(f, 30_001))
     expect(third.totalGold).toBe(3_000_100)
-    await expect(f.service.confirm(third.id, '3000')).rejects.toThrow('请输入本次人民币合计金额')
+    await expect(f.service.confirm(third.id, '3000')).rejects.toThrow('请输入本次应付金额')
     const fourth = await f.service.prepare(custom(f, 30_001))
     expect((await f.service.confirm(fourth.id, '3000.1')).state).toBe('accepted')
     expect(f.posts).toHaveLength(1)

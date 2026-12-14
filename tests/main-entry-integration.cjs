@@ -87,7 +87,7 @@ app.whenReady().then(async () => {
   assert.match(await ui.evaluate('document.querySelector(".tour-progress").textContent'), /第 1 \/ 6 步/)
   await ui.click('.tour'); await ui.click('.tour')
   await ui.wait('document.querySelector(".tour-card h2")?.textContent==="扫码登录"')
-  assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方的扫码登录.*不会上传给开发者或其他第三方/)
+  assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方扫码登录.*不上传给开发者/)
   await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 17)
   assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, true)

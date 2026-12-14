@@ -149,7 +149,7 @@ describe('LedgerService', () => {
     expect(ledger.begin(quote(), 'manual')).toBeUndefined()
     expect(ledger.month(1)).toBeUndefined()
     expect(db.rows.size).toBe(0)
-    expect(() => ledger.setPreferences({ enabled: 1 })).toThrow('无效的账本设置')
+    expect(() => ledger.setPreferences({ enabled: 1 })).toThrow('提醒线须为')
   })
 
   test('a failing disk never throws into the payment', () => {

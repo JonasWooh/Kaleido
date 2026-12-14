@@ -80,7 +80,7 @@ export interface EnhancementEvents {
  * and nothing else. Only hitches in a row, or an average cost above the time between two frames, step down to the next
  * cheaper plan (enhancementPolicy.ts). A lost graphics device is set up again, twice at most.
  */
-const reasons: Record<string, string> = { size: '画面尺寸超出了支持的范围', canvas: '无法创建画布' }
+const reasons: Record<string, string> = { size: '画面分辨率超出支持范围', canvas: '无法创建画布' }
 
 export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement, mode: Exclude<EnhancementMode, 'off'>, strength: EnhancementStrength, events: EnhancementEvents): () => void {
   let stopped = false, callback = 0, device: GPUDevice | undefined, context: GPUCanvasContext | null = null
@@ -110,7 +110,7 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
   /** The graphics device is gone or stuck: once or twice that is worth setting up again, more often it is not. */
   const restart = (): void => {
     if (stopped) return
-    if (++restarts > 2) { fail('显卡设备多次丢失或没有响应'); return }
+    if (++restarts > 2) { fail('显卡设备多次丢失或无响应'); return }
     release(); events.preparing()
     initializing = setTimeout(() => { void start().catch(error => fail(error)) }, 500)
   }
@@ -214,18 +214,18 @@ export function enhanceVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement,
     report()
   }
   const start = async (): Promise<void> => {
-    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('这台电脑的图形环境不支持 WebGPU')
+    if (!navigator.gpu || !video.requestVideoFrameCallback) throw Error('当前设备不支持 WebGPU')
     clearTimeout(initializing)
-    initializing = setTimeout(() => fail('准备超过 10 秒没有完成'), 10000)
+    initializing = setTimeout(() => fail('初始化超时（超过 10 秒）'), 10000)
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter || stopped) { if (!stopped) fail('没有可用的显卡（WebGPU 没有返回适配器）'); return }
-    if (adapter.info.isFallbackAdapter) throw Error('只有软件渲染可用，没有硬件显卡加速')
+    if (!adapter || stopped) { if (!stopped) fail('未检测到可用的 WebGPU 显卡'); return }
+    if (adapter.info.isFallbackAdapter) throw Error('仅支持软件渲染，缺少硬件加速')
     const gpu = await adapter.requestDevice()
     if (stopped) { gpu.destroy(); return }
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('canvas')
     // A validation or memory error belongs to the plan in use; a lost device to the card or its driver.
-    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); if (device === gpu && !stopped && !stepDown(true)) fail(event.error?.message ?? '显卡报告了错误') })
+    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); if (device === gpu && !stopped && !stepDown(true)) fail(event.error?.message ?? '显卡运行出错') })
     void gpu.lost.then(() => { if (!stopped && device === gpu) restart() })
     next()
   }

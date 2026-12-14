@@ -44,7 +44,7 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
   if (!active.length) return null
   return <div className="reserve-center auto-send-center" ref={root} onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
     <button type="button" className={`chip auto-send-chip${running ? ' is-running' : ''}`} aria-expanded={open} aria-label={`独轮车：${running} 个发送中，共 ${active.length} 个`} title="正在运行的独轮车" onClick={() => setOpen(value => !value)}>
-      <Repeat2 size={13} aria-hidden/><span>独轮车 {active.length}</span>
+      <Repeat2 size={14} aria-hidden/><span>独轮车 {active.length}</span>
     </button>
     {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="独轮车任务" data-closing={presence.closing || undefined} inert={presence.closing}>
       <div className="reserve-popover-head"><strong>独轮车</strong><span>关闭窗口或房间时会停止</span></div>
@@ -55,12 +55,12 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
             <small>{state.phase === 'paused' ? '已暂停' : '发送中'} · 已发 {state.sentCount}{state.totalCount ? ` / ${state.totalCount}` : ''} 条</small>
           </button>
           <button type="button" className="icon-btn" aria-label={state.phase === 'running' ? '暂停' : '继续'} title={state.phase === 'running' ? '暂停' : '继续'} onClick={() => control(state.roomId, state.phase === 'running' ? 'pause' : 'resume')}>
-            {state.phase === 'running' ? <Pause size={15}/> : <Play size={15}/>}
+            {state.phase === 'running' ? <Pause size={16}/> : <Play size={16}/>}
           </button>
           <button type="button" className="icon-btn danger" aria-label="停止" title="停止" onClick={() => control(state.roomId, 'stop')}><Square size={14}/></button>
         </li>)}
       </ul>
-      {active.length > 1 && <button type="button" className="auto-send-stop-all" onClick={() => { for (const state of active) control(state.roomId, 'stop') }}><Square size={13} aria-hidden/>全部停止</button>}
+      {active.length > 1 && <button type="button" className="auto-send-stop-all" onClick={() => { for (const state of active) control(state.roomId, 'stop') }}><Square size={14} aria-hidden/>全部停止</button>}
     </div>}
   </div>
 }

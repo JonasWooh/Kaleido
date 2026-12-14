@@ -83,7 +83,7 @@ export const collectPreferences = (store: LocalStore, settings: AppSettings): Pr
 /** Merging needs the existing list. Without it, "keep what is there" would silently throw that data away. */
 export function mergeBlockedBy(skipped: readonly PreferenceGroup[], selected: readonly PreferenceGroup[], mode: ImportMode): string | undefined {
   const blocked = mode === 'merge' ? selected.filter(group => skipped.includes(group)) : []
-  return blocked.length ? `本机的${blocked.map(group => `“${groupLabel(group)}”`).join('、')}数据异常，无法合并` : undefined
+  return blocked.length ? `本机${blocked.map(group => `「${groupLabel(group)}」`).join('、')}数据异常，无法合并` : undefined
 }
 
 interface Journal { version: 1; before: Record<string, string | null>; settings: Partial<AppSettings> }
@@ -123,7 +123,7 @@ async function performImport(store: LocalStore, api: SettingsApi, incoming: Pref
   if (store.getItem(TRANSFER_JOURNAL)) throw new Error('上次设置导入尚未恢复，请重新打开应用后再试')
   const beforeSettings = await api.get(), collected = collectPreferenceReport(store, beforeSettings), current = collected.file
   const blocked = mergeBlockedBy(collected.skipped, selected, mode)
-  if (blocked) throw new Error(`${blocked}。请改用“替换”，或取消这一组`)
+  if (blocked) throw new Error(`${blocked}。请改用「替换」，或取消这一组`)
   const file = mergePreferences(current, sanitizePreferences(incoming), selected, mode)
   const writes: Record<string, string | null> = {}, patch: Partial<AppSettings> = {}
   if (selected.includes('general') && incoming.groups.general) Object.assign(patch, file.groups.general)

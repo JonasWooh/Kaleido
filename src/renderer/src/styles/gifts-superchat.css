@@ -5,19 +5,18 @@
 .gift-name { color: var(--text); font-weight: 600; }
 .ev-gift[data-gift-sender='self'] .gift-name { color: var(--accent); }
 .ev-gift[data-gift-sender='other'] .gift-name { color: color-mix(in srgb, var(--gold) 45%, var(--text)); }
-.gift-count { display: inline-block; margin-left: 3px; color: var(--text-2); font: 700 12px var(--font-num); }
+.gift-count { display: inline-block; margin-left: 4px; color: var(--text-2); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
 .ev-gift.is-combo .gift-count { color: var(--gold); }
 .gift-count.bump:where(:not([data-entered])) { animation: count-bump 280ms var(--ease-spring); }
 @keyframes count-bump { from { transform: scale(1.45); } to { transform: none; } }
 .gift-thumb { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 25%)); }
 .gift-thumb-icon { color: var(--text-3); flex-shrink: 0; }
 .ev-gift.free { opacity: 0.8; }
-.ev-gift.paid.tier-mid { background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 9%, transparent), transparent 70%); }
+.ev-gift.paid.tier-mid { background: color-mix(in srgb, var(--gold) 6%, transparent); }
 .ev-gift.paid.tier-high {
   margin: 4px 2px;
   padding: 8px 10px;
-  background: linear-gradient(100deg, color-mix(in srgb, var(--gold) 20%, transparent), color-mix(in srgb, var(--brand) 10%, transparent) 70%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
 }
 .ev-gift.paid.tier-high .gift-thumb { width: 40px; height: 40px; }
 .ev-gift.paid.tier-high.ev-new .gift-thumb:where(:not([data-entered])) { animation: pop var(--dur-slow) var(--ease-spring); }
@@ -27,7 +26,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--gold) 16%, transparent);
   color: var(--gold);
-  font: 700 12px/1.4 var(--font-num);
+  font: 600 12px/1.4 var(--font-num); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 :root[data-theme='light'] .price-pill { color: #b86e00; }
@@ -43,7 +42,6 @@
   padding: 0;
   border-radius: var(--radius);
   overflow: hidden;
-  box-shadow: var(--shadow-md);
 }
 .ev-sc:not(.sc-mode-inline) { animation: sc-in var(--dur-slow) var(--ease-spring) both; }
 .ev-sc.sc-mode-inline.ev-new:where(:not([data-entered])) { animation: sc-in var(--dur-slow) var(--ease-spring); }
@@ -63,19 +61,21 @@
 }
 .sc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sc-who .uname { color: rgb(24 25 28 / 85%); }
-.sc-price { color: var(--sc-price); font: 800 15px/1.2 var(--font-num); filter: saturate(1.3) brightness(0.85); }
+/* The card's head is light in every scheme: the accent of a dark scheme would not read on it. */
+.sc-who .uname.user-link:hover:not(:disabled) { color: rgb(24 25 28); }
+.sc-price { color: var(--sc-price); font: 600 16px/1.2 var(--font-num); font-variant-numeric: tabular-nums; filter: saturate(1.3) brightness(0.85); }
 /* Send time is always visible on SC cards (like the web); pinned cards also count down. */
-.sc-when { flex-shrink: 0; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.sc-sent-time { color: rgb(24 25 28 / 52%); font: 600 11px/16px var(--font-num); font-variant-numeric: tabular-nums; }
+.sc-when { flex-shrink: 0; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sc-sent-time { color: rgb(24 25 28 / 52%); font: 400 11px/16px var(--font-num); font-variant-numeric: tabular-nums; }
 .sc-remaining, .sc-status {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 7px;
+  gap: 4px;
+  padding: 0 8px;
   border-radius: 999px;
   background: rgb(24 25 28 / 8%);
   color: rgb(24 25 28 / 72%);
-  font: 700 11px/17px var(--font-num);
+  font: 600 11px/17px var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 .sc-status { font-weight: 600; color: rgb(24 25 28 / 55%); }
@@ -97,8 +97,8 @@
   background: color-mix(in srgb, var(--surface-2) 50%, transparent);
   animation: fade-up var(--dur) var(--ease-out);
 }
-.sc-board-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; }
-.sc-board-label { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font: 700 11.5px var(--font-num); }
+.sc-board-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; }
+.sc-board-label { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .sc-history-toggle {
   flex-shrink: 0;
   height: 26px;
@@ -106,12 +106,12 @@
   margin-left: auto;
   padding: 0 8px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
-  gap: 5px;
+  gap: 4px;
 }
 .sc-history-toggle:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
 .sc-count {
@@ -119,11 +119,11 @@
   place-items: center;
   min-width: 18px;
   height: 16px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--blue) 16%, transparent);
-  color: var(--blue);
-  font: 700 10.5px/1 var(--font-num);
+  background: var(--control-hover);
+  color: var(--text-2);
+  font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums;
 }
 .chevron { transition: transform var(--dur) var(--ease-out); }
 [aria-expanded='false'] > .chevron { transform: rotate(-90deg); }
@@ -133,12 +133,12 @@
 .sc-chip {
   flex-shrink: 0;
   min-width: 52px;
-  height: 24px;
-  min-height: 24px;
+  height: 22px;
+  min-height: 22px;
   padding: 0 10px;
   border: none;
   color: #fff;
-  font: 700 12px var(--font-num);
+  font: 600 12px var(--font-num); font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   /* Own stacking context: the layers below sit above this background and under the amount. */
   position: relative;
@@ -183,19 +183,18 @@
   margin: 6px 4px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: linear-gradient(100deg, color-mix(in srgb, var(--guard-color) 22%, transparent), color-mix(in srgb, var(--guard-color) 5%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--guard-color) 40%, transparent);
+  background: color-mix(in srgb, var(--guard-color) 14%, transparent);
 }
 .ev-guard.ev-new:where(:not([data-entered])) { animation: sc-in var(--dur-slow) var(--ease-spring); }
 .ev-guard.guard-2 { --guard-color: var(--guard-2); }
 .ev-guard.guard-1 { --guard-color: var(--guard-1); }
 .guard-icon { flex-shrink: 0; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
-.guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #fff; font-weight: 800; }
+.guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #fff; font-weight: 600; }
 /* Start-aligned: a name that is a button stretched across the card and centred its own text above the left-aligned line below. */
 .guard-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .guard-copy > * { max-width: 100%; }
 .guard-copy .uname { color: var(--text); }
-.guard-text { color: var(--text-2); font-size: 12.5px; }
+.guard-text { color: var(--text-2); font-size: 13px; }
 .guard-text b { color: var(--guard-color); }
 
 /* System notices */
@@ -204,12 +203,12 @@
 .system-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
+  gap: 4px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .ev-empty {
@@ -235,7 +234,7 @@
   color: var(--accent-fg);
   font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 8px 22px var(--brand-shadow-strong);
+  box-shadow: var(--shadow-md);
   transform: translateX(-50%);
   animation: jump-in var(--dur) var(--ease-spring);
 }

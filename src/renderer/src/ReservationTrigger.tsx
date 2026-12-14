@@ -42,15 +42,15 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
       <button type="button" aria-pressed={kind === 'anchor'} disabled={busy} onClick={() => setKind('anchor')}>主播发弹幕时</button>
       <button type="button" aria-pressed={kind === 'time'} disabled={busy} onClick={() => setKind('time')}>定时</button>
     </div>
-    {live && kind !== 'time' && <p className="hint">主播正在直播，「开播时」不可用；改标题仍可检测。</p>}
+    {live && kind !== 'time' && <p className="hint">主播正在直播，「开播时」不可用。</p>}
 
     {kind === 'title' && <>
-      <p className="hint sc-reserve-title">当前标题：<b>{currentTitle || '（空）'}</b>。标题变成别的就触发。</p>
+      <p className="hint sc-reserve-title">当前标题：<b>{currentTitle || '（空）'}</b>（变更时触发）</p>
       <label className="revenue-field">新标题包含（可选，最多 {MAX_TITLE_KEYWORDS} 个，用逗号或空格分隔）
         <input aria-label="新标题包含" value={keywords} placeholder="留空：任何改动都触发" disabled={busy} onChange={(e) => setKeywords(e.target.value)}/>
       </label>
       {!live && <label className="settings-toggle"><input type="checkbox" checked={orLive} disabled={busy} onChange={(e) => setOrLive(e.target.checked)}/>
-        开播也算（改标题和开播，先到先发）</label>}
+        开播时也触发（与改标题先到为准）</label>}
     </>}
 
     {kind !== 'time' ? <>
@@ -69,7 +69,7 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
             value={poll} disabled={busy} onChange={(e) => setPoll(e.target.value)}/>
         </label>}
       </div>
-      {kind === 'anchor' ? <p className="hint">仅实时收到主播 UID 对应的普通弹幕时触发一次；历史记录、昵称相同或掉线期间的发言不会补触发。</p> : <p className="hint">预约期间在后台保持这个直播间的实时连接，{kind === 'live' ? '开播' : '改标题和开播'}推送通常 1–2 秒内到达；另按上面的间隔查询一次作为备用。检测到后会再查询一次确认。</p>}
+      {kind === 'anchor' ? <p className="hint">收到主播本人实时弹幕时触发一次，断线期间不补发。</p> : <p className="hint">预约期间后台实时监听{kind === 'live' ? '开播' : '改标题和开播'}，并按备用间隔轮询。</p>}
     </> : <div className="sc-reserve-fields">
       <label className="revenue-field">发送时间
         <input type="datetime-local" aria-label="发送时间" value={at} min={localInput(Date.now() + MIN_RESERVATION_LEAD_MS)} disabled={busy} onChange={(e) => setAt(e.target.value)}/>

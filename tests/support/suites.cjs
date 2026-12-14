@@ -1,6 +1,14 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit','rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'round', 'hls', 'nopicture', 'stall', 'retry']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry']
 // Not part of a normal run: the design review (integration/tour.cjs), asked for by name.
 exports.onRequest = ['tour']
+// Which suites a change calls for (`bun run test:changed`, run by the pre-push hook). A stylesheet can change how any
+// control looks under the pointer, also over the picture; a component can change what is hovered and whether its
+// text still fits.
+const CHANGE_SUITES = [
+  [/^src\/renderer\/.*\.css$/, ['hover', 'hoverplayer']],
+  [/^src\/renderer\/.*\.tsx$/, ['hover', 'fit']],
+]
+exports.forChanges = files => exports.background.filter(suite => CHANGE_SUITES.some(([pattern, suites]) => suites.includes(suite) && files.some(file => pattern.test(file))))
 exports.options = (args, mode) => {
   let repeat = 1, suites = mode === 'desktop' ? ['desktop'] : [...exports.background]
   for (const arg of args.filter(arg => arg !== '--')) {

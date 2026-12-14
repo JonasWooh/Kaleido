@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { isActiveReservation } from '@shared/scReservation'
-import { FlaskConical, LockKeyhole } from '@icons'
 import { usePaymentLock } from './paymentLock'
 import { errorMessage } from './toasts'
 
@@ -43,26 +42,26 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
   const status = !payments.uid ? '登录后可以为当前账号设置'
     : !payments.known ? '正在读取…'
     : payments.enabledAt !== null ? `已于 ${when(payments.enabledAt)} 启用`
-    : '未启用，赠送礼物和发送 SC 按钮处于锁定状态'
+    : '未启用，送礼和 SC 按钮已锁定'
   return <section className="settings-group settings-payments">
     <h4>付款功能</h4>
-    <label className="entry-setting"><span className="entry-setting-icon"><LockKeyhole size={19}/></span>
+    <label className="entry-setting">
       <span><strong>允许赠送礼物和发送 SC</strong><small>{status}</small></span>
       <input type="checkbox" aria-label="允许赠送礼物和发送 SC" checked={payments.enabled} disabled={disabled || busy || !payments.uid || !payments.known}
         onChange={event => void toggle(event.target.checked)}/>
     </label>
     {asking !== undefined && <div className="payment-lock-confirm" role="alert">
-      <p>关闭后，这个账号的 {asking} 个预约 SC 会被取消，不会发送。</p>
+      <p>关闭后，当前账号的 {asking} 个预约 SC 会被取消。</p>
       <div><button type="button" disabled={busy} onClick={() => setAsking(undefined)}>保留</button>
         <button type="button" className="payment-danger" disabled={busy} onClick={() => void lockNow()}>关闭并取消预约</button></div>
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
-    <p className="hint">只对当前登录的账号生效，换账号需要分别启用。这个开关立即生效，不需要点保存。</p>
-    <label className="entry-setting"><span className="entry-setting-icon"><FlaskConical size={19}/></span>
-      <span><strong>实验：SC 自定义金额不限整十</strong><small>发送 SC 时「其他金额」可以填任意整数电池（比如 301）。B 站网页端只允许整十，服务器会拒绝、照此扣款还是按别的金额处理，目前不知道。</small></span>
+    <p className="hint">仅对当前账号生效，换账号需重新启用，修改立即生效。</p>
+    <label className="entry-setting">
+      <span><strong>实验：SC 自定义金额不限整十</strong><small>SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。</small></span>
       <input type="checkbox" aria-label="实验：SC 自定义金额不限整十" checked={anyAmount === true} disabled={disabled || anyAmount === undefined}
         onChange={event => void toggleAnyAmount(event.target.checked)}/>
     </label>
-    <p className="hint">关闭时「其他金额」和网页端一样只接受整十的电池数量。开着时，这样的订单确认前必须手动输入金额，结果请到 B 站核对。立即生效。</p>
+    <p className="hint">开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。</p>
   </section>
 }

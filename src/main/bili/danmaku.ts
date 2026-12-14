@@ -205,11 +205,11 @@ export class DanmakuSender {
       // An accepted sticker is echoed with dm_type 1 (seen 2026-12-01). 0 means it went out as its token text.
       if (unique && echoedType(res.data) === 0) {
         if (catalog) this.invalidateEmoticons(catalog)
-        return { warning: '这个表情被当作文字发出了，可能已失去使用权限，请刷新表情列表' }
+        return { warning: '该表情被当作文字发出，可能已失效，请刷新表情列表' }
       }
       // code 0 with message "f"/"k" means the server accepted it but filtered it for everyone else.
       if (res.message === 'f' || res.message === 'k') {
-        return { warning: '弹幕可能含屏蔽词，只有你自己能看到' }
+        return { warning: '弹幕可能含屏蔽词，仅自己可见' }
       }
       return {}
     } finally { this.busyRooms.delete(roomId) }
