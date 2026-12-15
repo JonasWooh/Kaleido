@@ -1,4 +1,4 @@
-import { type GuideItem, type GuideTopic, ROOM_GUIDE, TOUR_STEPS } from './onboarding'
+import { BASIC_GUIDE, type GuideItem, type GuideTopic, ROOM_GUIDE } from './onboarding'
 
 const GuideList = ({ items }: { items: readonly (GuideItem | GuideTopic)[] }) => <dl className="guide-list">
   {items.map(item => <div key={item.title}>
@@ -13,7 +13,7 @@ export function SettingsGuide({ disabled, onReplay }: { disabled: boolean; onRep
   return <>
     <section className="settings-group">
       <h4>基础功能</h4>
-      <GuideList items={TOUR_STEPS}/>
+      <GuideList items={BASIC_GUIDE}/>
       <div className="guide-replay">
         <button type="button" disabled={disabled} onClick={onReplay}>重新查看引导</button>
         <p className="hint">会关闭设置并丢弃未保存的修改</p>

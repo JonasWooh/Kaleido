@@ -206,6 +206,22 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#b49bff')
   await ui.click('[aria-label=深色]'); await ui.wait('document.documentElement.dataset.theme==="dark"')
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#ff6699')
+  // Storing the next light palette in dark mode should leave the current theme and hover transitions alone.
+  await ui.wait('!document.documentElement.classList.contains("theme-changing")')
+  const changes = await ui.evaluate(`(async () => {
+    const root = document.documentElement, writes = []
+    const observer = new MutationObserver(records => writes.push(...records.map(r => r.attributeName)))
+    observer.observe(root, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-palette'] })
+    document.querySelector('[aria-label=嫩绿]').click()
+    await new Promise(requestAnimationFrame)
+    observer.disconnect()
+    return writes
+  })()`)
+  assert.deepEqual(changes, ['data-palette'])
+  await ui.click('[aria-label=浅色]')
+  await ui.wait('document.documentElement.dataset.theme==="light" && document.documentElement.dataset.palette==="green"')
+  assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#a3d977')
+  await ui.click('[aria-label=深色]')
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
   await ui.fill('[aria-label="礼物提示消隐时间（秒）"]', '2')

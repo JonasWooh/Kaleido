@@ -24,12 +24,16 @@ export const LOGIN_SAFETY = 'B 站官方扫码登录，无需输入密码，凭�
  * happens to the credentials is stated in full.
  */
 export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接即可打开，支持多开，按 Ctrl+L 快速定位。' },
-  { target: '.follow-trigger', title: '直播列表', body: '查看收藏和 B 站关注；旁边可看收藏主播动态。' },
+  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴直播间链接，按 Enter 打开。' },
+  { target: '.follow-trigger', title: '直播列表', body: '在「发现」搜主播，或从收藏和 B 站关注里选择。' },
   { target: '.account > button.primary', title: '扫码登录', body: `登录后可发弹幕、送礼物并查看完整昵称。${LOGIN_SAFETY}`, loggedOutOnly: true },
-  { target: '.layout-chip', title: '布局方案', body: '将打开的直播间保存为方案，方便一键切换。' },
-  { target: '.tools-trigger', title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
-  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒等设置都在这里，可在「使用说明」里重看引导。' },
+  { target: '[aria-label="打开设置"]', title: '设置', body: '在「使用说明」里查直播间操作，或重看引导。' },
+]
+
+export const BASIC_GUIDE: readonly GuideItem[] = [
+  ...TOUR_STEPS,
+  { title: '布局方案', body: '将打开的直播间保存为方案，方便一键切换。' },
+  { title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
 ]
 
 /** Reference only: appearing in the middle of watching a room would get in the way. At most five points a subject. */
@@ -86,8 +90,8 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
   { title: '礼物和 SC', points: [
     '在直播间底部，登录后可用',
     '每个账号首次使用前，要先同意风险说明',
-    '每笔付款前都要确认',
-    '在 设置 → 弹幕与礼物 里关闭',
+    '付款前默认核对订单，大额付款默认要输入金额',
+    '在「设置 → 弹幕与礼物」里调整付款功能',
     'SC「其他金额」填整十的电池数',
   ] },
   { title: '收藏动态', points: [

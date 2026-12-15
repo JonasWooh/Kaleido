@@ -238,6 +238,16 @@ module.exports = async ({ ui, data, send, win }) => {
         await switchTheme()
         await ui.wait('window.themeTest.animation?.playState === "paused"')
         assert.equal(await ui.evaluate('window.themeTest.animation.effect.getTiming().duration'), 480)
+        // A highlight on html forces the old message tree through another style pass at capture.
+        // Both themes must still highlight selectable text and inputs through body.
+        const [root, body, text, field] = await ui.evaluate(`[document.documentElement, document.body,
+          document.querySelector('.ev-danmaku .text'), document.querySelector('.join-form input')]
+          .map(el => getComputedStyle(el, '::selection').backgroundColor)`)
+        assert.notEqual(root, body)
+        assert.equal(text, body)
+        assert.equal(field, body)
+        assert.equal(await ui.evaluate(`document.getAnimations().some(a =>
+          a instanceof CSSTransition && /color|shadow/.test(a.transitionProperty))`), false)
         forward([say(id, '切换期间仍立即显示')])
         await ui.wait(`document.querySelector('${row(id)}') && ${bottom}`)
         assert.equal(await ui.evaluate(`document.querySelector('${row(id)}').classList.contains('ev-new')`), false)

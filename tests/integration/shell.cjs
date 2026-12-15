@@ -15,7 +15,7 @@ exports.run = async ({ ui, win, url, reveals, mountRequested, releaseMount, entr
 
   const title = 'document.querySelector(".tour-card h2")?.textContent'
   await ui.wait(`${title}==="打开直播间"`)
-  assert.equal(await ui.evaluate('document.querySelector(".tour-progress").textContent'), '第 1 / 5 步')
+  assert.equal(await ui.evaluate('document.querySelector(".tour-progress").textContent'), '第 1 / 3 步')
   assert.equal(await ui.evaluate('localStorage.getItem("onboarding.seen.v1")'), '1')
   assert.equal(await ui.evaluate('(()=>{const r=document.querySelector(".join-form").getBoundingClientRect();return !!document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest(".tour")})()'), true)
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"l",code:"KeyL",ctrlKey:true,bubbles:true}));void 0')
@@ -23,9 +23,13 @@ exports.run = async ({ ui, win, url, reveals, mountRequested, releaseMount, entr
   await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=guide]')
   await ui.wait('document.querySelector(".guide-list")')
+  assert.deepEqual(await ui.evaluate('[...document.querySelector(".guide-list").querySelectorAll("dt")].map(el=>el.textContent)'),
+    ['打开直播间', '直播列表', '扫码登录', '设置', '布局方案', '工具'])
   await ui.button('.guide-replay', '重新查看引导')
-  for (const value of ['打开直播间', '直播列表', '布局方案', '工具', '设置']) {
-    await ui.wait(`${title}===${JSON.stringify(value)}`); await ui.click('.tour')
+  for (const value of ['打开直播间', '直播列表', '设置']) {
+    await ui.wait(`${title}===${JSON.stringify(value)}`)
+    assert.equal(await ui.evaluate('document.querySelector(".tour-skip").textContent'), value === '设置' ? '完成' : '跳过全部')
+    await ui.click('.tour')
   }
   await ui.wait('!document.querySelector(".tour")')
   await reload(); assert.equal(await ui.evaluate('!!document.querySelector(".tour")'), false)

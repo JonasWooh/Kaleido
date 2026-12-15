@@ -19,7 +19,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
    strong and b would otherwise compute to 700 from the browser's own sheet. */
 :is(h1, h2, h3, h4, h5, h6, strong, b, th) { font-weight: 600; }
 
-::selection { background: var(--accent-soft-strong); }
+/* Let text inherit the highlight from body. Matching html too makes Chromium restyle the message tree
+   when :active-view-transition changes, before the new colors have even been applied. */
+body::selection { background: var(--accent-soft-strong); }
 
 /* Labels, titles and controls are not text to copy: a drag or a double click across them used to leave large parts
    of the window highlighted. Only what a viewer would copy can be selected: messages, posts and replies, a profile's

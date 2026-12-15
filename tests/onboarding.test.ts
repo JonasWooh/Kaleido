@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, TOUR_STEPS, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
+import { BASIC_GUIDE, isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
 import { STORAGE_KEYS } from '../src/shared/storageKeys'
 
 const store = (values: Record<string, string> = {}) => ({
@@ -28,9 +28,8 @@ test('broken storage keeps the guide away, because the answer could not be remem
 test('only logged-out users get the login step, which carries the safety statement', () => {
   const login = tourSteps(false).find(step => step.title === '扫码登录')
   expect(login?.body).toContain(LOGIN_SAFETY)
-  expect(tourSteps(false)).toHaveLength(TOUR_STEPS.length)
-  expect(tourSteps(true).map(step => step.title)).not.toContain('扫码登录')
-  expect(tourSteps(true)).toHaveLength(TOUR_STEPS.length - 1)
+  expect(tourSteps(false).map(step => step.title)).toEqual(['打开直播间', '直播列表', '扫码登录', '设置'])
+  expect(tourSteps(true).map(step => step.title)).toEqual(['打开直播间', '直播列表', '设置'])
 })
 
 test('the safety statement says what the login relies on and does not present the app itself as official', () => {
@@ -45,9 +44,9 @@ test('the room guide stays reference text and does not become steps with targets
 
 // The limits of docs/ui-text-style.md. A text that needs more room is saying more than one thing.
 test('the guide keeps to the wording style: short steps, at most five short points a subject', () => {
-  for (const step of TOUR_STEPS) {
+  for (const step of BASIC_GUIDE) {
     // The sign-in step states in full what happens to the credentials.
-    if (!step.loggedOutOnly) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
+    if (!step.body.includes(LOGIN_SAFETY)) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
     expect(step.body.endsWith('。'), step.body).toBe(true)
   }
   const points = ROOM_GUIDE.flatMap(topic => topic.points)
@@ -62,7 +61,7 @@ test('the guide keeps to the wording style: short steps, at most five short poin
     // A phrase, not a sentence: no full stop, no chain of clauses.
     expect(point).not.toMatch(/[。；]/)
   }
-  for (const text of [...TOUR_STEPS.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
+  for (const text of [...BASIC_GUIDE.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
 })
 
 test('the card stays fully inside the window next to its target', () => {

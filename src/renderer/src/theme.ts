@@ -52,17 +52,23 @@ export function useTheme() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const previous = root.dataset.theme
-    // Palettes only color the light theme, so changing one in dark mode has nothing to fade.
-    const changed = previous !== theme || (theme === 'light' && (root.dataset.palette ?? DEFAULT_PALETTE) !== palette)
+    const paletteChanged = root.dataset.palette !== palette
+    // The startup shell normally applied both already. Remember a future light palette in dark mode
+    // without disabling and restoring transitions across every open room.
+    if (previous === theme && (theme === 'dark' || !paletteChanged)) {
+      if (paletteChanged) root.dataset.palette = palette
+      return
+    }
     let active = true
     let transition: ViewTransition | undefined
     let release = 0
     const commit = (): void => {
       if (!active) return
-      // Only the root snapshots fade. The underlying message tree changes palette once.
+      // Only the root snapshot animates. The underlying message tree changes palette once.
       root.classList.add('theme-changing')
-      root.dataset.theme = theme
-      root.dataset.palette = palette
+      if (previous !== theme) root.dataset.theme = theme
+      if (paletteChanged) root.dataset.palette = palette
+      // Even if Chromium skips capture, apply the colors before per-element transitions return.
       void getComputedStyle(document.body).color
     }
     const releaseArrivals = (): void => {
@@ -72,7 +78,7 @@ export function useTheme() {
       releaseArrivals()
       if (active) release = requestAnimationFrame(() => root.classList.remove('theme-changing'))
     }
-    if (previous && changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
+    if (previous && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
       try {
         // The new look opens as a circle from the control that asked for it, or from the top bar's button when the
         // system switched; from the middle if neither is on screen. Only the new snapshot's mask is animated.
@@ -106,7 +112,8 @@ export function useTheme() {
       releaseArrivals()
       transition?.skipTransition()
       cancelAnimationFrame(release)
-      root.classList.remove('theme-changing')
+      // A completed reveal already removed it. DOMTokenList.remove still writes the class attribute in that case.
+      root.classList.toggle('theme-changing', false)
     }
   }, [theme, palette])
 
