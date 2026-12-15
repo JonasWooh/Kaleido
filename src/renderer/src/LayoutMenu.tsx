@@ -6,6 +6,7 @@ import { isPlayerOpen, useOpenPlayers } from './playerOpen'
 import { errorMessage, toast } from './toasts'
 import { validColumnWidth } from './useColumnWidths'
 import { useDismissable } from './dismissStack'
+import { ConfirmActions } from './ConfirmActions'
 import { POPOVER_EXIT_MS, usePresence } from './usePresence'
 
 export interface LayoutMenuHandle { switchTo(index: number): void }
@@ -125,10 +126,8 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
               </button>}
             {editing?.id !== layout.id && <div className="layout-tools">
               {deleting === layout.id
-                ? <>
-                  <button type="button" onClick={() => setDeleting(undefined)}>取消</button>
-                  <button type="button" className="payment-danger" onClick={() => { remove(layout.id); setDeleting(undefined) }}>确认删除</button>
-                </>
+                ? <ConfirmActions label={`删除布局「${layout.name}」`} action="确认删除" onCancel={() => setDeleting(undefined)}
+                    onConfirm={() => { setDeleting(undefined); attempt(() => remove(layout.id)) }}/>
                 : <>
                   <button type="button" className="icon-btn" aria-label={`用当前布局覆盖「${layout.name}」`} title="用当前打开的房间覆盖"
                     disabled={!openRooms.length || active} onClick={() => attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)), `已更新「${layout.name}」`)}>

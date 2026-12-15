@@ -16,7 +16,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     if (query.kind === 'search') return { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ ...areaRooms[0], name: '搜索结果主播' }] } }
     if (query.kind === 'areas') return { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [{ id: 744, name: '子分区' }] }] } }
     if (query.areaId === 744) return { ok: false, error: '请稍后重试或先登录' }
-    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[query.page - 1]], hasMore: query.page === 1 } } }
+    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[Math.min(query.page, 2) - 1]], hasMore: true } } }
   })
   ipcMain.handle('community:cancel-discovery', () => ({ ok: true }))
   try {
@@ -31,6 +31,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
     await ui.button('.discovery-pagination', '下一页')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 2")')
+    await ui.button('.discovery-pagination', '下一页')
+    await ui.wait('document.querySelector(".discovery-notice")?.textContent.includes("没有更多结果")')
+    assert.equal(await ui.evaluate('!!document.querySelector(".discovery-notice svg")'), false)
     assert.equal(await ui.evaluate('document.querySelector(".discovery-pagination button:last-child").disabled'), true)
     await ui.fill('[aria-label=二级直播分区]', '744', 'HTMLSelectElement')
     await ui.wait('document.querySelector(".live-discovery [role=alert]")?.textContent.includes("请稍后重试或先登录")')
@@ -39,6 +42,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     assert.deepEqual(queries, [
       { kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' },
       { kind: 'area', parentId: 9, areaId: 0, page: 1 }, { kind: 'area', parentId: 9, areaId: 0, page: 2 },
+      { kind: 'area', parentId: 9, areaId: 0, page: 3 },
       { kind: 'area', parentId: 9, areaId: 744, page: 1 },
     ])
     await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));void 0')
@@ -701,8 +705,41 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click(`${column} .sc-history-toggle`)
 
   const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
-  await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(favorites))});void 0`)
-  await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+  const withOpened = [{roomId: 456, name: '正在看的直播间', dynamics: false}, ...favorites]
+  const storedFavorites = () => ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))')
+  await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(withOpened))});void 0`)
+  await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===31')
+  const removeOpened = '[aria-label="移除收藏 正在看的直播间"]'
+  await ui.settled('.community-panel')
+  await ui.pointerClick(removeOpened)
+  await ui.wait('document.querySelector(".favorite-removal")?.textContent.includes("确认移除") && document.activeElement.textContent==="取消"')
+  assert.equal(await ui.evaluate('!!document.querySelector(".favorite-removal :is(svg,.following-card)")'), false, 'no check or close target in the question')
+  assert.deepEqual(await storedFavorites(), withOpened, 'asking changes neither the favourite nor its reminder')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory-remove')
+  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
+  await ui.wait('!document.querySelector(".favorite-removal") && document.querySelector(".following-card.is-opened")')
+  await ui.click(removeOpened)
+  await ui.button('.favorite-removal', '取消')
+  // An offscreen window changes activeElement without delivering focusout unless focus is emulated.
+  const emulation = win.webContents.debugger
+  emulation.attach()
+  try {
+    await emulation.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await ui.pointerClick(removeOpened)
+    await ui.wait('document.activeElement.closest(".favorite-removal")')
+    await ui.pointerClick('.community-search input')
+    await ui.wait('!document.querySelector(".favorite-removal")')
+    await ui.click('[aria-label="移除收藏 收藏0"]')
+    await ui.fill('.community-search input', '正在看')
+    await ui.fill('.community-search input', '')
+    await ui.wait('!document.querySelector(".favorite-removal")')
+    assert.deepEqual(await storedFavorites(), withOpened)
+    await ui.pointerClick(removeOpened)
+    await ui.pointerClick('.favorite-removal .danger')
+  } finally { emulation.detach() }
+  await ui.wait('document.querySelectorAll(".following-card").length===30 && !document.querySelector(".favorite-removal")')
+  assert.deepEqual(await storedFavorites(), favorites)
+  assert.ok(await ui.evaluate(`!!document.querySelector('${column}')`), 'removing a favourite leaves the open room alone')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory')
   // The directory scrolls the whole drawer. Its 收藏 / B 站关注 row replaces the heading at the top and brings a close
   // button with it; pressing the page you are on goes back to the top, like the footer's button.
@@ -722,11 +759,23 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 22,
     rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: i === 1 ? 0 : i === 2 ? 2 : 1, area: '分区' })) } }))
   try {
-    await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
+    await scrollDown()
+    await ui.wait(`${drawer}.scrollTop===400 && document.querySelector(".directory-modes.is-pinned")`)
+    await ui.click('[aria-label="移除收藏 收藏5"]')
+    await ui.wait('document.querySelector(".favorite-removal")')
     await ui.click('.directory-modes [aria-pressed=false]'); await ui.wait('document.querySelector(".following-name")?.textContent==="关注0"')
+    assert.equal(await ui.evaluate('!!document.querySelector(".favorite-removal")'), false)
     assert.deepEqual(await pinnedRow(), [0, true], 'the row stays pinned across the switch')
     assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".following-name")].map(e=>e.textContent).filter((_,i)=>i<2||i>27)'), ['关注0', '关注3', '关注2', '关注1'],
       '直播中 first in the order given, then 轮播中, then 未开播')
+    await ui.click('[aria-label="收藏 关注0"]')
+    await ui.click('[aria-label="取消收藏 关注0"]')
+    assert.equal((await storedFavorites()).at(-1).roomId, 97000, 'the star also asks before removing')
+    await ui.button('.favorite-removal', '取消')
+    await ui.click('[aria-label="取消收藏 关注0"]')
+    await ui.button('.favorite-removal', '确认移除')
+    await ui.wait('document.querySelector(".favorite-star")?.getAttribute("aria-pressed")==="false"')
+    assert.deepEqual(await storedFavorites(), favorites)
     // 显示未开播 reads the pages of every followed room: the first repeats the live list, so it reads on until 18 new rooms are in.
     const pages = []
     ipcMain.handle('community:following-page', async (_event, page) => { pages.push(page); return { ok: true, data: { page, hasMore: page < 4,

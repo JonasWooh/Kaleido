@@ -6,6 +6,7 @@ import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
 import { showInColumn } from './historyJump'
 import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPanel, type FloatingActions } from './FloatingPanel'
+import { ConfirmActions } from './ConfirmActions'
 import { highlightParts } from './displayPreferences'
 import { errorMessage, toast } from './toasts'
 import { useSwapIn } from './useSwapIn'
@@ -221,19 +222,21 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
   const [asking, setAsking] = useState<number>()
   const [busy, setBusy] = useState<number>()
   async function clear(roomId: number): Promise<void> {
-    if (asking !== roomId) { setAsking(roomId); return }
+    setAsking(undefined)
     setBusy(roomId)
     try { await window.api.history.clear(roomId); toast(rooms.some(room => room.temporary) ? '仅清空了临时记录' : '已清空这个房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
     catch (err) { toast(`清空失败：${errorMessage(err)}`) }
-    finally { setBusy(undefined); setAsking(undefined) }
+    finally { setBusy(undefined) }
   }
   return <>
     <p className="hint">{rooms.some(room => room.temporary) ? '仅删除临时记录，原记录盘未连接' : '只删除本地记录，不影响当前弹幕显示。'}</p>
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
       <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
-      {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}
-      <button type="button" className="history-clear" aria-label={`清空 ${room.name || room.roomId} 的本地记录`} disabled={busy !== undefined} onClick={() => void clear(room.roomId)}>
-        <Trash2 size={12} aria-hidden/>{busy === room.roomId ? '清空中…' : asking === room.roomId ? '确认清空' : '清空'}</button>
+      {asking === room.roomId
+        ? <ConfirmActions label={`清空 ${room.name || room.roomId} 的本地记录`} action="确认清空"
+            onCancel={() => setAsking(undefined)} onConfirm={() => void clear(room.roomId)}/>
+        : <button type="button" className="history-clear" aria-label={`清空 ${room.name || room.roomId} 的本地记录`} disabled={busy !== undefined} onClick={() => setAsking(room.roomId)}>
+            <Trash2 size={12} aria-hidden/>{busy === room.roomId ? '清空中…' : '清空'}</button>}
     </li>)}</ul>
   </>
 }

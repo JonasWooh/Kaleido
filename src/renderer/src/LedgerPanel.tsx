@@ -8,6 +8,7 @@ import type { RevenueSource } from '@shared/types'
 import { Copy, Download, Trash2 } from '@icons'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
+import { ConfirmActions } from './ConfirmActions'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast } from './toasts'
 import { useLedger } from './useLedger'
@@ -246,12 +247,11 @@ export function LedgerPanel({ uid, onClose }: { uid: number; onClose: () => void
           <button type="button" disabled={busy || !view.filtered.length} onClick={() => void exportCsv()}>
             <Download size={14} aria-hidden/>导出 CSV{filtering ? '（当前筛选）' : ''}</button>
           {clearing
-            ? <span className="ledger-clear-confirm" role="group" aria-label="确认清空">
+            ? <div className="ledger-clear-confirm">
               清空当前账号全部 {entries.length} 条记录，不能撤销？
-              <button type="button" onClick={() => setClearing(false)}>取消</button>
-              <button type="button" className="payment-danger" disabled={busy}
-                onClick={() => void run(async () => { const ok = await act(() => window.api.ledger.clear(uid), '清空失败'); if (ok) setClearing(false); return ok })}>确认清空</button>
-            </span>
+              <ConfirmActions label="清空当前账号的账本" action="确认清空" onCancel={() => setClearing(false)}
+                onConfirm={() => { setClearing(false); void run(() => act(() => window.api.ledger.clear(uid), '清空失败')) }}/>
+            </div>
             : <button type="button" className="ledger-clear" disabled={busy || !entries.length} onClick={() => setClearing(true)}>
               <Trash2 size={14} aria-hidden/>清空账本</button>}
         </div>

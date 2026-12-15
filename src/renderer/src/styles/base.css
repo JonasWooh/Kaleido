@@ -60,6 +60,10 @@ button:hover:not(:disabled) { background-image: linear-gradient(var(--surface-ho
 button:active:not(:disabled) { transform: scale(0.97); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.confirm-actions { display: flex; flex: none; gap: 6px; }
+.confirm-actions button { min-height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.confirm-actions .danger { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+
 button.primary {
   border-color: transparent;
   background: var(--brand);

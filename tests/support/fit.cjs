@@ -74,8 +74,13 @@ const probe = `(() => {
       const owner = widget.closest('button, label, [role=menuitem], [role=menuitemcheckbox]')
       if (!owner || !root.contains(owner)) continue
       const box = widget.getBoundingClientRect()
-      for (const { node, rect } of textRects(owner)) if (!widget.contains(node) && hit(box, rect))
+      for (const { node, rect } of textRects(owner)) {
+        if (widget.contains(node) || !hit(box, rect)) continue
+        // Range includes the hidden tail after an ellipsis. Only the label's painted box can overlap an icon.
+        const label = node.parentElement
+        if (clipsX(label) && truncatesWithTitle(label) && !hit(box, label.getBoundingClientRect())) continue
         problems.push('label under ' + describe(widget) + ': 「' + node.textContent.trim().slice(0, 24) + '」 in ' + describe(owner))
+      }
     }
     return [...new Set(problems)]
   }

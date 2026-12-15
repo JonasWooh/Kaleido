@@ -115,6 +115,11 @@ module.exports = async ({ ui, win, data, join, send }) => {
         for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
           await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
           await check('dialog[open] .settings-modal', `${at} settings ${tab}`)
+          if (tab === 'storage') {
+            await ui.click('[aria-label="清理房间 1 的历史"]')
+            await check('.archive-room-list', `${at} delete records`)
+            await ui.button('.archive-confirm', '取消')
+          }
           await checkSettingsMarker(ui, at)
         }
         // Keep the last tab selected as the open dialog switches to wrapped rows and back.
@@ -166,8 +171,11 @@ module.exports = async ({ ui, win, data, join, send }) => {
         await check('.floating-panel', `${at} ${name}`)
         await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
       }
+      await ui.evaluate(`localStorage.setItem('favoriteRooms.v1', JSON.stringify([{roomId:456,name:'名字特别长的收藏直播间AVeryLongRoomNameWithoutSpaces'}]));void 0`)
       await ui.click('.follow-trigger'); await ui.wait('document.querySelector(".community-backdrop:not([hidden]) .community-panel")')
       await check('.community-backdrop:not([hidden]) .community-panel', `${at} following list`)
+      await ui.click('.favorite-tools [title="移除收藏"]')
+      await check('.community-backdrop:not([hidden]) .community-panel', `${at} remove favourite`)
       await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
     }
   } finally { win.webContents.setZoomFactor(1); win.setBounds(bounds); view.setBounds(viewBounds) }

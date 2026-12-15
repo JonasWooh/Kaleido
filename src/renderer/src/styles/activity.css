@@ -182,15 +182,15 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .settings-section-heading small { color: var(--text-3); font-size: 11px; }
 .archive-room-list { max-height: 260px; overflow-y: auto; }
 .archive-room { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
-.archive-room > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.archive-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .archive-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .archive-room small { color: var(--text-3); font-size: 11px; }
 .archive-room .archive-keep { flex: none; max-width: 168px; min-height: 28px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 11px; }
 .archive-room .archive-keep:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.archive-room button { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.archive-room > button { flex: none; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; }
 .archive-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-3); font-size: 12px; }
-.archive-confirm { display: flex; align-items: center; gap: 8px; padding: 10px; margin-top: 8px; border-radius: var(--radius-sm); color: var(--danger); background: var(--danger-soft); font-size: 11px; line-height: 1.7; }
-.archive-confirm button { flex: none; font-size: 11px; }
+.archive-confirm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.archive-confirm [role='status'] { color: var(--danger); }
 /* Pinned to the top of whatever scrolls the directory, as a solid bar across its full width. It sticks one pixel past
    the edge: being above the edge is how the script knows it is pinned. Its size never changes, so pinning shifts nothing. */
 .directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; align-items: center; gap: 6px; margin: -14px -20px 6px; padding: 12px 20px 8px; background: var(--surface-1); }
@@ -214,6 +214,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-row .following-copy strong { font-size: 12px; gap: 4px; }
 .favorite-tools { flex: none; display: flex; flex-direction: column; gap: 1px; padding-right: 6px; }
 .favorite-tools .icon-btn { width: 26px; height: 26px; min-height: 26px; }
+.favorite-removal { gap: 8px; padding: 12px; }
+.favorite-removal .confirm-actions { flex-direction: column; }
 .favorite-star[aria-pressed='true'] { color: var(--accent); }
 .favorite-star[aria-pressed='true'] svg { fill: currentColor; }
 .favorite-editor { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; padding: 14px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); border-radius: var(--radius); background: var(--accent-soft); animation: fade-up 160ms var(--ease-out); }

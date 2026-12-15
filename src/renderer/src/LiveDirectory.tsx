@@ -7,6 +7,8 @@ import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFavorites, saveFavorites } from './favorites'
+import { ConfirmActions } from './ConfirmActions'
+import { toast } from './toasts'
 import { ThumbnailImage } from './ThumbnailImage'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
@@ -59,23 +61,25 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   // The other list fades in. Nothing moves: the pinned row and the scroll position are worked out from its layout.
   const cards=useRef<HTMLDivElement>(null)
   useSwapIn(cards,mode,0)
-  /** Set when the list is switched while the row is pinned: the other list then starts right under the row. */
-  const keepPinned=useRef(false)
+  /** Remember the pinned edge before replacing a focused card can reset the drawer's scroll position. */
+  const pinnedTop=useRef<number | undefined>(undefined)
   /** Blank height kept under a list that is still loading, so there is enough to scroll for the row to stay pinned. */
   const [hold,setHold]=useState<number>()
   const choose=(next:'favorites'|'following'|'discover'):void=>{
+    setRemoveId(undefined)
     // The page you are already on: the button takes you back to its top.
     if(next===mode){toTop(modes.current);return}
-    keepPinned.current=pinned
+    pinnedTop.current=pinned?modes.current?.getBoundingClientRect().top:undefined
     if(pinned)setHold(scrollParent(modes.current)?.clientHeight)
     setMode(next);setQuery('')
   }
   useLayoutEffect(()=>{
-    if(!keepPinned.current)return
-    keepPinned.current=false
+    const top=pinnedTop.current
+    if(top===undefined)return
+    pinnedTop.current=undefined
     const row=modes.current,below=row?.nextElementSibling,scroller=scrollParent(row)
-    // Without this the other list would open wherever the previous one happened to be scrolled to.
-    if(row&&below&&scroller)scroller.scrollTop+=below.getBoundingClientRect().top-row.getBoundingClientRect().bottom-parseFloat(getComputedStyle(row).marginBottom)
+    // Start the new list immediately under the pinned row, even if it briefly became unstuck.
+    if(row&&below&&scroller)scroller.scrollTop+=below.getBoundingClientRect().top-top-row.getBoundingClientRect().height-parseFloat(getComputedStyle(row).marginBottom)
   },[mode])
   const favorites=useFavorites(),[following,setFollowing]=useState<FollowingList>()
   const roomsById = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
@@ -86,6 +90,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false)
   const [editing,setEditing]=useState<number|null|undefined>(),[input,setInput]=useState(''),[name,setName]=useState('')
   const [removeId,setRemoveId]=useState<number>()
+  useEffect(()=>setRemoveId(undefined),[uid,favorites])
   // The card that was clicked answers in place: a spinner while its room opens, then one short pulse when it has.
   // Each card on its own: the rest of the list stays usable meanwhile, so several rooms can be opened in a row.
   const {opening,track}=useOpeningRooms(),[landed,setLanded]=useState<ReadonlySet<number>>(()=>new Set())
@@ -219,10 +224,15 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   }))
   const addFromFollowing=(roomId:number,anchorName:string)=>{
     try{
-      const found=favoriteIds.has(roomId)
-      if(!found && favorites.length>=100)throw Error('最多收藏 100 个直播间')
-      commit(found?favorites.filter(f=>f.roomId!==roomId):[...favorites,{roomId,name:anchorName}])
+      if(favorites.length>=100)throw Error('最多收藏 100 个直播间')
+      commit([...favorites,{roomId,name:anchorName}])
     }catch(e){setError(errorText(e))}
+  }
+  const removeFavorite=(roomId:number)=>{
+    try{
+      commit(favorites.filter(f=>f.roomId!==roomId))
+      if(editing===roomId)setEditing(undefined)
+    }catch(e){setRemoveId(undefined);toast(`移除收藏失败：${errorText(e)}`)}
   }
   const liveIds = useMemo(() => new Set(following?.rooms.map(room => room.roomId)), [following])
   const items = useMemo(() => {
@@ -255,7 +265,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       {mode!=='discover' && <button type="button" className="icon-btn" disabled={loading||busy} aria-label="刷新直播列表" title="刷新开播状态" onClick={()=>{force.current=true;setRevision(n=>n+1)}}><RefreshCw size={16} className={loading?'spin':undefined}/></button>}
       {pinned&&onClose&&<button type="button" className="icon-btn directory-close" aria-label="关闭" title="关闭（Esc）" onClick={onClose}><X size={16}/></button>}</div>
     {mode === 'discover' ? <LiveDiscovery key={uid} rooms={rooms} liveRooms={liveRooms} favorites={favorites} onOpen={onDiscoverOpen ?? onAddRoom} preview={preview} /> : <>
-    <label className="community-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
+    <label className="community-search"><Search size={16}/><input value={query} onChange={e=>{setRemoveId(undefined);setQuery(e.target.value)}} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
     {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={14}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
       <label>直播间号或链接<input aria-label="收藏直播间号或链接" autoFocus value={input} disabled={busy} onChange={e=>setInput(e.target.value)} maxLength={2048}/></label>
@@ -268,6 +278,18 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
           onChange={event=>{if(event.target.checked)void loadOffline();else{offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}}}/></label>}</div>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
         const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)
+        const avatar=<span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
+        // Replace the open/close target too: neither its check mark nor its click belongs to the question.
+        if(saved && removeId===room.roomId)return <article key={room.roomId} className="directory-row favorite-removal" data-live-status={room.liveStatus}>
+          {avatar}
+          <span className="following-copy">
+            <strong><span className="following-name" title={room.name}>{room.name}</span></strong>
+            <span>移除本机收藏？</span>
+            <small>不影响 B 站关注</small>
+          </span>
+          <ConfirmActions label={`移除收藏 ${room.name}（房间 ${room.roomId}）`} action="确认移除"
+            onCancel={()=>setRemoveId(undefined)} onConfirm={()=>removeFavorite(room.roomId)}/>
+        </article>
         // Opened rooms toggle closed. The second half of a double click never does: it would undo the open it just caused.
         const closable=opened&&!preview&&onCloseRoom!==undefined
         // In the focus navigation an open room's card leads to its preview instead; nothing is closed from there.
@@ -281,20 +303,25 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
             if(lock.current)return
             openCard(room.roomId,room.name,!opened)
           }}>
-          <span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
-          <span className="following-copy"><strong><span className="following-name">{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
+          {avatar}
+          <span className="following-copy"><strong><span className="following-name" title={room.name}>{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><X size={16}/><small>关闭</small></span></span>
             :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><Eye size={16}/><small>预览</small></span></span>
             :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={16} className="spin"/></span><small>打开中</small></span>
             :<span className="following-enter">{opened?<Check size={16}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
-        </button><div className="favorite-tools">{mode==='favorites'?<><button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button><button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
-            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button><button type="button" className="icon-btn" aria-label={`移除收藏 ${room.name}`} disabled={busy} title={removeId===room.roomId?'再次点击移除收藏':'移除收藏'} onClick={()=>{if(removeId!==room.roomId)setRemoveId(room.roomId);else try{commit(favorites.filter(f=>f.roomId!==room.roomId))}catch(e){setError(errorText(e))}}}>{removeId===room.roomId?<Check size={14}/>:<Trash2 size={14}/>}</button></>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy} onClick={()=>addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
+        </button>
+        <div className="favorite-tools">{mode==='favorites'?<>
+          <button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button>
+          <button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
+            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button>
+          <button type="button" className="icon-btn danger" aria-label={`移除收藏 ${room.name}`} disabled={busy} title="移除收藏" onClick={()=>setRemoveId(room.roomId)}><Trash2 size={14}/></button>
+        </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy}
+          onClick={()=>saved?setRemoveId(room.roomId):addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
       })}</div>}
       {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'还没有收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
         {!query && mode==='following' && notLive>0 && !offline && <p>打开上面的「显示未开播」查看他们的直播间。</p>}</div>}
       {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={14} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
     </>}
-    {removeId && <p className="community-caption" role="status">再点一次 ✓ 移除收藏（不影响 B 站关注）</p>}
     {error && <div className="community-error" role="alert">{error}</div>}
     {hold!==undefined && <div aria-hidden style={{height:hold}}/>}
     {visible.length>0 && <DirectoryFooter shown={visible.length} live={visible.filter(room=>room.liveStatus===1).length}/>}
