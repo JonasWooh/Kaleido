@@ -38,8 +38,7 @@ const GRADIENTS: Record<string, string> = {
   '.popout-bar': 'scrim that keeps white controls readable over video',
   '.image-viewer-bar': 'scrim that keeps white controls readable over a picture',
   '.wall-bar': 'scrim that keeps white controls readable over video',
-  ".picture-danmaku-options input[type='range']::-webkit-slider-runnable-track": 'the filled part of a slider',
-}
+  ".picture-danmaku-options input[type='range']::-webkit-slider-runnable-track": 'the filled part of a slider',}
 
 /** Colours that mean something. As a blurred shadow they are a glow; as a ring (no blur) they mark a state. */
 const HUES = /var\(--(brand|accent|gold|guard|sc-body|danger|warn|ok|phase|fact|lottery|medal|bubble)/
