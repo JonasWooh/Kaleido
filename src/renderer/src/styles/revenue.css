@@ -229,7 +229,7 @@
 .phase-sent .reserve-phase { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .phase-failed .reserve-phase, .phase-unknown .reserve-phase { background: var(--danger-soft); color: var(--danger); }
 .phase-countdown .reserve-phase, .phase-sending .reserve-phase { background: var(--warn-soft); color: var(--warn); }
-.reserve-banner { position: fixed; top: 70px; left: 50%; z-index: 25; display: grid; gap: 8px; width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); }
+.reserve-banner { position: fixed; top: 70px; left: 50%; z-index: 10001; display: grid; gap: 8px; width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); color: var(--text); }
 .reserve-banner-item {
   display: flex;
   align-items: center;
@@ -249,6 +249,7 @@
 .gift-detail { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 13px; animation: fade-up var(--dur) var(--ease-out); }
 .gift-detail img { width: 40px; height: 40px; object-fit: contain; }
 .revenue-modal .modal-actions { flex-wrap: wrap; justify-content: flex-end; }
+.revenue-modal .revenue-review-actions { justify-content: flex-start; }
 .revenue-receipt { margin-top: 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface-2); overflow-wrap: anywhere; animation: fade-up var(--dur) var(--ease-out); }
 .revenue-receipt p { margin: 4px 0; }
 .receipt-accepted { box-shadow: inset 3px 0 0 var(--ok); }

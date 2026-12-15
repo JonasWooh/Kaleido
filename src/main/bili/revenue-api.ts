@@ -85,7 +85,7 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
     const id = Number(variant.gift_id)
     const gift = byId.get(id)
     // A card that cannot be sent here offers nothing under it either.
-    if (!gift || id === parentId || parent.disabledReason || parent.variants?.some((item) => item.giftId === id)) continue
+    if (!gift || id === parentId || parent.disabledReason) continue
     let option: GiftOption
     try { option = panelGift({}, gift) } catch { continue }
     // The web keeps showing the card's own lock and side effects while a sub-option is chosen.
@@ -96,6 +96,8 @@ export function parseGiftCatalog(value: unknown): GiftPanel {
     }
     const existing = gifts.get(id)
     gifts.set(id, existing ? stricter(existing, option) : option)
+    // A later tab may lock a previously listed variant. Deduplicate only its label.
+    if (parent.variants?.some((item) => item.giftId === id)) continue
     const label = typeof variant.alias === 'string' && variant.alias.trim() ? variant.alias.trim() : option.name
     parent.variants = [...(parent.variants ?? []), { giftId: id, label }]
   }
@@ -231,20 +233,17 @@ export function parseReceipt(source: 'gold' | 'bag' | 'superchat', response: Bil
   const unknown: RevenueReceipt = { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查账，勿重复付款' }
   // The POST has left. A malformed JSON envelope cannot establish either success or rejection.
   if (!Number.isSafeInteger(response?.code)) return unknown
-  if (response.code !== 0) return { state: 'failed', message: response.code === 1300012
+  const success = [5, '5', 'DISPATCH_SUCCESS'].includes(data?.status as string | number)
+  const pending = [2, 4, '2', '4', 'WAITING_DISPATCH', 'DISPATCH_PENDING'].includes(data?.status as string | number)
+  if (response.code !== 0 && (success || pending)) return unknown
+  if (response.code !== 0) return { state: 'failed', orderId, message: response.code === 1300012
     ? `电池余额不足：${response.message || response.msg || '未完成支付'} [${response.code}]`
     : `${response.message || response.msg || '发送被拒绝'} [${response.code}]` }
-  if (source !== 'superchat') return { state: 'accepted', message: '礼物已受理，请以直播间记录为准' }
-  switch (data?.status) {
-    case 5: case '5': case 'DISPATCH_SUCCESS':
-      return { state: 'accepted', orderId, message: 'SC 已发送，请以直播间记录为准' }
-    case 2: case 4: case '2': case '4': case 'WAITING_DISPATCH': case 'DISPATCH_PENDING':
-      return { state: 'pending', orderId, message: 'SC 订单已受理，等待派发或审核，请勿重复付款' }
-    case 12: case '12':
-      return { state: 'failed', orderId, message: 'SC 支付失败' }
-    default:
-      return unknown
-  }
+  if (source !== 'superchat') return { state: 'accepted', orderId, message: '礼物已受理，请以直播间记录为准' }
+  if (success) return { state: 'accepted', orderId, message: 'SC 已发送，请以直播间记录为准' }
+  if (pending) return { state: 'pending', orderId, message: 'SC 订单已受理，等待派发或审核，请勿重复付款' }
+  if (data?.status === 12 || data?.status === '12') return { state: 'failed', orderId, message: 'SC 支付失败' }
+  return unknown
 }
 
 export interface RevenueGateway {
@@ -277,6 +276,7 @@ export const revenueGateway: RevenueGateway = {
     const query = await signWbi({ ...(isGift ? params : {}), web_location: '444.8' })
     beforeSend()
     return biliRequest<unknown>(`${API}${path}?${query}`, {
+      redirect: 'error', // a redirect must never replay the signed payment POST
       form: isGift ? { csrf, csrf_token, visit_id: '' } : { ...form, visit_id: '' },
       referer: `https://live.bilibili.com/${room.roomId}`, timeoutMs: 15_000,
     })

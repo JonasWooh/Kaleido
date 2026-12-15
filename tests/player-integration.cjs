@@ -83,7 +83,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'settings:get': () => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
     // The settings dialog saves through here (E6 switches the picture mode the way a user does).
     'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
-    'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
+    'ledger:get': () => ({ uid: 123, revision: 0, preferences: { enabled: true, monthlyReminderGold: 0 }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'recorder:get': () => recorderSnapshot(),
     // 回看, as player-runtime.ts: where a picture that looks back starts in the room's recording.
@@ -199,7 +199,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       // As index.ts: in option B the main page's page for the overlay's picture becomes a view under the messages.
       pictureView: contents => { watch(contents); return new WebContentsView({ webContents: contents }) } })
     win = createLayeredWindow({ show: showWindow && !behind, width: 1100, height: 820, webPreferences: {
-      preload, contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
+      preload, additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
@@ -708,6 +708,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.ok(overlayWindow.contentView.children.indexOf(views.contentsView(201)) < overlayWindow.contentView.children.length - 1, 'picture stays below the messages')
     await ui.wait('document.querySelector(".player-placeholder")?.textContent.includes("置顶弹幕窗")')
     await overlayPage.wait('document.querySelector(".overlay.has-video .live-player.variant-overlay")')
+    assert.equal(await overlayPage.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
     assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
     await require('./overlay-video-integration.cjs')({ ui: overlayPage, host, win: overlayWindow, views, roomId: 201, same })
     await overlayPage.evaluate('window.api.overlay.setLocked(true)')

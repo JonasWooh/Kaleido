@@ -1,53 +1,48 @@
 import { errorMessage } from './errorText'
 import { applyLedgerUpdate, type LedgerSnapshot, type LedgerUpdate } from '@shared/ledger'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 
 type State = { snapshot?: LedgerSnapshot; error?: string }
-let state: State = {}
-let subscribed = false
-let read: { updates: LedgerUpdate[]; droppedRevision: number } | undefined
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
-const publish = (next: State): void => { state = next; for (const listener of listeners) listener() }
-const getState = (): State => state
 
-export function readLedger(): void {
-  if (read || state.snapshot) return
-  if (!subscribed) {
-    window.api.ledger.onUpdate(update => {
-      if (state.snapshot) {
-        const snapshot = applyLedgerUpdate(state.snapshot, update)
-        if (snapshot !== state.snapshot) publish({ snapshot })
-      } else if (read) {
-        if (read.updates.length >= 256) {
-          read.droppedRevision = Math.max(read.droppedRevision, update.revision)
-        } else read.updates.push(update)
+/** Keep payment details only while the panel is open for this account. */
+export function useLedger(uid: number) {
+  const [state, setState] = useState<State>({})
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    let disposed = false
+    let reading = true
+    const updates: LedgerUpdate[] = []
+    let droppedRevision = 0
+    setState({})
+    const unsubscribe = window.api.ledger.onUpdate(update => {
+      if (disposed || update.uid !== uid) return
+      if (reading) {
+        if (updates.length >= 256) droppedRevision = Math.max(droppedRevision, update.revision)
+        else updates.push(update)
+      } else {
+        setState(current => current.snapshot ? { snapshot: applyLedgerUpdate(current.snapshot, update) } : current)
       }
     })
-    subscribed = true
+    const read = async (): Promise<void> => {
+      // Let a closed panel or StrictMode's first mount cancel before requesting any private data.
+      await Promise.resolve()
+      if (disposed) return
+      const base = await window.api.ledger.get()
+      if (disposed) return
+      reading = false
+      if (base.uid !== uid) throw Error('账号已切换，请重新读取')
+      if (droppedRevision > (base.revision ?? 0)) throw Error('读取期间账本更新过多，请重新读取')
+      const snapshot = updates.sort((a, b) => a.revision - b.revision).reduce(applyLedgerUpdate, base)
+      setState({ snapshot })
+    }
+    void read().catch(error => {
+      if (!disposed) setState({ error: errorMessage(error) })
+    }).finally(() => { reading = false; updates.length = 0 })
+    return () => { disposed = true; unsubscribe() }
+  }, [uid, attempt])
+  const setLedgerSnapshot = (snapshot: LedgerSnapshot): void => {
+    if (snapshot.uid !== uid) return
+    setState(current => (current.snapshot?.revision ?? 0) > (snapshot.revision ?? 0) ? current : { snapshot })
   }
-  const request = { updates: [] as LedgerUpdate[], droppedRevision: 0 }
-  read = request
-  publish({})
-  void window.api.ledger.get().then(next => {
-    // A fresh read covers anything received between attempts. Never publish a snapshot missing a revision.
-    const base = state.snapshot && (state.snapshot.revision ?? 0) > (next.revision ?? 0) ? state.snapshot : next
-    if (request.droppedRevision > (base.revision ?? 0)) throw Error('读取期间账本更新过多，请重新读取')
-    const snapshot = request.updates.sort((a, b) => a.revision - b.revision).reduce(applyLedgerUpdate, base)
-    read = undefined
-    setLedgerSnapshot(snapshot)
-  }).catch(error => {
-    read = undefined
-    if (!state.snapshot) publish({ error: errorMessage(error) })
-  })
-}
-
-export function useLedger(): State {
-  const value = useSyncExternalStore(subscribe, getState)
-  useEffect(readLedger, [])
-  return value
-}
-export function setLedgerSnapshot(next: LedgerSnapshot): void {
-  if (state.snapshot && (state.snapshot.revision ?? 0) > (next.revision ?? 0)) return
-  publish({ snapshot: next })
+  return { ...state, readLedger: () => retry(n => n + 1), setLedgerSnapshot }
 }

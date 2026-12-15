@@ -11,6 +11,7 @@ export interface RevenuePanelHandle { canClose(): boolean; close(): void }
 export interface RevenueFrame {
   modal: RefObject<ModalHandle | null>
   canClose: RefObject<() => boolean>
+  setClosingDisabled: (value: boolean) => void
   setTitle: (title: string) => void
   onSourceChange: (source: RevenueSource) => void
 }
@@ -20,12 +21,13 @@ export function RevenuePanel(props: { ref?: Ref<RevenuePanelHandle>; room: RoomI
   const titleId = useId()
   const modal = useRef<ModalHandle>(null), canClose = useRef(() => true)
   const [title, setTitle] = useState(props.initialSource === 'superchat' ? '发送醒目留言 SC' : '赠送礼物')
-  const frame = useMemo(() => ({ modal, canClose, setTitle, onSourceChange: props.onSourceChange }), [props.onSourceChange])
+  const [closingDisabled, setClosingDisabled] = useState(false)
+  const frame = useMemo(() => ({ modal, canClose, setTitle, setClosingDisabled, onSourceChange: props.onSourceChange }), [props.onSourceChange])
   useImperativeHandle(props.ref, () => ({ canClose: () => canClose.current(), close: () => { if (canClose.current()) modal.current?.close() } }), [])
   // Money is about to go somewhere: who receives it is the one thing on this panel meant to catch the eye.
   return <FloatingPanel ref={modal} className="revenue-modal" titleId={titleId} storageKey={`revenuePanel.position:${props.room.roomId}`} anchor={props.anchor}
     title={title} subtitle={<span className="revenue-target is-payee"><small>赠送对象</small><b>{props.room.anchorName || `主播 UID ${props.room.anchorUid}`}</b><small>房间 {props.room.roomId}</small></span>}
-    canClose={() => canClose.current()} onClose={props.onClose}>
+    canClose={() => canClose.current()} closeDisabled={closingDisabled} onClose={props.onClose}>
     <Suspense fallback={<p className="revenue-loading" role="status">正在准备面板…</p>}><Content {...props} frame={frame}/></Suspense>
   </FloatingPanel>
 }

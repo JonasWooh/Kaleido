@@ -107,6 +107,7 @@ export const IPC = {
   revenueConfirm: 'revenue:confirm',
   revenueCancel: 'revenue:cancel',
   scReservationList: 'sc-reservation:list',
+  scReservationVisible: 'sc-reservation:visible',
   scReservationCreate: 'sc-reservation:create',
   scReservationCancel: 'sc-reservation:cancel',
   scReservationDismiss: 'sc-reservation:dismiss',

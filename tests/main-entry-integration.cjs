@@ -1,5 +1,5 @@
 // Exercise production wiring with a fresh profile, a real renderer and no desktop or Bilibili access.
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, session } = require('electron')
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
 const { mkdirSync, writeFileSync, readFileSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
@@ -24,11 +24,24 @@ dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
 const fixtureRoomId = 456, sockets = []
+let signedIn = false, orders = 0, finishOrder
+safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  if (path === '/x/passport-login/web/qrcode/poll') {
+    signedIn = true
+    return Response.json({ code: 0, data: { code: 0, url: 'https://fixture.invalid/?SESSDATA=mock&bili_jct=mock' } })
+  }
+  if (path === '/xlive/revenue/v1/order/createOrder') {
+    orders++
+    await new Promise(resolve => { finishOrder = resolve })
+    return Response.json({ code: 0, data: { status: 5, order_id: 'fixture-order' } })
+  }
   const data = {
     '/x/frontend/finger/spi': { b_3: 'fixture-buvid' },
-    '/x/web-interface/nav': { wbi_img: { img_url: 'https://fixture.invalid/' + 'a'.repeat(32), sub_url: 'https://fixture.invalid/' + 'b'.repeat(32) } },
+    '/x/web-interface/nav': { isLogin: signedIn, mid: 123, uname: '本地测试', wbi_img: { img_url: 'https://fixture.invalid/' + 'a'.repeat(32), sub_url: 'https://fixture.invalid/' + 'b'.repeat(32) } },
+    '/xlive/revenue/v1/wallet/myWallet': { gold: 100000 },
+    '/av/v1/SuperChat/config': { rate: 1000, price_configs: [{ id: 30, price: 30, limit: 40, second: 60 }] },
     '/xlive/web-room/v1/index/getInfoByRoom': {
       room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: 0, title: '收包集成测试' },
       anchor_info: { base_info: { uname: '测试主播' } },
@@ -144,6 +157,7 @@ app.whenReady().then(async () => {
   await overlayUi.wait('[...document.querySelectorAll(".kind-danmaku")].some(row=>row.textContent.includes("关闭后收到的口令"))')
   assert.deepEqual(await history(), ['仍应出现的普通弹幕', '关闭后收到的口令'])
   assert.equal(sockets.length, 1)
+  assert.equal(await overlayUi.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
   await ui.evaluate('window.api.overlay.close()')
   const backup = { format: 'kaleido-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
   await ui.evaluate(`window.api.preferences.backup(${JSON.stringify(backup)})`)
@@ -156,8 +170,13 @@ app.whenReady().then(async () => {
   await ui.wait('window.ledgerUpdates.length===1')
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)
   assert.equal(await ui.evaluate('window.ledgerUpdates[0].preferences.monthlyReminderGold'), 12000)
-  await ui.evaluate('window.api.ledger.clear()')
-  await ui.wait('window.ledgerUpdates.length===2 && window.ledgerUpdates[1].clear')
+  const signedOut = await ui.evaluate('window.api.ledger.get()')
+  assert.equal(signedOut.uid, 0)
+  assert.deepEqual(signedOut.entries, [])
+  for (const call of ['clear()', 'clear(123)', 'exportCsv({ uid: 123 })']) {
+    assert.equal(await ui.evaluate(`window.api.ledger.${call}.then(() => false, () => true)`), true, `signed out: ${call} must fail`)
+  }
+  assert.equal(await ui.evaluate('window.ledgerUpdates.length'), 1, 'a refused clear sends no update')
   // Reload keeps the same window and reuses the registered IPC handlers.
   await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload() })
   await ui.wait('document.querySelector(".account > button.primary")')
@@ -172,6 +191,29 @@ app.whenReady().then(async () => {
   assert.equal(require('electron').app.commandLine.getSwitchValue('disk-cache-size'), String(128 * 1024 * 1024))
   const cleared = await ui.evaluate('window.api.appWindow.clearCache()')
   assert(cleared.cacheBytes <= storage.cacheBytes && cleared.recordsBytes === storage.recordsBytes, JSON.stringify([storage, cleared]))
+  // Only local fixtures. Hold the mock gateway after submission and exercise the production IPC and exit handlers.
+  assert.equal((await ui.evaluate('window.api.auth.pollQr("fixture")')).state, 'success')
+  await ui.evaluate('window.api.payments.set(123,true)')
+  const prepare = () => ui.evaluate('window.api.revenue.prepare({source:"superchat",roomId:456,tierId:30,text:"本地测试"})')
+  const old = await prepare()
+  await ui.evaluate('window.api.payments.set(123,false).then(()=>window.api.payments.set(123,true))')
+  assert.equal((await ui.evaluate(`window.api.revenue.confirm("${old.id}")`)).state, 'failed')
+  assert.equal(orders, 0)
+  const fresh = await prepare()
+  const payment = ui.evaluate(`window.api.revenue.confirm("${fresh.id}")`)
+  await until(() => orders === 1, 'one simulated payment submitted')
+  assert.match(await ui.evaluate('window.api.auth.logout().then(()=>"unexpected",e=>e.message)'), /付款正在处理/)
+  let prompt
+  dialog.showMessageBox = async (_win, options) => { prompt = options.detail; return { response: 1 } }
+  win.close()
+  await until(() => !!prompt, 'native exit warning')
+  assert.match(prompt, /已提交，无法撤回/)
+  assert.doesNotMatch(prompt, /会被取消/)
+  finishOrder()
+  assert.equal((await payment).orderId, 'fixture-order')
+  assert.equal(orders, 1)
+  assert.equal((await ui.evaluate('window.api.ledger.get()')).entries[0].orderId, 'fixture-order')
+  await ui.evaluate('window.api.payments.set(123,false)')
   completed = true
   win.close() // Uses the real close -> before-quit -> archive close -> ledger close path.
 }).catch(fail)

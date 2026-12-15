@@ -55,7 +55,8 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
       anchorUid: room.uid,
       anchorName: data.anchor_info?.base_info?.uname ?? '',
       anchorFace: data.anchor_info?.base_info?.face?.replace(/^http:/, 'https:') || undefined,
-      title: room.title,
+      title: typeof room.title === 'string' ? room.title : '',
+      ...(typeof room.title === 'string' ? {} : { titleUnavailable: true }),
       liveStatus: room.live_status,
       areaId: room.area_id,
       parentAreaId: room.parent_area_id,
@@ -72,6 +73,7 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
       anchorUid: data.uid,
       anchorName: '',
       title: '',
+      titleUnavailable: true,
       liveStatus: data.live_status,
     }
   }

@@ -132,7 +132,9 @@ exports.run = async ({ ui, win, data, send, join, reservations, room }) => {
 
     // A waiting reservation: the chip in the top bar and its list.
     await step('reserve-center', async () => {
-      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30', trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
+      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30',
+        confirmation: { id: 'test-tour-reservation', uid: 123, anchorUid: room.anchorUid, tier: { id: 30, price: 30, maxLength: 40, seconds: 60 } },
+        trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
       await ui.wait('document.querySelector(".reserve-chip")'); await press('.reserve-chip'); await delay(300); await shot('reserve-center')
       await press('.reserve-chip')
     })

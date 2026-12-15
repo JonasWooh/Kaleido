@@ -1,4 +1,5 @@
-import { app, dialog } from 'electron'
+import { app } from 'electron'
+import { pickFile, pickSavePath } from './native-dialog'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { IPC } from '../shared/ipc'
@@ -21,16 +22,14 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
   handle(IPC.preferencesExport, async (value: unknown) => {
     const file = sanitizePreferences(value)
     const options = { title: '导出设置', filters: [{ name: 'Kaleido 设置', extensions: ['json'] }], defaultPath: `Kaleido-settings-${dayKey(Date.now())}.json` }
-    const mainWindow = getMainWindow()
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
+    const picked = await pickSavePath(getMainWindow(), options)
     if (picked.canceled || !picked.filePath) return null
     await writePreferences(picked.filePath, file, appVersion())
     return picked.filePath
   })
   handle(IPC.preferencesImport, async () => {
     const options = { title: '导入设置', filters: [{ name: 'Kaleido 设置', extensions: ['json'] }], properties: ['openFile'] as ['openFile'] }
-    const mainWindow = getMainWindow()
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    const picked = await pickFile(getMainWindow(), options)
     if (picked.canceled || !picked.filePaths[0]) return null
     return readPreferences(picked.filePaths[0])
   })
@@ -67,28 +66,33 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
     if (!validExportOptions(options)) throw new Error('无效的导出设置')
     const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
       defaultPath: join(app.getPath('documents'), `Kaleido-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
-    const mainWindow = getMainWindow()
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, dialogOptions) : await dialog.showSaveDialog(dialogOptions)
+    const picked = await pickSavePath(getMainWindow(), dialogOptions)
     if (picked.canceled || !picked.filePath) return null
     const store = await savedHistory()
     return { path: picked.filePath, count: await store.exportFile(options, picked.filePath) }
   })
 }
 
-export function registerLedgerIpc(handle: IpcHandler, getMainWindow: MainWindow, ledger: LedgerService): void {
+export function registerLedgerIpc(handle: IpcHandler, getMainWindow: MainWindow, ledger: LedgerService, getUid: () => number | undefined): void {
+  const checkUid = (uid: unknown): void => {
+    if (!uid || uid !== getUid()) throw new Error('请登录对应账号后重试')
+  }
   handle(IPC.ledgerGet, async () => { await ledger.requireReady(); return ledger.snapshot() })
   handle(IPC.ledgerPreferences, async (patch: unknown) => { await ledger.requireReady(); return ledger.setPreferences(patch) })
   handle(IPC.ledgerMark, async (id: unknown, verdict: unknown, note: unknown) => { await ledger.requireReady(); return ledger.mark(id, verdict, note) })
-  handle(IPC.ledgerClear, async () => { await ledger.requireReady(); return ledger.clear() })
+  handle(IPC.ledgerClear, async (uid: number) => { checkUid(uid); await ledger.requireReady(); return ledger.clear(uid) })
   handle(IPC.ledgerExport, async (filter: unknown) => {
+    const selected = normalizeLedgerFilter(filter)
+    checkUid(selected.uid)
     await ledger.requireReady()
-    const entries = filterLedger(ledger.snapshot().entries, normalizeLedgerFilter(filter))
+    checkUid(selected.uid)
+    const entries = filterLedger(ledger.snapshot().entries, selected)
     if (!entries.length) throw new Error('没有可导出的记录')
     const options = { title: '导出消费账本', filters: [{ name: 'CSV', extensions: ['csv'] }],
-      defaultPath: join(app.getPath('documents'), `Kaleido-消费账本-${dayKey(Date.now())}.csv`) }
-    const mainWindow = getMainWindow()
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
+      defaultPath: join(app.getPath('documents'), `Kaleido-消费账本-${selected.uid}-${dayKey(Date.now())}.csv`) }
+    const picked = await pickSavePath(getMainWindow(), options)
     if (picked.canceled || !picked.filePath) return null
+    checkUid(selected.uid)
     await writeFile(picked.filePath, ledgerCsv(entries), 'utf8')
     return picked.filePath
   })

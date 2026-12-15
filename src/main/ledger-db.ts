@@ -21,7 +21,7 @@ export class SqliteLedgerDb implements LedgerDb {
         const entries=[];
         for(const row of db.prepare('SELECT payload FROM entries ORDER BY at DESC,id').iterate()){try{entries.push(JSON.parse(row.payload))}catch{}}
         const row=db.prepare("SELECT value FROM meta WHERE key='preferences'").get();
-        let preferences;try{preferences=row?JSON.parse(row.value):undefined}catch{}
+        let preferences;try{preferences=row?JSON.parse(row.value):undefined}catch{preferences=null}
         db.close();parentPort.postMessage({entries,preferences});
       `, { eval: true, workerData: this.file })
       worker.once('message', resolve)
@@ -55,11 +55,13 @@ export class SqliteLedgerDb implements LedgerDb {
       .run(entry.id, entry.at, JSON.stringify(entry))
   }
 
-  clear(): void { this.database().exec('DELETE FROM entries') }
+  clear(uid: number): void {
+    this.database().prepare("DELETE FROM entries WHERE CASE WHEN json_valid(payload) THEN json_extract(payload, '$.uid') END = ?").run(uid)
+  }
 
   preferences(): unknown {
     const row = this.database().prepare("SELECT value FROM meta WHERE key = 'preferences'").get()
-    try { return row ? JSON.parse(String(row.value)) : undefined } catch { return undefined }
+    try { return row ? JSON.parse(String(row.value)) : undefined } catch { return null }
   }
 
   savePreferences(value: LedgerPreferences): void {

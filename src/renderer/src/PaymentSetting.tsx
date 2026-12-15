@@ -36,13 +36,16 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
   const toggle = async (on: boolean): Promise<void> => {
     setError(undefined); setAsking(undefined)
     if (on) { void payments.requestUnlock(); return }
-    const uid = payments.uid
-    const list = await window.api.scReservations.list().catch(() => [])
-    const reserved = list.filter(item => item.action === 'superchat' && item.uid === uid && isActiveReservation(item) && item.phase !== 'sending').length
-    if (reserved) setAsking(reserved)
-    else await lockNow()
+    setBusy(true)
+    try {
+      const list = await window.api.scReservations.list().catch(() => [])
+      const reserved = list.filter(item => item.action === 'superchat' && item.uid === payments.uid && isActiveReservation(item) && item.phase !== 'sending').length
+      if (reserved) setAsking(reserved)
+      else await lockNow()
+    } finally { setBusy(false) }
   }
   const status = !payments.uid ? '登录后可以为当前账号设置'
+    : payments.readFailed ? '付款状态未知，可能仍可付款'
     : !payments.known ? '正在读取…'
     : payments.enabledAt !== null ? `已于 ${when(payments.enabledAt)} 启用`
     : '未启用，送礼和 SC 按钮已锁定'
@@ -51,8 +54,11 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
     <label className="entry-setting">
       <span><strong>允许赠送礼物和发送 SC</strong><small>{status}</small></span>
       <input type="checkbox" aria-label="允许赠送礼物和发送 SC" checked={payments.enabled} disabled={disabled || busy || !payments.uid || !payments.known}
+        ref={input => { if (input) input.indeterminate = !payments.known }}
         onChange={event => void toggle(event.target.checked)}/>
     </label>
+    {payments.readFailed && <button type="button" disabled={disabled || busy}
+      onClick={() => { setError(undefined); payments.reload() }}>重新读取</button>}
     {asking !== undefined && <div className="payment-lock-confirm" role="alert">
       <p>关闭后，当前账号的 {asking} 个预约 SC 会被取消。</p>
       <div><button type="button" disabled={busy} onClick={() => setAsking(undefined)}>保留</button>

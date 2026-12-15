@@ -51,7 +51,9 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.sc-tier[data-tier-id="30"]'); await ui.frames(); await check('SC panel (tier chosen)', '.revenue-modal')
       await escape(2)
 
-      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30', trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
+      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30',
+        confirmation: { id: 'test-hover-reservation', uid: 123, anchorUid: room.anchorUid, tier: { id: 30, price: 30, maxLength: 40, seconds: 60 } },
+        trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
       await ui.wait('document.querySelector(".reserve-chip")'); await ui.click('.reserve-chip'); await ui.wait('document.querySelector(".reserve-popover")'); await check('reservations', '.topbar')
       await ui.click('.reserve-chip')
 

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
 import { integer, parseReceipt, superChatNotOpened, type RevenueGateway } from './revenue-api'
 import { amountMatches, paymentChecks } from '../../shared/money'
-import { customSuperChat, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../../shared/superChatEligibility'
-import type { LedgerOrigin } from '../../shared/ledger'
+import { customSuperChat, sameSuperChatTier, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../../shared/superChatEligibility'
+import type { LedgerOrigin, LedgerVerdict } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
 import { PAYMENTS_LOCKED, type PaymentConfirmations } from '../../shared/payments'
 
@@ -16,8 +16,13 @@ interface Prepared {
 }
 
 export class RevenueService {
-  private readonly quotes = new Map<string, Prepared>()
+  private readonly quotes = new Map<string, Prepared & { revision: number }>()
   private busy = false
+  private submitted = false
+  private paused = false
+  hasSubmitted(): boolean { return this.submitted }
+  pause(): void { this.paused = true }
+  resume(): void { this.paused = false }
   private busyRoom?: number
   private reads = new Map<string, Promise<RevenueCatalog>>()
   isAnyPaying(): boolean { return this.busy }
@@ -28,8 +33,8 @@ export class RevenueService {
   private leaves = 0
   private readonly leftAt = new Map<number, number>()
   private leftSince(mark: number, ...roomIds: number[]): boolean { return roomIds.some(id => (this.leftAt.get(id) ?? 0) > mark) }
-  private spentGold = 0
-  private unsettledGold = 0
+  private readonly totals = new Map<number, { spentGold: number; unsettledGold: number }>()
+  private readonly uncertain = new Map<string, { uid: number; gold: number; verdict?: LedgerVerdict }>()
 
   constructor(
     private readonly api: RevenueGateway,
@@ -40,9 +45,30 @@ export class RevenueService {
     /** The payment lock (payment-consent.ts). Without one, nothing is ever paid. */
     private readonly allowed: (uid: number) => boolean = () => false,
     private readonly confirmations?: (uid: number) => PaymentConfirmations,
-  ) {}
+    private readonly paymentVersion: (uid: number) => number = () => 0,
+  ) {
+    recorder?.onVerdict?.((id, verdict) => {
+      const item = this.uncertain.get(id)
+      if (!item || item.verdict === verdict) return
+      const totals = this.accountTotals(item.uid)
+      if (item.verdict === 'charged') totals.spentGold -= item.gold
+      if (!item.verdict) totals.unsettledGold -= item.gold
+      if (verdict === 'charged') totals.spentGold += item.gold
+      if (!verdict) totals.unsettledGold += item.gold
+      item.verdict = verdict
+    })
+  }
 
-  private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
+  private accountTotals(uid: number) {
+    let totals = this.totals.get(uid)
+    if (!totals) this.totals.set(uid, totals = { spentGold: 0, unsettledGold: 0 })
+    return totals
+  }
+
+  private unlocked(uid: number, revision: number): void {
+    if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED)
+    if (this.paused || this.paymentVersion(uid) !== revision) throw new Error('确认已失效，未发送')
+  }
 
   /** Discard the old page's quotes and any payment that has yet to leave the app. */
   invalidateConfirmations(): void { this.confirmationGeneration++; this.quotes.clear() }
@@ -89,7 +115,8 @@ export class RevenueService {
     const generation = this.generation, leaves = this.leaves
     const confirmationGeneration = this.confirmationGeneration
     const session = await this.session()
-    this.unlocked(session.uid)
+    const revision = this.paymentVersion(session.uid)
+    this.unlocked(session.uid, revision)
     // Copy only the supported request fields; never accept a price or recipient UID from the renderer.
     const request = this.validate(input)
     const prepared = await this.build(request, session)
@@ -99,7 +126,8 @@ export class RevenueService {
     for (const [id, value] of this.quotes) {
       if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
     }
-    this.quotes.set(prepared.quote.id, prepared)
+    this.unlocked(session.uid, revision)
+    this.quotes.set(prepared.quote.id, { ...prepared, revision })
     return prepared.quote
   }
 
@@ -111,7 +139,7 @@ export class RevenueService {
     const prepared = this.quotes.get(id)
     if (!prepared) throw new Error('确认已失效，请重新核对订单')
     this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
-    this.unlocked(prepared.quote.uid)
+    this.unlocked(prepared.quote.uid, prepared.revision)
     if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
     // A quote can outlive a preference change. Neither a pending read nor a later opt-out can waive an earlier check.
     const checkApproval = () => {
@@ -136,6 +164,7 @@ export class RevenueService {
       if (session.uid !== prepared.quote.uid) throw new Error('登录账号已变化，请重新确认')
       const fresh = await this.build(prepared.request, session)
       if (fresh.quote.totalGold !== prepared.quote.totalGold || fresh.quote.description !== prepared.quote.description ||
+        (prepared.request.source === 'superchat' && !sameSuperChatTier(fresh.quote.tier, prepared.quote.tier)) ||
         fresh.quote.room.anchorUid !== prepared.quote.room.anchorUid || JSON.stringify(fresh.form) !== JSON.stringify(prepared.form)) {
         throw new Error('礼物、价格或收件主播发生变化，请重新确认')
       }
@@ -154,22 +183,34 @@ export class RevenueService {
           if (generation !== this.generation || roomLeft() || confirmationGeneration !== this.confirmationGeneration ||
             prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
           // Switched off while this order was being checked: the last moment it can still be stopped.
-          this.unlocked(session.uid)
+          this.unlocked(session.uid, prepared.revision)
           checkApproval()
+          const original = prepared.quote
+          if (origin !== 'reservation' && original.totalGold > 0) {
+            const ledger = this.recorder?.month(session.uid)
+            const totals = this.accountTotals(session.uid)
+            if (original.wallet.gold !== fresh.quote.wallet.gold || original.ledger?.spentGold !== ledger?.spentGold ||
+                original.ledger?.reminderGold !== ledger?.reminderGold || original.sessionSpentGold !== totals.spentGold ||
+                original.unsettledGold !== totals.unsettledGold) throw new Error('余额或消费记录已变化，请重新核对订单')
+          }
           beforeSubmit?.(fresh.quote)
           // Written before the request leaves, so a crash during it still leaves a record to check.
           entry = this.recorder?.begin(fresh.quote, origin === 'direct' ? 'manual' : origin)
-          submitted = true
+          submitted = this.submitted = true
         }))
       } catch (err) {
         if (!submitted) throw err
         receipt = { state: 'unknown', message: '请求已提交，结果待确认。请先核对 B 站余额和订单，勿重复付款' }
       }
       if (entry) this.recorder!.settle(entry, receipt)
-      if (receipt.state === 'accepted' || receipt.state === 'pending') this.spentGold += fresh.quote.totalGold
-      else if (receipt.state === 'unknown') this.unsettledGold += fresh.quote.totalGold
-      receipt.sessionSpentGold = this.spentGold
-      receipt.unsettledGold = this.unsettledGold
+      const totals = this.accountTotals(session.uid)
+      if (receipt.state === 'accepted' || receipt.state === 'pending') totals.spentGold += fresh.quote.totalGold
+      else if (receipt.state === 'unknown') {
+        totals.unsettledGold += fresh.quote.totalGold
+        if (entry && fresh.quote.totalGold) this.uncertain.set(entry, { uid: session.uid, gold: fresh.quote.totalGold })
+      }
+      receipt.sessionSpentGold = totals.spentGold
+      receipt.unsettledGold = totals.unsettledGold
       const ledger = this.recorder?.month(session.uid)
       if (ledger) receipt.ledger = ledger
       // Independent readbacks run together; neither may change the payment result or retry the POST.
@@ -177,7 +218,9 @@ export class RevenueService {
         (async () => {
           try {
             if (generation === this.generation && !roomLeft()) {
-              receipt.wallet = await this.api.wallet(fresh.quote.room)
+              const wallet = await this.api.wallet(fresh.quote.room)
+              if (generation !== this.generation || roomLeft()) return
+              receipt.wallet = wallet
               if (entry) this.recorder!.balance(entry, receipt.wallet.gold)
               if (prepared.request.source === 'bag') {
                 const bagId = prepared.request.bagId
@@ -199,7 +242,7 @@ export class RevenueService {
         })(),
       ])
       return receipt
-    } finally { this.busy = false; this.busyRoom = undefined; this.reads.clear() }
+    } finally { this.busy = false; this.submitted = false; this.busyRoom = undefined; this.reads.clear() }
   }
 
   private validate(input: RevenueRequest): RevenueRequest {
@@ -228,8 +271,8 @@ export class RevenueService {
     const notices: string[] = []
     const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
     let form: Record<string, string | number>
+    let tier: RevenueCatalog['tiers'][number] | undefined
     if (request.source === 'superchat') {
-      let tier: RevenueCatalog['tiers'][number] | undefined
       if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
       if ('customBatteries' in request) {
         // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
@@ -280,10 +323,12 @@ export class RevenueService {
     }
     if (wallet.gold < totalGold) throw new Error('电池余额不足，请先在 B 站充值后刷新')
     const ledger = this.recorder?.month(session.uid)
+    const totals = this.accountTotals(session.uid)
     return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
+      ...(tier ? { tier: { ...tier } } : {}),
       ...(bagValueGold ? { bagValueGold } : {}), ...(ledger ? { ledger } : {}),
-      uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
-      ...paymentChecks(this.confirmations?.(session.uid), totalGold), sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
+      uid: session.uid, room: { ...room }, source: request.source, description, quantity, totalGold, unitGold, wallet: { ...wallet }, bagRemaining,
+      ...paymentChecks(this.confirmations?.(session.uid), totalGold), sessionSpentGold: totals.spentGold, unsettledGold: totals.unsettledGold,
       text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }
   }
 }

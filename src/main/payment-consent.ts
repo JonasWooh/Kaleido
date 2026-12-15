@@ -17,6 +17,7 @@ export class PaymentConsentStore {
   private revisions = new Map<number, number>()
   private enabling = new Set<number>()
   private writeQueue: Promise<unknown> = Promise.resolve()
+  private unsavedLock = false
 
   constructor(private readonly file: string, private readonly now: () => number = Date.now,
     private readonly write: (file: string, text: string) => Promise<void> = atomicWrite) {}
@@ -37,6 +38,31 @@ export class PaymentConsentStore {
   }
 
   allowed(uid: number): boolean { return validPaymentUid(uid) && this.accounts.has(uid) }
+
+  revision(uid: number): number { return this.revisions.get(uid) ?? 0 }
+
+  async flush(): Promise<void> {
+    let pending
+    do {
+      pending = this.writeQueue
+      await pending.catch(() => {}) // failed opt-ins never took effect
+    } while (pending !== this.writeQueue)
+    // The renderer may already have gone away before it could show the failed lock warning.
+    if (this.unsavedLock) await this.queue(() => this.saveLock())
+  }
+
+  private async persist(accounts = this.accounts, preferences = this.preferences): Promise<void> {
+    await this.write(this.file, serializePaymentAccounts(accounts, preferences))
+    this.unsavedLock = false // every successful write includes all accounts
+  }
+
+  private async saveLock(): Promise<void> {
+    try { await this.persist() }
+    catch (error) {
+      this.unsavedLock = true
+      throw new Error(`本次运行已关闭付款，但保存失败（重启可能恢复）：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 
   enabledAt(uid: unknown): number | null { return validPaymentUid(uid) ? this.accounts.get(uid) ?? null : null }
 
@@ -61,7 +87,7 @@ export class PaymentConsentStore {
     return this.queue(async () => {
       if (!current()) throw new Error(PAYMENTS_LOCKED)
       const next = new Map(this.preferences).set(uid, value)
-      await this.write(this.file, serializePaymentAccounts(this.accounts, next))
+      await this.persist(this.accounts, next)
       if (!current()) throw new Error(PAYMENTS_LOCKED)
       this.preferences.set(uid, value)
       return { ...value }
@@ -73,9 +99,8 @@ export class PaymentConsentStore {
     if (!validPaymentUid(uid) || typeof on !== 'boolean') throw new Error('无效的付款设置')
     if (!on) {
       const had = this.forget(uid)
-      if (!had && !this.enabling.has(uid)) return null
-      try { await this.queue(() => this.write(this.file, serializePaymentAccounts(this.accounts, this.preferences))) }
-      catch (error) { throw new Error(`本次运行已关闭付款，但保存失败（重启可能恢复）：${error instanceof Error ? error.message : String(error)}`) }
+      if (!had && !this.enabling.has(uid) && !this.unsavedLock) return null
+      await this.queue(() => this.saveLock())
       return null
     }
     const revision = this.revisions.get(uid) ?? 0
@@ -88,7 +113,7 @@ export class PaymentConsentStore {
       const next = new Map(this.accounts).set(uid, at)
       while (next.size > MAX_PAYMENT_ACCOUNTS) next.delete(next.keys().next().value!)
       this.enabling.add(uid)
-      try { await this.write(this.file, serializePaymentAccounts(next, this.preferences)) }
+      try { await this.persist(next) }
       finally { this.enabling.delete(uid) }
       // Switched off while this was being written: the "off" is queued after this write and saves the map without it.
       if (!current()) return null

@@ -150,6 +150,7 @@ const api: BiliApi = {
     setConfirmations: (uid, value) => invoke(IPC.paymentsSetConfirmations, uid, value),
   },
   scReservations: {
+    visible: (ids) => invoke(IPC.scReservationVisible, ids),
     list: () => invoke(IPC.scReservationList),
     create: (request) => invoke(IPC.scReservationCreate, request),
     cancel: (id) => invoke(IPC.scReservationCancel, id),
@@ -161,7 +162,7 @@ const api: BiliApi = {
     get: () => invoke(IPC.ledgerGet),
     preferences: (patch) => invoke(IPC.ledgerPreferences, patch),
     mark: (id, verdict, note) => invoke(IPC.ledgerMark, id, verdict, note),
-    clear: () => invoke(IPC.ledgerClear),
+    clear: (uid) => invoke(IPC.ledgerClear, uid),
     exportCsv: (filter) => invoke(IPC.ledgerExport, filter),
     onError: (listener) => subscribe<string>(IPC.ledgerError, listener),
   },
@@ -236,4 +237,10 @@ const api: BiliApi = {
   },
 }
 
-contextBridge.exposeInMainWorld('api', api)
+// Picture, overlay and player views share this bundle, but never need payment or ledger access.
+if (process.isMainFrame && process.argv.includes('--kaleido-main-ui')) {
+  contextBridge.exposeInMainWorld('api', api)
+} else {
+  const { revenue, payments, ledger, scReservations, ...viewApi } = api
+  contextBridge.exposeInMainWorld('api', viewApi)
+}

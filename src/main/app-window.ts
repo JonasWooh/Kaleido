@@ -26,6 +26,7 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
     ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build', process.platform === 'win32' ? 'icon.ico' : 'icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: ['--kaleido-main-ui'],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

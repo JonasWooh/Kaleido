@@ -83,6 +83,7 @@ test('open columns and reservations reuse one socket and release only their own 
   try {
     const stop=manager.watch(info,s=>watched.push(s),()=>{})
     manager.join(info);await Bun.sleep(5)
+    expect(watched.some(status => 'title' in status || 'liveStatus' in status)).toBe(false)
     expect(pending.length).toBe(pendingAt+1)
     pending[pendingAt].resolve({address:'wss://example.invalid',key:'shared'});await Bun.sleep(5)
     expect(sockets.length).toBe(socketsAt+1)
@@ -288,6 +289,8 @@ test('recent danmaku go out before what the new connection pushes, nothing is sh
     const ws = sockets.at(-1)!
     // Pushed while the list is still on its way: held back.
     ws.emit(pushOf('aaaaaaaa03')); ws.emit(pushOf('aaaaaaaa04'))
+    const entered = Date.now(), observed: (number | undefined)[] = []
+    manager.watch({ ...roomInfo }, () => {}, (_event, receivedAt) => observed.push(receivedAt))
     expect(shown()).toEqual([])
     expect(live).toEqual([])
     // The list holds two older ones and one that was pushed meanwhile.
@@ -295,6 +298,8 @@ test('recent danmaku go out before what the new connection pushes, nothing is sh
     await Bun.sleep(0)
     expect(shown()).toEqual(['dm-aaaaaaaa01 recent', 'dm-aaaaaaaa02 recent', 'dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
     expect(live.map(event => event.id)).toEqual(['dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
+    expect(observed).toHaveLength(2)
+    expect(observed.every(at => at !== undefined && at <= entered)).toBe(true)
     // From here pushes go straight out; one the server repeats is dropped.
     ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa02'))
     expect(shown().slice(4)).toEqual(['dm-aaaaaaaa05'])

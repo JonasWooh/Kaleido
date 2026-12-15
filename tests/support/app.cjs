@@ -42,7 +42,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     hasRoom: id => data.rooms.has(id), room: () => room, config: async () => ({ canSend: true, maxLength: 20 }), availableIn: () => 0,
     send: async (_id, text, check) => { check(); data.sends.push(text); return {} }, emoticons: async () => catalog,
     sendEmoticon: async (_id, id, check) => { check(); data.stickers.push(id); return {} }, publish: value => send('auto-send:changed', value) })
-  const ledger = new (load('ledger').LedgerService)({ db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
+  const ledger = new (load('ledger').LedgerService)({ getUid: () => 123, db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
   const revenue = new (load('bili/revenue').RevenueService)({
     room: async () => ({ ...room, anchorUid: data.payeeUid ?? room.anchorUid }), wallet: async () => ({ gold: 100000 }),
@@ -60,15 +60,17 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
       await data.postGate
       return { code: 0, data: { status: 5, order_id: 'local-order' } }
     },
-  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid))
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid), uid => paymentConsent.revision(uid))
   function tierList() { return load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
-      { id: 30, price: 30, limit: 40, second: 60 } ] }) }
+      ...(data.tier30Disabled ? [] : [{ id: 30, price: 30, limit: 40, second: data.tier30Seconds ?? 60 }]) ] }) }
   const paymentConsent = new (load('payment-consent').PaymentConsentStore)(join(dir, 'payment-consent.json'))
   if (payments) await paymentConsent.set(123, true)
   const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),
     roomInfo: async () => room, watch: (_room, status) => { data.watchStatus = status; return () => {} },
     pay: () => assert.fail('cancelled reservation must not pay'), paymentsAllowed: uid => paymentConsent.allowed(uid),
+    paymentVersion: uid => paymentConsent.revision(uid), paymentBusy: () => revenue.isAnyPaying(),
+    countdownVisible: id => !!data.visibleCountdowns?.includes(id),
     publish: value => send('sc-reservation:changed', value) })
   const overlay = new (load('overlay').OverlayService)({ file: join(dir, 'overlay.json'),
     displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
@@ -151,12 +153,14 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'revenue:confirm': (id, amount, direct) => {
       data.lastDirect = direct
       return revenue.confirm(id, amount, undefined, direct === true ? 'direct' : 'manual')
+        .catch(error => ({ state: 'failed', message: `未发送：${error.message}` }))
     },
     'revenue:cancel': id => revenue.cancel(id),
     'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
+    'sc-reservation:visible': ids => { data.visibleCountdowns = ids },
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'payments:get': uid => paymentConsent.enabledAt(uid),
-    'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) reservations.cancelPayments(uid); return saved },
+    'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) { revenue.invalidateConfirmations(); reservations.cancelPayments(uid) } return saved },
     'payments:confirmations': uid => paymentConsent.confirmations(uid),
     'payments:set-confirmations': (uid, value) => { assert.equal(uid, 123); return paymentConsent.setConfirmations(uid, value) },
     'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
@@ -197,7 +201,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   try {
     await ledger.ready()
     win = load('layered-window').createLayeredWindow({ show: false, width: 1050, height: 820,
-      webPreferences: { preload: join(built, 'preload/index.js'), contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
+      webPreferences: { preload: join(built, 'preload/index.js'), additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
     const ui = page(win.webContents)
     checks.push(trapErrors(win.webContents, message => {
       if (expectedEntryFailures && message.includes('[startup] 界面加载失败') && message.includes('Failed to fetch dynamically imported module')) { expectedEntryFailures--; return true }

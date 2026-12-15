@@ -64,6 +64,8 @@ export interface QrPollResult {
 export type LiveStatus = 0 | 1 | 2
 
 export interface RoomInfo {
+  /** No trustworthy title was returned. Never use a fallback as a reservation baseline. */
+  titleUnavailable?: boolean
   /** An already-connected reservation socket may be reused while opening a column. */
   connectionState?: ConnState
   /** Explanatory room switches; account tiers and the payment endpoint remain authoritative. */
@@ -401,6 +403,8 @@ export type RevenueRequest =
   | { source: 'superchat'; roomId: number; customBatteries: number; text: string }
 
 export interface RevenueQuote {
+  /** Actual SC tier, including the tier chosen for a custom amount. */
+  tier?: SuperChatTier
   id: string
   expiresAt: number
   uid: number
@@ -625,6 +629,7 @@ export interface BiliApi {
     setConfirmations(uid: number, value: PaymentConfirmations): Promise<PaymentConfirmations>
   }
   scReservations: {
+    visible(ids: string[]): Promise<void>
     list(): Promise<ScReservation[]>
     create(request: ScReservationRequest): Promise<ScReservation>
     cancel(id: string): Promise<ScReservation[]>
@@ -637,7 +642,7 @@ export interface BiliApi {
     preferences(patch: Partial<LedgerPreferences>): Promise<LedgerSnapshot>
     /** `verdict` undefined keeps it, null removes it; `note` undefined keeps it. */
     mark(id: string, verdict?: LedgerVerdict | null, note?: string): Promise<LedgerSnapshot>
-    clear(): Promise<LedgerSnapshot>
+    clear(uid: number): Promise<LedgerSnapshot>
     /** Asks where to save; resolves with the saved path, or null if cancelled. */
     exportCsv(filter: LedgerFilter): Promise<string | null>
     /** A failed ledger write; payments are never affected by it. */

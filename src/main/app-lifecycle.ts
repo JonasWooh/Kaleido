@@ -1,9 +1,11 @@
 import { app, dialog, type Notification } from 'electron'
 import { setReloadGuard, type UiWindow } from './layered-window'
 import { describeActiveWork } from './exit-guard'
+import { withNativeDialog } from './native-dialog'
 import type { AutoSendService } from './auto-send'
 import type { ScReservationService } from './sc-reservations'
 import type { RevenueService } from './bili/revenue'
+import type { PaymentConsentStore } from './payment-consent'
 import type { PlayerViewService } from './player-view'
 import type { StreamProxy } from './stream-proxy'
 import type { OverlayService } from './overlay'
@@ -30,6 +32,7 @@ interface Services {
   autoSend: AutoSendService
   reservations: ScReservationService
   revenue: RevenueService
+  paymentConsent: PaymentConsentStore
   playerView: PlayerViewService
   streams: StreamProxy
   overlay: OverlayService
@@ -48,20 +51,34 @@ interface Services {
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
-export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, playerView,
+export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
   streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean> } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
    */
   let exitConfirmed = false
-  let asking: Promise<boolean> | undefined
-  const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
-    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() })
-    if (!lines.length) return Promise.resolve(true)
-    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
-      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
-    return asking
+  let asking = false
+  const activeWork = () => describeActiveWork({ reservations: reservations.list(), paying: revenue.hasSubmitted(),
+    checking: revenue.isAnyPaying(), recordings: recorder.active() })
+  const resume = () => { revenue.resume(); reservations.resume() }
+  const confirmLeaving = async (action: string, proceed: string): Promise<boolean> => {
+    if (asking || closing) return false
+    const lines = activeWork()
+    if (!lines.length) return true
+    asking = true
+    reservations.pause()
+    revenue.pause()
+    let leave = false
+    try {
+      const result = await withNativeDialog(() => dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
+        buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }))
+      leave = result.response === 0
+      return leave
+    } finally {
+      asking = false
+      if (!leave) resume()
+    }
   }
   const suspendPageSends = (reason: string): void => {
     revenue.invalidateConfirmations()
@@ -76,7 +93,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     return leave
   })
   mainWindow.on('close', (event) => {
-    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() }).length) return
+    if (exitConfirmed || (!asking && !activeWork().length)) return
     event.preventDefault()
     void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
       if (!leave || mainWindow.isDestroyed()) return
@@ -89,6 +106,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
   mainWindow.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return
     suspendPageSends(reloadReason)
+    if (!asking && !closing) resume()
     onPageReplaced()
   })
   mainWindow.webContents.on('did-navigate', () => { streams.dispose() })
@@ -120,7 +138,17 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     if (quitting) return
     event.preventDefault()
     if (closing) return
+    if (!exitConfirmed && !mainWindow.isDestroyed() && (asking || activeWork().length)) {
+      void confirmLeaving('退出应用', '仍然退出').then(leave => {
+        if (!leave) return
+        exitConfirmed = true
+        app.quit()
+      })
+      return
+    }
+    exitConfirmed = true
     closing = true
+    revenue.pause()
     revenue.reset()
     autoSend.dispose()
     riskPlanner.dispose()
@@ -143,11 +171,14 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     const dynamicsSaved = dynamicsStore.flush()
     // Recordings end on a whole tag or segment: what was received is written out and the files are closed.
     const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`录像保存失败：${String(error)}`) })
-    void Promise.race([Promise.allSettled([archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
+    let paymentSaved = false
+    const consent = paymentConsent.flush().then(() => { paymentSaved = true })
+    void Promise.race([Promise.allSettled([consent, archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
       for (const result of results) if (result.status === 'rejected') throw result.reason
     }), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
-      dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
+      const warning = paymentSaved ? '' : '付款设置可能未保存，重启后请先检查付款开关。\n'
+      dialog.showErrorBox('本地记录未能全部保存', `${warning}请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {
       clearTimeout(timer)
       // An unresponsive worker must never keep the app alive.

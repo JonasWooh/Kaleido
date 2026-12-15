@@ -1,7 +1,8 @@
 import { ACTIVE_RESERVATION_PHASES, describeTrigger, isActiveReservation, type ScReservation, type ScReservationPhase } from '@shared/scReservation'
 import { Yen } from './Yen'
 import { AlarmClock, X } from '@icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useScReservations } from './scReservations'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast, type ToastTone } from './toasts'
@@ -41,12 +42,66 @@ function statusText(item: ScReservation, now: number): string {
   }
 }
 
+function bannerHost(): Element {
+  // A native modal makes the rest of the document inert, even elements with a higher z-index.
+  return [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.fullscreenElement ?? document.body
+}
+
+function CountdownBanner({ items, leaving, now, cancel }: {
+  items: ScReservation[]; leaving: boolean; now: number; cancel: (id: string) => void
+}) {
+  const [host, setHost] = useState(bannerHost)
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const move = () => setHost(bannerHost())
+    const observer = new MutationObserver(move)
+    observer.observe(document.body, { attributes: true, attributeFilter: ['open'], childList: true, subtree: true })
+    document.addEventListener('fullscreenchange', move)
+    move()
+    return () => { observer.disconnect(); document.removeEventListener('fullscreenchange', move) }
+  }, [])
+
+  useEffect(() => {
+    const report = () => {
+      const ids: string[] = []
+      if (!document.hidden && root.current && !root.current.inert) {
+        for (const button of root.current.querySelectorAll<HTMLButtonElement>('button[data-reservation]')) {
+          const box = button.getBoundingClientRect()
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+          if (box.width && box.height && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth &&
+            button.contains(hit) && button.checkVisibility({ opacityProperty: true, visibilityProperty: true })) ids.push(button.dataset.reservation!)
+        }
+      }
+      void window.api.scReservations.visible(ids).catch(() => {})
+    }
+    const timer = setInterval(report, 350)
+    document.addEventListener('visibilitychange', report)
+    report()
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', report)
+      void window.api.scReservations.visible([]).catch(() => {})
+    }
+  }, [])
+
+  return createPortal(<div ref={root} className="reserve-banner" role="alert" data-leaving={leaving || undefined} inert={leaving}>
+    {items.map((item) => <div key={item.id} className="reserve-banner-item" style={superChatTierStyle(item.price)}>
+      <AlarmClock size={16} aria-hidden/>
+      <span>{item.phase === 'sending' ? <>正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…</>
+        : item.phase === 'checking' ? <>正在核对 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC</>
+        : <><b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC</>}</span>
+      {item.phase !== 'sending' && <button type="button" data-reservation={item.id} className="payment-danger" onClick={() => cancel(item.id)}>取消发送</button>}
+    </div>)}
+  </div>, host)
+}
+
 /** Topbar entry for reserved SCs, plus a banner during the last-chance countdown. Renders nothing without reservations. */
 export function ScReservationCenter() {
   const list = useScReservations()
   const active = list.filter(isActiveReservation)
   // Only paid work gets the banner: a danmaku is sent right away and cannot be cancelled in a countdown.
-  const urgent = active.filter((item) => item.action === 'superchat' && (item.phase === 'countdown' || item.phase === 'sending'))
+  const urgent = active.filter((item) => item.action === 'superchat' &&
+    (item.phase === 'countdown' || item.phase === 'sending' || (item.phase === 'checking' && item.countdownAt !== undefined)))
   const [open, setOpen] = useState(false)
   const [, redrawClock] = useState(0)
   const now = Date.now()
@@ -123,14 +178,6 @@ export function ScReservationCenter() {
         </ul>
       </div>}
     </div>
-    {banner.value && <div className="reserve-banner" role="alert" data-leaving={banner.leaving || undefined} inert={banner.leaving}>
-      {banner.value.map((item) =><div key={item.id} className="reserve-banner-item" style={superChatTierStyle(item.price)}>
-        <AlarmClock size={16} aria-hidden/>
-        <span>{item.phase === 'sending'
-          ? <>正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…</>
-          : <><b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC</>}</span>
-        {item.phase === 'countdown' && <button type="button" className="payment-danger" onClick={() => cancel(item.id)}>取消发送</button>}
-      </div>)}
-    </div>}
+    {banner.value && <CountdownBanner items={banner.value} leaving={banner.leaving} now={now} cancel={cancel}/>}
   </>
 }

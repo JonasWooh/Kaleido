@@ -362,7 +362,7 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
       return { status: { liveStatus: 0 as LiveStatus }, event: system(roomId, '直播结束了') }
 
     case 'ROOM_CHANGE':
-      return { status: { title: String(data?.title ?? '') } }
+      return typeof data?.title === 'string' ? { status: { title: data.title } } : {}
 
     // About every three seconds while anyone is in the room; RoomConnection passes on only some of them.
     case 'ONLINE_RANK_COUNT': {

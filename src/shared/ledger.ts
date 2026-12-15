@@ -41,12 +41,15 @@ export interface LedgerPreferences {
 }
 
 export interface LedgerSnapshot {
+  /** The signed-in account, or 0 when signed out (no records). */
+  uid: number
   revision?: number
   preferences: LedgerPreferences
   /** Newest first. */
   entries: LedgerEntry[]
 }
 export interface LedgerUpdate {
+  uid: number
   revision: number
   preferences: LedgerPreferences
   entries: LedgerEntry[]
@@ -54,10 +57,10 @@ export interface LedgerUpdate {
 }
 
 export function applyLedgerUpdate(snapshot: LedgerSnapshot, update: LedgerUpdate): LedgerSnapshot {
-  if ((snapshot.revision ?? 0) >= update.revision) return snapshot
+  if (snapshot.uid !== update.uid || (snapshot.revision ?? 0) >= update.revision) return snapshot
   const entries = new Map((update.clear ? [] : snapshot.entries).map(entry => [entry.id, entry]))
   for (const entry of update.entries) entries.set(entry.id, entry)
-  return { revision: update.revision, preferences: update.preferences, entries: [...entries.values()].sort((a, b) => b.at - a.at) }
+  return { uid: update.uid, revision: update.revision, preferences: update.preferences, entries: [...entries.values()].sort((a, b) => b.at - a.at) }
 }
 
 export interface LedgerFilter {
@@ -85,9 +88,11 @@ export const MAX_LEDGER_REMINDER_GOLD = 1_000_000_000
 export const MAX_LEDGER_NOTE = 200
 
 export function normalizeLedgerPreferences(value: unknown): LedgerPreferences {
+  // Only the absence of a preferences row means a fresh installation.
+  if (value === undefined) return { ...DEFAULT_LEDGER_PREFERENCES }
   const v = value && typeof value === 'object' ? value as Partial<LedgerPreferences> : {}
   return {
-    enabled: typeof v.enabled === 'boolean' ? v.enabled : DEFAULT_LEDGER_PREFERENCES.enabled,
+    enabled: v.enabled === true,
     monthlyReminderGold: validReminder(v.monthlyReminderGold) ? v.monthlyReminderGold : DEFAULT_LEDGER_PREFERENCES.monthlyReminderGold,
   }
 }
@@ -95,9 +100,8 @@ export function normalizeLedgerPreferences(value: unknown): LedgerPreferences {
 export function validLedgerPreferencesPatch(value: unknown): value is Partial<LedgerPreferences> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const v = value as Partial<LedgerPreferences>
-  return Object.keys(v).every((key) => key in DEFAULT_LEDGER_PREFERENCES) &&
-    (v.enabled === undefined || typeof v.enabled === 'boolean') &&
-    (v.monthlyReminderGold === undefined || validReminder(v.monthlyReminderGold))
+  return Object.keys(v).every((key) => key === 'enabled' ? typeof v.enabled === 'boolean'
+    : key === 'monthlyReminderGold' && validReminder(v.monthlyReminderGold))
 }
 
 function validReminder(value: unknown): value is number {

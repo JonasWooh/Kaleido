@@ -4,7 +4,8 @@ const { until } = require('../support/ui.cjs')
 const PAYMENT_UNLOCK = { title: '启用付款功能？', points: { length: 4 }, confirm: '启用付款功能' }
 // Starts as a new install does: the account has not switched payments on.
 exports.options = { payments: false }
-exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send, paymentConsent }) => {
+exports.run = async context => {
+  const { ui, join, room, data, ledger, reservations, revenue, send, paymentConsent } = context
   data.bag = [{ id: 88, name: '背包花花', bagId: 55, unitGold: 0, sendPrice: 1000, coinType: 'gold', maxQuantity: 3 }]
   await ui.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: false }); void 0")
   await join()
@@ -80,7 +81,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   data.ledgerRead = () => {
     if (++reads <= 2) throw Error('模拟账本读取失败')
     const entry = { ...snapshot.entries[0], item: '模拟增量' }
-    send('ledger:update', { revision: snapshot.revision + 1, preferences: snapshot.preferences, entries: [entry] })
+    send('ledger:update', { uid: snapshot.uid, revision: snapshot.revision + 1, preferences: snapshot.preferences, entries: [entry] })
     return snapshot
   }
   await openLedger()
@@ -90,7 +91,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.wait('document.querySelector(".ledger-panel [role=alert]")')
   await ui.click('.floating-close'); await ui.wait('!document.querySelector(".ledger-panel")')
   // Updates between attempts are covered by the next snapshot; updates during the read are merged.
-  send('ledger:update', { revision: snapshot.revision, preferences: snapshot.preferences, entries: [] })
+  send('ledger:update', { uid: snapshot.uid, revision: snapshot.revision, preferences: snapshot.preferences, entries: [] })
   await openLedger()
   await ui.wait('document.querySelector(".ledger-row")?.textContent.includes("模拟增量")')
   assert.equal(reads, 3)
@@ -127,6 +128,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
     await ui.wait('!document.querySelector(".reserve-chip")')
   } finally { await ui.evaluate('window.reservationClock.restore();void 0') }
 
+  await require('./reservation-setup.cjs')({ ui, data, room, reservations })
   await ui.click('.action-sc'); await ui.click('.sc-tier[data-tier-id="30"]')
   await ui.fill('.revenue-modal textarea', '预约测试', 'HTMLTextAreaElement'); await ui.click('.sc-reserve')
   await ui.fill('[aria-label="开播后延迟（秒）"]', '0')
@@ -225,6 +227,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   // Settings → 弹幕与礼物: switching off first asks when it would cancel a reserved SC, then locks at once; the open
   // gift panel goes with it.
   const reserved = await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '定时预约', amountText: '30',
+    confirmation: { id: 'test-manual-reservation', uid: 123, anchorUid: room.anchorUid, tier: { id: 30, price: 30, maxLength: 40, seconds: 60 } },
     trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
   await ui.wait('document.querySelector(".settings-payments input")?.checked && document.querySelector(".settings-payments small").textContent.startsWith("已于")')
@@ -241,6 +244,8 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.wait(`document.querySelector('${reviewSwitch}:enabled:checked') && document.querySelector('${amountSwitch}:enabled:checked')`)
   await ui.button('.settings-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(data.postCount, orders, 'switching payments on and off never pays')
+  await require('./payment-safety.cjs')(context)
+  await require('./payment-visibility.cjs')(context)
 }
 
 const reviewSwitch = '.settings-payments input[aria-label="赠送前核对订单"]'

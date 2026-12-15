@@ -14,12 +14,14 @@ import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo, UpdateSource } from '@shared/types'
-import { Menu, Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
+import { Menu, Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
+import { nativeDialogOpen, pickFile } from './native-dialog'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
 import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
 import { SettingsStore } from './settings'
 import { PaymentConsentStore } from './payment-consent'
+import { CountdownVisibility } from './countdown-visibility'
 import { StyleAssetsService } from './bili/assets'
 import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
@@ -106,6 +108,7 @@ let mainWindow: UiWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
 
 const handle = createIpcHandler(() => sessionReady)
+const handlePayment = createIpcHandler(() => sessionReady, () => mainWindow?.webContents)
 
 app.whenReady().then(() => {
   traceStartup('Electron 就绪')
@@ -157,6 +160,7 @@ app.whenReady().then(() => {
   const assets = new StyleAssetsService()
   let ledgerErrorAt = 0
   const ledger = new LedgerService({
+    getUid: () => auth.uid,
     db: new SqliteLedgerDb(join(app.getPath('userData'), 'ledger.sqlite')),
     publish: () => {},
     publishUpdate: update => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ledgerUpdate, update) },
@@ -164,7 +168,7 @@ app.whenReady().then(() => {
       console.error('[ledger]', error)
       if (Date.now() - ledgerErrorAt < 10_000 || !mainWindow || mainWindow.isDestroyed()) return
       ledgerErrorAt = Date.now()
-      mainWindow.webContents.send(IPC.ledgerError, '消费账本写入失败（不影响付款），请检查磁盘空间或权限，并以 B 站记录为准')
+      mainWindow.webContents.send(IPC.ledgerError, '消费账本读写失败（不影响付款），请检查磁盘空间或权限，并以 B 站记录为准')
     },
   })
   void sessionReady.then(() => ledger.ready())
@@ -174,7 +178,8 @@ app.whenReady().then(() => {
     const csrf = jar.get('bili_jct')
     if (!status.loggedIn || !csrf) throw new Error('请先登录后再赠送礼物或发送 SC')
     return { uid: status.user.uid, csrf }
-  }, Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid))
+  }, Date.now, ledger, uid => auth.uid === uid && paymentConsent.allowed(uid),
+    uid => paymentConsent.confirmations(uid), uid => paymentConsent.revision(uid))
 
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),
@@ -227,7 +232,7 @@ app.whenReady().then(() => {
     },
     chooseFolder: async () => {
       const options = { title: '选择保存录像的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
-      const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+      const picked = await pickFile(mainWindow, options)
       return picked.canceled ? undefined : picked.filePaths[0]
     },
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
@@ -261,7 +266,7 @@ app.whenReady().then(() => {
       if (status.state === 'connected' && previous && previous !== 'connected') lottery.reconnected(status.roomId)
       send(IPC.roomStatus, status)
     },
-    event => { autoSend.observeEvent(event); reservations.observeEvent(event); sessionRank.observe(event) },
+    event => { autoSend.observeEvent(event); sessionRank.observe(event) },
     (roomId, update) => lottery.apply(roomId, update),
     () => settings.blockLotteryDanmaku,
     getRecentDanmaku,
@@ -314,6 +319,9 @@ app.whenReady().then(() => {
     } catch (error) { console.warn('[notification] unavailable', error) }
   }
   const countdownNotified = new Set<string>()
+  const countdowns = new CountdownVisibility()
+  const canCancel = () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() &&
+    !mainWindow.isMinimized() && mainWindow.isEnabled() && !nativeDialogOpen()
   const reservations = new ScReservationService({
     uid: () => auth.uid,
     catalog: (roomId) => revenue.catalog(roomId, 'superchat', true),
@@ -324,6 +332,9 @@ app.whenReady().then(() => {
     watch: (info, onStatus, onEvent) => rooms.watch(info, onStatus, onEvent),
     pay: payThroughRevenue(revenue),
     paymentsAllowed: uid => paymentConsent.allowed(uid),
+    paymentVersion: uid => paymentConsent.revision(uid),
+    paymentBusy: () => revenue.isAnyPaying(),
+    countdownVisible: (id, fireAt) => canCancel() && countdowns.visible(id, fireAt),
     publish: (list) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)
       // The countdown is the last chance to cancel; surface it even when the app is in the background.
@@ -339,24 +350,37 @@ app.whenReady().then(() => {
       }
     },
   })
-  handle(IPC.scReservationList, () => reservations.list())
-  handle(IPC.scReservationCreate, (request: ScReservationRequest) => reservations.create(request))
-  handle(IPC.scReservationCancel, (id: string) => reservations.cancel(id))
-  handle(IPC.scReservationDismiss, (id: string) => reservations.dismiss(id))
-  handle(IPC.paymentsGet, (uid: unknown) => paymentConsent.enabledAt(uid))
-  handle(IPC.paymentsConfirmations, (uid: unknown) => paymentConsent.confirmations(uid))
-  handle(IPC.paymentsSetConfirmations, async (uid: unknown, value: unknown) => {
+  handlePayment(IPC.scReservationVisible, (ids: string[]) => {
+    const active = reservations.list().filter(item => item.countdownAt && (item.phase === 'countdown' || item.phase === 'checking'))
+    countdowns.report(canCancel() && Array.isArray(ids) ? active.filter(item => ids.includes(item.id)).map(item => item.id) : [])
+  })
+  handlePayment(IPC.scReservationList, () => reservations.list())
+  handlePayment(IPC.scReservationCreate, (request: ScReservationRequest) => reservations.create(request))
+  handlePayment(IPC.scReservationCancel, (id: string) => reservations.cancel(id))
+  handlePayment(IPC.scReservationDismiss, (id: string) => reservations.dismiss(id))
+  handlePayment(IPC.paymentsGet, (uid: unknown) => {
+    if (!auth.uid || auth.uid !== uid) throw new Error('登录账号已变化，请重新确认')
+    return paymentConsent.enabledAt(uid)
+  })
+  handlePayment(IPC.paymentsConfirmations, (uid: unknown) => {
+    if (!auth.uid || auth.uid !== uid) throw new Error('登录账号已变化，请重新确认')
+    return paymentConsent.confirmations(uid)
+  })
+  handlePayment(IPC.paymentsSetConfirmations, async (uid: unknown, value: unknown) => {
     if (!auth.uid) await auth.ensureChecked()
     if (!auth.uid || uid !== auth.uid) throw new Error('登录账号已变化，请重新确认')
     return paymentConsent.setConfirmations(uid, value)
   })
   // Only for the account signed in now: a window still showing the previous account cannot switch this one.
-  handle(IPC.paymentsSet, async (uid: unknown, on: unknown) => {
+  handlePayment(IPC.paymentsSet, async (uid: unknown, on: unknown) => {
     if (!auth.uid) await auth.ensureChecked()
     if (!auth.uid || uid !== auth.uid) throw new Error('登录账号已变化，请重新确认')
     // Locked in memory before the first await; the account's reserved SCs end in the same step.
     const saved = paymentConsent.set(uid, on)
-    if (on === false) reservations.cancelPayments(auth.uid)
+    if (on === false) {
+      revenue.invalidateConfirmations()
+      reservations.cancelPayments(auth.uid)
+    }
     return saved
   })
   const liveMonitor = new LiveMonitor({
@@ -365,7 +389,6 @@ app.whenReady().then(() => {
     publish: (snapshots) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
-        reservations.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
         popout.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
         overlay.observe(snapshot.roomId, snapshot.liveStatus)
         if (!rooms.has(snapshot.roomId)) continue
@@ -490,7 +513,7 @@ app.whenReady().then(() => {
   })
   handle(IPC.storageChooseRecords, async () => {
     const options = { title: '选择保存弹幕记录的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
-    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    const picked = await pickFile(mainWindow, options)
     if (picked.canceled || !picked.filePaths[0]) return null
     records = { ...requestRecordsFolder(app.getPath('userData'), picked.filePaths[0], records), ...(records.problem && !records.pending ? { problem: records.problem } : {}) }
     return storageInfo()
@@ -594,13 +617,15 @@ app.whenReady().then(() => {
     return result
   })
   handle(IPC.authLogout, async () => {
+    if (revenue.isAnyPaying() || reservations.submittedCount()) throw new Error('付款正在处理，请等待结果后再退出登录')
     playerView.reset(); playback.reset(); streams.reset()
     autoSend.reset()
-    reservations.reset()
     community.reset()
     discovery.reset()
     revenue.reset()
-    await auth.logout()
+    const logout = auth.logout() // drops the in-memory identity before waiting on the server
+    reservations.reset()
+    await logout
     discovery.reset()
     dynamics.accountChanged()
     interactions.accountChanged()
@@ -682,16 +707,16 @@ app.whenReady().then(() => {
   handle(IPC.roomEmoticons, (roomId: number, refresh?: boolean) => sender.getEmoticons(roomId, refresh === true))
   handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId)))
   handle(IPC.assetsGet, () => assets.get())
-  handle(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))
-  handle(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))
-  handle(IPC.revenueConfirm, async (quoteId: string, amountText?: string, direct?: boolean) => {
+  handlePayment(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))
+  handlePayment(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))
+  handlePayment(IPC.revenueConfirm, async (quoteId: string, amountText?: string, direct?: boolean) => {
     try { return await revenue.confirm(quoteId, amountText, undefined, direct === true ? 'direct' : 'manual') }
     catch (err) {
       // RevenueService only throws before submission; transport failures after submission are receipts.
       return { state: 'failed' as const, message: `未发送：${err instanceof Error ? err.message : String(err)}` }
     }
   })
-  handle(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
+  handlePayment(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
   handle(IPC.windowFullscreen, (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
     if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)
@@ -724,16 +749,18 @@ app.whenReady().then(() => {
   })
   handle(IPC.overlayResize, (width: unknown, height: unknown) => overlay.resize(width, height))
   handle(IPC.overlayVideoPreview, (position: unknown) => overlay.previewVideoPosition(position))
-  registerLedgerIpc(handle, () => mainWindow, ledger)
+  registerLedgerIpc(handlePayment, () => mainWindow, ledger, () => auth.uid)
 
   mainWindow = createWindow(domPlayers)
+  mainWindow.on('minimize', () => countdowns.report([]))
+  mainWindow.on('hide', () => countdowns.report([]))
   mainWindow.webContents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) dynamicsPush.open = false })
   ;({ relaunch } = installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },
     manualSendRooms,
-    autoSend, reservations, revenue, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
+    autoSend, reservations, revenue, paymentConsent, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }))
 })
 

@@ -19,6 +19,7 @@ function fixture(confirmations?: (uid: number) => PaymentConfirmations) {
   let hold: Promise<void> | undefined
   // Accounts that switched payments on (payment-consent.ts); the fixture's account has.
   const unlocked = new Set([123])
+  const revisions = new Map<number, number>()
   const room: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '测试直播', liveStatus: 0 }
   let gifts: GiftOption[] = [{ id: 10, name: '测试礼物', unitGold: 100, maxQuantity: 99, coinType: 'gold' }]
   const bags: GiftOption[] = [{ id: 20, name: '背包礼物', unitGold: 0, maxQuantity: 3, bagId: 30, coinType: 'silver' }]
@@ -40,7 +41,7 @@ function fixture(confirmations?: (uid: number) => PaymentConfirmations) {
     authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
-  }, () => now, undefined, id => unlocked.has(id), confirmations)
+  }, () => now, undefined, id => unlocked.has(id), confirmations, id => revisions.get(id) ?? 0)
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
   return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
@@ -49,9 +50,104 @@ function fixture(confirmations?: (uid: number) => PaymentConfirmations) {
     tiers: (value: SuperChatTier[]) => { tiers = value },
     response: (value: typeof response) => { response = value }, failPost: () => { postError = true },
     hold: (value: Promise<void>) => { hold = value },
-    payments: (id: number, on: boolean) => { if (on) unlocked.add(id); else unlocked.delete(id) },
+    payments: (id: number, on: boolean) => {
+      if (on) unlocked.add(id)
+      else { unlocked.delete(id); revisions.set(id, (revisions.get(id) ?? 0) + 1) }
+    },
   }
 }
+
+describe('payment audit regressions', () => {
+  test('revocation survives immediate re-enable at quote, approval and final send', async () => {
+    for (const stage of ['quote', 'approval', 'send']) {
+      const f = fixture()
+      const relock = () => { f.payments(123, false); f.payments(123, true) }
+      if (stage === 'quote') {
+        const tiers = f.api.tiers
+        f.api.tiers = room => { relock(); return tiers(room) }
+        await expect(f.service.prepare(f.sc)).rejects.toThrow('失效')
+      } else {
+        const q = await f.service.prepare(f.sc)
+        if (stage === 'approval') relock()
+        else {
+          const post = f.api.post
+          f.api.post = (...args) => { relock(); return post(...args) }
+        }
+        await expect(f.service.confirm(q.id)).rejects.toThrow('失效')
+      }
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+
+  test('a native exit prompt cannot leave a signing payment running behind it', async () => {
+    const f = fixture(), q = await f.service.prepare(f.gift)
+    const post = f.api.post
+    f.api.post = (...args) => { f.service.pause(); return post(...args) }
+    await expect(f.service.confirm(q.id)).rejects.toThrow('失效')
+    expect(f.posts).toHaveLength(0)
+    f.api.post = post
+    f.service.resume()
+    expect((await f.service.confirm((await f.service.prepare(f.gift)).id)).state).toBe('accepted')
+  })
+
+  test('SC display time and length cannot change at a constant price even when checks are off', async () => {
+    for (const change of [{ seconds: 10 }, { maxLength: 10 }]) {
+      const f = fixture(() => ({ review: false, highValue: false }))
+      const q = await f.service.prepare(f.sc)
+      f.tiers([{ ...q.tier!, ...change }])
+      await expect(f.service.confirm(q.id, '', undefined, 'direct')).rejects.toThrow('变化')
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+
+  test('wallet changes and intervening spending in another room invalidate stale review figures', async () => {
+    const f = fixture()
+    const first = await f.service.prepare(f.sc)
+    f.balance(90_000)
+    await expect(f.service.confirm(first.id)).rejects.toThrow('重新核对')
+    const a = await f.service.prepare(f.sc)
+    f.api.room = async roomId => ({ ...f.room, roomId })
+    const b = await f.service.prepare({ ...f.sc, roomId: 789 })
+    await f.service.confirm(b.id)
+    await expect(f.service.confirm(a.id)).rejects.toThrow('重新核对')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('paid and uncertain amounts stay with their own account across logins', async () => {
+    const f = fixture()
+    await f.service.confirm((await f.service.prepare(f.sc)).id)
+    f.failPost()
+    await f.service.confirm((await f.service.prepare(f.gift)).id)
+    f.payments(777, true); f.account(777); f.service.reset()
+    expect(await f.service.prepare(f.sc)).toMatchObject({ sessionSpentGold: 0, unsettledGold: 0 })
+    f.account(123); f.service.reset()
+    expect(await f.service.prepare(f.sc)).toMatchObject({ sessionSpentGold: 30000, unsettledGold: 200 })
+  })
+
+  test('receipt conflicts are uncertain, explicit refusals stay failed and all preserve order IDs', () => {
+    const data = { order_id: 'bill' }
+    for (const source of ['gold', 'bag', 'superchat'] as const) {
+      expect(parseReceipt(source, { code: 0, data: { ...data, status: 5 }, message: '' })).toMatchObject({ state: 'accepted', orderId: 'bill' })
+      expect(parseReceipt(source, { code: -400, data, message: '' })).toMatchObject({ state: 'failed', orderId: 'bill' })
+      for (const status of [5, 'DISPATCH_SUCCESS', 'WAITING_DISPATCH']) {
+        expect(parseReceipt(source, { code: -400, data: { ...data, status }, message: '' })).toMatchObject({ state: 'unknown', orderId: 'bill' })
+      }
+    }
+  })
+
+  test('the strictest sub-option lock wins in either tab order', () => {
+    const entry = (locked: boolean) => ({ gift_id: 1, gift_scene: { pay_type: 'send_gift' }, special: { is_use: 1 },
+      upgrade_gift: [{ gift_id: 2, locked, lock_tip: '未解锁' }] })
+    for (const locked of [false, true]) {
+      const { gifts } = parseGiftCatalog({
+        gift_config: { base_config: { list: [1, 2].map(id => ({ id, name: '礼物', price: 1000, coin_type: 'gold', goods_id: 15, draw: 0, max_send_limit: 50 })) }, room_config: [] },
+        gift_data: { room_gift_list: { gold_list: [entry(locked)] }, tab_list: [{ tab_id: 5, list: [entry(!locked)] }] },
+      })
+      expect(gifts.find(g => g.id === 1)?.variants).toHaveLength(1)
+      expect(gifts.find(g => g.id === 2)?.disabledReason).toBe('未解锁')
+    }
+  })
+})
 
 describe('a room that has not opened SC', () => {
   test('is a state of the catalog, not a failed read; any other refusal of the tier list still fails', async () => {
@@ -74,7 +170,7 @@ describe('a room that has not opened SC', () => {
   test('a reserved SC that fires after the room closed SC is refused by its own prepare, before anything is sent', async () => {
     const f = fixture()
     const pay = payThroughRevenue(f.service)
-    const payment = { roomId: 456, tierId: 40, text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: false }
+    const payment = { roomId: 456, tierId: 40, tier: (await f.api.tiers(f.room))[0], text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: false }
     let submits = 0
     // Open: the same path pays once.
     expect((await pay(payment, () => { submits++ })).state).toBe('accepted')
@@ -704,7 +800,7 @@ describe('per-account review and amount checks', () => {
   test('a reserved SC always needs the originally confirmed amount even with both manual checks off', async () => {
     const f = fixture(() => ({ review: false, highValue: false }))
     const pay = payThroughRevenue(f.service)
-    const payment = { roomId: 456, tierId: 40, text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '', requireLive: false }
+    const payment = { roomId: 456, tierId: 40, tier: (await f.api.tiers(f.room))[0], text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '', requireLive: false }
     await expect(pay(payment, () => {})).rejects.toThrow('金额')
     expect(f.posts).toHaveLength(0)
     await pay({ ...payment, amountText: '30' }, () => {})

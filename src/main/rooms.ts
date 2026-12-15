@@ -43,7 +43,7 @@ function reportOnce(scope: string, error: unknown): void {
 interface Deps {
   auth: AuthService
   jar: CookieJar
-  emit: (event: ChatEvent) => void
+  emit: (event: ChatEvent, receivedAt?: number) => void
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
@@ -71,7 +71,7 @@ export class RoomConnection {
   private readonly seenInteractions = new Map<string, number>()
   private readonly seenDanmaku = new Set<string>()
   /** Pushes waiting for the recent list (see `RECENT_HOLD_MS`); unset when nothing is being waited for. */
-  private held: ChatEvent[] | undefined
+  private held: { event: ChatEvent; receivedAt: number }[] | undefined
   private holdTimer: NodeJS.Timeout | undefined
   private recentAt = 0
   /** The time of the newest danmaku given out so far; 0 before the first. */
@@ -191,7 +191,7 @@ export class RoomConnection {
     if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
     if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
     for (const item of events ?? (event ? [event] : [])) {
-      if (this.held) this.held.push(item)
+      if (this.held) this.held.push({ event: item, receivedAt: Date.now() })
       else if (!this.isDuplicate(item)) this.deps.emit(item)
     }
     if (lottery) this.deps.lottery(lottery)
@@ -214,11 +214,11 @@ export class RoomConnection {
     const { recent, emitRecent } = this.deps
     if (!recent || !emitRecent || this.deps.auth.uid <= 0 || Date.now() - this.recentAt < RECENT_INTERVAL_MS) return
     this.recentAt = Date.now()
-    const held: ChatEvent[] = []
+    const held: NonNullable<typeof this.held> = []
     const release = (): void => {
       if (this.held !== held) return
       clearTimeout(this.holdTimer); this.held = undefined
-      for (const item of held) if (!this.isDuplicate(item)) this.deps.emit(item)
+      for (const { event, receivedAt } of held) if (!this.isDuplicate(event)) this.deps.emit(event, receivedAt)
     }
     this.held = held
     clearTimeout(this.holdTimer)
@@ -227,7 +227,7 @@ export class RoomConnection {
       // Too late, or for a connection that is gone: the pushes went out already, and older ones after them would be out of order.
       if (!current() || this.held !== held) return
       // One that was also pushed meanwhile stays the push: that copy is the one live listeners are told about.
-      const pushed = new Set(held.map(item => item.id))
+      const pushed = new Set(held.map(item => item.event.id))
       // After a reconnect only what was sent while disconnected is added. A busy room's list also holds danmaku this
       // connection was never pushed (the server thins what it pushes); those are older than what is already shown.
       // The list's times are whole seconds, hence the second of slack.
@@ -292,7 +292,7 @@ export class RoomManager {
   }
   private readonly rooms = new Map<number, RoomConnection>()
   private readonly opened = new Set<number>()
-  private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent) => void }>>()
+  private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent, receivedAt?: number) => void }>>()
   private pending = new Map<number, ChatEvent[]>()
   private pendingInteractions = new Map<number, InteractionNotice[]>()
   private echoFlushQueued = false
@@ -327,12 +327,13 @@ export class RoomManager {
   }
 
   /** Open columns and background reservations hold references to the same room socket. */
-  watch(info: RoomInfo, status: (s: RoomStatus) => void, event: (e: ChatEvent) => void): () => void {
+  watch(info: RoomInfo, status: (s: RoomStatus) => void, event: (e: ChatEvent, receivedAt?: number) => void): () => void {
     const listeners = this.watchers.get(info.roomId) ?? new Set()
     const listener = { status, event }
     this.watchers.set(info.roomId, listeners); listeners.add(listener)
     const connection = this.connect(info)
-    queueMicrotask(() => { if (listeners.has(listener)) status({ roomId: info.roomId, state: connection.state, liveStatus: connection.info.liveStatus, title: connection.info.title }) })
+    // A re-attached reservation has just rejected the socket's cached status via HTTP. Never replay it as a new push.
+    queueMicrotask(() => { if (listeners.has(listener)) status({ roomId: info.roomId, state: connection.state }) })
     return () => {
       listeners.delete(listener)
       if (!listeners.size) this.watchers.delete(info.roomId)
@@ -347,8 +348,8 @@ export class RoomManager {
       auth: this.auth,
       jar: this.jar,
       blocksLotteryDanmaku: this.blocksLotteryDanmaku,
-      emit: (event) => {
-        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event)
+      emit: (event, receivedAt) => {
+        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event, receivedAt)
         if (this.opened.has(info.roomId)) this.queue(event)
       },
       interact: (notice) => {
@@ -370,7 +371,7 @@ export class RoomManager {
       status: (status) => {
         conn.state = status.state
         conn.info.connectionState = status.state
-        this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title } : {}),
+        this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title, titleUnavailable: false } : {}),
           ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
         for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.status(status)
         if (this.opened.has(info.roomId)) this.sendStatus(status)

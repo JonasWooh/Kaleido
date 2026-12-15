@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PaymentConsentStore } from '../src/main/payment-consent'
+import { CountdownVisibility } from '../src/main/countdown-visibility'
 import { MAX_PAYMENT_ACCOUNTS, PAYMENT_UNLOCK, PAYMENTS_LOCKED, parsePaymentAccounts } from '../src/shared/payments'
 import { settingsPatch } from '../src/shared/preferences'
 import { SettingsStore } from '../src/main/settings'
@@ -14,7 +15,44 @@ const until = async (check: () => boolean): Promise<void> => {
   expect(check()).toBe(true)
 }
 
+test('only a continuous, current countdown can authorise its own reservation', () => {
+  const view = new CountdownVisibility()
+  const fire = 20_000
+  expect(view.visible('A', fire, fire)).toBe(false)
+  for (let t = 10_500; t <= fire; t += 500) view.report(t < 16_000 ? ['A', 'B'] : ['A', 'C'], t)
+  expect(view.visible('A', fire, fire)).toBe(true)
+  expect(view.visible('B', fire, fire)).toBe(false)
+  expect(view.visible('C', fire, fire)).toBe(false)
+  view.report([], fire)
+  expect(view.visible('A', fire, fire)).toBe(false)
+  view.report(['A'], fire + 100)
+  expect(view.visible('A', fire, fire + 100)).toBe(true)
+  expect(view.visible('A', fire, fire + 2000)).toBe(false)
+  view.report(['A'], fire + 2000)
+  expect(view.visible('A', fire, fire + 2000)).toBe(false)
+})
+
 describe('payment consent store', () => {
+  test('a normal quit waits for queued locks and a fresh unlock never revives old orders', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let writes = 0
+    const store = new PaymentConsentStore(file(), () => 1, async () => { if (++writes === 2) await gate })
+    await store.set(123, true)
+    const version = store.revision(123)
+    const lock = store.set(123, false)
+    let saved = false
+    const done = store.flush().then(() => { saved = true })
+    await until(() => writes === 2)
+    expect(saved).toBe(false)
+    expect(store.allowed(123)).toBe(false)
+    release()
+    await Promise.all([lock, done])
+    await store.set(123, true)
+    expect(store.allowed(123)).toBe(true)
+    expect(store.revision(123)).toBeGreaterThan(version)
+    expect(store.revision(456)).toBe(0)
+  })
   test('a new install, a missing or a damaged file: every account is locked', async () => {
     const path = file()
     const store = new PaymentConsentStore(path)
@@ -26,6 +64,31 @@ describe('payment consent store', () => {
     writeFileSync(path, JSON.stringify({ version: 2, accounts: { 123: 1 } }))
     await store.load()
     expect(store.allowed(123)).toBe(false)
+  })
+
+  test('quit retries a failed lock, warns if still unsaved and never retries a failed enable', async () => {
+    let disk = '', writes = 0, fail = true
+    const store = new PaymentConsentStore('x', () => 10, async (_file, text) => {
+      writes++
+      if (fail) throw Error('磁盘已满')
+      disk = text
+    })
+    await expect(store.set(123, true)).rejects.toThrow('磁盘已满')
+    await store.flush()
+    expect(writes).toBe(1)
+    fail = false
+    await store.set(123, true)
+    fail = true
+    const [lock, quit] = await Promise.allSettled([store.set(123, false), store.flush()])
+    expect(lock.status === 'rejected' && String(lock.reason)).toContain('保存失败')
+    expect(quit.status === 'rejected' && String(quit.reason)).toContain('重启可能恢复')
+    expect(writes).toBe(4)
+    expect(store.allowed(123)).toBe(false)
+    fail = false
+    await store.flush()
+    await store.flush()
+    expect(writes).toBe(5)
+    expect(JSON.parse(disk).accounts).toEqual({})
   })
 
   test('switching on is remembered per account across restarts; switching off forgets it', async () => {

@@ -28,6 +28,7 @@ export interface RequestOptions {
   json?: Record<string, unknown>
   referer?: string
   timeoutMs?: number
+  redirect?: 'error'
   signal?: AbortSignal
 }
 
@@ -62,6 +63,7 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000)
   const res = await fetch(url, {
     method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
+    redirect: options.redirect,
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
   options.signal?.throwIfAborted()

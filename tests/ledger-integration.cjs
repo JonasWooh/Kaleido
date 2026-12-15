@@ -10,13 +10,14 @@ module.exports = async ({ dir, built }) => {
 const { SqliteLedgerDb } = require(join(built, 'main/ledger-db.js'))
 const { LedgerService, INTERRUPTED_MESSAGE } = require(join(built, 'main/ledger.js'))
   const file = join(dir, 'ledger.sqlite')
+  let uid = 1
+  let n = 0
   let open = []
   const make = () => {
     const db = new SqliteLedgerDb(file)
     open.push(db)
-    let n = 0
     let now = Date.UTC(2026, 9, 30, 12)
-    return new LedgerService({ db, publish: () => {}, now: () => now++, id: () => `${Date.now()}-${++n}` })
+    return new LedgerService({ db, getUid: () => uid, publish: () => {}, now: () => now++, id: () => `test-${++n}` })
   }
   try {
     let ledger = make()
@@ -49,19 +50,39 @@ const { LedgerService, INTERRUPTED_MESSAGE } = require(join(built, 'main/ledger.
     ledger = make()
     assert.equal(ledger.snapshot().entries.find((e) => e.id === inFlight).verdict, 'charged', 'the recovery write does not undo later marks')
     assert.equal(ledger.month(1).spentGold, 80000)
-    ledger.clear()
+    uid = 2
+    assert.equal(ledger.snapshot().entries.length, 0)
+    const other = ledger.begin(quote({ uid, text: '另一个账号' }), 'manual')
+    ledger.settle(other, { state: 'accepted', message: 'ok' })
+    uid = 1
+    ledger.clear(uid)
     ledger.close()
     ledger = make()
     assert.equal(ledger.snapshot().entries.length, 0)
     assert.equal(ledger.snapshot().preferences.monthlyReminderGold, 500000, 'clearing keeps the settings')
+    uid = 2
+    assert.deepEqual(ledger.snapshot().entries.map(e => e.text), ['另一个账号'], 'clearing keeps other accounts on disk')
     ledger.close()
+    uid = 1
+    const { DatabaseSync } = require('node:sqlite')
+    const damaged = new DatabaseSync(file)
+    damaged.prepare("UPDATE meta SET value = ? WHERE key = 'preferences'").run('{"enabled":fa')
+    damaged.close()
+    for (const useWorker of [true, false]) {
+      ledger = make()
+      if (useWorker) await ledger.requireReady()
+      assert.equal(ledger.snapshot().preferences.enabled, false, 'bad JSON must differ from a new installation')
+      assert.equal(ledger.begin(quote(), 'manual'), undefined)
+      assert.equal(ledger.month(1), undefined)
+      ledger.close()
+    }
     const largeFile = join(dir, 'large.sqlite')
     const seed = new SqliteLedgerDb(largeFile); seed.put({ ...done, id: 'seed' }); seed.close()
-    const { DatabaseSync } = require('node:sqlite'), raw = new DatabaseSync(largeFile)
+    const raw = new DatabaseSync(largeFile)
     raw.exec('BEGIN'); const insert = raw.prepare('INSERT INTO entries(id,at,payload) VALUES (?,?,?)')
     for (let i=0;i<5000;i++) { const e={...done,id:'bulk-'+i,at:done.at-i}; insert.run(e.id,e.at,JSON.stringify(e)) }
     raw.exec('COMMIT'); raw.close()
-    const updates=[]; const asyncLedger = new LedgerService({db:new SqliteLedgerDb(largeFile),publish:()=>assert.fail('full snapshot should not be pushed'),publishUpdate:u=>updates.push(u)})
+    const updates=[]; const asyncLedger = new LedgerService({db:new SqliteLedgerDb(largeFile),getUid:()=>uid,publish:()=>assert.fail('full snapshot should not be pushed'),publishUpdate:u=>updates.push(u)})
     let ticks=0; const beat=setInterval(()=>ticks++,1)
     await asyncLedger.ready(); clearInterval(beat)
     assert.ok(ticks>0,'worker initial read leaves main event loop responsive'); assert.equal(asyncLedger.snapshot().entries.length,5001)

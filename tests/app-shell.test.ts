@@ -24,7 +24,11 @@ test('leaving is only questioned when something would really be lost, and says w
   expect(describeActiveWork({ reservations: [], paying: false, recordings: 2 })).toEqual(['2 个直播间正在录像，将被停止'])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'sent'), reservation('danmaku', 'cancelled')], paying: false })).toEqual([])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'countdown'), reservation('danmaku', 'waiting'), reservation('danmaku', 'waiting')], paying: true }))
-    .toEqual(['有一笔付款正在提交，中断后可能看不到结果', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])
+    .toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])
+  const sending = reservation('superchat', 'sending')
+  expect(describeActiveWork({ reservations: [sending], paying: true })).toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果'])
+  expect(describeActiveWork({ reservations: [sending, reservation('superchat', 'countdown')], paying: true }))
+    .toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果', '1 个预约 SC 会被取消'])
 })
 
 test('a panel opens next to the button that opened it, growing away from it', () => {
