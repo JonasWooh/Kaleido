@@ -67,6 +67,7 @@ export {
   Pause,
   Pencil,
   PictureInPicture2,
+  Pin,
   Play,
   Plus,
   QrCode,

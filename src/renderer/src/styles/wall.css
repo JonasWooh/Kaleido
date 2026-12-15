@@ -131,15 +131,27 @@
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
-/* A panel the bar opened (播放) stays usable after the bar has faded: it is in the top layer, drawn whatever the bar's
-   opacity, but would otherwise take the bar's pointer-events with it. */
+/* Pinned controls get their own row so the top tiles still have reachable names and close buttons. */
+.monitor-wall[data-pinned]:not([hidden]) { display: flex; flex-direction: column; }
+.monitor-wall[data-pinned] .wall-grid { position: relative; flex: 1; min-height: 0; }
+.monitor-wall[data-pinned] .wall-bar { position: relative; flex: none; padding-block: 8px; background: #000; }
+.wall-bar .wall-pin[aria-pressed='true'] { color: var(--brand); border-color: currentColor; }
 .wall-bar :popover-open { pointer-events: auto; }
-/* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
-.monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
+.monitor-wall[data-pinned] .wall-bar, .wall-bar[data-near], .wall-bar:has(:popover-open),
+.wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
+/* A hint over the picture, never a hit target. */
+.monitor-wall[data-awake]:not([data-intro], [data-pinned], [data-gesture]):has(.wall-bar:not([data-near], :focus-within)):not(:has(.wall-bar :popover-open))::before {
+  content: ''; position: absolute; top: 4px; left: 50%; z-index: 4; width: 64px; height: 3px; transform: translateX(-50%);
+  background: rgb(255 255 255 / 58%); border-radius: 999px; pointer-events: none;
+}
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
 @media (max-width: 1180px) {
   .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
   .wall-bar > button { padding-inline: 8px; }
+}
+@media (max-width: 640px) {
+  .wall-bar { flex-wrap: wrap; gap: 4px; padding-inline: 8px; }
+  .wall-bar-divider, .wall-playback-count { display: none; }
 }
 .wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 30px; padding: 4px 8px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
@@ -181,7 +193,7 @@
 .monitor-wall[data-gesture='move'], .monitor-wall[data-gesture='move'] * { cursor: grabbing !important; }
 .monitor-wall[data-gesture='resize-row'], .monitor-wall[data-gesture='resize-row'] * { cursor: col-resize !important; }
 .monitor-wall[data-gesture='resize-column'], .monitor-wall[data-gesture='resize-column'] * { cursor: row-resize !important; }
-.monitor-wall[data-gesture] .wall-bar { opacity: 0; pointer-events: none; }
+.monitor-wall[data-gesture]:not([data-pinned]) .wall-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-gesture] .live-player-bar { opacity: 0; pointer-events: none; }
 .wall-gutter { position: absolute; z-index: 4; box-sizing: content-box; touch-action: none; outline: none; }
 .wall-gutter[data-axis='row'] { margin-left: -6px; padding: 0 6px; cursor: col-resize; }

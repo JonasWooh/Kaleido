@@ -1,4 +1,4 @@
-import { Columns3, Expand, Heart, LayoutGrid, MessageCircle, Newspaper, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
+import { Columns3, Expand, Heart, LayoutGrid, MessageCircle, Newspaper, Pin, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import {
@@ -57,13 +57,11 @@ const NUDGE_PX = 24
 const PREVIEW_INSET = 4
 /** A resting pointer hides the controls and names over playing pictures after this long. */
 const IDLE_MS = 2500
-// Only fullscreen has a hard screen edge. Below the native title bar leave a full row to aim at.
-const FULLSCREEN_EDGE = 6
-const WINDOW_EDGE = 48
-const REVEAL_MS = 160
-/** A little drift is still a rest. */
-const REVEAL_DRIFT = 12
-
+// A deliberate stop against the very edge opens faster. The rest of the strip protects tile controls.
+const QUICK_EDGE = 6
+const REVEAL_ZONE = 48
+const REVEAL_DRIFT = 18
+const HIDE_DELAY = 420
 const readLiveStatus = (room: RoomView): LiveStatus => room.status.liveStatus ?? room.info.liveStatus
 /** Presses on a control belong to it, even when a card is only explaining why sending is unavailable. */
 const isInteractive = (target: EventTarget | null): boolean =>
@@ -297,6 +295,8 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const chip = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const revealTimer = useRef<number | undefined>(undefined)
+  const hideTimer = useRef<number | undefined>(undefined)
+  const [pinned, setPinned] = useState(false)
   const wallTop = useRef(0)
   const revealFrom = useRef({ x: 0, y: 0 })
   const pointer = useRef({ x: 0, y: 0 })
@@ -332,7 +332,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     const element = grid.current
     if (!element) return
     const measure = (): void => {
-      wallTop.current = element.getBoundingClientRect().top
+      wallTop.current = (root.current ?? element).getBoundingClientRect().top
       setSize({ width: element.clientWidth, height: element.clientHeight })
     }
     const observer = new ResizeObserver(measure)
@@ -355,6 +355,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     window.clearTimeout(arrangeTimer.current)
     window.clearTimeout(idleTimer.current)
     window.clearTimeout(revealTimer.current)
+    window.clearTimeout(hideTimer.current)
     if (windowFullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {})
   }, [])
 
@@ -837,9 +838,29 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   function sleep(): void {
     window.clearTimeout(idleTimer.current)
     if (root.current) delete root.current.dataset.awake
-    // A pointer coming back (from the title bar, say) to a tile's button must not find the bar still down over it.
     cancelReveal()
+    cancelHide()
     setNearTop(false)
+  }
+
+  function cancelHide(): void {
+    window.clearTimeout(hideTimer.current)
+    hideTimer.current = undefined
+  }
+
+  function hideSoon(): void {
+    if (hideTimer.current !== undefined) return
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = undefined
+      setNearTop(false)
+    }, HIDE_DELAY)
+  }
+
+  function leaveWall(): void {
+    cancelReveal()
+    if (nearTop) hideSoon()
+    window.clearTimeout(idleTimer.current)
+    if (root.current) delete root.current.dataset.awake
   }
 
   function cancelReveal(): void {
@@ -851,14 +872,17 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   function trackTop(event: ReactPointerEvent<HTMLElement>): void {
     const { clientX: x, clientY: y, target } = event
     const distance = y - wallTop.current
+    if (pinned || moving || root.current?.hasAttribute('data-gesture')) { cancelReveal(); return }
     if (nearTop || intro || (target instanceof Node && bar.current?.contains(target))) {
       cancelReveal()
-      const keep = distance <= (bar.current?.offsetHeight ?? WINDOW_EDGE)
-      if (keep !== nearTop) setNearTop(keep)
+      if (distance <= (bar.current?.offsetHeight ?? REVEAL_ZONE)) {
+        cancelHide()
+        if (!nearTop) setNearTop(true)
+      } else if (nearTop) hideSoon()
       return
     }
-    if (distance < 0 || distance > (windowFullscreen ? FULLSCREEN_EDGE : WINDOW_EDGE) ||
-        (event.pointerType !== 'touch' && event.buttons !== 0) || moving || isInteractive(target) || !(target instanceof Element) ||
+    if (distance < 0 || distance > REVEAL_ZONE ||
+        (event.pointerType !== 'touch' && event.buttons !== 0) || isInteractive(target) || !(target instanceof Element) ||
         target.closest('.wall-tile-actions, .wall-tile-tag, .wall-gutter')) { cancelReveal(); return }
     pointer.current = { x, y }
     if (revealTimer.current !== undefined && Math.hypot(x - revealFrom.current.x, y - revealFrom.current.y) <= REVEAL_DRIFT) return
@@ -868,13 +892,15 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       revealTimer.current = undefined
       const point = pointer.current
       const tile = document.elementFromPoint(point.x, point.y)?.closest('.wall-tile')
-      if (tile && point.y - wallTop.current > FULLSCREEN_EDGE) {
+      if (root.current?.hasAttribute('data-gesture')) return
+      if (tile && point.y - wallTop.current > QUICK_EDGE) {
         for (const control of tile.querySelectorAll('.wall-tile-tag, .wall-tile-actions')) {
           if (contains(control.getBoundingClientRect(), point.x, point.y)) return
         }
       }
+      cancelHide()
       setNearTop(true)
-    }, REVEAL_MS)
+    }, distance <= QUICK_EDGE ? 95 : 140)
   }
 
   function muteAll(): void {
@@ -897,13 +923,19 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     hidden={hidden}
     tabIndex={-1}
     data-intro={(intro && !moving) || undefined}
-    onPointerDownCapture={cancelReveal}
+    data-pinned={pinned || undefined}
+    onPointerDownCapture={event => {
+      cancelReveal()
+      if (event.target instanceof Node && bar.current?.contains(event.target)) cancelHide()
+      else { cancelHide(); setNearTop(false); setIntro(false) }
+    }}
     onPointerCancel={cancelReveal}
     onPointerMove={event => { trackTop(event); wake() }}
-    onPointerLeave={sleep}
+    onPointerLeave={leaveWall}
     onKeyDown={onKeyDown}
   >
-    <div ref={bar} className="wall-bar" data-near={(nearTop && !moving) || undefined}>
+    <div ref={bar} className="wall-bar" data-near={(nearTop && !moving) || undefined}
+      onPointerEnter={() => { cancelHide(); setNearTop(true) }}>
       <button type="button" className="wall-exit" onClick={onExit} title="退出监控室（Esc）">退出</button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('following')} aria-label="直播列表" title="打开直播列表，添加或关闭直播间"><Heart size={16}/><span className="wall-bar-label">直播列表</span></button>
       <button type="button" className="wall-panel-button" onClick={() => onOpenPanel('dynamics')} title="收藏主播的动态（Alt+D）"
@@ -929,6 +961,8 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
         {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
+      <button type="button" className="wall-pin" aria-label="固定工具栏" aria-pressed={pinned} title={pinned ? '取消固定工具栏' : '固定工具栏'}
+        onClick={() => { cancelHide(); setNearTop(true); setPinned(!pinned) }}><Pin size={16}/></button>
       <span className="wall-playback-count">正在播放 {playingCount}{playback.limit === null ? ' 路' : ` / ${playback.limit} 路`}{liveOnlyOverflow > 0 ? ` · ${liveOnlyOverflow} 间超出上限` : ''}</span>
     </div>
     <div className={`wall-grid${free ? ' is-free' : ''}${movable ? ' is-movable' : ''}`} ref={grid}>
