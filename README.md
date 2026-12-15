@@ -2,13 +2,13 @@
 
 <img src="build/icon.png" width="80" alt="Kaleido 图标">
 
-<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.8-74bb45?style=flat-square" alt="版本 1.2.8"></h1>
+<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.9-74bb45?style=flat-square" alt="版本 1.2.9"></h1>
 
 <p><strong>在一个窗口里看多个 B 站直播间</strong></p>
 
 <p>弹幕按直播间分栏显示。看联动时，可以同时看几位主播的画面，只听其中一位的声音。</p>
 
-<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 版</strong></a> · <a href="docs/release-1.2.8.md">查看本次更新</a></p>
+<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.9.md">查看 1.2.9 更新说明</a></p>
 
 <p>
   <a href="#快速开始">快速开始</a> ·
@@ -32,15 +32,16 @@ Kaleido 是面向观众的非官方桌面客户端，与哔哩哔哩没有隶属
 
 ### 下载使用
 
-首次安装时，请从 [v1.2.8 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 下载以下文件之一。无需另行下载更新包。
+**v1.2.9 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.8 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
+
+首次使用或仍在使用 v1.1.0 及更早版本，请先从 [v1.2.8 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
 
 | Windows x64 | 下载文件 | 启动方式 |
 | --- | --- | --- |
 | 安装版 | `Kaleido-1.2.8-win-x64-Setup.exe` | 安装后从快捷方式启动 |
 | 免安装版 | `Kaleido-1.2.8-win-x64.zip` | 完整解压后运行 `Kaleido.exe` |
 
-- **已安装 v1.2.0 至 v1.2.7**　打开「设置 → 关于」，点「检查更新」→「下载并更新」。重启 Kaleido 后生效。
-- **已安装 v1.1.0 或更早版本**　请退出 Kaleido，再安装 v1.2.8。
+无需手动下载 `.asar.gz` 和 `.json` 文件。
 
 <details>
 <summary>更新后，为什么 Windows 仍显示旧版本号？</summary>
@@ -138,7 +139,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 - **登录**　登录凭证仅用于访问 B 站，在本机加密保存。系统加密不可用时，本次登录仅在应用运行期间有效。
 - **弹幕**　本地记录默认关闭。开启后，消息以可读形式保存在本机。可按直播间设置保留期限或清空记录。屏蔽消息不会删除原始记录。
 - **[消费账本](docs/revenue.md#消费账本)**　默认记录通过 Kaleido 提交的付款，与弹幕记录分开保存。可在「工具 → 消费账本」关闭「记录新的付款」或导出 CSV。
-- **更新**　默认每天向 GitHub 检查一次新版本，必要时读取更新清单，不携带 B 站登录凭证。检查失败会在次日静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。可在「设置 → 关于」关闭自动检查。
+- **更新**　默认每天向 GitHub 检查一次新版本，必要时读取更新清单，不携带 B 站登录凭证。自动检查失败后会在 24 小时后静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。可在「设置 → 关于」关闭自动检查。
 
 <details>
 <summary>数据文件、录像位置与设置迁移</summary>
@@ -162,7 +163,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 
 ## 平台与发行状态
 
-- **Windows x64**　当前版本 `1.2.8`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.8.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
+- **Windows x64**　当前版本 `1.2.9`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.9.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
 - **macOS**　由实验分支 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#平台与发行状态) 单独维护，面向 macOS 13 及以上版本。
 
 Windows 安装程序未使用 Authenticode 签名，系统可能显示「未知发布者」。应用内更新会验证清单签名和更新包的 SHA-256。更新后首次启动失败时，下次启动会自动回退。需要重新安装时，应用会提供发布页链接。
