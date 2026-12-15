@@ -1,6 +1,7 @@
 // The release steps a script can do or check; AGENTS.md「发布」 keeps the decisions (whether to release, code bundle or
 // whole packages, the notes). Uses git and an authenticated gh.
 //   bun scripts/release.mts unreleased          what is on origin/main and not in the latest release
+//   bun scripts/release.mts version             check the version commit locally, without packaging
 //   bun scripts/release.mts check [--no-tests]  before the version commit: clean, pushed, `bun run test:all`, and
 //                                               whether a code bundle is enough (same runtime as the latest release)
 //   bun scripts/release.mts sums <version>      after packaging: the manifest verifies, matches this checkout's
@@ -65,7 +66,8 @@ function check(): void {
   if (tests.exitCode !== 0) fail('bun run test:all failed')
 }
 
-function sums(version: string): void {
+function checkVersion(version: string): void {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) fail('expected a numeric x.y.z version')
   // The version commit: the version and where the README and the release record name it.
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
   const missing = [
@@ -75,6 +77,10 @@ function sums(version: string): void {
     ...!existsSync(join(root, 'docs', `release-${version}.md`)) ? [`docs/release-${version}.md`] : [],
   ]
   if (missing.length) fail(`the version commit does not name ${version} in: ${missing.join(', ')}`)
+}
+
+function sums(version: string): void {
+  checkVersion(version)
   const dist = join(root, 'dist'), present = assets(version).filter(name => existsSync(join(dist, name)))
   const [bundleName, manifestName] = assets(version)
   if (!present.includes(bundleName) || !present.includes(manifestName)) fail(`dist/ has no code bundle of ${version}: bun run package:code (or package) first`)
@@ -136,7 +142,8 @@ async function verify(version: string, sync = false): Promise<void> {
 
 const [command, version] = process.argv.slice(2)
 if (command === 'unreleased') unreleased()
+else if (command === 'version') checkVersion(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version)
 else if (command === 'check') check()
 else if (command === 'sums' && version) sums(version)
 else if ((command === 'verify' || command === 'mirror') && version && /^\d+\.\d+\.\d+$/.test(version)) await verify(version, command === 'mirror')
-else fail('use unreleased, check [--no-tests], sums <version>, mirror <version> or verify <version>')
+else fail('use unreleased, version, check [--no-tests], sums <version>, mirror <version> or verify <version>')

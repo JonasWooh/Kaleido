@@ -1,27 +1,46 @@
-// One entry for quick checks, background integration, full checks and explicit desktop checks. `changed` is the quick
-// checks plus the integration suites the files changed since origin/main call for (the pre-push hook runs it).
-const { spawn, execFileSync } = require('node:child_process')
+// Quick checks, selected changes, full regression and explicit integration/desktop runs.
+const { spawn } = require('node:child_process')
 const { join, resolve, dirname, basename } = require('node:path')
 const { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, openSync, writeSync, closeSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const assert = require('node:assert/strict')
 const root = resolve(__dirname, '..'), mode = process.argv[2] || 'quick'
 if (!['quick', 'all', 'integration', 'desktop', 'changed'].includes(mode)) throw Error('Use quick, all, integration, desktop or changed')
-if ((mode === 'quick' || mode === 'changed') && process.argv.length > 3) throw Error('Suite/repeat options apply to integration checks')
-const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', env: process.env }).split('\n').map(line => line.trim()).filter(Boolean)
-// Committed since the branch left origin/main, plus what is not committed yet.
-const changedFiles = () => {
-  let base = 'HEAD'
-  try { base = git(['merge-base', 'HEAD', 'origin/main'])[0] } catch {}
-  return [...new Set([...git(['diff', '--name-only', base]), ...git(['ls-files', '--others', '--exclude-standard'])])]
+const args = process.argv.slice(3).filter(arg => arg !== '--')
+const preview = mode === 'changed' && args[0] === '--plan'
+const pushBase = mode === 'changed' && args[0]?.match(/^--pre-push=([0-9a-f]{40,64})$/)?.[1]
+if ((mode === 'quick' && args.length) || (mode === 'changed' && (args.length > 1 || (args.length && !preview && !pushBase)))) {
+  throw Error('Use test:changed -- --plan to preview checks. Suite/repeat options apply to integration checks.')
 }
-const options = mode === 'quick' ? { suites: [], repeat: 1 }
-  : mode === 'changed' ? { suites: require('./support/suites.cjs').forChanges(changedFiles()), repeat: 1 }
-  : require('./support/suites.cjs').options(process.argv.slice(3), mode)
-if (mode === 'changed') console.log(`Suites for the changed files: ${options.suites.join(', ') || 'none'}`)
-const output = join(root, 'test-results/checks'); mkdirSync(output, { recursive: true })
-const report = { mode, ...options, startedAt: new Date().toISOString(), stages: [] }, start = performance.now()
-const save = () => writeFileSync(join(output, 'latest.json'), JSON.stringify(report, null, 2))
+const { changes, mergeBase, git, fingerprint, reusable } = require('./support/changes.cjs')
+const base = mode === 'changed' && (pushBase || mergeBase(root, 'HEAD') || git(root, 'rev-parse', 'HEAD'))
+const plan = base ? changes(root, base) : null
+const options = plan ? { suites: plan.suites, repeat: 1 } : mode === 'quick' ? { suites: [], repeat: 1 }
+  : require('./support/suites.cjs').options(args, mode)
+if (plan) {
+  console.log(`Changed files: ${plan.files.length} (base ${base.slice(0, 8)})`)
+  if (plan.version) console.log('Version check: package.json, README.md and release notes')
+  if (plan.typecheck) console.log('Typecheck + all logic tests:', plan.full.join(', '))
+  else if (plan.logic.length) console.log('Logic tests:', plan.logic.join(', '))
+  for (const [suite, paths] of Object.entries(plan.reasons)) console.log(`  ${suite} ← ${paths.join(', ')}`)
+  if (!plan.version && !plan.logic.length && !plan.suites.length) console.log('No checks needed: ' + (plan.files.length ? 'documentation only' : 'no changes'))
+  if (preview) process.exit(0)
+}
+// Keep the logs of a temporary checkout after the hook removes it.
+const output = (pushBase && process.env.KALEIDO_PUSH_REPORT) || join(root, 'test-results/checks')
+mkdirSync(output, { recursive: true })
+const latest = join(output, 'latest.json')
+const report = { mode, ...options, plan, startedAt: new Date().toISOString(), stages: [] }, start = performance.now()
+const save = () => writeFileSync(latest, JSON.stringify(report, null, 2))
+const key = plan && (plan.logic.length || plan.suites.length) ? fingerprint(root, plan) : null
+if (pushBase && key) {
+  let previous
+  try { previous = JSON.parse(readFileSync(latest, 'utf8')) } catch { /* no usable report */ }
+  if (reusable(previous, key)) {
+    console.log(`PASS: reusing identical checks from ${previous.finishedAt}`)
+    process.exit(0)
+  }
+}
 const run = async (name, command, args, env = process.env, timeout = 120000) => {
   const before = performance.now(), log = join(output, `${name}.log`), file = openSync(log, 'w')
   const result = await new Promise(resolve => {
@@ -49,11 +68,15 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   if (name !== 'integration') console.log(`PASS: ${name} ${stage.seconds}s${name === 'logic' ? `, ${text.match(/\d+ pass/)?.[0] || 'complete'}` : ''}`)
 }
 ;(async () => { try {
-  if (mode === 'quick' || mode === 'all' || mode === 'changed') {
-    await run('typecheck', 'bun', ['run', 'typecheck'])
-    await run('logic', 'bun', ['test'])
+  save()
+  if (plan?.version) await run('version', 'bun', ['run', 'release', 'version'])
+  const full = mode === 'quick' || mode === 'all' || plan?.typecheck
+  if (full) await run('typecheck', 'bun', ['run', 'typecheck'])
+  if (full || plan?.logic.length) {
+    const tests = full ? [] : plan.logic.map(file => './' + file)
+    await run('logic', 'bun', ['test', ...(tests.length === 1 ? [] : ['--parallel=4']), ...tests])
   }
-  if (mode !== 'quick' && options.suites.length) {
+  if (options.suites.length) {
     const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
       'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
       'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4']
@@ -75,6 +98,8 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
     // the way back to the native views, in visible windows (E6 of plan-video-in-dom; results in test-results/video-in-dom/e6).
     if (mode === 'desktop') await run('pictures', 'bun', [join(__dirname, 'research/video-in-dom.cjs'), 'e6'], process.env, 300000)
   }
+  if (key && fingerprint(root, changes(root, base)) === key) report.key = key
+  report.finishedAt = new Date().toISOString()
   report.ok = true
   console.log(`PASS: ${mode}, total ${((performance.now() - start) / 1000).toFixed(2)}s`)
 } catch (error) {

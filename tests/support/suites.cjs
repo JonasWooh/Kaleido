@@ -1,22 +1,70 @@
 exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shifthls', 'seek']
 // Run the design review and the standalone decoder's alternate replay path explicitly.
 exports.onRequest = ['tour', 'shiftnative']
-// Which suites a change calls for (`bun run test:changed`, run by the pre-push hook). A stylesheet can change how any
-// control looks under the pointer, also over the picture; a component can change what is hovered and whether its
-// text still fits.
-const CHANGE_SUITES = [
-  [/^src\/(main\/update-|renderer\/src\/(SettingsAbout|automaticUpdates))|^tests\/(integration\/egg\.cjs|update-.*\.test\.ts)$/, ['egg']],
-  [/^(src\/(main\/(bili\/revenue|payment-consent)|shared\/(payments|money|superChatEligibility)|renderer\/src\/(PaymentSetting|paymentLock|RevenueDialog))|tests\/(integration\/payment|payments?\.test|revenue\.test))/, ['payment']],
-  [/^src\/main\/(recorder\/|shift-playback|player-(runtime|view))/, ['shift', 'shifthls', 'seek']],
-  [/^src\/(shared\/(shift-scale|player|recorder)|renderer\/src\/(LivePlayer|PlayerSeek|PlayerChrome|recorder|shiftPlayback|styles\/player\.css))/, ['shift', 'shifthls', 'seek']],
-  [/^tests\/(integration\/(shift|seek)|shift.*\.test|player-integration)/, ['shift', 'shifthls', 'seek']],
-  [/^src\/(main\/playback|renderer\/src\/(mediaKeys|PlayerVolume|MonitorWall))/, ['shift']],
-  [/^src\/renderer\/src\/SuperChatBoard\.tsx$|^tests\/integration\/interaction\.cjs$/, ['interaction']],
-  [/^tests\/room-strip-integration\.cjs$/, ['rooms']],
-  [/^src\/renderer\/.*\.css$/, ['hover', 'hoverplayer']],
-  [/^src\/renderer\/.*\.tsx$/, ['hover', 'fit']],
+
+// The entry points in integration.cjs sometimes use a different name or share a helper.
+// Only background scenarios are eligible here. A unit test never selects an Electron scenario.
+const helpers = [
+  [/^research\/player-round-local$/, ['round']],
+  [/^integration\/hover-player$/, ['hoverplayer']],
+  [/^integration\/recovery$/, ['stall', 'retry']],
+  [/^integration\/(payment-(safety|visibility)|reservation-setup)$/, ['payment']],
+  [/^(archive|ledger|worker)-integration$/, ['storage']],
+  [/^main-entry-integration$/, ['startup']],
+  [/^composer-integration$/, ['chat']],
+  [/^(room-timeline|(?:native-)?history-scroll|history-marks|timeline-visibility)-integration$/, ['history']],
+  [/^scroll-follow-integration$/, ['follow']],
+  [/^(text-fit-integration|support\/fit)$/, ['fit']],
+  [/^support\/hover$/, ['hover', 'dynamics', 'hoverplayer']],
+  [/^room-strip-integration$/, ['rooms']],
+  [/^(player|overlay-video|reorder|wall-[\w-]+)-integration$/, ['player']],
 ]
-exports.forChanges = files => exports.background.filter(suite => CHANGE_SUITES.some(([pattern, suites]) => suites.includes(suite) && files.some(file => pattern.test(file))))
+// Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
+// supplies preview frames as well as the two real playback formats.
+const source = [
+  [/^main\/update-/, ['egg']],
+  [/^renderer\/src\/(SettingsAbout|automaticUpdates|FollowEgg)\./, ['egg']],
+  [/^main\/(bili\/revenue(-api)?|payment-consent|sc-reservations)\.ts$/, ['payment']],
+  [/^shared\/(payments|money|superChatEligibility|scReservation)\.ts$/, ['payment']],
+  [/^renderer\/src\/(PaymentSetting|paymentLock|paymentGuard|RevenueDialog|RevenuePanel|ScReservationSetup)\.tsx?$/, ['payment']],
+  [/^renderer\/src\/(SuperChatBoard|PlayerVolume)\.tsx$/, ['interaction']],
+  [/^renderer\/src\/(onboarding\.ts|OnboardingTour\.tsx)$/, ['shell']],
+  [/^main\/(bili\/stream|stream-proxy)\.ts$|^renderer\/src\/streamRetry\.ts$/, ['hls']],
+  [/^main\/(recorder\/(capture|part|shift)|shift-playback|player-view)\.ts$/, ['shift', 'shifthls']],
+  [/^shared\/(player|recorder)\.ts$|^renderer\/src\/(LivePlayer\.tsx|shiftPlayback\.ts)$/, ['shift', 'shifthls']],
+  [/^main\/(recorder\/flv|playback)\.ts$|^renderer\/src\/mediaKeys\.ts$/, ['shift']],
+  [/^main\/(recorder\/fmp4|hls-playlist)\.ts$/, ['shifthls']],
+  [/^main\/recorder\/shift\.ts$|^shared\/shift-scale\.ts$/, ['seek']],
+  [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts)$/, ['seek']],
+  [/^main\/player-runtime\.ts$/, ['startup']],
+]
+function suitesFor(file) {
+  if (file.startsWith('tests/') && file.endsWith('.cjs')) {
+    const name = file.slice(6, -4)
+    const direct = name.match(/^integration\/([^/]+)$/)?.[1]
+    if (exports.background.includes(direct)) return [direct]
+    return helpers.find(([pattern]) => pattern.test(name))?.[1] ?? []
+  }
+  if (!file.startsWith('src/')) return []
+  const path = file.slice(4)
+  const selected = source.filter(([pattern]) => pattern.test(path)).flatMap(([, names]) => names)
+  if (!path.startsWith('renderer/')) return selected
+  // The menu/layout tour has no running video. Controls over a real picture live in hoverplayer.
+  if (/\/(PlayerChrome|PlayerVolume|WallSend|EnhancementMenu|PictureDanmaku)\.tsx$/.test(path)) selected.push('hoverplayer')
+  else if (/\/(MonitorWall\.tsx|icons\.ts)$/.test(path) || path.endsWith('.css')) selected.push('hover', 'hoverplayer')
+  else if (path.endsWith('.tsx') && !/\/(LivePlayer|PlayerSeek)\.tsx$/.test(path)) selected.push('fit', 'hover')
+  return selected
+}
+exports.suiteReasons = files => {
+  const matches = files.map(file => [file, suitesFor(file)])
+  const bySuite = {}
+  for (const suite of exports.background) {
+    const paths = matches.filter(([, names]) => names.includes(suite)).map(([file]) => file)
+    if (paths.length) bySuite[suite] = paths
+  }
+  return bySuite
+}
+exports.forChanges = files => Object.keys(exports.suiteReasons(files))
 exports.options = (args, mode) => {
   let repeat = 1, suites = mode === 'desktop' ? ['desktop'] : [...exports.background]
   for (const arg of args.filter(arg => arg !== '--')) {

@@ -4,14 +4,32 @@
 
 ```powershell
 bun run test          # 类型检查 + 逻辑测试，无窗口
-bun run test:changed  # 上述检查 + 按改动选择集成场景，规则见 tests/support/suites.cjs
-bun run test:all      # 上述检查 + 全部后台集成
+bun run test:changed  # 按改动选检查
+bun run test:changed -- --plan  # 查看检查清单和触发文件，不运行、不改报告
+bun run test:all      # 类型检查 + 全部逻辑测试 + 全部后台集成
 bun run dev          # 开发模式手动体验
 ```
 
 `rooms` 还检查底部空隙和滚动条上的滚轮方向、边界和修饰键。`interaction` 验证 SC 详情的内部点击、直接切换、重复点击和外部收起。
 
-`test:changed` 比较的是 `origin/main` 以来的提交和还没提交的改动；`.githooks/pre-push` 在每次 push 前跑它，`bun install` 会把 git 指向 `.githooks`（已设过别的钩子目录时不动）。
+## 按改动检查
+
+`test:changed` 从当前分支与 `origin/main` 的共同祖先算起，包含暂存、未暂存和未跟踪的文件。多类改动合并检查，同一场景只跑一次。选择规则见 [检查范围](../tests/support/changes.cjs) 和 [集成场景](../tests/support/suites.cjs)。
+
+| 改动 | 自动检查 |
+| --- | --- |
+| 无改动、仅文档或文档图片 | 跳过 |
+| `package.json` 只改版本号，可同时改文档 | `bun run release version` 核对 README 徽章、当前版本和发行记录 |
+| 只改 `tests/*.test.ts` | 运行改到的测试文件，删除测试文件时跑完整快速检查 |
+| 只改后台场景或它的专用辅助脚本 | 运行对应场景，例如改 `wall-send-integration.cjs` 跑 `player` |
+| 界面 CSS | 样式、配色、界面文字和两组悬停检查 |
+| 应用代码、依赖、公共测试工具和其他文件 | 完整快速检查，按文件加跑相关场景 |
+
+完整快速检查包括类型检查和所有逻辑测试。逻辑测试按文件分给 4 个进程，集成场景仍按顺序运行。常规组件跑 `fit` 和 `hover`。播放器控制条跑 `hoverplayer` 和 `seek`，进度条单独跑 `seek`。FLV、HLS 回看分别由相关录制和播放逻辑触发，共用路径跑两组。跨模块改动可加跑下方的指定场景，发布前的 `test:all` 始终完整执行。
+
+`bun install` 会启用 [推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。推送已有分支时只比较远端原提交与本次推送的提交。新分支从与 `origin/main` 的共同祖先算起。工作区与推送内容不同时，钩子用临时目录检查提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
+
+手动运行始终重新检查。推送时，若最近一份 `test-results/checks/latest.json` 是 30 分钟内通过的 `test:changed`，且比较基线、文件内容、检查计划、运行时和依赖清单一致，钩子可复用结果。设置了 `KALEIDO_*` 参数时不复用。
 
 后台集成只生成 `test-results/integration/` 测试构建，不生成生产版本或安装包。使用临时资料、隐藏窗口、模拟 B 站接口和本地真实解码视频；禁止显示窗口、抢焦点和访问真实账号。真实入口另起一个隔离 Electron 子进程，检查启动接线、IPC 注册、重载及退出落盘；这不等同于在真实桌面验证第二个实例的激活行为。
 

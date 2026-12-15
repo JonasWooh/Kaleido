@@ -16,7 +16,8 @@ bun run dev
 
 | 命令 | 用途 |
 | --- | --- |
-| `bun run test:changed` | 运行类型检查、逻辑测试和改动涉及的集成场景，推送前自动执行 |
+| `bun run test:changed` | 按改动运行检查，推送前自动执行 |
+| `bun run test:changed -- --plan` | 只看检查清单和触发文件 |
 | `bun run test` | 仅运行类型检查和逻辑测试 |
 | `bun run test:all` | 运行类型检查、逻辑测试和全部后台集成场景 |
 | `bun run test:integration -- --suite=chat,player` | 仅运行指定场景 |
