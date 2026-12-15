@@ -56,22 +56,17 @@ const NUDGE_PX = 24
 const PREVIEW_INSET = 4
 /** A resting pointer hides the controls and names over playing pictures after this long. */
 const IDLE_MS = 2500
-/**
- * The wall's bar comes down only for a pointer at the wall's very top edge, above the tiles' own buttons (8 px down),
- * and only once it has stayed there a moment: a pointer on its way to a tile's × or name passes without calling it.
- */
-const REVEAL_EDGE = 6
+// Only fullscreen has a hard screen edge. Below the native title bar leave a full row to aim at.
+const FULLSCREEN_EDGE = 6
+const WINDOW_EDGE = 48
 const REVEAL_MS = 160
-/** How far along the edge a resting pointer may still drift (a hand on a mouse is never quite still). */
+/** A little drift is still a rest. */
 const REVEAL_DRIFT = 12
 
 const readLiveStatus = (room: RoomView): LiveStatus => room.status.liveStatus ?? room.info.liveStatus
-/**
- * Presses and keys here belong to the control, not to the tile: no selecting, no dragging, no wall shortcuts. A tile's
- * input that cannot be typed in (WallSend's data-blocked) is not one: holding the keyboard, it leaves the keys to the wall.
- */
+/** Presses on a control belong to it, even when a card is only explaining why sending is unavailable. */
 const isInteractive = (target: EventTarget | null): boolean =>
-  target instanceof Element && Boolean(target.closest('button, input, select, textarea, a, [popover], [contenteditable="true"], .wall-send:not([data-blocked])'))
+  target instanceof Element && Boolean(target.closest('button, input, select, textarea, a, [popover], [contenteditable="true"], .wall-send'))
 const roomTitle = (room: RoomView | undefined): string => room ? room.info.anchorName || `直播间 ${room.info.roomId}` : ''
 const sameDrop = (a: WallDrop | undefined, b: WallDrop | undefined): boolean => a?.target === b?.target && a?.edge === b?.edge
 const contains = (rect: WallRect | undefined, x: number, y: number): boolean =>
@@ -300,8 +295,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const chip = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const revealTimer = useRef<number | undefined>(undefined)
-  /** Where along the top edge the pointer was when the wait for the bar began. */
-  const revealFrom = useRef(0)
+  const wallTop = useRef(0)
+  const revealFrom = useRef({ x: 0, y: 0 })
+  const pointer = useRef({ x: 0, y: 0 })
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [selectedRoom, setSelectedRoom] = useState<number>()
   const [nearTop, setNearTop] = useState(false)
@@ -333,7 +329,10 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   useLayoutEffect(() => {
     const element = grid.current
     if (!element) return
-    const measure = (): void => setSize({ width: element.clientWidth, height: element.clientHeight })
+    const measure = (): void => {
+      wallTop.current = element.getBoundingClientRect().top
+      setSize({ width: element.clientWidth, height: element.clientHeight })
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     measure()
@@ -343,6 +342,11 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   useLayoutEffect(() => {
     if (!hidden) root.current?.focus({ preventScroll: true })
   }, [hidden])
+
+  useEffect(() => {
+    window.addEventListener('blur', sleep)
+    return () => window.removeEventListener('blur', sleep)
+  }, [])
 
   useEffect(() => () => {
     cancelGesture.current?.()
@@ -432,14 +436,17 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     arrangeTimer.current = window.setTimeout(() => { delete element.dataset.arranging }, ARRANGE_MS)
   }, [visibleKey])
 
+  /** Cards closed on purpose (by the person, or for another tile's), so their going hands the keyboard to the wall. */
+  const sendClosed = useRef(new Set<number>())
   /** A tile picked on the wall (a press, a digit, an arrow): the keyboard is the wall's, and no input waits for it. */
   const selectRoom = useCallback((roomId: number) => {
+    // Moving focus inside a background window need not fire blur on the read-only card.
+    if (latest.current.sendFloating !== undefined) sendClosed.current.add(latest.current.sendFloating)
+    setSendFloating(undefined)
     setSelectedRoom(roomId)
     setSendFocus(undefined)
     root.current?.focus({ preventScroll: true })
   }, [])
-  /** Cards closed on purpose (by the person, or for another tile's), so their going hands the keyboard to the wall. */
-  const sendClosed = useRef(new Set<number>())
   /** Gives the tile's input the keyboard: the field in its control bar, or else its card, opened for this. */
   const openSend = useCallback((roomId: number): boolean => {
     const now = latest.current
@@ -465,6 +472,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   // Hidden behind focus mode, the wall has no tile for a card to belong to; another account's drafts are not this one's.
   useEffect(() => {
     if (!hidden) return
+    sleep()
     if (latest.current.sendFloating !== undefined) sendClosed.current.add(latest.current.sendFloating)
     setSendFloating(undefined)
     setSendFocus(undefined)
@@ -740,7 +748,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || isInteractive(event.target)) return
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    // Only the focused, read-only explanation passes keys through. Its retry button and any other popover keep theirs.
+    if (isInteractive(event.target) && !(event.target instanceof Element && event.target.matches('.wall-send[data-blocked]'))) return
     const plainKey = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
     const digit = plainKey ? /^Digit([1-9])$/.exec(event.code) : null
     if (digit) {
@@ -832,28 +842,35 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     window.clearTimeout(revealTimer.current)
     revealTimer.current = undefined
   }
-  /**
-   * The wall's bar: down once the pointer rests at the top edge, above the tiles' own buttons and names (they start
-   * 8 px down), and then for as long as it stays over the bar; up once it moves below. A pointer sliding along the
-   * edge, or pressed (a drag), does not call it. Already shown (the first moments on the wall, the keyboard in it), the
-   * bar stays while the pointer is on it, as it does once called.
-   */
+  // Read the name and action bounds only at rest. A name passes pointer events through and the buttons may
+  // still be fading in on the first move, so checking only the event target can hide them under the bar.
   function trackTop(event: ReactPointerEvent<HTMLElement>): void {
-    const y = event.clientY - event.currentTarget.getBoundingClientRect().top
-    const height = bar.current?.offsetHeight ?? 56
-    const shown = nearTop || intro || Boolean(bar.current?.querySelector(':focus-visible, select:focus'))
-    if (shown) {
+    const { clientX: x, clientY: y, target } = event
+    const distance = y - wallTop.current
+    if (nearTop || intro || (target instanceof Node && bar.current?.contains(target))) {
       cancelReveal()
-      if (y > height) setNearTop(false)
-      else if (!nearTop) setNearTop(true)
+      const keep = distance <= (bar.current?.offsetHeight ?? WINDOW_EDGE)
+      if (keep !== nearTop) setNearTop(keep)
       return
     }
-    if (y > REVEAL_EDGE || (event.pointerType === 'mouse' && event.buttons !== 0)) { cancelReveal(); return }
-    // Rests: a pointer that keeps travelling along the edge starts the wait again.
-    if (revealTimer.current !== undefined && Math.abs(event.clientX - revealFrom.current) <= REVEAL_DRIFT) return
+    if (distance < 0 || distance > (windowFullscreen ? FULLSCREEN_EDGE : WINDOW_EDGE) ||
+        (event.pointerType !== 'touch' && event.buttons !== 0) || moving || isInteractive(target) || !(target instanceof Element) ||
+        target.closest('.wall-tile-actions, .wall-tile-tag, .wall-gutter')) { cancelReveal(); return }
+    pointer.current = { x, y }
+    if (revealTimer.current !== undefined && Math.hypot(x - revealFrom.current.x, y - revealFrom.current.y) <= REVEAL_DRIFT) return
     cancelReveal()
-    revealFrom.current = event.clientX
-    revealTimer.current = window.setTimeout(() => { revealTimer.current = undefined; setNearTop(true) }, REVEAL_MS)
+    revealFrom.current = pointer.current
+    revealTimer.current = window.setTimeout(() => {
+      revealTimer.current = undefined
+      const point = pointer.current
+      const tile = document.elementFromPoint(point.x, point.y)?.closest('.wall-tile')
+      if (tile && point.y - wallTop.current > FULLSCREEN_EDGE) {
+        for (const control of tile.querySelectorAll('.wall-tile-tag, .wall-tile-actions')) {
+          if (contains(control.getBoundingClientRect(), point.x, point.y)) return
+        }
+      }
+      setNearTop(true)
+    }, REVEAL_MS)
   }
 
   function muteAll(): void {
@@ -876,6 +893,8 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     hidden={hidden}
     tabIndex={-1}
     data-intro={(intro && !moving) || undefined}
+    onPointerDownCapture={cancelReveal}
+    onPointerCancel={cancelReveal}
     onPointerMove={event => { trackTop(event); wake() }}
     onPointerLeave={sleep}
     onKeyDown={onKeyDown}

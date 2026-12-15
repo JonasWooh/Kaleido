@@ -442,9 +442,15 @@ export default function App() {
   }, [focused])
 
   const joinInput = useRef<HTMLInputElement>(null)
+  const refreshingWall = useRef(new Set<number>())
   useShortcuts({
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
     toggleWall,
+    refreshWall: id => {
+      if (parkedRooms.has(id) || refreshingWall.current.has(id)) return
+      refreshingWall.current.add(id)
+      void refresh(id).catch(err => toast(`重新连接失败：${errorMessage(err)}`)).finally(() => refreshingWall.current.delete(id))
+    },
     toggleDynamics,
     focusJoin: () => {
       if (focused !== undefined) {

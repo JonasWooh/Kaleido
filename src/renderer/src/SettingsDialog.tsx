@@ -1,7 +1,7 @@
 import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
 import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
-import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { type ComponentType, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
@@ -99,6 +99,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const cancel = useRef<HTMLButtonElement>(null)
   const modal = useRef<ModalHandle>(null)
   const nav = useRef<HTMLDivElement>(null)
+  const marker = useRef<HTMLElement>(null)
   const busyRef = useRef(busy)
   busyRef.current = busy
   const title = useId()
@@ -106,6 +107,23 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   // The native dialog restores focus on close; start on 取消 so Enter never saves by accident.
   useEffect(() => { cancel.current?.focus() }, [])
   useEffect(() => { lastSection = section }, [section])
+  useLayoutEffect(() => {
+    const list = nav.current!, bar = marker.current!
+    const tab = list.querySelector<HTMLButtonElement>('[aria-selected="true"]')!
+    const place = () => {
+      // The wrapped layout highlights the button itself. Don't slide from its old row when the sidebar returns.
+      if (getComputedStyle(list).flexDirection === 'row') { bar.removeAttribute('style'); return }
+      // Offsets relative to the tab list include the gaps and ignore the dialog's entrance scale.
+      const { offsetTop, offsetHeight } = tab
+      bar.style.height = `${offsetHeight}px`
+      bar.style.transform = `translateY(${offsetTop}px)`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(list)
+    observer.observe(tab)
+    return () => observer.disconnect()
+  }, [section])
   const close = (): void => modal.current?.close()
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
@@ -167,7 +185,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
         <h2 id={title}>设置</h2>
         <div ref={nav} role="tablist" aria-orientation="vertical" aria-label="设置分类" onKeyDown={moveSection}>
           {/* One sliding marker instead of a background per tab, so moving between categories reads as one motion. */}
-          <i className="settings-nav-marker" aria-hidden style={{ '--at': SECTIONS.findIndex(item => item.id === section) } as CSSProperties}/>
+          <i ref={marker} className="settings-nav-marker" aria-hidden/>
           {SECTIONS.map(item => <button type="button" role="tab" key={item.id} disabled={busy} data-settings-tab={item.id} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}>
             <item.icon size={16} aria-hidden/><span>{item.label}</span>{problems[item.id] && <i className="settings-nav-alert" title="有内容需要修改"/>}
           </button>)}

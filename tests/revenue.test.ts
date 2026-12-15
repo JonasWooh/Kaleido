@@ -337,6 +337,28 @@ describe('manual gift and SC payments', () => {
     expect(f.posts).toHaveLength(1)
   })
 
+  test('an HTTP 200 without an integer result code is unsettled, preserves a usable order ID and never retries', async () => {
+    for (const [body, orderId] of [
+      ['{}', undefined],
+      ['{"code":null}', undefined],
+      ['{"code":"0","data":{"status":5,"order_id":"ok"}}', 'ok'],
+      ['{"code":"-1","data":{"order_id":123}}', '123'],
+      ['{"code":false,"data":{"order_id":{}}}', undefined],
+      ['{"code":1.5}', undefined],
+    ] as const) {
+      for (const source of ['gift', 'sc'] as const) {
+        const f = fixture()
+        f.response(JSON.parse(body))
+        const quote = await f.service.prepare(f[source])
+        const receipt = await f.service.confirm(quote.id)
+        expect(receipt).toMatchObject({ state: 'unknown', sessionSpentGold: 0, unsettledGold: quote.totalGold })
+        expect(receipt.orderId).toBe(orderId)
+        await expect(f.service.confirm(quote.id)).rejects.toThrow('已失效')
+        expect(f.posts).toHaveLength(1)
+      }
+    }
+  })
+
   test('reset, room closure and expiry while signing invalidate the send', async () => {
     for (const action of ['reset', 'close', 'expiry'] as const) {
       const f = fixture(); let release!: () => void, reached!: () => void
@@ -618,6 +640,8 @@ describe('Bilibili revenue response contracts', () => {
     for (const status of [2, 4, 'WAITING_DISPATCH', 'DISPATCH_PENDING']) expect(parseReceipt('superchat', { code: 0, message: '', data: { status } }).state).toBe('pending')
     expect(parseReceipt('superchat', { code: 0, message: '', data: { status: 12 } }).state).toBe('failed')
     expect(parseReceipt('superchat', { code: 0, message: '', data: { status: 999 } }).state).toBe('unknown')
+    expect(parseReceipt('superchat', { code: 0, message: '', data: { status: [5], order_id: 'check' } })).toMatchObject({ state: 'unknown', orderId: 'check' })
+    expect(parseReceipt('superchat', { code: -400, message: '操作被拒绝', data: null }).state).toBe('failed')
     expect(parseReceipt('superchat', { code: 1300012, message: '', data: null }).message).toContain('余额不足')
   })
 

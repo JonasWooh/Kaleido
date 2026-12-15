@@ -25,11 +25,15 @@ function setup() {
   const catalogReads: number[] = []
   let submit = async (_text: string): Promise<Reply> => ({ code: 0, message: 'OK' })
   let loadCatalog = async () => {}
+  let loadKey = async () => {}
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input))
-    if (url.pathname.endsWith('/nav')) return Response.json({ code: 0, data: { wbi_img: {
-      img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
-    } } })
+    if (url.pathname.endsWith('/nav')) {
+      await loadKey()
+      return Response.json({ code: 0, data: { wbi_img: {
+        img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
+      } } })
+    }
     if (url.pathname.endsWith('/getInfoByUser')) return Response.json({ code: 0, data: { property: { danmu: { length: 100 } } } })
     if (url.pathname.endsWith('/GetEmoticons')) {
       catalogReads.push(Number(url.searchParams.get('room_id')))
@@ -46,6 +50,7 @@ function setup() {
     try { return Response.json({ ...await submit(form.get('msg')!), data: {} }) } finally { active-- }
   }) as typeof fetch
   return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, catalogReads,
+    onKey: (handler: typeof loadKey) => { loadKey = handler },
     peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler }, onCatalog: (handler: typeof loadCatalog) => { loadCatalog = handler } }
 }
 
@@ -97,16 +102,36 @@ test('account changes stop a send that has not submitted yet, without repeating 
 
 test('a paused task or closed room is rejected before it submits, even if that happens while signing; other rooms still send', async () => {
   const s = setup()
-  let checks = 0
+  // Prime settings so that only signing the POST has to wait for a key.
+  await Promise.all([102, 103, 104].map(id => s.sender.getConfig(id)))
+  invalidateWbiKey()
+  let stopped = false, checks = 0
+  s.onKey(async () => { stopped = true })
+  const afterSigning = s.sender.send(104, 'cancelled while signing', () => { checks++; if (stopped) throw new Error('task stopped') })
   const beforeSigning = s.sender.send(102, 'cancelled early', () => { throw new Error('task stopped') })
-  const afterSigning = s.sender.send(104, 'cancelled while signing', () => { if (++checks === 2) throw new Error('task stopped') })
   const following = s.sender.send(103, 'following')
   const settled = await Promise.allSettled([beforeSigning, afterSigning, following])
   expect(settled.map(item => item.status)).toEqual(['rejected', 'rejected', 'fulfilled'])
+  expect(checks).toBe(1)
   expect(s.posts.map(post => post.text)).toEqual(['following'])
   // Nothing was submitted, so neither room is left waiting out a cooldown.
   expect(s.sender.availableIn(102)).toBe(0)
   expect(s.sender.availableIn(104)).toBe(0)
+})
+
+test('a signing failure or stale session never signals submission, a successful send signals it exactly once', async () => {
+  const s = setup()
+  await s.sender.getConfig(101)
+  let submissions = 0
+  const beforePost = () => { submissions++ }
+  invalidateWbiKey()
+  s.onKey(async () => { throw Error('签名失败') })
+  await expect(s.sender.send(101, 'signing error', beforePost)).rejects.toThrow('签名失败')
+  s.onKey(async () => { s.cookies.set('bili_jct', 'new-csrf') })
+  await expect(s.sender.send(101, 'stale', beforePost)).rejects.toThrow('账号已变化')
+  expect([submissions, s.posts.length]).toEqual([0, 0])
+  await s.sender.send(101, 'current', beforePost)
+  expect([submissions, s.posts.length]).toEqual([1, 1])
 })
 
 test('HTTP failures free the room and are never retried automatically', async () => {

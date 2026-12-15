@@ -10,6 +10,7 @@ const CACHE_FOLDERS = ['Cache', 'Code Cache', 'GPUCache', 'GPUPersistentCache', 
 export const RECORDS_FILE = 'history.sqlite'
 /** SQLite keeps its write-ahead log and index next to the database; the three move together or not at all. */
 const RECORDS_PARTS = ['', '-wal', '-shm']
+const STAGED_RECORDS = '.kaleido-records-copy'
 const LOCATION_FILE = 'records-location.json'
 /**
  * Where a run saves while the records' own folder cannot be reached (a drive not connected). A name of its own, in the
@@ -59,11 +60,22 @@ function usable(folder: string, fs: Fs): boolean {
   try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); return true } catch { return false }
 }
 
-/** Copy with the source intact. Retiring the source main file commits the move. A restart
- * can then finish publishing the staged files before SQLite opens the destination. */
+// Until the staged main file is published, the original WAL and SHM still sit beside the retired main file.
+function restoreSource(source: string, fs: Fs): void {
+  if (fs.existsSync(source)) throw new Error('原目录中有两份记录，未覆盖，请先备份并检查')
+  fs.renameSync(source + '.moving', source)
+}
+
+/** Copy first. Publishing the main file after its WAL commits the move. */
 function moveRecords(from: string, to: string, fs: Fs): void {
   const source = join(from, RECORDS_FILE), target = join(to, RECORDS_FILE)
-  const retired = source + '.moving', stage = join(to, '.kaleido-records-copy')
+  const retired = source + '.moving', stage = join(to, STAGED_RECORDS)
+  if (fs.existsSync(target + '.moving')) throw new Error('目标目录有尚未迁移完成的记录，未覆盖')
+  if (fs.existsSync(retired)) {
+    if (fs.existsSync(source)) throw new Error('原目录中有两份记录，未覆盖，请先备份并检查')
+    // A published database consumes the stage. Both together mean someone else put a database here.
+    if (fs.existsSync(target) && fs.existsSync(stage)) throw new Error('目标目录已有记录文件，未覆盖')
+  }
   const copy = (part: string): void => {
     fs.copyFileSync(source + part, stage + part)
     if (fs.statSync(source + part).size !== fs.statSync(stage + part).size) throw new Error('复制不完整')
@@ -114,7 +126,14 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
   }
   if (same(from, to)) {
     // Versions before the file above saved such a run as an ordinary database in the data folder; it is taken in too.
-    if (reachable(to)) return same(to, userData) ? reached(at(to)) : reached(at(to), at(userData))
+    if (reachable(to)) {
+      // A cancelled move in an older version could leave only the retired file behind.
+      if (fs.existsSync(at(to) + '.moving')) {
+        try { restoreSource(at(to), fs) }
+        catch (error) { return { file: offline, problem: `恢复原记录失败：${error instanceof Error ? error.message : String(error)}。本次记录暂存在默认位置。` } }
+      }
+      return same(to, userData) ? reached(at(to)) : reached(at(to), at(userData))
+    }
     return { file: offline, problem: `记录目录「${to}」不可用，本次记录暂存于默认位置，恢复后重启应用将自动合并。` }
   }
   if (!reachable(from)) {
@@ -153,7 +172,15 @@ export function requestRecordsFolder(userData: string, folder: string | undefine
     if (!usable(folder, fs)) throw new Error('这个文件夹无法写入，请换一个')
     if (!same(folder, now) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`该目录已有记录文件（${RECORDS_FILE}），请移走该文件或更换目录`)
   }
-  writeLocation(userData, { ...(folder !== undefined && !same(folder, userData) ? { directory: folder } : {}), ...(location.applied ? { applied: location.applied } : {}) }, fs)
+  const previous = location.directory ?? userData
+  const source = join(now, RECORDS_FILE)
+  if (!same(previous, target) && !same(previous, now) && fs.existsSync(source + '.moving')) {
+    // Changing the destination loses the reference to the staged files. Roll back first, or keep the old
+    // request if publication may have completed already (the staged main file is gone or inaccessible).
+    if (!fs.existsSync(join(previous, STAGED_RECORDS))) throw new Error('上次迁移尚未完成，请确认原目标目录可用后重启应用')
+    restoreSource(source, fs)
+  }
+  writeLocation(userData, { ...(folder !== undefined && !same(folder, userData) ? { directory: folder } : {}), ...(!same(now, userData) ? { applied: now } : {}) }, fs)
   return { file: current.file, ...(current.absorb ? { absorb: current.absorb } : {}), ...(same(target, now) ? {} : { pending: target }) }
 }
 

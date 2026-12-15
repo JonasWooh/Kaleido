@@ -109,7 +109,7 @@ export class RoomConnection {
     clearTimeout(this.holdTimer); this.held = undefined
     const live = this.live
     this.live = undefined
-    live?.close()
+    try { live?.close() } catch (err) { reportOnce('close socket', err) }
   }
 
   private async connect(): Promise<void> {
@@ -146,21 +146,28 @@ export class RoomConnection {
     }
     this.live = live
     const isCurrent = (): boolean => current() && this.live === live
+    // The handshake itself can go silent. Retire this socket before closing it: close may fire synchronously or never.
+    this.watchdog = setTimeout(() => {
+      if (!isCurrent()) return
+      console.warn(`[room ${roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
+      this.teardown()
+      this.scheduleRetry('连接超时')
+    }, WATCHDOG_MS)
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
       this.attempt = 0; this.refusals = 0
-      this.feedWatchdog()
+      this.watchdog?.refresh()
       this.deps.status({ roomId, state: 'connected' })
     })
     live.addEventListener('heartbeat', ({ data }) => {
       if (!isCurrent()) return
-      this.feedWatchdog()
+      this.watchdog?.refresh()
       this.deps.status({ roomId, state: 'connected', online: data })
     })
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
-      this.feedWatchdog()
+      this.watchdog?.refresh()
       try { this.receive(data) } catch (err) { reportOnce(`push ${String((data as { cmd?: unknown } | undefined)?.cmd)}`, err) }
     })
     live.addEventListener('error', () => {
@@ -253,18 +260,6 @@ export class RoomConnection {
       this.seenSuperChats.delete(this.seenSuperChats.values().next().value as string)
     }
     return false
-  }
-
-  private feedWatchdog(): void {
-    if (this.watchdog) {
-      this.watchdog.refresh()
-      return
-    }
-    this.watchdog = setTimeout(() => {
-      this.watchdog = undefined
-      console.warn(`[room ${this.info.roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
-      this.live?.close()
-    }, WATCHDOG_MS)
   }
 
   private clearWatchdog(): void {

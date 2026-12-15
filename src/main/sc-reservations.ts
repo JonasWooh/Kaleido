@@ -115,7 +115,6 @@ export class ScReservationService {
   private now(): number { return this.deps.now?.() ?? Date.now() }
   private setTimer(run: () => void, ms: number): Timer { return (this.deps.setTimer ?? setTimeout)(run, Math.max(0, ms)) }
   private clearTimer(timer: Timer | undefined): void { if (timer !== undefined) (this.deps.clearTimer ?? clearTimeout)(timer) }
-  private wait(ms: number): Promise<void> { return new Promise((resolve) => this.setTimer(resolve, ms)) }
   private current(task: Task): boolean { return !this.disposed && this.tasks.get(task.state.id) === task }
   private count(action: ReservationAction): number { return [...this.tasks.values()].filter((t) => t.state.action === action).length }
 
@@ -185,10 +184,10 @@ export class ScReservationService {
         expiresAt: trigger.kind === 'time' ? trigger.at + RESERVATION_LATE_TOLERANCE_MS : now + trigger.validHours * 3600_000 },
     }
     this.tasks.set(task.state.id, task)
+    task.expiry = this.setTimer(() => this.expire(task), task.state.expiresAt - now)
     if (trigger.kind === 'time') {
       task.timer = this.setTimer(() => void this.fireAtTime(task), trigger.at - now)
     } else {
-      task.expiry = this.setTimer(() => this.expire(task), task.state.expiresAt - now)
       this.startWaiting(task)
     }
     this.publish(task)
@@ -198,7 +197,7 @@ export class ScReservationService {
   cancel(id: string): ScReservation[] {
     const task = this.tasks.get(id)
     if (!task) throw new Error('预约已结束')
-    if (task.state.phase === 'sending') throw new Error(task.state.action === 'superchat' ? '订单正在提交，无法取消' : '弹幕正在发送，无法取消')
+    if (task.submitted) throw new Error(task.state.action === 'superchat' ? '订单正在提交，无法取消' : '弹幕正在发送，无法取消')
     this.finish(task, 'cancelled', '已手动取消，未发送')
     return this.list()
   }
@@ -224,7 +223,7 @@ export class ScReservationService {
   reset(reason = '登录状态已变化，预约已取消'): void {
     this.generation++
     // Work already being submitted completes on its own and keeps its real result.
-    for (const task of [...this.tasks.values()]) if (task.state.phase !== 'sending') this.finish(task, 'cancelled', reason)
+    for (const task of [...this.tasks.values()]) if (!task.submitted) this.finish(task, 'cancelled', reason)
   }
 
   /**
@@ -233,7 +232,7 @@ export class ScReservationService {
    */
   cancelPayments(uid: number): void {
     for (const task of [...this.tasks.values()]) {
-      if (task.state.action === 'superchat' && task.state.uid === uid && task.state.phase !== 'sending') this.finish(task, 'cancelled', PAYMENTS_LOCKED_RESERVATION)
+      if (task.state.action === 'superchat' && task.state.uid === uid && !task.submitted) this.finish(task, 'cancelled', PAYMENTS_LOCKED_RESERVATION)
     }
   }
 
@@ -385,7 +384,7 @@ export class ScReservationService {
   /** SC: the last-chance countdown, then payment. Danmaku: sent right away (it costs nothing). */
   private proceed(task: Task): void {
     if (task.state.action === 'superchat') this.countdown(task)
-    else void this.sendDanmaku(task)
+    else this.queueDanmaku(task)
   }
 
   /** Whether the live state must still hold when sending: live triggers, a title task fired by going live, or a timed one asking for it. */
@@ -394,43 +393,41 @@ export class ScReservationService {
     return trigger.kind === 'live' || (trigger.kind === 'time' && trigger.requireLive) || task.state.detectedBy === 'live'
   }
 
-  private async sendDanmaku(task: Task): Promise<void> {
-    if (!this.current(task) || !this.checkPaymentWindow(task)) return
-    const { roomId, text, uid } = task.state
+  private queueDanmaku(task: Task, attempt = 0): void {
+    if (!this.current(task) || !this.checkSubmissionWindow(task)) return
+    const { roomId, uid } = task.state
     if (this.deps.uid() !== uid) { this.finish(task, 'failed', '登录账号已变化，未发送'); return }
-    task.state.phase = 'sending'
-    task.state.fireAt = undefined
-    task.state.message = undefined
-    this.clearTimer(task.expiry)
-    task.expiry = undefined
-    this.publish(task)
-    for (let attempt = 0; ; attempt++) {
-      // Waiting for the room's send interval (or a manual send in progress) is not a retry: nothing was posted yet.
-      const wait = this.deps.availableIn?.(roomId) ?? 0
-      if (wait > 0) await this.wait(wait + 50)
-      if (!this.current(task)) return
-      let posted = false
-      try {
-        const result = await this.deps.sendDanmaku!(roomId, text, () => {
-          if (!this.current(task)) throw new Error('预约已取消')
-          if (this.deps.uid() !== uid) throw new Error('登录账号已变化')
-          posted = true
-          task.submitted = true
-        })
-        this.finish(task, 'sent', result.warning ? `已发送，但${result.warning}` : '弹幕已发送')
-        return
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err)
-        if (!posted && attempt + 1 < MAX_DANMAKU_WAITS && /发送太快|正在发送/.test(reason)) continue
-        // After the POST left, a transport error says nothing about whether the danmaku went out.
-        this.finish(task, posted ? 'unknown' : 'failed', posted ? `发送结果不确定：${reason}` : `未发送：${reason}`)
+    if (!attempt) {
+      task.state.fireAt = undefined
+      task.state.message = '准备发送弹幕'
+      this.publish(task)
+    }
+    // The cooldown is still cancellable. Its timer belongs to the task, just like the initial delay.
+    const wait = this.deps.availableIn?.(roomId) ?? 0
+    if (wait > 0) task.timer = this.setTimer(() => void this.sendDanmaku(task, attempt), wait + 50)
+    else void this.sendDanmaku(task, attempt)
+  }
+
+  private async sendDanmaku(task: Task, attempt: number): Promise<void> {
+    task.timer = undefined
+    if (!this.current(task) || !this.checkSubmissionWindow(task)) return
+    const { roomId, text } = task.state
+    try {
+      const result = await this.deps.sendDanmaku!(roomId, text, () => this.beginSubmission(task))
+      this.finish(task, 'sent', result.warning ? `已发送，但${result.warning}` : '弹幕已发送')
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      if (!task.submitted && attempt + 1 < MAX_DANMAKU_WAITS && /发送太快|正在发送/.test(reason)) {
+        this.queueDanmaku(task, attempt + 1)
         return
       }
+      // After the POST left, a transport error says nothing about whether the danmaku went out.
+      this.finish(task, task.submitted ? 'unknown' : 'failed', task.submitted ? `发送结果不确定：${reason}` : `未发送：${reason}`)
     }
   }
 
   private countdown(task: Task): void {
-    if (!this.current(task) || !this.checkPaymentWindow(task)) return
+    if (!this.current(task) || !this.checkSubmissionWindow(task)) return
     task.state.phase = 'countdown'
     task.state.message = undefined
     task.state.fireAt = this.now() + SC_RESERVATION_COUNTDOWN_MS
@@ -443,7 +440,7 @@ export class ScReservationService {
   private async pay(task: Task): Promise<void> {
     task.timer = undefined
     if (!this.current(task) || task.state.phase !== 'countdown') return
-    if (!this.checkPaymentWindow(task)) return
+    if (!this.checkSubmissionWindow(task)) return
     if (this.deps.uid() !== task.state.uid) { this.finish(task, 'failed', '登录账号已变化，未发送'); return }
     task.state.phase = 'checking'
     task.state.fireAt = undefined
@@ -453,21 +450,11 @@ export class ScReservationService {
     const requireLive = this.requireLive(task)
     try {
       const info = await this.deps.roomInfo(roomId)
-      if (!this.current(task) || !this.checkPaymentWindow(task)) return
+      if (!this.current(task) || !this.checkSubmissionWindow(task)) return
       if (info.anchorUid !== anchorUid) throw new Error('直播间主播信息与预约时不一致')
       if (requireLive && info.liveStatus !== 1) throw new Error('付款前主播未在直播')
-      const receipt = await this.deps.pay({ roomId, tierId, text, uid, anchorUid, totalGold, amountText: task.amountText, requireLive }, () => {
-        // Reads/signing may outlast cancellation, expiry or a suspension. Guard at the POST boundary too.
-        if (!this.current(task) || task.state.phase !== 'checking') throw new Error('预约已取消或失效')
-        if (!this.checkPaymentWindow(task)) throw new Error('预约已过期，未提交订单')
-        if (this.deps.uid() !== uid) throw new Error('登录账号已变化')
-        task.submitted = true
-        task.state.phase = 'sending'
-        task.state.message = undefined
-        this.clearTimer(task.expiry)
-        task.expiry = undefined
-        this.publish(task)
-      })
+      const receipt = await this.deps.pay({ roomId, tierId, text, uid, anchorUid, totalGold, amountText: task.amountText, requireLive },
+        () => this.beginSubmission(task))
       const phase: ScReservationPhase = receipt.state === 'accepted' ? 'sent' : receipt.state
       this.finish(task, phase, receipt.message, receipt.orderId)
     } catch (err) {
@@ -475,7 +462,20 @@ export class ScReservationService {
     }
   }
 
-  private checkPaymentWindow(task: Task): boolean {
+  /** Both senders call this once, after signing. A suspended app can resume here before the expiry timer runs. */
+  private beginSubmission(task: Task): void {
+    if (!this.current(task) || task.state.phase !== 'checking') throw new Error('预约已取消或失效')
+    if (!this.checkSubmissionWindow(task)) throw new Error('预约已过期，未发送')
+    if (this.deps.uid() !== task.state.uid) throw new Error('登录账号已变化')
+    task.submitted = true
+    task.state.phase = 'sending'
+    task.state.message = undefined
+    this.clearTimer(task.expiry)
+    task.expiry = undefined
+    this.publish(task)
+  }
+
+  private checkSubmissionWindow(task: Task): boolean {
     if (this.now() >= task.state.expiresAt) {
       this.expire(task)
       return false

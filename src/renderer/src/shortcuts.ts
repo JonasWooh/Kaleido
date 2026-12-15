@@ -24,6 +24,7 @@ export const SHORTCUTS: [keys: string, action: string][] = [
 export function useShortcuts(actions: {
   focusJoin: () => void
   toggleWall: () => void
+  refreshWall: (roomId: number) => void
   /** Opens the 动态 tab, or closes the drawer when that tab is showing. */
   toggleDynamics: () => void
   closeTop: () => boolean
@@ -40,22 +41,19 @@ export function useShortcuts(actions: {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
-      // A settings write/import owns its dialog until persistence and recovery have finished.
-      if (document.querySelector('.settings-layout[aria-busy="true"]')) return
+      // The dialog owns the keyboard. Reopening settings here would replace its unsaved draft.
+      if (document.querySelector('dialog:modal')) return
       // Shortcuts forwarded from the video view arrive here without passing the guide's own key handling.
       if (document.querySelector('.tour')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them. A wall tile's input card
       // and its emoticon panel are popovers only to escape the tile's clipping: they close through the dismiss stack.
       if (event.key === 'Escape' && document.querySelector(':popover-open:not(.app-tooltip, .wall-send, .emoticon-float)')) return
-      // A modal dialog owns Escape too. Handling it here would close something behind the dialog (or leave focus
-      // mode) and, by preventing the default, keep the dialog itself open.
-      if (event.key === 'Escape' && document.querySelector('dialog:modal')) return
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainAlt && event.code === 'KeyW') {
         // A panel that is closing (its container already hidden and inert, still on screen for its exit) blocks nothing:
         // counting it kept Alt+W from working for a while after the room list drawer was closed.
-        const modalOpen = [...document.querySelectorAll<HTMLElement>('dialog:modal, [role="dialog"][aria-modal="true"]')].some(element => {
+        const modalOpen = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].some(element => {
           const bounds = element.getBoundingClientRect()
           return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[hidden], [inert]')
         })
@@ -66,7 +64,6 @@ export function useShortcuts(actions: {
       }
       // The drawer is itself a modal panel, so only a real dialog (settings, confirmations) blocks this one.
       if (plainAlt && event.code === 'KeyD') {
-        if (document.querySelector('dialog:modal')) return
         event.preventDefault()
         latest.current.toggleDynamics()
         return
@@ -104,8 +101,16 @@ export function useShortcuts(actions: {
         return
       }
       if (plainAlt && event.code === 'KeyR') {
-        // The column that has focus, otherwise the first one.
-        const slot = (document.activeElement as HTMLElement | null)?.closest('.room-slot') ?? document.querySelector('.room-slot')
+        const wall = document.querySelector('.app.is-wall')
+        if (wall) {
+          const id = Number(wall.querySelector<HTMLElement>('.wall-tile.is-selected')?.dataset.roomId)
+          if (Number.isSafeInteger(id) && id > 0) {
+            event.preventDefault()
+            if (!event.repeat) latest.current.refreshWall(id)
+          }
+          return
+        }
+        const slot = document.querySelector('.room-slot.is-focused') ?? document.activeElement?.closest('.room-slot') ?? document.querySelector('.room-slot')
         const refresh = slot?.querySelector<HTMLButtonElement>('[aria-label="刷新直播间连接"]')
         if (refresh && !refresh.disabled) { event.preventDefault(); refresh.click() }
         return
@@ -114,6 +119,7 @@ export function useShortcuts(actions: {
       if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && latest.current.closeTop()) event.preventDefault()
     }
     const offPlayer = window.api.player.onShortcut(key => {
+      if (document.querySelector('dialog:modal')) return
       const slot = key.roomId ? document.querySelector<HTMLElement>(`.room-slot[data-room-id="${key.roomId}"]`) : null
       // The wall and the dynamics drawer belong to the window, not to the room whose picture had the keyboard.
       if (key.code !== 'KeyW' && key.code !== 'KeyD') focusRoomComposer(slot)

@@ -5,7 +5,7 @@ const { until } = require('./support/ui.cjs')
 /**
  * A wall tile's own input (WallSend.tsx). Runs inside the player scenario in the columns, rooms 201–206 open, the wall
  * set to 一大多小 (a wide main tile that plays, narrow ones beside it, one of them 未开播), account 123. Checked: the
- * wall's bar comes down only for a pointer resting at the top edge, never over a tile's own buttons. A playing tile
+ * wall's bar comes down for a pointer resting near the top, never over a tile's own buttons. A playing tile
  * whose control bar has the room has a field in it, of one width, mounted only once the pointer comes or a key asks
  * for it, and no button; the same tile with the bar's room taken has the button in the bar, where the field was, and
  * the field and the button do not take turns near the threshold; Alt+N and T give it the keyboard without the wall's
@@ -62,7 +62,7 @@ module.exports = async ({ win, ui }) => {
         atTop:document.querySelectorAll('.wall-tile-actions .wall-send-toggle').length}})()`),
     { inBar: true, corner: true, atTop: 0 })
 
-    // The wall's bar comes down for a pointer resting at the very top, not for one on its way to a tile's buttons
+    // The wall's bar comes down for a pointer resting near the top, not for one on its way to a tile's buttons
     // there (2026-12-15: going for a top tile's ×, the bar came down over it); it stays while the pointer is over it.
     const move = (x, y, target = '.monitor-wall') => ui.evaluate(`(()=>{const w=document.querySelector('.monitor-wall').getBoundingClientRect(),el=document.querySelector(${JSON.stringify(target)});
       el.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:w.left+${x},clientY:w.top+${y}}))})()`)
@@ -71,8 +71,29 @@ module.exports = async ({ win, ui }) => {
     await ui.wait(`!('intro' in document.querySelector('.monitor-wall').dataset)`)
     await move(600, 20, `${tile(wide.id)} .wall-tile-actions`); await pause(300)
     assert.equal(await near(), false, 'over a tile\'s buttons')
-    await move(600, 20, tile(wide.id)); await pause(300)
-    assert.equal(await near(), false, 'below the top edge')
+    // The letterbox varies with the test window. Place the top row flush against the wall for the overlap case.
+    const area = await ui.evaluate(`(()=>{const t=document.querySelector('${tile(wide.id)}'),w=t.closest('.monitor-wall').getBoundingClientRect();
+      const style=document.createElement('style');style.id='wall-overlap';style.textContent='.wall-tile.is-main {top:0!important;transition:none!important}';document.head.append(style);
+      const a=t.querySelector('.wall-tile-actions').getBoundingClientRect(),n=t.querySelector('.wall-tile-tag').getBoundingClientRect(),
+      center=r=>[r.left+r.width/2-w.left,r.top+r.height/2-w.top];
+      return {button:center(a),label:center(n),blank:(n.right+a.left)/2-w.left}})()`)
+    for (const [x,y] of [area.button, area.label]) {
+      assert.ok(y > 6 && y < 48, 'the test covers the expanded trigger zone')
+      await move(x, y, tile(wide.id)); await pause(300)
+      assert.equal(await near(), false, `a button or name fading in under the pointer at ${x},${y}`)
+    }
+    await ui.evaluate('document.getElementById("wall-overlap").remove();void 0')
+    await move(area.blank, 24, tile(wide.id)); await pause(300)
+    assert.equal(await near(), true, 'windowed: rest below the title bar without aiming at a six-pixel strip')
+    await move(area.blank, 120, tile(wide.id)); await ui.wait(`!('near' in document.querySelector('.wall-bar').dataset)`)
+    await move(area.blank, 24, tile(wide.id))
+    await ui.evaluate(`document.querySelector('.monitor-wall').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));void 0`)
+    await pause(300)
+    assert.equal(await near(), false, 'pressing before the wait ends cancels it')
+    await move(area.blank, 24, tile(wide.id))
+    await ui.evaluate('window.dispatchEvent(new Event("blur"));void 0')
+    await pause(300)
+    assert.equal(await near(), false, 'switching windows cancels a pending reveal')
     await move(600, 2, tile(wide.id)); await move(600, 120, tile(wide.id)); await pause(300)
     assert.equal(await near(), false, 'passing the top edge')
     for (let x = 300; x <= 700; x += 40) { await move(x, 2, tile(wide.id)); await pause(60) }
@@ -141,6 +162,15 @@ module.exports = async ({ win, ui }) => {
       await ui.wait(`${focused(inline)} && 'blocked' in document.querySelector('${inline}').dataset`)
       assert.equal(await key(inline, { key: 'ArrowRight', code: 'ArrowRight' }), true, 'the wall takes its keys')
       await ui.wait(`${focused('.monitor-wall')} && !document.querySelector('${tile(wide.id)}').classList.contains('is-selected')`)
+      const notice = `${tile(narrow.id)} > .wall-send.is-floating`
+      await altDigit(narrow.index)
+      await ui.wait(`${focused(notice)} && 'blocked' in document.querySelector('${notice}').dataset && document.querySelector('${notice} textarea').placeholder==='本房间不能发'`)
+      assert.equal(await key(notice, { key: 'ArrowLeft', code: 'ArrowLeft' }), true, 'a read-only floating explanation leaves navigation to the wall')
+      await ui.wait(`${focused('.monitor-wall')} && !document.querySelector('${notice}')`)
+      await altDigit(narrow.index)
+      await ui.wait(`${focused(notice)} && 'blocked' in document.querySelector('${notice}').dataset`)
+      assert.equal(await key(notice, { key: '1', code: 'Digit1' }), true)
+      await ui.wait(`${focused('.monitor-wall')} && document.querySelector('${tile(wide.id)}.is-selected') && !document.querySelector('${notice}')`)
     } finally {
       sendConfig({ canSend: true, maxLength: 20 })
     }

@@ -477,6 +477,64 @@ test('reserved danmaku waits out the send interval, never re-posts, and reports 
   expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：你已被禁言 [1003]' })
 })
 
+test('reserved danmaku remain cancellable and expire while waiting for the room cooldown', async () => {
+  for (const action of ['reset', 'cancel', 'expire', 'suspend'] as const) {
+    const f = fixture(), task = await f.service.create(danmakuRequest())
+    if (action === 'expire' || action === 'suspend') f.jump(task.expiresAt - f.now() - 1000)
+    f.set({ available: 1500, live: 1 })
+    f.service.observe(456, 1)
+    await f.advance(100)
+    expect(f.latest()[0].phase).toBe('checking')
+    if (action === 'reset') f.service.reset('界面已刷新，预约已取消')
+    if (action === 'cancel') f.service.cancel(task.id)
+    if (action === 'suspend') f.jump(2000)
+    await f.advance(2000)
+    expect(f.latest()[0].phase).toBe(action === 'reset' || action === 'cancel' ? 'cancelled' : 'expired')
+    expect(f.danmaku).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('a timed danmaku rechecks cancellation and its deadline after signing, even before late timers run', async () => {
+  for (const action of ['reset', 'cancel', 'expire', 'signing-error'] as const) {
+    const f = fixture()
+    const task = await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
+    let release!: () => void
+    const signing = new Promise<void>(resolve => { release = resolve })
+    f.sending(async (_text, beforePost) => {
+      await signing
+      if (action === 'signing-error') throw Error('签名失败')
+      beforePost()
+      return {}
+    })
+    await f.advance(60_000)
+    expect(f.latest()[0].phase).toBe('checking')
+    if (action === 'reset') f.service.reset()
+    if (action === 'cancel') f.service.cancel(task.id)
+    if (action === 'expire') f.jump(task.expiresAt - f.now())
+    release(); await settle()
+    expect(f.latest()[0].phase).toBe(action === 'signing-error' ? 'failed' : action === 'expire' ? 'expired' : 'cancelled')
+    expect(f.danmaku).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('a danmaku already posted keeps its result through reset and expiry, without posting again', async () => {
+  const f = fixture(), task = await f.service.create(danmakuRequest())
+  let release!: () => void
+  const response = new Promise<void>(resolve => { release = resolve })
+  f.sending(async (_text, beforePost) => { beforePost(); await response; return {} })
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0)
+  expect(() => f.service.cancel(task.id)).toThrow('正在发送')
+  f.service.reset()
+  await f.advance(task.expiresAt - f.now())
+  expect(f.latest()[0].phase).toBe('sending')
+  release(); await settle()
+  expect(f.latest()[0].phase).toBe('sent')
+  expect(f.danmaku).toEqual(['来了来了'])
+  expect(f.timers.size).toBe(0)
+})
+
 test('tasks share one background connection per room; limits are counted per kind', async () => {
   const f = fixture()
   const a = await f.service.create(danmakuRequest())

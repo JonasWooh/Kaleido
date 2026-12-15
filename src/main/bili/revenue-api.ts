@@ -225,21 +225,25 @@ export function parseSuperChatConfig(value: unknown): SuperChatTiers {
 }
 
 export function parseReceipt(source: 'gold' | 'bag' | 'superchat', response: BiliResponse<unknown>): RevenueReceipt {
+  const data = response?.data as ObjectData | null | undefined
+  const id = data?.order_id
+  const orderId = typeof id === 'string' ? id.trim() || undefined : Number.isSafeInteger(id) ? String(id) : undefined
+  const unknown: RevenueReceipt = { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查账，勿重复付款' }
+  // The POST has left. A malformed JSON envelope cannot establish either success or rejection.
+  if (!Number.isSafeInteger(response?.code)) return unknown
   if (response.code !== 0) return { state: 'failed', message: response.code === 1300012
     ? `电池余额不足：${response.message || response.msg || '未完成支付'} [${response.code}]`
     : `${response.message || response.msg || '发送被拒绝'} [${response.code}]` }
   if (source !== 'superchat') return { state: 'accepted', message: '礼物已受理，请以直播间记录为准' }
-  const data = object(response.data)
-  const orderId = data.order_id == null ? undefined : String(data.order_id)
-  switch (String(data.status)) {
-    case '5': case 'DISPATCH_SUCCESS':
+  switch (data?.status) {
+    case 5: case '5': case 'DISPATCH_SUCCESS':
       return { state: 'accepted', orderId, message: 'SC 已发送，请以直播间记录为准' }
-    case '2': case '4': case 'WAITING_DISPATCH': case 'DISPATCH_PENDING':
+    case 2: case 4: case '2': case '4': case 'WAITING_DISPATCH': case 'DISPATCH_PENDING':
       return { state: 'pending', orderId, message: 'SC 订单已受理，等待派发或审核，请勿重复付款' }
-    case '12':
+    case 12: case '12':
       return { state: 'failed', orderId, message: 'SC 支付失败' }
     default:
-      return { state: 'unknown', orderId, message: '订单状态待核实，请先到 B 站查账，勿重复付款' }
+      return unknown
   }
 }
 

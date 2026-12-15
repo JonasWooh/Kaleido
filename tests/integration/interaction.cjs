@@ -197,7 +197,20 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(`document.querySelector('${slot(458)} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
   assert.equal(await focusMode(), true, 'Escape closes the picker before it leaves focus mode')
   assert.equal(await pickerOpen(), false)
+  // With focus on the page, reconnect the visible room, never the first hidden column.
+  const refreshed = []
+  ipcMain.handle('room:refresh', (_event, id) => { refreshed.push(id); return { ok: true } })
+  try {
+    await ui.evaluate('document.activeElement.blur();void 0')
+    await key('KeyR', { altKey: true })
+    await ui.frames()
+    assert.deepEqual(refreshed, [458])
+  } finally { ipcMain.removeHandler('room:refresh') }
   await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  await ui.click('[data-settings-tab="filters"]')
+  await ui.fill('#blocked-keywords', '还没保存', 'HTMLTextAreaElement')
+  await key('Comma', { ctrlKey: true }); await ui.frames()
+  assert.equal(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'Ctrl+, keeps the open settings draft')
   for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
   await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
@@ -333,12 +346,32 @@ exports.run = async ({ ui, win, send, data, join }) => {
     send('room:events', [{ roomId: 457, events: [said(457, 'wall-asleep')] }])
     await delay(150)
     assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=wall-asleep]")'), false, 'a room column does not render each message while the wall is visible')
+    // In the wall, neither reconnect nor Delete should act on the first hidden column.
+    const selected = '.wall-tile[data-room-id="457"]'
+    await ui.evaluate(`document.querySelector('${selected}').click();void 0`)
+    await ui.wait(`document.querySelector('${selected}.is-selected')`)
+    handle('room:refresh', id => { refreshed.push(id) })
+    await key('KeyR', { altKey: true })
+    await ui.frames()
+    assert.deepEqual(refreshed, [458, 457])
+    let allow
+    const config = new Promise(resolve => { allow = resolve })
+    handle('room:send-config', () => config)
+    const press = (key, code) => ui.evaluate(`!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',code:'${code}',bubbles:true,cancelable:true}))`)
+    assert.equal(await press('t', 'KeyT'), true)
+    await ui.wait('document.activeElement.matches(".wall-send.is-floating")')
+    assert.equal(await press('Delete', 'Delete'), false, 'pending config protects the tile while the field loads')
+    allow({ canSend: false, maxLength: 20, reason: '登录后才能发送弹幕' })
+    await ui.wait('document.activeElement.matches(".wall-send.is-floating[data-blocked]")')
+    assert.equal(await press('Delete', 'Delete'), true, 'the guest explanation gives Delete back to the wall')
+    await ui.wait(`!document.querySelector('${selected}') && !document.querySelector('.wall-send.is-floating')`)
+    assert.equal(await ui.evaluate('document.querySelectorAll(".room-slot").length'), 3, 'only the tile was removed')
     await escape('document.body')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await ui.wait('document.querySelector("[data-event-id=wall-asleep]")', 'a sleeping column catches up after the wall exits')
   } finally {
     // The fixture removes its own channels; `player:command` and `player:still` were added here.
-    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')
+    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still'); ipcMain.removeHandler('room:refresh')
     handle('player:attach', () => [])
     void channels
   }

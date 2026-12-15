@@ -159,7 +159,6 @@ export class DanmakuSender {
     const csrf = this.jar.get('bili_jct')
     if (!uid || !csrf) throw new Error('登录后才能发送弹幕')
     const checkSession = (): void => {
-      beforePost?.()
       if (generation !== this.generation || uid !== this.auth.uid || csrf !== this.jar.get('bili_jct')) throw new Error('登录账号已变化，未发送弹幕')
     }
     this.busyRooms.add(roomId)
@@ -190,7 +189,7 @@ export class DanmakuSender {
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
       let res: Awaited<ReturnType<typeof biliRequest>>
       try {
-        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession)
+        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession, beforePost)
       } catch (err) {
         this.lastSent.delete(roomId)
         throw err
@@ -219,11 +218,12 @@ export class DanmakuSender {
     if (!Number.isSafeInteger(roomId) || roomId < 1) throw new Error('无效的直播间号')
   }
 
-  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void) {
-    // Rooms send independently. A stale account, task or room is caught here, right before anything is submitted.
+  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void, beforePost?: () => void) {
     checkSession()
     const query = await signWbi({ web_location: '444.8' })
     checkSession()
+    // This also marks a reservation submitted. Run it once, after signing and the last session check.
+    beforePost?.()
     this.lastSent.set(roomId, Date.now())
     return biliRequest<unknown>(`${LIVE_API}/msg/send?${query}`, {
       referer: `https://live.bilibili.com/${roomId}`,

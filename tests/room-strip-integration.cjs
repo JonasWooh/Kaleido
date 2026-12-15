@@ -69,6 +69,24 @@ module.exports = async ({ ui, win, join }) => {
       assert.equal(await ui.evaluate('!document.querySelector(".room-strip.reordering") && [...document.querySelectorAll(".room-chip")].every(chip=>!chip.style.transform)'), true, 'nothing is left transformed after the drop')
       await ui.evaluate(`document.querySelectorAll('.room-chip')[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true}));void 0`)
       await ui.wait(`${order}===${JSON.stringify(before)}`, 'Shift+arrow on a chip moves its room')
+      // Drop while the strip could still auto-scroll. The last draw must not queue another frame.
+      await ui.evaluate(`(()=>{const strip=document.querySelector('.room-strip');strip.style.width='145px';strip.scrollLeft=0;
+        for(const chip of strip.children)chip.style.width='160px'})()`)
+      const start = await box(0)
+      const edge = await ui.evaluate(`Math.floor(document.querySelector('.room-strip').getBoundingClientRect().right)-4`)
+      send('mouseMove', start.x); send('mouseDown', start.x); send('mouseMove', edge)
+      await ui.wait('document.querySelector(".room-strip.reordering")?.scrollLeft>0')
+      send('mouseUp', edge)
+      await ui.wait('!document.querySelector(".room-strip.reordering")')
+      const left = await ui.evaluate('document.querySelector(".room-strip").scrollLeft')
+      await ui.frames(); await ui.frames()
+      assert.ok(await ui.evaluate('[...document.querySelectorAll(".room-chip")].every(chip=>!chip.style.transform)'), 'an edge drop leaves the chips in place')
+      assert.equal(await ui.evaluate('document.querySelector(".room-strip").scrollLeft'), left, 'auto-scroll stops at the drop')
+      await ui.evaluate(`(()=>{const strip=document.querySelector('.room-strip');strip.style.width='';for(const chip of strip.children)chip.style.width=''})()`)
+      if (await ui.evaluate(order) !== before) {
+        await ui.evaluate(`document.querySelectorAll('.room-chip')[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true}));void 0`)
+        await ui.wait(`${order}===${JSON.stringify(before)}`)
+      }
       await ui.evaluate(`document.querySelectorAll('.room-chip')[1].dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${b.x},clientY:${b.y}}));void 0`)
       await ui.button('.message-menu:popover-open', '关闭直播间')
       await ui.wait('document.querySelectorAll(".room-slot").length===1')

@@ -322,6 +322,9 @@ app.whenReady().then(() => {
     publish: (list) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)
       // The countdown is the last chance to cancel; surface it even when the app is in the background.
+      for (const id of countdownNotified) {
+        if (!list.some(item => item.id === id && item.phase === 'countdown')) countdownNotified.delete(id)
+      }
       for (const item of list) {
         if (item.phase !== 'countdown' || countdownNotified.has(item.id)) continue
         countdownNotified.add(item.id)

@@ -1,5 +1,5 @@
-import { expect, mock, test } from 'bun:test'
-import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
+import { expect, jest, mock, spyOn, test } from 'bun:test'
+import type { ChatEvent, RoomEventBatch, RoomStatus } from '../src/shared/types'
 import type { LotteryUpdate } from '../src/shared/lottery'
 import { BufferedArchive, type AsyncArchive } from '../src/main/buffered-archive'
 const pending: { resolve: (conf: { address: string; key: string }) => void; reject: (err: Error) => void }[] = []
@@ -7,10 +7,13 @@ const keys: string[] = []
 const sockets: FakeWS[] = []
 class FakeWS {
   private handlers = new Map<string, (event: {data: unknown}) => void>()
+  closes = 0
+  closeSynchronously = false
   constructor(_roomId: number, options: { key: string }) { keys.push(options.key);sockets.push(this) }
   addEventListener(name: string, handler: (event: {data: unknown}) => void) { this.handlers.set(name, handler) }
   emit(data: unknown) { this.handlers.get('msg')?.({data}) }
-  close() {}
+  signal(name: 'live' | 'heartbeat' | 'close') { this.handlers.get(name)?.({ data: 42 }) }
+  close() { this.closes++; if (this.closeSynchronously) this.signal('close') }
 }
 mock.module('@laplace.live/ws', () => ({ LiveWS: FakeWS }))
 mock.module('../src/main/bili/room', () => ({ getDanmuConf: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }))
@@ -191,6 +194,84 @@ test('the audience count, pushed every few seconds, reaches the window only when
 const pushOf = (id: string, text = id) => { const meta: unknown[] = Array(16).fill(0); meta[4] = Date.now(); meta[15] = { extra: JSON.stringify({ send_from_me: false, id_str: id }), user: { base: { name: '观众' } } }; return { cmd: 'DANMU_MSG', info: [meta, text, [7, '观众', 0], [], [], [], 0, 0] } }
 const recentOf = (id: string): ChatEvent => ({ kind: 'danmaku', id: `dm-${id}`, roomId: 456, ts: Date.now() - 5000, uid: 7, uname: '观众', text: id, guardLevel: 0, isAdmin: false, recent: true })
 const roomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '主播', title: '', liveStatus: 1 as const }
+
+test('a silent first handshake reconnects without a close event and ignores all late events from the old socket', async () => {
+  jest.useFakeTimers()
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  const statuses: RoomStatus[] = [], messages: string[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any,
+    () => {}, status => statuses.push(status), event => messages.push(event.id))
+  const start = pending.length
+  try {
+    manager.join({ ...roomInfo })
+    await Promise.resolve()
+    pending[start].resolve({ address: 'wss://example.invalid', key: 'silent' })
+    await Promise.resolve()
+    const old = sockets.at(-1)!
+    jest.advanceTimersByTime(74_999)
+    expect(old.closes).toBe(0)
+    jest.advanceTimersByTime(1)
+    expect(old.closes).toBe(1)
+    expect(statuses.at(-1)).toMatchObject({ state: 'reconnecting', message: expect.stringContaining('超时') })
+    const late = () => { old.signal('live'); old.signal('heartbeat'); old.emit(pushOf('old-socket')); old.signal('close') }
+    const beforeRetry = statuses.length
+    late()
+    expect(statuses).toHaveLength(beforeRetry)
+    jest.advanceTimersByTime(1300) // first retry: 1 s with up to 30% jitter
+    await Promise.resolve()
+    expect(pending).toHaveLength(start + 2)
+    pending[start + 1].resolve({ address: 'wss://example.invalid', key: 'recovered' })
+    await Promise.resolve()
+    const next = sockets.at(-1)!
+    expect(next).not.toBe(old)
+    next.signal('live')
+    const connected = statuses.length
+    late()
+    next.emit(pushOf('new-socket'))
+    expect(statuses).toHaveLength(connected)
+    expect(manager.connectionStatus(456).state).toBe('connected')
+    expect(messages).toEqual(['dm-new-socket'])
+    next.closeSynchronously = true
+    manager.leave(456)
+    expect(next.closes).toBe(1)
+    next.signal('live'); next.emit(pushOf('after-leave'))
+    jest.advanceTimersByTime(120_000)
+    await Promise.resolve()
+    expect(next.closes).toBe(1)
+    expect(pending).toHaveLength(start + 2)
+    expect(messages).toEqual(['dm-new-socket'])
+  } finally { manager.dispose(); warn.mockRestore(); jest.useRealTimers() }
+})
+
+test('live, heartbeat and messages reset the deadline, a synchronous close retries once and leaving cancels that retry', async () => {
+  jest.useFakeTimers()
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any,
+    () => {}, status => statuses.push(status))
+  const start = pending.length
+  try {
+    manager.join({ ...roomInfo })
+    await Promise.resolve()
+    pending[start].resolve({ address: 'wss://example.invalid', key: 'active' })
+    await Promise.resolve()
+    const ws = sockets.at(-1)!
+    ws.closeSynchronously = true
+    jest.advanceTimersByTime(60_000); ws.signal('live')
+    jest.advanceTimersByTime(60_000); ws.signal('heartbeat')
+    jest.advanceTimersByTime(60_000); ws.emit(pushOf('still-active'))
+    jest.advanceTimersByTime(74_999)
+    expect(ws.closes).toBe(0)
+    jest.advanceTimersByTime(1)
+    expect(ws.closes).toBe(1)
+    expect(statuses.filter(item => item.state === 'reconnecting')).toHaveLength(1)
+    manager.leave(456)
+    jest.advanceTimersByTime(120_000)
+    await Promise.resolve()
+    expect(pending).toHaveLength(start + 1)
+    expect(ws.closes).toBe(1)
+  } finally { manager.dispose(); warn.mockRestore(); jest.useRealTimers() }
+})
 
 test('recent danmaku go out before what the new connection pushes, nothing is shown twice, and only pushes reach live listeners', async () => {
   const batches: RoomEventBatch[] = [], live: ChatEvent[] = []

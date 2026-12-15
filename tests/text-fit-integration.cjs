@@ -2,6 +2,25 @@ const { writeFileSync, mkdirSync } = require('node:fs')
 const path = require('node:path')
 const { problems } = require('./support/fit.cjs')
 
+// Check the actual edges. A marker stepped by just the button height used to miss one gap per tab.
+const checkSettingsMarker = async (ui, label) => {
+  const problem = await ui.evaluate(`(() => {
+    const tab = document.querySelector('[data-settings-tab][aria-selected=true]')
+    const marker = document.querySelector('.settings-nav-marker')
+    if (matchMedia('(max-width: 640px)').matches) {
+      if (marker.getClientRects().length) return 'sidebar marker visible in wrapped navigation'
+      if (getComputedStyle(tab).backgroundColor === 'rgba(0, 0, 0, 0)') return 'selected tab has no background'
+      return
+    }
+    const expected = tab.getBoundingClientRect(), actual = marker.getBoundingClientRect()
+    for (const edge of ['top', 'bottom', 'left', 'right']) {
+      if (Math.abs(expected[edge] - actual[edge]) > 0.5)
+        return tab.dataset.settingsTab + ' ' + edge + ' at ' + expected[edge] + ', marker at ' + actual[edge]
+    }
+  })()`)
+  if (problem) throw Error(`${label}: ${problem}`)
+}
+
 // The tools menu and every tab of the records tool (the user's screenshots), then the other menus, popovers and panels:
 // the top bar and its menus, the ledger, every settings category, and a room's message menu, sticker picker, locked
 // payment buttons and their risk confirmation, gift and SC panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
@@ -96,6 +115,18 @@ module.exports = async ({ ui, win, data, join, send }) => {
         for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
           await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
           await check('dialog[open] .settings-modal', `${at} settings ${tab}`)
+          await checkSettingsMarker(ui, at)
+        }
+        // Keep the last tab selected as the open dialog switches to wrapped rows and back.
+        if (width === 1050) {
+          const pageWidth = (await ui.evaluate('innerWidth')) * zoom
+          for (const scale of [1, 1.5, 1.75, zoom]) {
+            win.webContents.setZoomFactor(scale)
+            await ui.wait(`Math.abs(innerWidth-${pageWidth / scale})<3`).catch(async error => { throw Error(`${error.message}: ${await ui.evaluate('innerWidth')}`) })
+            await ui.frames()
+            await ui.settled('.settings-nav')
+            await checkSettingsMarker(ui, `settings at ${scale * 100}%`)
+          }
         }
         await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>["取消","关闭"].includes(b.textContent.trim())).click()')
         await ui.wait('!document.querySelector(".settings-modal")')

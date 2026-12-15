@@ -140,7 +140,7 @@ test('when the records moved but the new place could not be noted, this run stil
   expect(fs.readFileSync(join(chosen, 'history.sqlite'), 'utf8')).toBe('mine')
 })
 
-for (const mode of ['same volume', 'cross volume', 'legacy split']) {
+for (const mode of ['same volume', 'cross volume', 'legacy split', 'cancel before publish']) {
   test(`a restart recovers both committed WAL records: ${mode}`, () => {
     const live = folder(), data = folder(), chosen = folder(), name = 'history.sqlite'
     const db = new Database(join(live, name), { create: true })
@@ -156,15 +156,85 @@ for (const mode of ['same volume', 'cross volume', 'legacy split']) {
         if (String(to) === join(chosen, name)) throw new Error('interrupt')
         io.renameSync(from, to)
       } }
-      expect(prepareRecords(data, interrupted).file).toBe(join(data, 'history-offline.sqlite'))
+      const failed = prepareRecords(data, interrupted)
+      expect(failed.file).toBe(join(data, 'history-offline.sqlite'))
+      if (mode === 'cancel before publish') requestRecordsFolder(data, undefined, failed)
     }
     const result = prepareRecords(data)
-    expect(result.file).toBe(join(chosen, name))
+    expect(result.file).toBe(join(mode === 'cancel before publish' ? data : chosen, name))
     const recovered = new Database(result.file)
     try { expect(recovered.query('SELECT n FROM records ORDER BY n').all()).toEqual([{ n: 1 }, { n: 2 }]) }
     finally { recovered.close() }
   })
 }
+
+function interruptedMove() {
+  const data = folder(), chosen = folder(), source = join(data, 'history.sqlite'), target = join(chosen, 'history.sqlite')
+  db(data, 'original')
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  const failed = prepareRecords(data, { ...fs, renameSync(from, to) {
+    if (String(to) === target) throw new Error('interrupt')
+    fs.renameSync(from, to)
+  } })
+  expect(failed.problem).toContain('interrupt')
+  expect(fs.readFileSync(source + '.moving', 'utf8')).toBe('original')
+  return { data, chosen, source, target, failed }
+}
+
+test('cancelling an interrupted move restores the source before reuse and leaves the next move safe', () => {
+  const { data, chosen, source, target, failed } = interruptedMove()
+  fs.writeFileSync(failed.file, 'saved while moving')
+  requestRecordsFolder(data, undefined, failed)
+  expect(prepareRecords(data)).toEqual({ file: source, absorb: [failed.file] })
+  expect(parts(data)).toEqual(ALL)
+  expect(fs.readFileSync(source, 'utf8')).toBe('original')
+  fs.appendFileSync(source, ' + new')
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  expect(prepareRecords(data).file).toBe(target)
+  expect(fs.readFileSync(target, 'utf8')).toBe('original + new')
+  expect(fs.readFileSync(target + '-wal', 'utf8')).toBe('wal')
+})
+
+test('an interrupted move may be redirected without leaving the records in the first folder', () => {
+  const { data, failed } = interruptedMove(), other = folder()
+  requestRecordsFolder(data, other, failed)
+  const next = prepareRecords(data)
+  expect(next).toEqual({ file: join(other, 'history.sqlite') })
+  expect(fs.readFileSync(next.file, 'utf8')).toBe('original')
+  expect(fs.readFileSync(next.file + '-wal', 'utf8')).toBe('wal')
+})
+
+test('a failed rollback preserves the pending move, and a legacy cancellation recovers its original', () => {
+  const { data, chosen, source, failed } = interruptedMove()
+  const locked = { ...fs, renameSync() { throw new Error('locked') } }
+  expect(() => requestRecordsFolder(data, undefined, failed, locked)).toThrow('locked')
+  expect(JSON.parse(fs.readFileSync(join(data, 'records-location.json'), 'utf8')).directory).toBe(chosen)
+  fs.writeFileSync(join(data, 'records-location.json'), '{}')
+  expect(prepareRecords(data).file).toBe(source)
+  expect(fs.readFileSync(source, 'utf8')).toBe('original')
+})
+
+test('an existing source beside a retired database cannot overwrite it on the next move', () => {
+  const { data, source } = interruptedMove()
+  fs.writeFileSync(source, 'newer')
+  expect(prepareRecords(data).problem).toContain('未覆盖')
+  expect(fs.readFileSync(source + '.moving', 'utf8')).toBe('original')
+  expect(fs.readFileSync(source, 'utf8')).toBe('newer')
+})
+
+test('a new database in the destination of an interrupted move cannot displace the original', () => {
+  const { data, chosen, source, target } = interruptedMove()
+  db(chosen, 'foreign')
+  fs.writeFileSync(target + '-wal', 'foreign WAL')
+  const conflict = prepareRecords(data)
+  expect(conflict.problem).toContain('未覆盖')
+  expect(fs.readFileSync(target, 'utf8')).toBe('foreign')
+  expect(fs.readFileSync(target + '-wal', 'utf8')).toBe('foreign WAL')
+  requestRecordsFolder(data, undefined, conflict)
+  expect(prepareRecords(data).file).toBe(source)
+  expect(fs.readFileSync(source, 'utf8')).toBe('original')
+  expect(fs.readFileSync(source + '-wal', 'utf8')).toBe('wal')
+})
 
 test('only a real, writable folder can be chosen', () => {
   const data = folder()

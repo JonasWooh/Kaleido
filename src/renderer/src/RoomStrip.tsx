@@ -41,6 +41,7 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
   rooms: RoomView[]; container: RefObject<HTMLElement | null>; paused?: boolean; onSelect: (roomId: number) => void; onMove: (roomId: number, to: number) => void
 }) {
   const nav = useRef<HTMLElement>(null)
+  const cancelDrag = useRef<(() => void) | undefined>(undefined)
   const latest = useRef({ rooms, onSelect, onMove }); latest.current = { rooms, onSelect, onMove }
   // The click that ends a drag is not a request to go to that room.
   const dragged = useRef(false)
@@ -56,32 +57,36 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
   const drag = useCallback((roomId: number, event: ReactPointerEvent<HTMLButtonElement>) => {
     const strip = nav.current, chip = event.currentTarget
     if (!strip || event.button !== 0 || latest.current.rooms.length < 2) return
+    cancelDrag.current?.()
     const chips = [...strip.querySelectorAll<HTMLElement>('.room-chip')], from = chips.indexOf(chip)
     const pointerId = event.pointerId, startX = event.clientX
     let boxes: { el: HTMLElement; left: number; width: number }[] | undefined
     let x = startX, to = from, frame = 0, gap = 0, startScroll = 0, maxScroll = 0
     let bounds: DOMRect | undefined
-    const draw = (): void => {
+    const draw = (dropping = false): void => {
       frame = 0
       if (!boxes || !bounds) return
       // With more chips than fit, holding one near an end of the strip scrolls it that way (as the columns' drag does).
       const push = x < bounds.left + EDGE_PX ? -Math.ceil((bounds.left + EDGE_PX - x) / 4) : x > bounds.right - EDGE_PX ? Math.ceil((x - bounds.right + EDGE_PX) / 4) : 0
-      if (push && maxScroll > 0) {
+      if (!dropping && push && maxScroll > 0) {
         const next = Math.max(0, Math.min(maxScroll, strip.scrollLeft + push))
-        if (next !== strip.scrollLeft) { strip.scrollLeft = next; frame = requestAnimationFrame(draw) }
+        if (next !== strip.scrollLeft) { strip.scrollLeft = next; frame = requestAnimationFrame(tick) }
       }
       const me = boxes[from], left = me.left + x - startX + strip.scrollLeft - startScroll, others = boxes.filter(box => box !== me)
       to = others.filter(box => box.left + box.width / 2 < left + me.width / 2).length
+      if (dropping) return
       const order = others.slice(); order.splice(to, 0, me)
       let next = boxes[0].left
       for (const box of order) { box.el.style.transform = `translateX(${Math.round((box === me ? left : next) - box.left)}px)`; next += box.width + gap }
     }
+    const tick = (): void => draw()
     const finish = (commit: boolean): void => {
+      cancelDrag.current = undefined
       window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel); window.removeEventListener('blur', onCancel); window.removeEventListener('keydown', onKey, true)
       if (frame) cancelAnimationFrame(frame)
       if (!boxes) return
-      if (commit) draw()
+      if (commit) draw(true)
       for (const box of boxes) box.el.style.removeProperty('transform')
       chip.classList.remove('is-dragging'); strip.classList.remove('reordering')
       if (chip.hasPointerCapture(pointerId)) chip.releasePointerCapture(pointerId)
@@ -98,10 +103,11 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
         bounds = strip.getBoundingClientRect(); startScroll = strip.scrollLeft; maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
         chip.setPointerCapture(pointerId); chip.classList.add('is-dragging'); strip.classList.add('reordering')
       }
-      frame ||= requestAnimationFrame(draw)
+      frame ||= requestAnimationFrame(tick)
     }
     const onUp = (e: PointerEvent): void => { if (e.pointerId === pointerId) { x = e.clientX; finish(true) } }
     const onCancel = (): void => finish(false)
+    cancelDrag.current = onCancel
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape' && boxes) { e.preventDefault(); e.stopPropagation(); finish(false) } }
     window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel); window.addEventListener('blur', onCancel); window.addEventListener('keydown', onKey, true)
@@ -135,6 +141,7 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
   }, [container, ids])
   const presence = usePresence(rooms.some(room => clipped.has(room.info.roomId)), STRIP_EXIT_MS)
   const fold = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => () => cancelDrag.current?.(), [ids, paused, presence.closing])
   // It moves the columns below it, video included. While its row is growing or closing, the pictures are placed again
   // every frame, in the frame that moved them; a resize observer alone would follow one frame behind.
   useLayoutEffect(() => {

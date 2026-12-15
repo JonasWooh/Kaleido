@@ -169,7 +169,7 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
   if (!floating) return <div ref={root} tabIndex={-1} className={`wall-send is-inline${busy ? ' is-busy' : ''}`} data-blocked={state.blocked || undefined}
     onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown}>{input}</div>
   return <div ref={root} popover="manual" tabIndex={-1} className="wall-send is-floating" style={place} role="group" aria-label={`发弹幕到${title}`}
-    onFocus={onFocus} onBlur={onBlur}>
+    data-blocked={state.blocked || undefined} onFocus={onFocus} onBlur={onBlur}>
     <div className="wall-send-room">{face && <img src={face} alt="" draggable={false}/>}<span>{title}</span></div>
     {input}
   </div>
