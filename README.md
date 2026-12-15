@@ -2,13 +2,13 @@
 
 <img src="build/icon.png" width="80" alt="Kaleido 图标">
 
-<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.9-74bb45?style=flat-square" alt="版本 1.2.9"></h1>
+<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.10-74bb45?style=flat-square" alt="版本 1.2.10"></h1>
 
 <p><strong>在一个窗口里看多个 B 站直播间</strong></p>
 
 <p>弹幕按直播间分栏显示。看联动时，可以同时看几位主播的画面，只听其中一位的声音。</p>
 
-<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.9.md">查看 1.2.9 更新说明</a></p>
+<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.10.md">查看 1.2.10 更新说明</a></p>
 
 <p>
   <a href="#快速开始">快速开始</a> ·
@@ -32,7 +32,7 @@ Kaleido 是面向观众的非官方桌面客户端，与哔哩哔哩没有隶属
 
 ### 下载使用
 
-**v1.2.9 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.8 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
+**v1.2.10 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.9 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
 
 首次使用或仍在使用 v1.1.0 及更早版本，请先从 [v1.2.8 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
 
@@ -85,7 +85,7 @@ Windows 显示安装包的版本号。应用内更新保存在用户数据目录
 
 ### 观看直播
 
-- **多栏观看**　拖动分栏边缘调整宽度。滚到屏幕外的直播间仍会接收弹幕，正在播放的画面也不会暂停。重启后自动恢复上次打开的直播间。
+- **多栏观看**　拖动分栏边缘调整宽度。多栏放不下时，在底部滚动条或它正上方的空白处滚动鼠标滚轮，即可左右移动。滚到屏幕外的直播间仍会接收弹幕，正在播放的画面也不会暂停。重启后自动恢复上次打开的直播间。
 - **[监控室](docs/player.md#监控室)**　可选「等分宫格」「一大多小」或「自由排布」。听着一个直播间的解说，也能在另一个直播间[发弹幕](docs/player.md#在监控室里发弹幕)。
 - **[聚焦模式](docs/focus.md)**　双击直播间标题栏的空白处，左侧看画面，右侧看弹幕。按 `Esc` 返回。
 - **[置顶弹幕窗](docs/overlay.md)**　把弹幕叠在游戏或播放器上。锁定弹幕窗后，鼠标仍能操作下方窗口。
@@ -94,7 +94,7 @@ Windows 显示安装包的版本号。应用内更新保存在用户数据目录
 
 ### 弹幕与互动
 
-- **看弹幕**　可以按关键词或用户设置屏蔽与高亮，也能合并重复弹幕。醒目留言（SC）置顶显示，倒计时结束后移入「历史 SC」。
+- **看弹幕**　可以按关键词或用户设置屏蔽与高亮，也能合并重复弹幕。醒目留言（SC）置顶显示。点金额展开详情，点卡片外收起。倒计时结束后，留言移入「历史 SC」。
 - **发弹幕**　按 `Enter` 发送，`Shift+Enter` 换行。支持常用语和[直播表情](docs/emoticons.md)。可以[预约开播时发送](docs/reservations.md)，也可以用[独轮车](docs/auto-send.md)把长文本分段发出。
 - **[开播提醒](docs/community.md)**　已收藏或打开的直播间开播时，Kaleido 会发出提醒。登录后可开启「收藏动态」，查看已收藏且在 B 站关注的主播动态。
 - **[礼物提示](docs/gifts-rank-lottery.md)**　默认按金额分开显示他人送出的礼物。小额礼物在左上角短暂显示，达到设定金额的礼物进入弹幕列表。也可按直播间关闭提示。
@@ -105,6 +105,7 @@ Windows 显示安装包的版本号。应用内更新保存在用户数据目录
   - 只想录下一场，可以在开播前点「开播后录像」。
   - 想录之后的每一场，开启「开播自动录像」。
   - 退出后再打开，Kaleido 会继续等待开播。应用关闭期间的直播无法补录。
+- **[实时回看](docs/recording.md#回看)**　同一场直播累计录满 10 秒后，向左拖动画面上的进度条就能回看。点「回到最新」返回直播。弹幕列表仍显示实时消息。
 - **[弹幕记录](docs/reading.md)**　在直播间标题栏开启后，即可保存该直播间的消息。在「工具 → 搜索与统计」查找历史弹幕、查看单场统计或导出 CSV、TXT、JSONL。点「高能时刻」中的时间段，可以直接读到当时的弹幕。
 
 ### 礼物与 SC
@@ -163,7 +164,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 
 ## 平台与发行状态
 
-- **Windows x64**　当前版本 `1.2.9`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.9.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
+- **Windows x64**　当前版本 `1.2.10`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.10.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
 - **macOS**　由实验分支 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#平台与发行状态) 单独维护，面向 macOS 13 及以上版本。
 
 Windows 安装程序未使用 Authenticode 签名，系统可能显示「未知发布者」。应用内更新会验证清单签名和更新包的 SHA-256。更新后首次启动失败时，下次启动会自动回退。需要重新安装时，应用会提供发布页链接。
