@@ -1,0 +1,52 @@
+# 开发说明
+
+项目使用 Electron、Vite、React 和 TypeScript。只需安装 [Bun](https://bun.sh)，脚本里的 `node` 由 Bun 执行。
+
+## 从源码运行
+
+在项目根目录运行：
+
+```powershell
+bun install
+bun node_modules/electron/install.js   # 仅首次运行时下载 Electron
+bun run dev
+```
+
+## 常用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `bun run test:changed` | 运行类型检查、逻辑测试和改动涉及的集成场景，推送前自动执行 |
+| `bun run test` | 仅运行类型检查和逻辑测试 |
+| `bun run test:all` | 运行类型检查、逻辑测试和全部后台集成场景 |
+| `bun run test:integration -- --suite=chat,player` | 仅运行指定场景 |
+| `bun run build` | 编译到 `out/`，不生成安装包 |
+
+悬停、排版和桌面测试见[本地测试](testing.md)。其他命令见 [package.json](../package.json)。
+
+## 架构
+
+React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/main/` 负责直播间连接、付款、播放、录像和本地存储。两端共享的类型和规则位于 `src/shared/`。各模块的入口见[代码分区与工作逻辑](architecture.md)。
+
+## 打包
+
+| 命令 | 产物 |
+| --- | --- |
+| `bun run package` | Windows x64 安装版、免安装版、解包目录、代码包和签名清单 |
+| `bun run package:code` | 用于应用内更新的代码包和签名清单 |
+| `bun run package:portable` | 单文件自解压版 |
+| `bun run package:internal` | [内部测试版](../scripts/package-internal.mjs)，单独输出到 `dist/internal/` |
+
+## 发布
+
+用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹变化时，需发布完整安装包，所有用户都要重新安装。签名私钥保存在仓库外。步骤见[发布流程](../AGENTS.md#提交与发布)。
+
+版本提交要改 `package.json` 的版本、新增 `docs/release-<版本>.md`，并更新 README 顶部的版本徽章和「下载与安装」里的「当前版本」；`bun run release sums` 会检查这几处。只发代码包时，安装包仍是上一个完整版本，「下载与安装」要写明安装包的版本，以及装好后在「设置 → 关于」更新。
+
+发布机通过 [CNB 官方 CLI](https://docs.cnb.cool/zh/develops/cnb-cli.html) 登录一次（`bun x --bun --package @cnbcool/cnb-cli@1.25.46 cnb login --host cnb.cool`）。`bun run release sums <版本>` 输出的发布命令会在 GitHub 发布成功后执行 `bun run release mirror <版本>`。镜像仅接收已发布并校验过的文件和说明，另存一份原样签名清单为 `latest.json`。同步中断可单独重跑镜像命令。最后用 `bun run release verify <版本>` 分别验证两个来源的检查、下载和启动选择。
+
+## 文档
+
+- [文档导航](index.md) · [功能细则](features.md) · [首次启动引导](onboarding.md)
+- [功能路线](roadmap.md) · [启动测量](startup.md) · [性能检查](performance.md)
+- [界面文字](ui-text-style.md) · [样式刻度](ui-scale.md) · [底色与描边](ui-surface.md)

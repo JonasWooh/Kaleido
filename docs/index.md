@@ -1,12 +1,13 @@
 # 文档导航与当前状态
 
-当前版本、安装包和应用内更新见 README 的「下载使用」和「平台与发行状态」；每一版的变化和核对结果见 `release-<版本>.md`。其他历史测量和调查仍保留各自的日期与验证边界。
+当前版本、安装包和应用内更新见 README 的「下载与安装」；每一版的变化和核对结果见 `release-<版本>.md`。其他历史测量和调查仍保留各自的日期与验证边界。
 
 ## 当前使用与开发
 
 | 内容 | 入口 |
 | --- | --- |
-| 概览、下载与启动、快捷键、本机数据与按需打包 | [README](../README.md) |
+| 概览、下载与安装、快捷键、隐私与本地数据 | [README](../README.md) |
+| 从源码运行、常用命令、打包与发布 | [开发说明](development.md) |
 | 每项功能的完整行为：数值、默认值和边界情况 | [功能细则](features.md) |
 | 每个功能由哪些文件负责、它们怎样协作 | [代码分区与工作逻辑](architecture.md) |
 | 检查命令、场景、重复运行与报告 | [本地测试](testing.md) |
@@ -56,4 +57,4 @@
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。
 - 昵称缺失仍是未确认调查：[样本与假设](nickname-anomaly.md)、[按需诊断开关](identity-diagnostics.md)。没有新的根因证据，不因其他修复将其标记为解决。
 
-当前打包配置和已完成的运行验证以 Windows x64 为主；macOS 的开发、原生窗口体验、发行目标及签名/公证尚未验收。平台交接见 [README 的平台说明](../README.md#平台与发行状态)。
+当前打包配置和已完成的运行验证以 Windows x64 为主；macOS 的开发、原生窗口体验、发行目标及签名/公证尚未验收。平台说明见 [README 的下载与安装](../README.md#下载与安装)。

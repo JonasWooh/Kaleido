@@ -71,7 +71,7 @@ function sums(version: string): void {
   const missing = [
     ...JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version !== version ? ['package.json version'] : [],
     ...!readme.includes(`badge/version-${version}-`) ? ['README version badge'] : [],
-    ...!readme.includes(`当前版本 \`${version}\``) ? ['README「平台与发行状态」当前版本'] : [],
+    ...!readme.includes(`当前版本 \`${version}\``) ? ['README「下载与安装」当前版本'] : [],
     ...!existsSync(join(root, 'docs', `release-${version}.md`)) ? [`docs/release-${version}.md`] : [],
   ]
   if (missing.length) fail(`the version commit does not name ${version} in: ${missing.join(', ')}`)
