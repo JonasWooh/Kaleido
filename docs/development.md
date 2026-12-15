@@ -34,15 +34,17 @@ React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/
 | 命令 | 产物 |
 | --- | --- |
 | `bun run package` | Windows x64 安装版、免安装版、解包目录、代码包和签名清单 |
-| `bun run package:code` | 用于应用内更新的代码包和签名清单 |
+| `bun run package:code` | 仅用于本地测试应用内更新，生成代码包和签名清单 |
 | `bun run package:portable` | 单文件自解压版 |
 | `bun run package:internal` | [内部测试版](../scripts/package-internal.mjs)，单独输出到 `dist/internal/` |
 
 ## 发布
 
-用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹变化时，需发布完整安装包，所有用户都要重新安装。签名私钥保存在仓库外。步骤见[发布流程](../AGENTS.md#提交与发布)。
+用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹不变时已有用户可在应用内更新。指纹变化时所有用户都要重新安装，先说明影响并等用户同意。签名私钥保存在仓库外。步骤见[发布流程](../AGENTS.md#提交与发布)。
 
-版本提交要改 `package.json` 的版本、新增 `docs/release-<版本>.md`，并更新 README 顶部的版本徽章和「下载与安装」里的「当前版本」；`bun run release sums` 会检查这几处。只发代码包时，安装包仍是上一个完整版本，「下载与安装」要写明安装包的版本，以及装好后在「设置 → 关于」更新。
+版本提交更新 `package.json`，新增 `docs/release-<版本>.md`，同步 README 的版本徽章、当前版本、发布页和两处下载源的安装版与免安装版直链。用 `bun run release version` 检查。
+
+**每个正式版都运行 `bun run package`**，同时生成当前版本的 Windows x64 安装版、免安装 ZIP、应用内更新包和签名清单。四个文件齐全后，`bun run release sums <版本>` 才生成校验文件和发布命令。同步镜像后更新 CNB 仓库首页的下载链接，让首次使用者能直接下载最新版。
 
 发布机通过 [CNB 官方 CLI](https://docs.cnb.cool/zh/develops/cnb-cli.html) 登录一次（`bun x --bun --package @cnbcool/cnb-cli@1.25.46 cnb login --host cnb.cool`）。`bun run release sums <版本>` 输出的发布命令会在 GitHub 发布成功后执行 `bun run release mirror <版本>`。镜像仅接收已发布并校验过的文件和说明，另存一份原样签名清单为 `latest.json`。同步中断可单独重跑镜像命令。最后用 `bun run release verify <版本>` 分别验证两个来源的检查、下载和启动选择。
 

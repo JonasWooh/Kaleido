@@ -1,12 +1,12 @@
 // The code bundle of a release: what the app downloads when it updates itself (src/main/code-bundle.ts).
 //
 //   bun run package        whole packages (ZIP, Setup) and, from the same build, the code bundle
-//   bun run package:code   the code bundle alone, for a release that changes nothing a bundle cannot replace
+//   bun run package:code   code bundle only, for local update tests
 //
 // Both leave in dist/:
 //   Kaleido-<version>-code.asar.gz   the packaged app's resources/app.asar, gzipped
 //   Kaleido-<version>-update.json    { manifest, signature }: version, runtime id, sizes and SHA-256s, signed
-// Upload both to the GitHub release `v<version>`, next to the whole packages if there are any. An installed copy with
+// Upload both to the GitHub release `v<version>` alongside the installer and ZIP. An installed copy with
 // the same runtime id offers 下载并更新; any other is sent to the release page.
 //
 // The bundle is taken from dist/win-unpacked, so it is byte for byte the code of the whole package of this version.

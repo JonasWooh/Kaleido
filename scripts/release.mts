@@ -3,7 +3,7 @@
 //   bun scripts/release.mts unreleased          what is on origin/main and not in the latest release
 //   bun scripts/release.mts version             check the version commit locally, without packaging
 //   bun scripts/release.mts check [--no-tests]  before the version commit: clean, pushed, `bun run test:all`, and
-//                                               whether a code bundle is enough (same runtime as the latest release)
+//                                               whether installed copies can still use the in-app update
 //   bun scripts/release.mts sums <version>      after packaging: the manifest verifies, matches this checkout's
 //                                               runtime and the bundle; writes dist/SHA256SUMS-<version>.txt
 //   bun scripts/release.mts mirror <version>    sync the current stable GitHub release to CNB using the local CLI login
@@ -11,10 +11,11 @@
 //                                               sums and dist/, and the app's own check, download and start-up choice
 //                                               (src/main/update-check.ts, update-install.ts, code-bundle.ts) accept it
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { runtimeId } from './runtime-id.mts'
+import { missingDownloadLinks, releaseAssets } from './release-assets.mts'
 import { chooseBundle, newerVersion, plainFs, readSigned } from '../src/main/code-bundle'
 import { UpdateChecker } from '../src/main/update-check'
 import { UpdateInstaller } from '../src/main/update-install'
@@ -36,7 +37,6 @@ function run(cmd: string[]): string {
   return out.stdout.toString().trim()
 }
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex')
-const assets = (version: string): string[] => [`Kaleido-${version}-code.asar.gz`, `Kaleido-${version}-update.json`, `Kaleido-${version}-win-x64.zip`, `Kaleido-${version}-win-x64-Setup.exe`]
 const releases = (): { tagName: string, isDraft: boolean, isPrerelease: boolean }[] => JSON.parse(run(['gh', 'release', 'list', '--limit', '20', '--json', 'tagName,isDraft,isPrerelease']))
 const latestTag = (): string => JSON.parse(run(['gh', 'api', `repos/${SLUG}/releases/latest`])).tag_name
 const fetchTags = (): void => { run(['git', 'fetch', '--quiet', '--tags', 'origin']) }
@@ -58,7 +58,7 @@ function check(): void {
   const local = runtimeId(root)
   const listed = Bun.spawnSync(['gh', 'release', 'download', tag, '-p', '*-update.json', '-O', '-'], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
   const previous = listed.exitCode === 0 ? readSigned(listed.stdout.toString(), UPDATE_PUBLIC_KEY)?.runtime : undefined
-  if (previous === local) console.log(`Runtime ${local}, the same as ${tag}: release a code bundle only (bun run package:code).`)
+  if (previous === local) console.log(`Runtime ${local}, the same as ${tag}: build Setup, ZIP and the compatible in-app update with bun run package.`)
   else console.log(`Runtime ${local}, ${tag} has ${previous ?? 'no code bundle'}: whole packages (bun run package), and every installed copy has to be reinstalled. Ask the user before releasing.`)
   if (problems.length) fail(problems.join('; '))
   if (process.argv.includes('--no-tests')) return
@@ -74,6 +74,7 @@ function checkVersion(version: string): void {
     ...JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version !== version ? ['package.json version'] : [],
     ...!readme.includes(`badge/version-${version}-`) ? ['README version badge'] : [],
     ...!readme.includes(`当前版本 \`${version}\``) ? ['README「下载与安装」当前版本'] : [],
+    ...missingDownloadLinks(readme, version, [REPOSITORY, `${CNB_REPOSITORY}/-`]),
     ...!existsSync(join(root, 'docs', `release-${version}.md`)) ? [`docs/release-${version}.md`] : [],
   ]
   if (missing.length) fail(`the version commit does not name ${version} in: ${missing.join(', ')}`)
@@ -81,9 +82,12 @@ function checkVersion(version: string): void {
 
 function sums(version: string): void {
   checkVersion(version)
-  const dist = join(root, 'dist'), present = assets(version).filter(name => existsSync(join(dist, name)))
-  const [bundleName, manifestName] = assets(version)
-  if (!present.includes(bundleName) || !present.includes(manifestName)) fail(`dist/ has no code bundle of ${version}: bun run package:code (or package) first`)
+  const dist = join(root, 'dist')
+  const present = releaseAssets(version, name => {
+    const file = statSync(join(dist, name), { throwIfNoEntry: false })
+    return !!file?.isFile() && file.size > 0
+  })
+  const [bundleName, manifestName] = present
   const manifest = readSigned(readFileSync(join(dist, manifestName), 'utf8'), UPDATE_PUBLIC_KEY) ?? fail(`${manifestName} does not verify with the key in src/main/update-key.ts`)
   if (manifest.version !== version) fail(`${manifestName} is for ${manifest.version}`)
   const local = runtimeId(root)
@@ -114,7 +118,7 @@ async function verify(version: string, sync = false): Promise<void> {
       const local = join(root, 'dist', name)
       if (existsSync(local) && sha256(readFileSync(local)) !== sha256(bytes)) fail(`dist/${name} differs from the uploaded file`)
     }
-    if (sync) return await mirrorRelease(latest, files, REPOSITORY)
+    if (sync) return await mirrorRelease(latest, files, REPOSITORY, dir)
     await verifyMirrorFiles(tag, files)
     const manifest = readSigned(readFileSync(join(dir, 'files', `Kaleido-${version}-update.json`), 'utf8'), UPDATE_PUBLIC_KEY) ?? fail('the uploaded manifest does not verify')
     for (const source of ['github', 'cnb'] as const) {

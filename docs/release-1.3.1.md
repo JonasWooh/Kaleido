@@ -1,12 +1,19 @@
 # Kaleido 1.3.1
 
-2026-12-15 从 `main` 上的版本提交 `2a527e5` 发布 Windows x64 应用内更新，提供 [GitHub 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) 和 [CNB 国内发布页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1)。上一版和最近的完整安装包均为 [1.3.0](release-1.3.0.md)。
+2026-12-15 从 `main` 上的版本提交 `2a527e5` 发布 Windows x64 正式版，提供 [GitHub 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) 和 [CNB 国内发布页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1)。上一版为 [1.3.0](release-1.3.0.md)。
 
 **Kaleido 1.3.1 新增录像回看时的「后退 10 秒」按钮，支持固定监控室顶栏，并改进了移除收藏时的确认提示。**
 
-- **已安装 1.2.0 至 1.3.0**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。无需重新安装。
-- **首次使用或仍在使用 1.1.0 及更早版本**　先从 [1.3.0 完整版下载页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 获取 Windows x64 安装版或免安装版，再按上面的步骤更新。
-- **1.2.0 至 1.2.11 无法连接 GitHub**　退出 Kaleido，从 [CNB 国内下载页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载 1.3.0 覆盖安装，或将免安装版完整解压到新目录。打开后可在「设置 → 关于」选择国内镜像更新。
+**直接下载 Windows x64 版**
+
+| 文件 | GitHub | 国内镜像 | 大小 |
+| --- | --- | --- | ---: |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.1/Kaleido-1.3.1-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.1/Kaleido-1.3.1-win-x64-Setup.exe) | 117.72 MiB |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.1/Kaleido-1.3.1-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.1/Kaleido-1.3.1-win-x64.zip) | 148.27 MiB |
+
+- **首次使用**　运行安装程序，或把 ZIP 完整解压后运行 `Kaleido.exe`。两种方式都直接打开 1.3.1。
+- **已安装 1.2.0 至 1.3.0**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。已经更新到 1.3.1 的用户无需重复下载。
+- **手动升级**　退出 Kaleido，用上表的安装版覆盖安装，或把 ZIP 解压到新目录。使用 1.1.0 及更早版本，或旧版无法连接 GitHub 时，可用此方式升级。
 
 ## 自 1.3.0 以来的变化
 
@@ -33,7 +40,9 @@
 
 ## 产物与运行
 
-- 应用内更新使用 `Kaleido-1.3.1-code.asar.gz`（2.29 MiB，2,406,180 字节）和签名清单 `Kaleido-1.3.1-update.json`（416 字节）。安装版和免安装版仍从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 或 [CNB](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载 1.3.0。
+- 安装版 `Kaleido-1.3.1-win-x64-Setup.exe`（123,437,733 字节）按当前 Windows 用户安装。安装程序未使用 Windows 发布者签名，系统可能显示「未知发布者」。
+- 免安装版 `Kaleido-1.3.1-win-x64.zip`（155,475,788 字节）需完整解压。
+- 应用内更新使用 `Kaleido-1.3.1-code.asar.gz`（2.29 MiB，2,406,180 字节）和签名清单 `Kaleido-1.3.1-update.json`（416 字节）。两份完整包与应用内更新包含同一份程序。
 - 底层指纹为 `1fbf3672e33a8194`，与 1.2.0 至 1.3.0 相同。
 - 更新保存在数据目录的 `updates/1.3.1/` 下。Windows 可能仍显示原安装包的版本号，实际运行版本见「设置 → 关于」。
 
@@ -42,13 +51,17 @@
 ~~~text
 a8cad3acc975c4f7703bd31eb2a2876012710d4925b374b2da57f8771a73bd0a  Kaleido-1.3.1-code.asar.gz
 ee753f080fc6a416fe73c28536a939b499760d8812913c445030179f9b4e7ad8  Kaleido-1.3.1-update.json
+b53ea22d093fe7eb3f3664f16b67e1c2e1d8a4e3ad5feb9d454a8f1a4e9012a5  Kaleido-1.3.1-win-x64.zip
+c5ce3d7694d79a96fb83001d41d0c93a1cb6015c516309e699296fdba2472b08  Kaleido-1.3.1-win-x64-Setup.exe
 ~~~
 
 ## 检查与边界
 
 - 在 `13a4e98` 上运行 `bun run release check` 通过。全量检查用时 424.13 秒，包含类型检查、825 项逻辑测试和 24 组后台集成场景。覆盖 FLV 和 HLS 回看、连续后退、断流恢复、文字确认、主题切换、四套配色的悬停和窗口排版。付款使用模拟账号和订单，没有实际赠送或扣款。
 - 版本提交只更新 `package.json`、README 和发行记录。`bun run test:changed` 的版本检查通过。运行 `bun run package:code` 和 `bun run release sums 1.3.1` 后，解压的归档与本次构建的 `app.asar` 逐字节相同，共 8,114,780 字节，SHA-256 为 `06c03e2e363fbdc5629e9f6dbc752e1addcc1913ddf2625bd7372d2ab16728d2`。
-- GitHub 标签 `v1.3.1` 指向 `2a527e5`。同步 CNB 时首次创建草稿失败，确认该标签尚未创建后，改用 CNB CLI 的 `--body-file` 传入说明，再运行 `bun run release mirror 1.3.1`。两个来源的最新正式版均为 1.3.1，发布说明与各自文稿一致。CNB 的完整安装包链接指向国内下载页，额外的 `latest.json` 与签名清单内容相同。
+- GitHub 标签 `v1.3.1` 指向 `2a527e5`。同步 CNB 时首次创建草稿失败，确认该标签尚未创建后，改用 CNB CLI 的 `--body-file` 传入说明，再运行 `bun run release mirror 1.3.1`。两个来源的最新正式版均为 1.3.1，发布说明与各自文稿一致。CNB 额外的 `latest.json` 与签名清单内容相同。
 - `bun run release verify 1.3.1` 通过。两个来源的更新包、签名清单和校验文件均与本地一致。模拟 1.3.0 从 GitHub 和 CNB 分别下载用时 0.30 秒和 2.69 秒，签名及压缩前后两层 SHA-256 校验均通过，启动器选中 1.3.1。不同指纹只收到发布页，1.3.1 不再提示本版更新。
 - 用隔离的 Electron 45.0.0 进程验证更新和重启。1.2.8 启动器加载已发布的 1.3.0 后，经本地模拟更新源升级，保留 1.3.0 作为回退版本。另用两份 1.3.0 测试配置分别从正式 GitHub 地址和模拟 GitHub 不可用时的正式 CNB 地址下载。三次重启均运行 1.3.1，归档与本地构建一致，90 秒保存间隔、关闭自动检查的偏好和模拟账号的付款授权均保留。
+- 随后用 `bun run package` 为同一标签补齐安装版和免安装版，签名清单和代码包的 SHA-256 均未变化。安装程序和两份 `Kaleido.exe` 的版本资源均为 1.3.1。解包后比对全部 75 个共有文件，安装版独有的 `resources/elevate.exe` 也与 NSIS 3.0.4.1 中的文件一致。两份程序归档分别在隔离的 Electron 进程中启动通过。
+- GitHub 和 CNB 都已补齐两份完整包、更新校验文件和下载说明。CNB 国内下载页提交为 `d84de57`。再次运行 `bun run release verify 1.3.1`，两处四份产物的 SHA-256 均与本地一致。两个来源的应用内更新均通过下载、签名校验和启动选择。
 - 未运行 Windows 安装向导，未改动日常安装或真实账号。测试环境没有可用的 WebGPU 显卡，超分和补帧只验证了不可用时回退到原画。

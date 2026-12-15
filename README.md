@@ -6,7 +6,7 @@
 
 在一个窗口里同时看多个 B 站直播间
 
-[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
+[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
 <img src="https://img.shields.io/badge/version-1.3.1-e5497d?style=flat-square" alt="版本 1.3.1">
 
@@ -20,17 +20,15 @@
 
 ## 下载与安装
 
-| Windows x64 | 文件 | 使用方式 |
-| --- | --- | --- |
-| 安装版 | `Kaleido-1.3.0-win-x64-Setup.exe` | 运行安装，完成后从快捷方式打开 |
-| 免安装版 | `Kaleido-1.3.0-win-x64.zip` | 完整解压后运行 `Kaleido.exe` |
+当前版本 `1.3.1`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1)
 
-当前版本 `1.3.1` 通过应用内更新提供。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1)
+| 版本 | GitHub | 国内镜像 | 使用方式 |
+| --- | --- | --- | --- |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.1/Kaleido-1.3.1-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.1/Kaleido-1.3.1-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.1/Kaleido-1.3.1-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.1/Kaleido-1.3.1-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
 
-首次使用请从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 或 [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载上表中的 `1.3.0` 完整版。打开后，在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。已安装 `1.2.0` 或更新版本的用户可直接在应用内更新。
-
-- `1.1.0` 及更早的版本不支持应用内更新，需下载安装包覆盖安装。
-- `1.2.11` 及更早的版本只能从 GitHub 更新。连不上 GitHub 时，先退出 Kaleido，从[国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0)下载 1.3.0 覆盖安装，或把免安装版解压到新目录；之后可在「设置 → 关于 → 更新源」选择国内镜像。
+- 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
+- `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
 - 安装包暂未做代码签名，Windows 可能会提示「未知发布者」。应用内更新会校验签名和文件完整性，更新后启动失败时自动退回上一版。
 - macOS 版本（需 macOS 13 及以上）目前在 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支开发，处于实验阶段。
 

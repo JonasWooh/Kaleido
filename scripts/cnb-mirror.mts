@@ -1,6 +1,7 @@
 // Publish only the public GitHub release's verified files. No signing key, source checkout or dist/ upload.
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { releaseAssets } from './release-assets.mts'
 import { gunzipSync } from 'node:zlib'
 import { bundleFileName, manifestFileName, newerVersion, readSigned, sha256 } from '../src/main/code-bundle'
 import { CNB_REPOSITORY } from '../src/main/update-mirror'
@@ -33,7 +34,7 @@ function call<T>(command: string, args: string[], optional = false): T {
 export function verifiedFiles(version: string, release: GitHubRelease, folder: string): Map<string, Buffer> {
   if (!/^\d+\.\d+\.\d+$/.test(version) || release.tag_name !== `v${version}` || release.draft || release.prerelease) throw Error('Expected a stable GitHub release')
   const manifest = manifestFileName(version), bundle = bundleFileName(version), sums = `SHA256SUMS-${version}.txt`
-  const allowed = [manifest, bundle, sums, `Kaleido-${version}-win-x64.zip`, `Kaleido-${version}-win-x64-Setup.exe`]
+  const allowed = [...releaseAssets(version, name => release.assets.some(asset => asset.name === name && asset.size > 0)), sums]
   const files = new Map<string, Buffer>()
   for (const asset of release.assets) {
     if (!allowed.includes(asset.name) || files.has(asset.name)) throw Error('Unexpected release file')
@@ -82,7 +83,7 @@ export async function verifyMirrorFiles(tag: string, files: Map<string, Buffer>,
   }
 }
 
-export async function mirrorRelease(release: GitHubRelease, files: Map<string, Buffer>, github: string) {
+export async function mirrorRelease(release: GitHubRelease, files: Map<string, Buffer>, github: string, tempDir: string) {
   const tag = release.tag_name
   const latest = call<Release | undefined>('get-latest-release', [], true)
   if (latest && newerVersion(latest.tag_name, tag)) throw Error(`CNB already has ${latest.tag_name}`)
@@ -99,9 +100,11 @@ export async function mirrorRelease(release: GitHubRelease, files: Map<string, B
   if (!newerVersion(tag, '1.2.11')) {
     body = `> 此版仅从 GitHub 检查和下载更新。无法连接时，请查看[国内下载说明](${repository})。\n\n${body}`
   }
-  const draft = existing ?? call<Release>('post-release', ['--data', JSON.stringify({
-    tag_name: tag, name: release.name, body, target_commitish: 'main', draft: true, make_latest: 'false',
-  })])
+  // Pass the Markdown as a file, including on Windows where a long JSON argument can break draft creation.
+  const notes = join(tempDir, 'cnb-notes.md')
+  if (!existing) writeFileSync(notes, body)
+  const draft = existing ?? call<Release>('post-release', ['--tag-name', tag, '--name', release.name,
+    '--target-commitish', 'main', '--draft', '--make-latest', 'false', '--body-file', notes])
   if (draft.tag_name !== tag || draft.prerelease || !draft.id) throw Error('Unexpected CNB release')
   if (draft.draft) {
     for (const [name, bytes] of files) {
