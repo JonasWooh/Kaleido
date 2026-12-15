@@ -1,6 +1,6 @@
 # Kaleido 1.3.0
 
-2026-12-15 的 Windows x64 正式版，提供 [GitHub 下载](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 和 [CNB 国内下载](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0)。上一版为 [1.2.11](release-1.2.11.md)，上一个提供完整安装包的版本为 [1.2.8](release-1.2.8.md)。
+2026-12-15 从 `main` 上的版本提交 `8e366e5` 打包发布 Windows x64 正式版，提供 [GitHub 下载](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 和 [CNB 国内下载](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0)。上一版为 [1.2.11](release-1.2.11.md)，上一个提供完整安装包的版本为 [1.2.8](release-1.2.8.md)。
 
 **Kaleido 1.3.0 修复了送礼和预约 SC 的误付款风险，新增 CNB 国内更新源。** 使用付款功能的用户建议尽快升级。
 
@@ -38,13 +38,27 @@
 
 ## 产物与运行
 
-- `Kaleido-1.3.0-win-x64-Setup.exe` 为当前用户安装版。安装程序未使用 Windows 发布者签名，系统可能显示「未知发布者」。
-- `Kaleido-1.3.0-win-x64.zip` 为免安装版。请完整解压，运行目录中的 `Kaleido.exe`。
-- `Kaleido-1.3.0-code.asar.gz` 和 `Kaleido-1.3.0-update.json` 供应用内更新使用。底层指纹为 `1fbf3672e33a8194`，与 1.2.0 至 1.2.11 相同。
+- `Kaleido-1.3.0-win-x64-Setup.exe`（117.72 MiB，123,433,735 字节）为当前用户安装版。安装程序未使用 Windows 发布者签名，系统可能显示「未知发布者」。
+- `Kaleido-1.3.0-win-x64.zip`（148.27 MiB，155,470,276 字节）为免安装版。请完整解压，运行目录中的 `Kaleido.exe`。
+- `Kaleido-1.3.0-code.asar.gz`（2.29 MiB，2,402,643 字节）和签名清单 `Kaleido-1.3.0-update.json`（416 字节）供应用内更新使用。底层指纹为 `1fbf3672e33a8194`，与 1.2.0 至 1.2.11 相同。
 - 应用内更新保存在用户数据目录的 `updates/1.3.0/` 中。Windows 可能仍显示旧安装包的版本号，实际运行版本见「设置 → 关于」。
+
+## SHA-256
+
+~~~text
+32d79da57e96d765bc5fc9e154eacf207663e2962f928a40a04616c0e8867625  Kaleido-1.3.0-code.asar.gz
+7494aab861ed6c78194482bea6f13b3d1614be15eac020d78086cbb8b114a1ae  Kaleido-1.3.0-update.json
+6b052ec052c68a175b4cc218a8ca7b4031bba1d6dc142ae39d609b9f82b25458  Kaleido-1.3.0-win-x64.zip
+7441b3b1dfe5d7b7922eb3dc276eab5b8fb53312eabcad570c819894d2a7e063  Kaleido-1.3.0-win-x64-Setup.exe
+~~~
 
 ## 检查与边界
 
-- 在 `2776158` 上运行 `bun run release check`，用时 411.37 秒。通过类型检查、794 项逻辑测试和 24 组集成场景。付款测试使用模拟账号和订单，没有实际赠送或扣款。
-- 在 Electron 中用鼠标坐标复测了双击付款、按住按钮时变价、同价 SC 换档和倒计时取消。用本地服务器模拟 HTTP 307 和 308，礼物与 SC 各次均只收到一笔请求，结果为待核实。
-- 测试环境没有可用的 WebGPU 显卡，超分和补帧仅验证了回退到原画。
+- 在 `2776158` 上运行 `bun run release check` 通过。全量检查用时 411.37 秒，包含类型检查、794 项逻辑测试和 24 组集成场景。四套配色下检查了悬停、控件高度、图标线宽、字重和排版。版本提交只修改版本号、README 和发行记录。
+- 在 Electron 中用鼠标坐标复测双击付款、按住按钮时变价、同价 SC 换档和倒计时取消。用本地服务器模拟 HTTP 307 和 308，礼物与 SC 每次均只收到一笔请求，结果为待核实。付款和预约测试使用模拟账号，没有实际赠送或扣款。
+- 用 `bun run package` 同时生成安装版、免安装版和代码更新包。解包后 75 个共有文件逐个比对 SHA-256，全部一致。安装版额外包含的 `resources/elevate.exe` 与 NSIS 3.0.4.1 提供的文件一致。安装程序和两份 `Kaleido.exe` 的版本资源均为 1.3.0。三个包中的应用主文件解压后均为 8,098,336 字节，SHA-256 为 `9d5e7544e0f9d60d87d64c4eb9391e278c79490a213a86fc6d1455b358b43187`。
+- GitHub 正式标签 `v1.3.0` 指向 `8e366e5`。同步 CNB 时首次创建草稿失败，改用 CNB CLI 的 `--body-file` 传入同一份说明，再运行 `bun run release mirror 1.3.0` 继续同步。GitHub 和 CNB 均已将 1.3.0 设为最新正式版，发布说明与本地文稿一致。国内下载页 `cc505b3` 已更新安装版、免安装版和旧版升级说明。CNB 仓库仅含 README，发布附件额外提供与签名清单内容相同的 `latest.json`。
+- `bun run release verify 1.3.0` 通过。两个来源的完整安装包、免安装版、代码包、签名清单和校验文件与本地构建一致。模拟 1.2.11 版本号，分别从 GitHub 和 CNB 下载更新用时 0.28 秒和 2.68 秒，签名及压缩前后两层 SHA-256 均通过，启动器选中 1.3.0。指纹不同时只提供发布页，1.3.0 不再提示本版更新。
+- 在两份隔离的 Electron 45.0.0 测试配置中，用 1.2.8 启动器加载已发布的 1.2.11，分别从本地模拟服务和 GitHub 正式地址检查、下载，再重启测试进程。两次都启用 1.3.0，保留 1.2.11 作为回退版本。新版本归档与本地构建完全一致，原有的 90 秒保存间隔、关闭自动检查的设置和模拟账号授权仍在。还用新配置启动了完整包中的应用，确认「关于」中有三个更新源选项。
+- 重启后模拟 GitHub 不可用，运行中的 1.3.0 可从正式 CNB 地址检查更新。另用 1.3.0 更新器模拟较低版本，在 GitHub 完全不可用、GitHub 可检查但无法下载代码包两种情况下，均从 CNB 下载、校验并选中 1.3.0。旧版 1.2.11 本身仍只支持 GitHub。
+- 未运行 Windows 安装向导，未修改日常使用的安装或账号数据。测试环境没有可用的 WebGPU 显卡，超分和补帧仅验证了回退到原画。
