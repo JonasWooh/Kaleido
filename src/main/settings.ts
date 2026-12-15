@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
-import type { AppSettings } from '@shared/types'
+import type { AppSettings, UpdateSource } from '@shared/types'
 import { DEFAULT_SETTINGS, MAX_RECORD_ROOMS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, validHistoryKeepDays, validHistoryKeepRooms, validRecordRooms, withRoomKeepDays, withRoomRecording } from '../shared/settings'
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
 import { copyDynamicReminders, normalizeDynamicReminders, validDynamicReminders } from '../shared/dynamics'
@@ -8,7 +8,8 @@ import { validLiveMessageLimit } from '../shared/messageMemory'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
-const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit', 'backgroundFullSpeed', 'historyKeepDays', 'historyKeepRooms', 'checkUpdates']
+const KEYS = ['saveDanmaku', 'blockLotteryDanmaku', 'recordRooms', 'saveIntervalSeconds', 'liveReminders', 'dynamicReminders', 'liveMessageLimit', 'playbackMode', 'playbackLimit', 'backgroundFullSpeed', 'historyKeepDays', 'historyKeepRooms', 'checkUpdates', 'updateSource']
+const validUpdateSource = (value: unknown): value is UpdateSource => value === 'auto' || value === 'github' || value === 'cnb'
 /** Nested objects are copied too: callers and IPC input must never share them with the stored state. */
 const copy = ({ recordRooms, historyKeepRooms, ...settings }: AppSettings): AppSettings =>
   ({ ...settings, liveReminders: { ...settings.liveReminders }, dynamicReminders: copyDynamicReminders(settings.dynamicReminders),
@@ -36,6 +37,7 @@ export class SettingsStore {
       if (validHistoryKeepDays(stored.historyKeepDays)) this.current.historyKeepDays = stored.historyKeepDays
       if (validHistoryKeepRooms(stored.historyKeepRooms)) this.current.historyKeepRooms = { ...stored.historyKeepRooms }
       if (typeof stored.checkUpdates === 'boolean') this.current.checkUpdates = stored.checkUpdates
+      if (validUpdateSource(stored.updateSource)) this.current.updateSource = stored.updateSource
       this.current.liveReminders = normalizeLiveReminders(stored.liveReminders)
       this.current.dynamicReminders = normalizeDynamicReminders(stored.dynamicReminders)
     } catch {
@@ -64,6 +66,7 @@ export class SettingsStore {
       (patch.historyKeepDays !== undefined && !validHistoryKeepDays(patch.historyKeepDays)) ||
       (patch.historyKeepRooms !== undefined && !validHistoryKeepRooms(patch.historyKeepRooms)) ||
       (patch.checkUpdates !== undefined && typeof patch.checkUpdates !== 'boolean') ||
+      (Object.hasOwn(patch, 'updateSource') && !validUpdateSource(patch.updateSource)) ||
       Object.keys(patch).some((key) => !KEYS.includes(key))) throw new Error('部分设置项数值超出范围，请检查后重试')
     // Copy IPC input before it waits in the write queue.
     patch = { ...patch, ...(patch.liveReminders ? { liveReminders: { ...patch.liveReminders } } : {}),

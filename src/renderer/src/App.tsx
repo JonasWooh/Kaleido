@@ -274,7 +274,7 @@ export default function App() {
       toast(`有新版本 ${version}`, 'info', { duration: 6000, action: { label: '查看', run: () => openSettings('about') } })
       return true
     })
-  }, [checksUpdates, openSettings])
+  }, [checksUpdates, settings?.updateSource, openSettings])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))

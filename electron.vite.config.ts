@@ -15,7 +15,8 @@ export default defineConfig({
       externalizeDeps: { exclude: ['@laplace.live/ws', '@laplace.live/internal'] },
     },
     // What a code bundle cannot replace, as one id (scripts/runtime-id.mts). Only boot.ts reads it. And the version of this code, for version.ts.
-    define: { __RUNTIME_ID__: JSON.stringify(runtimeId(resolve('.'))), __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version) },
+    define: { __RUNTIME_ID__: JSON.stringify(runtimeId(resolve('.'))), __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version),
+      __INTERNAL_BUILD__: JSON.stringify(process.env.KALEIDO_INTERNAL === '1') },
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   preload: {

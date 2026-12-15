@@ -1,4 +1,4 @@
-import type { AppInfo, AppSettings, UpdateInfo, UpdateProgress } from '@shared/types'
+import type { AppInfo, AppSettings, UpdateInfo, UpdateProgress, UpdateSource } from '@shared/types'
 import { Copy, ExternalLink, FolderOpen, RefreshCw } from '@icons'
 import { useEffect, useState } from 'react'
 import logo from './assets/logo.svg'
@@ -28,9 +28,9 @@ const megabytes = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB
  * a release that only changed the app's own code is fetched here (a few megabytes, checked, used from the next start);
  * any other is a link to the release page. Absent from an internal build, which has no address to ask about.
  */
-interface UpdateSettings { auto: boolean; onSettingsChange: (settings: AppSettings) => void }
+interface UpdateSettings { auto: boolean; source: UpdateSource; onSettingsChange: (settings: AppSettings) => void }
 
-function UpdateSection({ repository, auto, onSettingsChange }: UpdateSettings & { repository: string }) {
+function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSettings & { repository: string }) {
   const [saving, setSaving] = useState(false)
   const [update, setUpdate] = useState<UpdateInfo>()
   const [busy, setBusy] = useState(false)
@@ -52,9 +52,9 @@ function UpdateSection({ repository, auto, onSettingsChange }: UpdateSettings & 
     setBusy(true); setFailure(undefined)
     try { setUpdate(await window.api.appWindow.checkUpdate(repository, true)) } catch (err) { setFailure(errorMessage(err)) } finally { setBusy(false) }
   }
-  const toggle = async (on: boolean): Promise<void> => {
+  const save = async (patch: Pick<AppSettings, 'checkUpdates' | 'updateSource'>): Promise<void> => {
     setSaving(true)
-    try { onSettingsChange(await window.api.settings.update({ checkUpdates: on })) }
+    try { onSettingsChange(await window.api.settings.update(patch)) }
     catch (err) { toast(errorMessage(err)) }
     finally { setSaving(false) }
   }
@@ -81,13 +81,22 @@ function UpdateSection({ repository, auto, onSettingsChange }: UpdateSettings & 
     {failure && <p className="error" role="alert">{failure}</p>}
     <div className="about-actions">
       {progress ? <button type="button" onClick={() => void window.api.appWindow.cancelUpdate().catch(() => {})}>取消下载</button>
-        : offer ? <button type="button" className="primary" onClick={() => void download(offer.tag, offer.size)}>下载并更新</button>
+        : offer ? <button type="button" className="primary" disabled={busy || saving} onClick={() => void download(offer.tag, offer.size)}>下载并更新</button>
         : staged ? <button type="button" className="primary" onClick={() => void window.api.appWindow.relaunch().catch(err => toast(`重启失败：${errorMessage(err)}`))}>立即重启</button> : null}
-      <button type="button" disabled={busy || progress !== undefined} onClick={() => void check()}><RefreshCw size={14} aria-hidden className={busy ? 'spin' : undefined}/>{busy ? '正在检查…' : '检查更新'}</button>
+      <button type="button" disabled={busy || saving || progress !== undefined} onClick={() => void check()}><RefreshCw size={14} aria-hidden className={busy ? 'spin' : undefined}/>{busy ? '正在检查…' : '检查更新'}</button>
       {latest && update?.url && <a className="about-link" href={update.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>查看发布页</a>}
     </div>
-    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto} disabled={saving} onChange={event => void toggle(event.target.checked)}/>每天自动检查一次新版本</label>
-    <p className="hint">向 GitHub 查询版本和更新清单，不携带登录凭证，不自动下载更新包。</p>
+    <label className="revenue-field">更新源
+      <select aria-label="更新源" value={source} disabled={busy || saving || progress !== undefined}
+        onChange={event => void save({ updateSource: event.target.value as UpdateSource })}>
+        <option value="auto">自动选择</option>
+        <option value="github">GitHub</option>
+        <option value="cnb">国内镜像 CNB</option>
+      </select>
+    </label>
+    {source === 'auto' && <p className="hint">同时查询 GitHub 和 CNB，下载中断时自动切换。</p>}
+    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto} disabled={saving} onChange={event => void save({ checkUpdates: event.target.checked })}/>每天自动检查一次新版本</label>
+    <p className="hint">检查时不携带登录凭证，不自动下载更新包。</p>
   </section>
 }
 
@@ -118,7 +127,7 @@ export function SettingsAbout(props: UpdateSettings) {
       <button type="button" disabled={!info} onClick={() => void window.api.appWindow.openDataFolder().catch(err => toast(`打开数据目录失败：${errorMessage(err)}`))}><FolderOpen size={14} aria-hidden/>打开数据目录</button>
       {REPOSITORY && <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>}
     </div>
-    {REPOSITORY && <UpdateSection repository={REPOSITORY} {...props}/>}
+    {REPOSITORY && <UpdateSection key={props.source} repository={REPOSITORY} {...props}/>}
     <section>
       <h3>说明</h3>
       <ul className="about-notes">

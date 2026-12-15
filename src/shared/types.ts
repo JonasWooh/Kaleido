@@ -19,13 +19,13 @@ import type { PaymentConfirmations } from './payments'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
-/** What the app keeps on disk. ecordsPending is a folder chosen for the records that takes effect at the next start. */
+export type UpdateSource = 'auto' | 'github' | 'cnb'
 /** latest and url are set only when a newer version than current is published. */
 export interface UpdateInfo {
   current: string; latest?: string; url?: string; checkedAt: number
   attemptedAt?: number
   /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
-  code?: { size: number; tag: string }
+  code?: { size: number; tag: string; source?: 'github' | 'cnb' }
   /** A version that is downloaded and takes over at the next start. */
   staged?: string
   /** A downloaded version that could not start; the app went back to `current`. */
@@ -100,8 +100,10 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Ask GitHub once a day about new releases. Enabled unless explicitly switched off. */
+  /** Check once a day unless explicitly switched off. */
   checkUpdates?: boolean
+  /** Absent on older installs: use both official sources. */
+  updateSource?: UpdateSource
 }
 export interface HistoryQuery {
   before?: number

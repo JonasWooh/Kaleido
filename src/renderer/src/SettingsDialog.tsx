@@ -403,7 +403,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </section>}
 
           {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}
-          {section === 'about' && <SettingsAbout auto={settings.checkUpdates === true} onSettingsChange={onSettingsChange}/>}
+          {section === 'about' && <SettingsAbout auto={settings.checkUpdates === true} source={settings.updateSource ?? 'auto'} onSettingsChange={onSettingsChange}/>}
           {section === 'transfer' && <SettingsTransfer onBusy={setBusy} onApplied={value => { onImported(value); close() }}/>}
         </div>
         {error && <p className="error settings-save-error" role="alert">{error}</p>}

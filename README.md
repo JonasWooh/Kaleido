@@ -8,7 +8,7 @@
 
 <p>弹幕按直播间分栏显示。看联动时，可以同时看几位主播的画面，只听其中一位的声音。</p>
 
-<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.11.md">查看 1.2.11 更新说明</a></p>
+<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.2.8">国内下载</a> · <a href="docs/release-1.2.11.md">查看 1.2.11 更新说明</a></p>
 
 <p>
   <a href="#快速开始">快速开始</a> ·
@@ -34,7 +34,9 @@ Kaleido 是面向观众的非官方桌面客户端，与哔哩哔哩没有隶属
 
 **v1.2.11 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.10 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
 
-首次使用或仍在使用 v1.1.0 及更早版本，请先从 [v1.2.8 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
+首次使用或仍在使用 v1.1.0 及更早版本，请先从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 或 [CNB 国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
+
+已发布的 v1.2.11 及更早版本仍需连接 GitHub 才能在应用内更新。无法连接 GitHub 时，请从[国内版本列表](https://cnb.cool/JonasWooh/Kaleido/-/releases)获取支持国内镜像的新版安装包（待发布），覆盖安装一次。
 
 | Windows x64 | 下载文件 | 启动方式 |
 | --- | --- | --- |
@@ -140,7 +142,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 - **登录**　登录凭证仅用于访问 B 站，在本机加密保存。系统加密不可用时，本次登录仅在应用运行期间有效。
 - **弹幕**　本地记录默认关闭。开启后，消息以可读形式保存在本机。可按直播间设置保留期限或清空记录。屏蔽消息不会删除原始记录。
 - **[消费账本](docs/revenue.md#消费账本)**　默认记录通过 Kaleido 提交的付款，与弹幕记录分开保存。可在「工具 → 消费账本」关闭「记录新的付款」或导出 CSV。
-- **更新**　默认每天向 GitHub 检查一次新版本，必要时读取更新清单，不携带 B 站登录凭证。自动检查失败后，间隔 24 小时静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。升级会保留已保存的开关状态，可在「设置 → 关于」查看或更改。
+- **更新**　默认每天检查一次新版本，不携带 B 站登录凭证。开发版在「设置 → 关于」提供「更新源」。自动选择时同时查询 GitHub 和 CNB，优先从较快返回最新版本的一方下载，失败后切换到另一方重试同一版本。也可指定仅使用其中一方。自动检查失败后，间隔 24 小时静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。升级会保留已保存的开关状态。
 
 <details>
 <summary>数据文件、录像位置与设置迁移</summary>
@@ -206,7 +208,9 @@ React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/
 | `bun run package:portable` | 单文件自解压版 |
 | `bun run package:internal` | [内部测试版](scripts/package-internal.mjs)，单独输出到 `dist/internal/` |
 
-Windows 客户端从 GitHub Releases 获取更新。用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹变化时，需发布完整安装包，所有用户都要重新安装。签名私钥保存在仓库外。详见[发布流程](AGENTS.md#提交与发布)。
+用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹变化时，需发布完整安装包，所有用户都要重新安装。签名私钥保存在仓库外。详见[发布流程](AGENTS.md#提交与发布)。
+
+发布机通过 [CNB 官方 CLI](https://docs.cnb.cool/zh/develops/cnb-cli.html) 登录一次（`bun x --bun --package @cnbcool/cnb-cli@1.25.46 cnb login --host cnb.cool`）。`bun run release sums <版本>` 输出的发布命令会在 GitHub 发布成功后执行 `bun run release mirror <版本>`。镜像仅接收已发布并校验过的文件和说明，另存一份原样签名清单为 `latest.json`。同步中断可单独重跑镜像命令。最后用 `bun run release verify <版本>` 分别验证两个来源的检查、下载和启动选择。
 
 ## 文档
 

@@ -79,6 +79,14 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(await ui.evaluate(`/失败|网络/.test(${about}.textContent) || !!${about}.querySelector('[role=alert]')`), false)
   await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && !${auto}.checked`)
   assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), false)
+  const source = `${about}.querySelector("select[aria-label=更新源]")`
+  assert.equal(await ui.evaluate(`${source}.value`), 'auto')
+  for (const mode of ['cnb', 'github', 'auto']) {
+    await ui.evaluate(`(()=>{const select=${source}; select.value='${mode}'; select.dispatchEvent(new Event("change",{bubbles:true}))})()`)
+    await ui.wait(`!${source}.disabled && ${source}.value==='${mode}' && !${auto}.checked`)
+    assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.updateSource)'), mode)
+  }
+  assert(data.updateChecks.every(([, mode]) => mode === 'cached'), 'changing source does not check or download')
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -98,6 +106,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(data.updateDownloads, undefined, 'nothing is downloaded by a check')
   let releaseDownload; data.downloadGate = new Promise(resolve => { releaseDownload = resolve })
   await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.1：0.0 MB / 2.3 MB")`)
+  assert.equal(await ui.evaluate(`${source}.disabled`), true)
   assert.deepEqual(data.updateDownloads, [['https://github.com/JonasWooh/Kaleido', 'v1.2.1']])
   send('app:update-progress', { received: 1258292, total: 2411724 })
   await ui.wait(`${status}.includes("正在下载 1.2.1：1.2 MB / 2.3 MB") && ${about}.querySelector("progress").value===1258292`)

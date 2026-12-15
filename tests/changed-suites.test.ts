@@ -9,6 +9,8 @@ test('changes select layout, hover and feature scenarios without running unrelat
   expect(forChanges(['src/renderer/src/mediaKeys.ts'])).toEqual(['shift'])
   expect(forChanges(['src/renderer/src/SuperChatBoard.tsx'])).toEqual(['fit', 'hover', 'interaction'])
   expect(forChanges(['src/renderer/src/SettingsDialog.tsx'])).toEqual(['fit', 'hover'])
+  expect(forChanges(['src/renderer/src/SettingsAbout.tsx'])).toEqual(['egg', 'fit', 'hover'])
+  expect(forChanges(['src/main/update-check.ts', 'tests/integration/egg.cjs'])).toEqual(['egg'])
   expect(forChanges(['src/renderer/src/PaymentSetting.tsx'])).toEqual(['fit', 'hover', 'payment'])
   expect(forChanges(['src/main/bili/revenue.ts'])).toEqual(['payment'])
   expect(forChanges(['src/main/archive.ts', 'docs/features.md', 'tests/parse.test.ts'])).toEqual([])

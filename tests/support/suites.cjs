@@ -5,6 +5,7 @@ exports.onRequest = ['tour', 'shiftnative']
 // control looks under the pointer, also over the picture; a component can change what is hovered and whether its
 // text still fits.
 const CHANGE_SUITES = [
+  [/^src\/(main\/update-|renderer\/src\/(SettingsAbout|automaticUpdates))|^tests\/(integration\/egg\.cjs|update-.*\.test\.ts)$/, ['egg']],
   [/^(src\/(main\/(bili\/revenue|payment-consent)|shared\/(payments|money|superChatEligibility)|renderer\/src\/(PaymentSetting|paymentLock|RevenueDialog))|tests\/(integration\/payment|payments?\.test|revenue\.test))/, ['payment']],
   [/^src\/main\/(recorder\/|shift-playback|player-(runtime|view))/, ['shift', 'shifthls', 'seek']],
   [/^src\/(shared\/(shift-scale|player|recorder)|renderer\/src\/(LivePlayer|PlayerSeek|PlayerChrome|recorder|shiftPlayback|styles\/player\.css))/, ['shift', 'shifthls', 'seek']],

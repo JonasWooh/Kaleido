@@ -13,7 +13,7 @@ import { mkdirSync } from 'node:fs'
 import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo } from '@shared/types'
+import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo, UpdateSource } from '@shared/types'
 import { Menu, Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
@@ -58,10 +58,11 @@ import { chooseUserData } from './user-data'
 import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
 import { installDiagnostics } from './diagnostics'
-import { UpdateChecker } from './update-check'
+import { UpdateChecker, type Origin } from './update-check'
 import { UpdateInstaller } from './update-install'
 import { bootInfo, plainFs } from './code-bundle'
 import { UPDATE_PUBLIC_KEY } from './update-key'
+import { CNB_REPOSITORY } from './update-mirror'
 import { appVersion } from './version'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
 import type { ScReservationRequest } from '@shared/scReservation'
@@ -505,19 +506,30 @@ app.whenReady().then(() => {
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
   const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
-  const updates = new UpdateChecker({ file: join(app.getPath('userData'), 'update-check.json'), current: appVersion(), bundles })
-  const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, dir: boot.updates, current: appVersion(), fs: plainFs(),
+  const mirror = CNB_REPOSITORY ? { repository: CNB_REPOSITORY, publicKey: UPDATE_PUBLIC_KEY } : undefined
+  const checkers = new Map<UpdateSource, UpdateChecker>()
+  let preferred: Origin | undefined
+  const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, mirror: mirror?.repository, dir: boot.updates, current: appVersion(), fs: plainFs(),
     onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
     // What is already on this machine (downloaded, or failed to start) is said without asking anyone.
     if (force !== true && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
+    const source = settings.get().updateSource ?? 'auto'
+    let updates = checkers.get(source)
+    if (!updates) {
+      const file = join(app.getPath('userData'), source === 'auto' ? 'update-check.json' : `update-check-${source}.json`)
+      updates = new UpdateChecker({ file, current: appVersion(), bundles, mirror, source })
+      checkers.set(source, updates)
+    }
     const result = force === 'cached' ? await updates.cached() : await updates.check(repository, force === true)
+    if (source === 'auto' && result?.code?.source) preferred = result.code.source
     return { current: appVersion(), checkedAt: 0, ...result, ...installer?.status() }
   })
   // Only ever on the user's own click in 设置 → 关于 (update-install.ts). It takes effect at the next start.
   handle(IPC.appDownloadUpdate, async (repository: unknown, tag: unknown) => {
     if (!installer) throw new Error('此版本不支持应用内更新，请到发布页下载')
-    await installer.download(repository, tag)
+    const source = settings.get().updateSource ?? 'auto'
+    await installer.download(repository, tag, source, preferred)
     return installer.status()
   })
   handle(IPC.appCancelUpdate, () => { installer?.cancel() })

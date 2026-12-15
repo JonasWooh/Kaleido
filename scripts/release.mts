@@ -5,7 +5,8 @@
 //                                               whether a code bundle is enough (same runtime as the latest release)
 //   bun scripts/release.mts sums <version>      after packaging: the manifest verifies, matches this checkout's
 //                                               runtime and the bundle; writes dist/SHA256SUMS-<version>.txt
-//   bun scripts/release.mts verify <version>    after publishing: releases/latest is it, the uploaded files match their
+//   bun scripts/release.mts mirror <version>    sync the current stable GitHub release to CNB using the local CLI login
+//   bun scripts/release.mts verify <version>    after publishing: both sources serve this version, the files match their
 //                                               sums and dist/, and the app's own check, download and start-up choice
 //                                               (src/main/update-check.ts, update-install.ts, code-bundle.ts) accept it
 import { createHash } from 'node:crypto'
@@ -17,6 +18,8 @@ import { chooseBundle, newerVersion, plainFs, readSigned } from '../src/main/cod
 import { UpdateChecker } from '../src/main/update-check'
 import { UpdateInstaller } from '../src/main/update-install'
 import { UPDATE_PUBLIC_KEY } from '../src/main/update-key'
+import { CNB_REPOSITORY } from '../src/main/update-mirror'
+import { mirrorRelease, verifiedFiles, verifyMirrorFiles } from './cnb-mirror.mts'
 
 const root = resolve(import.meta.dirname, '..')
 const REPOSITORY = readFileSync(join(root, 'src/renderer/src/repository.ts'), 'utf8').match(/'(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)'/)![1]
@@ -85,10 +88,10 @@ function sums(version: string): void {
   writeFileSync(file, present.map(name => `${sha256(readFileSync(join(dist, name)))}  ${name}`).join('\n') + '\n')
   const upload = [...present, `SHA256SUMS-${version}.txt`].map(name => `dist/${name}`)
   console.log(`Runtime ${manifest.runtime}, bundle ${(manifest.size / 1048576).toFixed(2)} MB. After the user agreed, with the notes in a temporary file:`)
-  console.log(`gh release create ${`v${version}`} --target ${run(['git', 'rev-parse', 'HEAD'])} --title "Kaleido ${version}" --notes-file <notes> ${upload.join(' ')}`)
+  console.log(`gh release create ${`v${version}`} --target ${run(['git', 'rev-parse', 'HEAD'])} --title "Kaleido ${version}" --notes-file <notes> ${upload.join(' ')} && bun run release mirror ${version}`)
 }
 
-async function verify(version: string): Promise<void> {
+async function verify(version: string, sync = false): Promise<void> {
   const tag = `v${version}`
   const latest = JSON.parse(run(['gh', 'api', `repos/${SLUG}/releases/latest`]))
   if (latest.tag_name !== tag) fail(`releases/latest is ${latest.tag_name}, not ${tag}`)
@@ -97,31 +100,37 @@ async function verify(version: string): Promise<void> {
   if (!previous) fail(`no release before ${tag} to update from`)
   const dir = mkdtempSync(join(tmpdir(), 'kaleido-release-'))
   try {
-    run(['gh', 'release', 'download', tag, '-D', join(dir, 'files')])
-    const listed = readFileSync(join(dir, 'files', `SHA256SUMS-${version}.txt`), 'utf8').trim().split('\n').map(line => line.trim().split(/\s+/))
-    for (const [hash, name] of listed) {
-      if (sha256(readFileSync(join(dir, 'files', name))) !== hash) fail(`${name} on GitHub does not match SHA256SUMS-${version}.txt`)
+    const folder = join(dir, 'files')
+    run(['gh', 'release', 'download', tag, '--repo', SLUG, '-D', folder, '-p', `Kaleido-${version}-*`, '-p', `SHA256SUMS-${version}.txt`])
+    const files = verifiedFiles(version, latest, folder)
+    for (const [name, bytes] of files) {
+      if (name === 'latest.json') continue
       const local = join(root, 'dist', name)
-      if (existsSync(local) && sha256(readFileSync(local)) !== hash) fail(`dist/${name} differs from the uploaded file`)
+      if (existsSync(local) && sha256(readFileSync(local)) !== sha256(bytes)) fail(`dist/${name} differs from the uploaded file`)
     }
+    if (sync) return await mirrorRelease(latest, files, REPOSITORY)
+    await verifyMirrorFiles(tag, files)
     const manifest = readSigned(readFileSync(join(dir, 'files', `Kaleido-${version}-update.json`), 'utf8'), UPDATE_PUBLIC_KEY) ?? fail('the uploaded manifest does not verify')
-    const ask = (current: string, runtime: string) => new UpdateChecker({ file: join(dir, `check-${current}-${runtime}.json`), current, bundles: { runtime, publicKey: UPDATE_PUBLIC_KEY } }).check(REPOSITORY, true)
-    const same = await ask(previous, manifest.runtime)
-    if (same.latest !== version || same.code?.size !== manifest.size) fail(`${previous} with runtime ${manifest.runtime} is not offered ${version} in the app (${JSON.stringify(same)})`)
-    const other = await ask(previous, '0'.repeat(16))
-    if (other.latest !== version || other.code) fail(`another runtime should get the release page only (${JSON.stringify(other)})`)
-    const current = await ask(version, manifest.runtime)
-    if (current.latest) fail(`${version} itself is offered ${current.latest}`)
-    const updates = join(dir, 'updates'), deps = { dir: updates, runtime: manifest.runtime, publicKey: UPDATE_PUBLIC_KEY, fs: plainFs() }
-    const started = performance.now()
-    await new UpdateInstaller({ ...deps, current: previous }).download(REPOSITORY, tag)
-    const chosen = chooseBundle({ ...deps, baseVersion: previous })
-    if (chosen.version !== version) fail(`after the download the start-up choice is ${chosen.version ?? 'the installed package'}, not ${version}`)
-    console.log([
-      `releases/latest is ${tag}; ${listed.length} uploaded files match SHA256SUMS-${version}.txt${existsSync(join(root, 'dist')) ? ' and dist/' : ''}.`,
-      `${previous} with runtime ${manifest.runtime} is offered ${version} in the app (${manifest.size} bytes); another runtime gets the release page; ${version} is offered nothing.`,
-      `Downloaded as ${previous} in ${((performance.now() - started) / 1000).toFixed(2)} s: signature and both SHA-256 pass, and the start-up choice takes ${version} (archive ${manifest.asarSize} bytes).`,
-    ].join('\n'))
+    for (const source of ['github', 'cnb'] as const) {
+      const mirror = { repository: CNB_REPOSITORY!, publicKey: UPDATE_PUBLIC_KEY }
+      const ask = (current: string, runtime: string) => new UpdateChecker({ file: join(dir, `check-${source}-${current}-${runtime}.json`), current, source, mirror, bundles: { runtime, publicKey: UPDATE_PUBLIC_KEY } }).check(REPOSITORY, true)
+      const same = await ask(previous, manifest.runtime)
+      if (same.latest !== version || same.code?.size !== manifest.size) fail(`${previous} with runtime ${manifest.runtime} is not offered ${version} in the app (${JSON.stringify(same)})`)
+      const other = await ask(previous, '0'.repeat(16))
+      if (other.latest !== version || other.code) fail(`another runtime should get the release page only (${JSON.stringify(other)})`)
+      const current = await ask(version, manifest.runtime)
+      if (current.latest) fail(`${version} itself is offered ${current.latest}`)
+      const updates = join(dir, source), deps = { dir: updates, runtime: manifest.runtime, publicKey: UPDATE_PUBLIC_KEY, fs: plainFs() }
+      const started = performance.now()
+      await new UpdateInstaller({ ...deps, mirror: mirror.repository, current: previous }).download(REPOSITORY, tag, source)
+      const chosen = chooseBundle({ ...deps, baseVersion: previous })
+      if (chosen.version !== version) fail(`after the download the start-up choice is ${chosen.version ?? 'the installed package'}, not ${version}`)
+      console.log([
+        `${source} serves ${tag}, ${files.size - 2} files match SHA256SUMS-${version}.txt.`,
+        `${previous} with runtime ${manifest.runtime} is offered ${version} in the app (${manifest.size} bytes); another runtime gets the release page; ${version} is offered nothing.`,
+        `Downloaded as ${previous} in ${((performance.now() - started) / 1000).toFixed(2)} s: signature and both SHA-256 pass, and the start-up choice takes ${version} (archive ${manifest.asarSize} bytes).`,
+      ].join('\n'))
+    }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -129,5 +138,5 @@ const [command, version] = process.argv.slice(2)
 if (command === 'unreleased') unreleased()
 else if (command === 'check') check()
 else if (command === 'sums' && version) sums(version)
-else if (command === 'verify' && version) await verify(version)
-else fail('use unreleased, check [--no-tests], sums <version> or verify <version>')
+else if ((command === 'verify' || command === 'mirror') && version && /^\d+\.\d+\.\d+$/.test(version)) await verify(version, command === 'mirror')
+else fail('use unreleased, check [--no-tests], sums <version>, mirror <version> or verify <version>')
