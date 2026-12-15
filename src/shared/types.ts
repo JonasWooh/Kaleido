@@ -99,7 +99,7 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Ask GitHub once a day whether a newer version is published; absent means off (on by default until 2026-12-06). */
+  /** Ask GitHub once a day about new releases. Enabled unless explicitly switched off. */
   checkUpdates?: boolean
   /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
   scAnyAmount?: boolean
@@ -691,8 +691,8 @@ export interface BiliApi {
     chooseRecordsFolder(): Promise<StorageInfo | null>
     resetRecordsFolder(): Promise<StorageInfo>
     relaunch(): Promise<void>
-    /** The newest published version, from GitHub. Asked at most once a day unless `force`; only `force` reports a failure. */
-    checkUpdate(repository: string, force?: boolean): Promise<UpdateInfo>
+    /** The About page reads the cache only. A manual check (true) always asks and reports errors. */
+    checkUpdate(repository: string, force?: boolean | 'cached'): Promise<UpdateInfo>
     /**
      * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
      * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.

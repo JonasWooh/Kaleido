@@ -65,16 +65,20 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.settings-disk', '恢复默认位置'); await ui.wait(`!${disk}.querySelector(".about-pending")`)
   if (process.env.KALEIDO_UI_SHOTS) { data.pickedRecords = 'D:\\Kaleido 记录'; await ui.button('.settings-disk', '更改记录位置…'); await ui.wait(`${disk}.querySelector(".about-pending")`); await require('../support/shots.cjs')(ui, 'storage') }
 
-  // 设置 → 关于 → 版本更新: the daily check is off until switched on, and opening the page then only reads what this
-  // machine already knows (the main process answers that without a request); the button asks GitHub now, says what it
-  // found or why it failed, and the switch is saved at once.
+  // About reads only local state. A failed background attempt leaves no error, unlike an explicit check.
+  data.update = { current: '1.0.0', checkedAt: 0, attemptedAt: Date.now() }
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
   const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
   await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过") && ${auto}.disabled===false`)
-  assert.equal(await ui.evaluate(`${auto}.checked`), false, 'the daily check is off by default')
+  assert.equal(await ui.evaluate(`${auto}.checked`), true, 'the daily check is on by default')
   // (The development page mounts twice, so the read may be there twice.)
-  assert.equal(data.updateChecks.length > 0 && data.updateChecks.every(([repository, force]) => repository === 'https://github.com/JonasWooh/Kaleido' && force === null), true, 'opening the page never forces a check')
+  await until(() => data.updateChecks?.length > 0, 'read the cached update result')
+  await ui.frames()
+  assert.equal(data.updateChecks.every(([repository, mode]) => repository === 'https://github.com/JonasWooh/Kaleido' && mode === 'cached'), true, 'opening About only reads local state')
+  assert.equal(await ui.evaluate(`/失败|网络/.test(${about}.textContent) || !!${about}.querySelector('[role=alert]')`), false)
+  await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && !${auto}.checked`)
+  assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), false)
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -116,7 +120,8 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 启动失败，已回退到 1.0.0")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-failed')
-  await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===true)")
+  await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && ${auto}.checked`)
+  assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), true)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about')
 
   // Never again by itself.

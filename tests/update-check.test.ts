@@ -1,11 +1,85 @@
-import { expect, test } from 'bun:test'
+import { expect, jest, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newerVersion, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
 import { publisher, release } from './support/bundles'
+import { markUpdateSeen, startUpdateChecks } from '../src/renderer/src/automaticUpdates'
+import type { UpdateInfo } from '../src/shared/types'
 
 const REPO = 'https://github.com/example/app'
+
+test('the daily timer respects a cached attempt, retries quietly the next day, and skips versions already seen or staged', async () => {
+  jest.useFakeTimers()
+  const notices: string[] = []
+  let calls = 0
+  const answer: UpdateInfo = { current: '1.0.0', latest: '3.0.1', url: REPO, checkedAt: 0, attemptedAt: Date.now() - 3600000 }
+  const stop = startUpdateChecks(async () => { calls++; return { ...answer } }, version => { notices.push(version); return true })
+  const advance = async (ms: number) => { jest.advanceTimersByTime(ms); await Promise.resolve() }
+  try {
+    await advance(29_999)
+    expect(calls).toBe(0)
+    await advance(1)
+    expect(calls).toBe(1)
+    await advance(UPDATE_CHECK_INTERVAL_MS - 3600000 - 30_001)
+    expect(calls).toBe(1)
+    answer.attemptedAt = Date.now() + 1
+    await advance(1)
+    expect(calls).toBe(2)
+    expect(notices).toEqual([])
+    delete answer.attemptedAt
+    answer.checkedAt = Date.now() + UPDATE_CHECK_INTERVAL_MS
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    expect(calls).toBe(4)
+    expect(notices).toEqual(['3.0.1'])
+    answer.latest = answer.staged = '3.0.2'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    answer.latest = answer.failed = '3.0.3'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    markUpdateSeen('3.0.4')
+    answer.latest = '3.0.4'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    answer.latest = '3.0.5'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    expect(notices).toEqual(['3.0.1', '3.0.5'])
+    stop()
+    await advance(UPDATE_CHECK_INTERVAL_MS * 2)
+    expect(calls).toBe(8)
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('switching off before the reply stops the reminder and all future checks', async () => {
+  jest.useFakeTimers()
+  let checks = 0, notices = 0
+  let reply!: (result: UpdateInfo) => void
+  const pending = new Promise<UpdateInfo>(resolve => { reply = resolve })
+  const stop = startUpdateChecks(() => { checks++; return pending }, () => { notices++; return true })
+  try {
+    jest.advanceTimersByTime(30000)
+    stop()
+    reply({ current: '1.0.0', latest: '3.1.0', url: REPO, checkedAt: Date.now() })
+    await Promise.resolve()
+    jest.advanceTimersByTime(UPDATE_CHECK_INTERVAL_MS * 2)
+    expect([checks, notices]).toEqual([1, 0])
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('About is local only and overlapping automatic and manual checks handle the same failure differently', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
+  try {
+    let requests = 0
+    const checker = new UpdateChecker({ file: join(dir, 'cache.json'), current: '1.0.0', now: () => 40_000,
+      fetch: (async () => { requests++; await Bun.sleep(30); throw Error('offline') }) as unknown as typeof fetch })
+    expect(await checker.cached()).toBeUndefined()
+    expect(requests).toBe(0)
+    const auto = checker.check(REPO), manual = checker.check(REPO, true)
+    await expect(manual).rejects.toThrow('检查更新失败：offline')
+    expect(await auto).toEqual({ current: '1.0.0', checkedAt: 0, attemptedAt: 40_000 })
+    expect(await checker.cached()).toEqual(await auto)
+    expect(requests).toBe(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
 
 test('only a plain, higher version counts as newer', () => {
   expect(newerVersion('1.0.1', '1.0.0')).toBe(true)

@@ -3,11 +3,10 @@ import { atomicWrite } from './atomic-file'
 import { type CodeManifest, manifestFileName, newerVersion, readSigned } from './code-bundle'
 
 import type { UpdateInfo } from '@shared/types'
+import { UPDATE_CHECK_INTERVAL_MS } from '../shared/settings'
 
-export { newerVersion }
+export { newerVersion, UPDATE_CHECK_INTERVAL_MS }
 
-/** A check made by itself asks GitHub at most this often; in between, the last answer is used. */
-export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60_000
 export const REPOSITORY = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)$/
 export const TAG = /^v?\d+\.\d+\.\d+$/
 /** A manifest is a few hundred bytes. */
@@ -50,10 +49,10 @@ export async function fetchManifest(repository: string, tag: string, version: st
  * (`code` in the answer, with its size); any other is a link to the release page. Nothing is downloaded by a check.
  */
 export class UpdateChecker {
-  private inFlight?: Promise<UpdateInfo>
+  private inFlight?: Promise<{ info: UpdateInfo; failure?: Error }>
   constructor(private readonly deps: Deps) {}
 
-  private async saved(): Promise<UpdateInfo | undefined> {
+  async cached(): Promise<UpdateInfo | undefined> {
     try {
       const value = JSON.parse(await readFile(this.deps.file, 'utf8')) as Partial<UpdateInfo>
       if (typeof value.checkedAt !== 'number' || value.current !== this.deps.current) return undefined
@@ -69,17 +68,21 @@ export class UpdateChecker {
    * returned without a request, and a failed request resolves with "nothing new" (a private or unreachable repository,
    * no release yet, no network: none of them is worth a message nobody asked for).
    */
-  check(repository: unknown, force = false): Promise<UpdateInfo> {
-    this.inFlight ??= this.run(repository, force).finally(() => { this.inFlight = undefined })
-    return this.inFlight
+  async check(repository: unknown, force = false): Promise<UpdateInfo> {
+    const match = typeof repository === 'string' ? REPOSITORY.exec(repository) : null
+    if (!match || typeof repository !== 'string') throw new Error('无效的项目地址')
+    // Share the request, not the caller's error policy. A manual check must not inherit a silent failure.
+    const last = await this.cached(), now = this.deps.now?.() ?? Date.now()
+    const attempt = last?.attemptedAt ?? last?.checkedAt
+    if (!force && last && attempt !== undefined && now >= attempt && now - attempt < UPDATE_CHECK_INTERVAL_MS) return last
+    this.inFlight ??= this.run(repository, match, now, last).finally(() => { this.inFlight = undefined })
+    const { info, failure } = await this.inFlight
+    if (force && failure) throw failure
+    return info
   }
 
-  private async run(repository: unknown, force: boolean): Promise<UpdateInfo> {
-    const match = typeof repository === 'string' ? REPOSITORY.exec(repository) : null
-    if (!match) throw new Error('无效的项目地址')
-    const now = this.deps.now?.() ?? Date.now(), current = this.deps.current, request = this.deps.fetch ?? fetch
-    const last = await this.saved(), attempt = last?.attemptedAt ?? last?.checkedAt
-    if (!force && last && attempt !== undefined && now - attempt < UPDATE_CHECK_INTERVAL_MS && now >= attempt) return last
+  private async run(repository: string, match: RegExpExecArray, now: number, last?: UpdateInfo): Promise<{ info: UpdateInfo; failure?: Error }> {
+    const current = this.deps.current, request = this.deps.fetch ?? fetch
     try {
       const response = await request(`https://api.github.com/repos/${match[1]}/${match[2]}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json', ...UPDATE_HEADERS }, signal: AbortSignal.timeout(10_000), credentials: 'omit' })
@@ -96,17 +99,16 @@ export class UpdateChecker {
       // The manifest is read only when the release lists one: an older or hand-made release costs no second request.
       const listed = Array.isArray(release.assets) && release.assets.some(asset => (asset as { name?: unknown } | null)?.name === manifestFileName(tag))
       if (info.latest && this.deps.bundles && listed) {
-        const signed = await fetchManifest(repository as string, tagName, tag, this.deps.bundles.publicKey, request)
+        const signed = await fetchManifest(repository, tagName, tag, this.deps.bundles.publicKey, request)
         if (signed && signed.manifest.runtime === this.deps.bundles.runtime) info.code = { size: signed.manifest.size, tag: tagName }
       }
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})
-      return info
+      return { info }
     } catch (error) {
       const info: UpdateInfo = { current, ...last, checkedAt: last?.checkedAt ?? 0, attemptedAt: now }
       // Keep the last successful result while throttling subsequent automatic attempts.
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})
-      if (force) throw new Error(`检查更新失败：${error instanceof Error ? error.message : String(error)}`)
-      return info
+      return { info, failure: new Error(`检查更新失败：${error instanceof Error ? error.message : String(error)}`) }
     }
   }
 }

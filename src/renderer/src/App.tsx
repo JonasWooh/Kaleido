@@ -17,9 +17,7 @@ import { columnWatched, createHighlightAlerter } from './highlightAlerts'
 import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
 import { REPOSITORY } from './repository'
-
-/** The version last mentioned by the update notice, so each one is mentioned once. */
-const UPDATE_SEEN_KEY = 'update.seen.v1'
+import { startUpdateChecks } from './automaticUpdates'
 import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -267,21 +265,16 @@ export default function App() {
     if ((wallHeading() ?? viewNow.current) === 'wall' && focusedNow.current === undefined) leaveWall()
     await openRoom(roomId, true)
   }, [openRoom, leaveWall])
-  // Only when switched on in 设置 → 关于: a newer version is mentioned once, half a minute after the app is up
-  // (update-check.ts: at most one request a day).
-  const checksUpdates = settings ? settings.checkUpdates === true : undefined
+  const checksUpdates = settings?.checkUpdates
   useEffect(() => {
     if (!REPOSITORY || !checksUpdates) return
     const repository = REPOSITORY
-    const timer = setTimeout(() => {
-      void window.api.appWindow.checkUpdate(repository).then(update => {
-        if (!update.latest || !update.url) return
-        try { if (localStorage.getItem(UPDATE_SEEN_KEY) === update.latest) return; localStorage.setItem(UPDATE_SEEN_KEY, update.latest) } catch { /* say it this once */ }
-        toast(`有新版本 ${update.latest}`, 'ok', { duration: 12_000, action: { label: '查看', run: () => openSettings('about') } })
-      }).catch(() => {})
-    }, 30_000)
-    return () => clearTimeout(timer)
-  }, [checksUpdates])
+    return startUpdateChecks(() => window.api.appWindow.checkUpdate(repository), version => {
+      if (document.hidden || document.fullscreenElement || document.querySelector('dialog:modal, .tour, .app.is-wall')) return false
+      toast(`有新版本 ${version}`, 'info', { duration: 6000, action: { label: '查看', run: () => openSettings('about') } })
+      return true
+    })
+  }, [checksUpdates, openSettings])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
@@ -700,7 +693,7 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={ledgerId} onClose={() => setLedgerId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[

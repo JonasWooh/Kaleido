@@ -34,7 +34,7 @@
   {"rule":"length","file":"src/renderer/src/RoomComposer.tsx","text":"发送失败 · 草稿保留","why":"2026-12-13 前已有，按钮、菜单项 11 / 8"},
   {"rule":"length","file":"src/renderer/src/RoomStrip.tsx","text":"转到 ${name}\\n拖动调整顺序，右键更多操作","why":"2026-12-13 前已有，悬停提示 20 / 16"},
   {"rule":"length","file":"src/renderer/src/SessionRankPanel.tsx","text":"{local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。","why":"2026-12-13 前已有，设置和面板里的说明 31 / 30"},
-  {"rule":"length","file":"src/renderer/src/SettingsAbout.tsx","text":"仅向 GitHub 查询最新版本号，不上传任何个人或设备信息，也不自动下载。","why":"2026-12-13 前已有，设置和面板里的说明 38 / 30"},
+  {"rule":"length","file":"src/renderer/src/SettingsAbout.tsx","text":"向 GitHub 查询版本和更新清单，不携带登录凭证，不自动下载更新包。","why":"隐私：交代联网对象、凭证和下载范围。"},
   {"rule":"length","file":"src/renderer/src/SettingsDialog.tsx","text":"已改为${nativePictures ? '旧版' : '新版'}画面，Ctrl+R 重新加载后生效","why":"2026-12-13 前已有，提示条 22 / 20"},
   {"rule":"length","file":"src/renderer/src/SettingsDialog.tsx","text":"未在看的房间出现高亮消息时提醒，每个直播间每 30 秒最多一条","why":"2026-12-13 前已有，设置和面板里的说明 31 / 30"},
   {"rule":"length","file":"src/renderer/src/SettingsDialog.tsx","text":"UID 有误，或超出上限：关键词 100 个、各 100 字，用户 200 个","why":"2026-12-13 前已有，设置和面板里的说明 39 / 30"},

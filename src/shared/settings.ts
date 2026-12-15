@@ -2,10 +2,11 @@ import type { AppSettings } from './types'
 import { DEFAULT_LIVE_REMINDERS } from './live'
 import { DEFAULT_DYNAMIC_REMINDERS, copyDynamicReminders } from './dynamics'
 import { DEFAULT_LIVE_MESSAGE_LIMIT } from './messageMemory'
-export const DEFAULT_SETTINGS: AppSettings = { saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveReminders: { ...DEFAULT_LIVE_REMINDERS },
+export const DEFAULT_SETTINGS: AppSettings = { saveDanmaku: false, checkUpdates: true, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveReminders: { ...DEFAULT_LIVE_REMINDERS },
   dynamicReminders: copyDynamicReminders(DEFAULT_DYNAMIC_REMINDERS), liveMessageLimit: DEFAULT_LIVE_MESSAGE_LIMIT }
 export const MIN_SAVE_INTERVAL_SECONDS = 5
 export const MAX_SAVE_INTERVAL_SECONDS = 300
+export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60_000
 /** Choices offered for how long saved messages are kept; 0 keeps everything. Any whole number of days up to the maximum is valid. */
 export const HISTORY_KEEP_DAYS = [0, 30, 90, 180, 365] as const
 export const MAX_HISTORY_KEEP_DAYS = 3650

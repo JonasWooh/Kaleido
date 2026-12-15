@@ -51,7 +51,7 @@ const parseUsers = (value: string) => value.split('\n').map(s => s.trim()).filte
 const parseWords = (value: string): string[] => value.split('\n').map(s => s.trim()).filter(Boolean)
 const knownUsers = (list: ReturnType<typeof parseUsers>) => list.filter((u): u is { uid: number; name: string } => !!u)
 
-export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onReplayGuide, onClose }: {
+export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onSettingsChange, onReplayGuide, onClose }: {
   settings: AppSettings; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
   /** What the window is showing right now: `theme` may be "follow the system". */
   appliedTheme: Theme
@@ -60,6 +60,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   section?: SettingsSection
   onSave: (patch: Partial<AppSettings>, display: DisplayPreferences) => Promise<void>; onClose: () => void
   onImported: (settings: AppSettings) => void
+  onSettingsChange: (settings: AppSettings) => void
   /** Called instead of `onClose`, once the dialog has left. */
   onReplayGuide: () => void
 }) {
@@ -402,7 +403,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </section>}
 
           {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}
-          {section === 'about' && <SettingsAbout/>}
+          {section === 'about' && <SettingsAbout auto={settings.checkUpdates === true} onSettingsChange={onSettingsChange}/>}
           {section === 'transfer' && <SettingsTransfer onBusy={setBusy} onApplied={value => { onImported(value); close() }}/>}
         </div>
         {error && <p className="error settings-save-error" role="alert">{error}</p>}

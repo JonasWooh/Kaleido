@@ -491,8 +491,7 @@ app.whenReady().then(() => {
   // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
   let relaunch: (() => Promise<boolean>) | undefined
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
-  // The one request to anything but Bilibili (update-check.ts). Off unless switched on: GitHub is slow or unreachable
-  // for some users, and nothing here needs it. While off, not even the remembered answer is read.
+  // The daily check can be switched off. Opening About only reads local state, even if a check is overdue.
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
   const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
@@ -502,7 +501,8 @@ app.whenReady().then(() => {
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
     // What is already on this machine (downloaded, or failed to start) is said without asking anyone.
     if (force !== true && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
-    return { ...await updates.check(repository, force === true), ...installer?.status() }
+    const result = force === 'cached' ? await updates.cached() : await updates.check(repository, force === true)
+    return { current: appVersion(), checkedAt: 0, ...result, ...installer?.status() }
   })
   // Only ever on the user's own click in 设置 → 关于 (update-install.ts). It takes effect at the next start.
   handle(IPC.appDownloadUpdate, async (repository: unknown, tag: unknown) => {
