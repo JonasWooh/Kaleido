@@ -2,13 +2,13 @@
 
 <img src="build/icon.png" width="80" alt="Kaleido 图标">
 
-<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.11-74bb45?style=flat-square" alt="版本 1.2.11"></h1>
+<h1>Kaleido <img src="https://img.shields.io/badge/version-1.3.0-74bb45?style=flat-square" alt="版本 1.3.0"></h1>
 
 <p><strong>在一个窗口里看多个 B 站直播间</strong></p>
 
 <p>弹幕按直播间分栏显示。看联动时，可以同时看几位主播的画面，只听其中一位的声音。</p>
 
-<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.2.8">国内下载</a> · <a href="docs/release-1.2.11.md">查看 1.2.11 更新说明</a></p>
+<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0"><strong>下载 Windows x64 安装包</strong></a> · <a href="https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0">国内下载</a> · <a href="docs/release-1.3.0.md">查看 1.3.0 更新说明</a></p>
 
 <p>
   <a href="#快速开始">快速开始</a> ·
@@ -32,16 +32,16 @@ Kaleido 是面向观众的非官方桌面客户端，与哔哩哔哩没有隶属
 
 ### 下载使用
 
-**v1.2.11 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.10 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
+**v1.3.0 提供完整安装包和应用内更新。** 已安装 v1.2.0 至 v1.2.11 且能连接 GitHub 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
 
-首次使用或仍在使用 v1.1.0 及更早版本，请先从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 或 [CNB 国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
+首次使用或仍在使用 v1.1.0 及更早版本，请从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 或 [CNB 国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载以下文件之一。
 
-已发布的 v1.2.11 及更早版本仍需连接 GitHub 才能在应用内更新。无法连接 GitHub 时，请从[国内版本列表](https://cnb.cool/JonasWooh/Kaleido/-/releases)获取支持国内镜像的新版安装包（待发布），覆盖安装一次。
+**旧版无法连接 GitHub 时**，请先退出 Kaleido，从[国内下载页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0)下载 1.3.0 安装包覆盖安装，或将免安装版完整解压到新目录。以后可直接在应用内使用国内更新源。
 
 | Windows x64 | 下载文件 | 启动方式 |
 | --- | --- | --- |
-| 安装版 | `Kaleido-1.2.8-win-x64-Setup.exe` | 安装后从快捷方式启动 |
-| 免安装版 | `Kaleido-1.2.8-win-x64.zip` | 完整解压后运行 `Kaleido.exe` |
+| 安装版 | `Kaleido-1.3.0-win-x64-Setup.exe` | 安装后从快捷方式启动 |
+| 免安装版 | `Kaleido-1.3.0-win-x64.zip` | 完整解压后运行 `Kaleido.exe` |
 
 无需手动下载 `.asar.gz` 和 `.json` 文件。
 
@@ -142,7 +142,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 - **登录**　登录凭证仅用于访问 B 站，在本机加密保存。系统加密不可用时，本次登录仅在应用运行期间有效。
 - **弹幕**　本地记录默认关闭。开启后，消息以可读形式保存在本机。可按直播间设置保留期限或清空记录。屏蔽消息不会删除原始记录。
 - **[消费账本](docs/revenue.md#消费账本)**　默认记录通过 Kaleido 提交的付款，与弹幕记录分开保存。仅能查看、导出或清空当前账号的记录。「工具 → 消费账本」中的记账开关与月度提醒线在本机各账号间共用。
-- **更新**　默认每天检查一次新版本，不携带 B 站登录凭证。开发版在「设置 → 关于」提供「更新源」。自动选择时同时查询 GitHub 和 CNB，优先从较快返回最新版本的一方下载，失败后切换到另一方重试同一版本。也可指定仅使用其中一方。自动检查失败后，间隔 24 小时静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。升级会保留已保存的开关状态。
+- **更新**　默认每天检查一次新版本，不携带 B 站登录凭证。可在「设置 → 关于 → 更新源」选择「自动选择」「国内镜像 CNB」或「GitHub」。自动选择时同时查询两处，优先从较快返回最新版本的一方下载，失败后切换到另一方重试同一版本。自动检查失败后，间隔 24 小时静默重试，同一版本最多提醒一次。只有点「下载并更新」才会下载更新包。升级会保留已保存的开关状态。
 
 <details>
 <summary>数据文件、录像位置与设置迁移</summary>
@@ -166,7 +166,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 
 ## 平台与发行状态
 
-- **Windows x64**　当前版本 `1.2.11`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.11.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
+- **Windows x64**　当前版本 `1.3.0`，于 2026-12-15 发布。查看[发行记录](docs/release-1.3.0.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
 - **macOS**　由实验分支 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#平台与发行状态) 单独维护，面向 macOS 13 及以上版本。
 
 Windows 安装程序未使用 Authenticode 签名，系统可能显示「未知发布者」。应用内更新会验证清单签名和更新包的 SHA-256。更新后首次启动失败时，下次启动会自动回退。需要重新安装时，应用会提供发布页链接。
