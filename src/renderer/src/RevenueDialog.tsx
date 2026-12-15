@@ -401,9 +401,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     </div>
                     {catalog.customAmount !== false && catalog.tiers.length > 0 && <div className={`sc-custom${custom ? ' is-active' : ''}`}>
                       <label>其他金额
-                        <input value={customText} inputMode="numeric" autoComplete="off" maxLength={7} disabled={busy} aria-label="自定义 SC 金额（电池）"
+                        <input value={customText} inputMode="numeric" autoComplete="off" disabled={busy} aria-label="自定义 SC 金额（电池）"
                           aria-invalid={custom && 'error' in custom ? true : undefined} placeholder="整十的电池数量"
-                          onChange={event => { setCustomText(event.target.value.replace(/\D/g, '')); setSelection('') }}/>
+                          onChange={event => { setCustomText(event.target.value); setSelection('') }}/>
                         电池</label>
                       {custom && ('error' in custom
                         ? <small className="sc-custom-note is-error" role="alert">{custom.error}</small>

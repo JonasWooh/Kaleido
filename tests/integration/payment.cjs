@@ -334,7 +334,15 @@ async function checkConfirmations(ui, data, consent) {
 
   // Opting out cannot enable a non-multiple of ten or skip the reservation amount.
   await ui.click('.action-sc'); await ui.fill('.revenue-modal textarea', '金额测试', 'HTMLTextAreaElement')
-  await ui.fill('[aria-label="自定义 SC 金额（电池）"]', '301')
+  // Do not turn pasted decimals, negative numbers or long amounts into a different payable amount.
+  const input = '[aria-label="自定义 SC 金额（电池）"]'
+  for (const invalid of ['30.0', '-300', '3e00', '10000000']) {
+    await ui.fill(input, invalid)
+    assert.equal(await ui.evaluate(`document.querySelector('${input}').value`), invalid)
+    await ui.wait('document.querySelector(".sc-custom-note.is-error") && document.querySelector(".sc-submit:disabled")')
+  }
+  assert.equal(await ui.evaluate(`document.querySelector('${input}').maxLength`), -1, 'pasting a long amount cannot truncate it to a payable prefix')
+  await ui.fill(input, '301')
   await ui.wait('document.querySelector(".sc-custom-note.is-error")?.textContent.includes("整十") && document.querySelector(".sc-submit:disabled")')
   await ui.click('.sc-tier[data-tier-id="30"]'); await ui.click('.sc-reserve')
   await ui.wait('document.querySelector(".sc-reserve-setup input[aria-label=输入金额以确认预约]") && document.querySelector(".sc-reserve-setup [data-payment=true]:disabled")')
