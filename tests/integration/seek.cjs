@@ -109,6 +109,13 @@ module.exports = async ({ win, ui, views, encoded, dir, built, shift }) => {
   await until(() => sent.length === 1, 'one left arrow')
   assert.ok(Math.abs(sent[0].value - (55_000 + before - zero)) < 300, 'only one step back from live')
   assert.equal(sent[0].tape, tape.id)
+  // From the live picture 后退 10 秒 goes back from where that is: behind the end of the recording by the player's buffer.
+  const pressedAt = Date.now()
+  await ui.click('.variant-column .live-player-bar .shift-back')
+  await until(() => sent.length === 2, '后退 10 秒 from live')
+  const backFromLive = 50_000 + pressedAt - zero - sent[1].value
+  assert.ok(backFromLive > -300 && backFromLive < 10_000, `ten seconds back from the live picture, not from the end (${backFromLive} ms more)`)
+  sent.pop()
   observeOnly = false
   await ui.click('.variant-column [aria-label="暂停直播画面"]')
   await until(() => state()?.phase === 'paused' && state().shift, 'held a place')
@@ -155,6 +162,20 @@ module.exports = async ({ win, ui, views, encoded, dir, built, shift }) => {
   const expected = (beside.x - rail.left) / ((rail.width - 16) / 2) * 6_900_000
   assert.ok(Math.abs(state().shift.at - expected) < 2, `landed at ${state().shift.at}, expected ${expected}`)
   assert.equal(state().phase, 'paused')
+  // 后退 10 秒 beside play: two quick presses go back twenty seconds, the second from where the first went.
+  const backButton = '.variant-column .live-player-bar .shift-back', from = state().shift.at, pressed = sent.length
+  await ui.click(backButton); await ui.click(backButton)
+  await until(() => sent.length === pressed + 2 && state()?.shift?.at === from - 20_000, 'two presses of 后退 10 秒')
+  assert.deepEqual(sent.slice(pressed).map(command => command.value), [from - 10_000, from - 20_000])
+  assert.equal(state().phase, 'paused', 'a paused picture stays paused')
+  assert.equal(await ui.evaluate(`document.querySelector('${backButton}').innerText.trim()`), '10')  // In a narrow picture the arrow alone, and the bar still holds everything in it.
+  await ui.evaluate("document.querySelector('.variant-column.live-player').style.width = '340px'")
+  await ui.frames()
+  // (The bar's own scroll width counts the floating tip over the line, so each control in the row is measured instead.)
+  assert.deepEqual(await ui.evaluate(`(() => { const bar = document.querySelector('.variant-column .live-player-bar'), button = document.querySelector('${backButton}'), b = bar.getBoundingClientRect()
+    const row = [...bar.children].filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).position !== 'absolute').map(el => el.getBoundingClientRect())
+    return [button.innerText.trim(), Math.round(button.getBoundingClientRect().width), row.every(r => r.left >= b.left && r.right <= b.right)] })()`), ['', 28, true])
+  await ui.evaluate("document.querySelector('.variant-column.live-player').style.removeProperty('width')")
   assert.equal(shift.asked.length, 0, 'no connection while paused')
-  console.log('PASS: seek hold, escape, nearby clicks, left arrow, small picture bounds, 20 preview requests for 150 points.')
+  console.log('PASS: seek hold, escape, nearby clicks, left arrow, 后退 10 秒 from live and twice in a row, small picture bounds, 20 preview requests for 150 points.')
 }

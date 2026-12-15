@@ -68,6 +68,9 @@
 .live-player-bar .shift-live { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
 .live-player-bar .shift-live:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
 @container (max-width: 380px) { .live-player-bar .shift-live span { display: none; } .live-player-bar .shift-live { padding: 2px 6px; } }
+/* 后退 10 秒: the arrow and the seconds read as one sign; in a narrow bar the arrow alone. */
+.live-player-bar .shift-back { display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: auto; padding: 0 6px; font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
+@container (max-width: 380px) { .live-player-bar .shift-back { width: 28px; padding: 0; } .live-player-bar .shift-back span { display: none; } }
 /* A place being gone to is there in well under a second: the words come only when it is not. */
 .live-player-overlay.is-late { animation: fade-in 160ms 1s var(--ease-out) backwards; }
 @media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }

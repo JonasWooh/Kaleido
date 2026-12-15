@@ -197,6 +197,22 @@ export function stepPlace(view: ShiftView, t: number, by: number): ShiftPlace {
   return { kind: 'at', t: next }
 }
 
+/** How far one press of 后退 10 秒 goes. */
+export const SHIFT_BACK_MS = 10_000
+/**
+ * Where the live picture is on a recording that is being added to: the end of what is saved, less what the player holds
+ * in its buffer (`ahead`, in seconds; 3 when it has not said).
+ */
+export const livePlace = (view: ShiftView, ahead?: number): number => view.length - (ahead ?? 3) * 1000
+/**
+ * Where 后退 10 秒 goes from `from`: that much saved picture before it, breaks stepped over as the arrow keys do, held at
+ * the first moment saved. Nothing when the picture is there already.
+ */
+export function backPlace(view: ShiftView, from: number): number | undefined {
+  const here = Math.min(from, view.length), at = Math.max(view.start, here - SHIFT_BACK_MS)
+  return here - at >= 500 ? Math.round(at) : undefined
+}
+
 /** The stretches of saved picture as the bar draws them, each `left` px in and `width` px long; with `mark`, the one for the live picture last. */
 export function stretches(scale: ShiftScale, view: ShiftView): { left: number; width: number; mark?: true }[] {
   const out: { left: number; width: number; mark?: true }[] = []

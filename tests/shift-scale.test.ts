@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { ShiftTimeline } from '../src/shared/recorder'
-import { breakText, crossed, fitScale, hasPreview, lagText, outgrown, placeAt, previewSize, ShiftClock, shiftPosition, skipText, stepPlace, stretches, ticks, wallOf, xOf, SHIFT_BREAK_PX } from '../src/shared/shift-scale'
+import { backPlace, breakText, crossed, fitScale, hasPreview, lagText, livePlace, outgrown, placeAt, previewSize, ShiftClock, shiftPosition, skipText, stepPlace, stretches, ticks, wallOf, xOf, SHIFT_BACK_MS, SHIFT_BREAK_PX } from '../src/shared/shift-scale'
 
 // 回看: where things lie on the bar over a picture (src/shared/shift-scale.ts).
 
@@ -50,6 +50,22 @@ test('one left arrow goes back five seconds, including when playback starts at l
   expect(stepPlace(current, current.length, -5000)).toEqual({ kind: 'at', t: current.length - 5000 })
   expect(stepPlace(current, current.length - 5000, -5000)).toEqual({ kind: 'at', t: current.length - 10_000 })
   expect(stepPlace(current, current.length - 5000, 5000)).toEqual({ kind: 'live' })
+})
+
+test('后退 10 秒 goes back from where the live picture is, over breaks, and stops at the first moment saved', () => {
+  const current = view(growing(60_000))
+  // The live picture is behind the end of the recording by what the player holds; 3 s when it has not said.
+  expect(livePlace(current, 1.5)).toBe(58_500)
+  expect(livePlace(current)).toBe(57_000)
+  expect(backPlace(current, livePlace(current, 1.5))).toBe(48_500)
+  expect(backPlace(current, 48_500)).toBe(38_500)
+  // A place past the end counts as the end; near the start it goes to the start, and at the start nowhere.
+  expect(backPlace(current, 90_000)).toBe(60_000 - SHIFT_BACK_MS)
+  expect(backPlace(current, 4000)).toBe(0)
+  expect(backPlace(current, 300)).toBeUndefined()
+  // Time nothing was saved in takes no room on the recording's clock: ten seconds back is ten seconds of picture.
+  const broken = view({ roomId: 1, tape: 'test', growing: false, pieces: [{ from: 0, to: 20_000, end: T0 - 900_000 }, { from: 20_020, to: 26_000, end: T0, gap: 'unsaved' }] })
+  expect(backPlace(broken, 24_000)).toBe(14_000)
 })
 
 test('only FLV portions offer stills, and the far end leaves a finished broadcast', () => {

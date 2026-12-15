@@ -1,12 +1,12 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
-import { ShiftClock, SHIFT_MIN_MS, qualityAt } from '@shared/shift-scale'
+import { backPlace, livePlace, ShiftClock, SHIFT_MIN_MS, qualityAt, shiftPosition } from '@shared/shift-scale'
 import { useShiftTimeline } from './recorder'
 import { PlayerSeek, ShiftLag } from './PlayerSeek'
 import { EnhancementMenu } from './EnhancementMenu'
 import { showsProcessed } from './enhancementPolicy'
 import type { LiveStatus } from '@shared/types'
-import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCcw, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
 import { inDomPlayers } from './playerMode'
@@ -90,6 +90,20 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const enough = !!timeline?.pieces.length && timeline.pieces[timeline.pieces.length - 1].to - timeline.pieces[0].from >= SHIFT_MIN_MS
   const canShift = enough && !audioOnly && variant !== 'wall' && variant !== 'overlay' && (shift ? phase === 'playing' || phase === 'loading' || phase === 'paused' : phase === 'playing' && canReturnLive && !round)
   const savedQuality = shift && timeline ? qualityAt(new ShiftClock().view(timeline, Date.now()), shift.at) : undefined
+  // 后退 10 秒: 回看 as a control that says what it does, beside play; the line above the bar is easily taken for a mere
+  // progress line. From the live picture it goes back from where that is on the recording; pressed again before the
+  // player has said where the last press took it, from there.
+  const backAsked = useRef<{ at: number; when: number; tape: string }>(undefined)
+  const back = (): void => {
+    if (!timeline) return
+    const now = Date.now(), view = new ShiftClock().view(timeline, now), last = backAsked.current
+    let from = shift ? shiftPosition(shift, now) : livePlace(view, buffer?.ahead)
+    if (last?.tape === timeline.tape && now - last.when < 1500) from = Math.min(from, last.at)
+    const at = backPlace(view, from)
+    if (at === undefined) return
+    backAsked.current = { at, when: now, tape: timeline.tape }
+    send({ action: 'shift', value: at, tape: timeline.tape })
+  }
   const overlay = phase === 'loading' ? (shift ? '正在加载录像…' : message ? `${message}，正在重新连接…` : round ? '正在加载轮播视频与当前进度…' : '正在连接直播流…')
     : phase === 'offline' ? (message && !message.includes('未开播') ? message : '主播未开播，开播后会自动开始')
     : phase === 'popped' ? '正在小窗播放'
@@ -132,6 +146,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title={shift ? '暂停' : '暂停（停止拉流）'} onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
         : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error' && !shift} onClick={start}><Play size={16}/></button>}
+      {canShift && timeline && <button type="button" className="icon-btn shift-back" aria-label="后退 10 秒" title="后退 10 秒" onClick={back}><RotateCcw size={14}/><span aria-hidden>10</span></button>}
       {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       {barSlot && <span className="player-bar-slot" ref={barSlot}/>}

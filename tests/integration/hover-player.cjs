@@ -4,13 +4,16 @@
 // light ones (2026-12-12: every icon of the bar did). Needs a picture that plays, hence the player fixture.
 const { hoverAudit } = require('../support/hover.cjs')
 
-module.exports = async ({ ui, win }) => {
+module.exports = async ({ ui, win, shift }) => {
   // These show while the pointer is over the picture or near the wall's top edge; here they are simply kept shown.
   const audit = hoverAudit(win.webContents, ui, { reveal: '.live-player-bar,.wall-bar,.wall-tile-actions,.wall-tile-tag{opacity:1!important;pointer-events:auto!important;transform:none!important}' })
   const column = '.room-slot[data-room-id="201"]'
+  // A minute of the broadcast recorded: 回看 is offered, and 后退 10 秒 is measured with the rest of the bar.
+  shift.tell([], [{ roomId: 201, tape: 'hover', growing: true, pieces: [{ from: 0, to: 60_000, end: Date.now() }] }])
   await audit.run(async () => {
-    await ui.wait(`document.querySelector('${column} .live-player.phase-playing .live-player-bar')`)
+    await ui.wait(`document.querySelector('${column} .live-player.phase-playing .live-player-bar .shift-back')`)
     await audit.check('picture in a column', `${column} .live-player`)
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'hover-player-shift-back')
 
     await ui.click(`${column} .focus-toggle`)
     await ui.wait(`document.querySelector('${column}.is-focused .variant-focus .live-player-bar') && !document.documentElement.classList.contains('focus-morphing')`)

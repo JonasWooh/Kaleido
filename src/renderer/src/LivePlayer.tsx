@@ -13,7 +13,7 @@ import { errorMessage } from './toasts'
 import { shiftTimeline, useShiftTape } from './recorder'
 import { claimMediaKeys } from './mediaKeys'
 import { watchShift, type ShiftPosition } from './shiftPlayback'
-import { ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
+import { livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
@@ -607,7 +607,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const heldPlace = (): ShiftTarget | undefined => {
     const timeline = shiftTimeline(roomId)
     if (!timeline?.growing || timeline.over || phase !== 'playing' || round || audioOnly) return undefined
-    const view = new ShiftClock().view(timeline, Date.now()), place = view.length - (buffer?.ahead ?? 3) * 1000 - HOLD_EARLY_MS
+    const view = new ShiftClock().view(timeline, Date.now()), place = livePlace(view, buffer?.ahead) - HOLD_EARLY_MS
     return view.length - view.start >= SHIFT_MIN_MS && place > view.start ? { at: place, tape: timeline.tape } : undefined
   }
 

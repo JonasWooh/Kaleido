@@ -1989,4 +1989,10 @@
   - 使用说明加「回看」主题（「录像」已满五条），四条：满 10 秒后往左拖、点「回到最新」、弹幕列表仍是实时的、监控室和置顶弹幕窗里没有进度条。
   - 不做：开始录像时弹气泡（只有首次启动的引导会自己出现）；写进「已开始录像」的提示（已有画质和保存位置，几秒就消失）。
   - 未验证：真实用户是否因此发现回看。
-- **主要代码**：`src/main/recorder/shift.ts`（`ShiftTape`、FLV 发送、`shiftPlaylist`、`shiftPiece`、`shiftFrame`）、`capture.ts`（FLV 的关键帧和分段点、HLS 的分片位置）、`flv.ts`、`fmp4.ts`（`advanceFragments`）、`recorder.ts`（`tapes`、`shifts()`、`broadcast()`）、`bili/stream.ts`（开播时刻）、`player-runtime.ts`（`kaleido-stream://shift/…`、`player:shift`、`player:shift-frame`）、`src/shared/shift-scale.ts`（刻度）、`LivePlayer.tsx`（回看状态、暂停留位、播完再回直播、HLS 回看）、`PlayerSeek.tsx`（进度条、小画面、落后时间）、`PlayerChrome.tsx`、`styles/player.css`。
+- **后退 10 秒按钮**（2026-12-15，用户接着要求「UI 层面强调一下」，在三个方案里选了这个）：能回看时，控制条播放键旁多一个「↺10」，点一次往回 10 秒，可连点。
+  - **为什么是按钮**：进度条只是控制条上方的一条线，看起来像普通的播放进度，不像能拖的东西。按钮自己说明它做什么，也正好是「刚才发生了什么」这个最常见的用法。
+  - **没选的**：画面角落一直显示「可回看」标记（画面上多一块常驻的字，回看时那里已经有「回看 −1:23」）；能回看的那一刻让控制条自己亮 3 秒（属于自己出现的提示，和「只有首次引导会自己出现」冲突）。
+  - **从直播点往回算的起点**：直播画面在录像上的位置，即录像末尾减去播放器的缓冲秒数，和暂停留位用同一个算法（`livePlace`），不是录像末尾，否则第一下只退七八秒。连点时上一次跳转还没生效（1.5 秒内）就从上一次的目标接着往回，否则两下只退 10 秒。
+  - **图标**：`RotateCcw` 加数字「10」，视频播放器通用的画法；窄于 380 px 的画面只剩箭头。`RotateCw` 是画面出错时的「重试」，两者不会同时出现。
+  - **验证**：`shift-scale.test.ts`（起点、过断口、到开头为止）；`seek` 场景（从直播点按、暂停时连按两次退 20 秒且仍暂停、340 px 下只剩箭头且整行放得下）；`hoverplayer` 场景把它算进画面上控件的悬停检查，并截图看过（白字白图标在暗底上）。没有在真实直播间里按过。
+- **主要代码**：`src/main/recorder/shift.ts`（`ShiftTape`、FLV 发送、`shiftPlaylist`、`shiftPiece`、`shiftFrame`）、`capture.ts`（FLV 的关键帧和分段点、HLS 的分片位置）、`flv.ts`、`fmp4.ts`（`advanceFragments`）、`recorder.ts`（`tapes`、`shifts()`、`broadcast()`）、`bili/stream.ts`（开播时刻）、`player-runtime.ts`（`kaleido-stream://shift/…`、`player:shift`、`player:shift-frame`）、`src/shared/shift-scale.ts`（刻度）、`LivePlayer.tsx`（回看状态、暂停留位、播完再回直播、HLS 回看）、`PlayerSeek.tsx`（进度条、小画面、落后时间）、`PlayerChrome.tsx`（后退 10 秒）、`styles/player.css`。
