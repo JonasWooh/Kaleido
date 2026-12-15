@@ -2,13 +2,13 @@
 
 <img src="build/icon.png" width="80" alt="Kaleido 图标">
 
-<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.10-74bb45?style=flat-square" alt="版本 1.2.10"></h1>
+<h1>Kaleido <img src="https://img.shields.io/badge/version-1.2.11-74bb45?style=flat-square" alt="版本 1.2.11"></h1>
 
 <p><strong>在一个窗口里看多个 B 站直播间</strong></p>
 
 <p>弹幕按直播间分栏显示。看联动时，可以同时看几位主播的画面，只听其中一位的声音。</p>
 
-<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.10.md">查看 1.2.10 更新说明</a></p>
+<p><a href="https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8"><strong>下载 Windows x64 安装包</strong></a> · <a href="docs/release-1.2.11.md">查看 1.2.11 更新说明</a></p>
 
 <p>
   <a href="#快速开始">快速开始</a> ·
@@ -32,7 +32,7 @@ Kaleido 是面向观众的非官方桌面客户端，与哔哩哔哩没有隶属
 
 ### 下载使用
 
-**v1.2.10 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.9 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
+**v1.2.11 通过应用内更新提供。** 已安装 v1.2.0 至 v1.2.10 的用户，打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
 
 首次使用或仍在使用 v1.1.0 及更早版本，请先从 [v1.2.8 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.8) 下载以下文件之一，启动后按上述步骤更新。
 
@@ -164,7 +164,7 @@ Kaleido 不收集遥测数据。直播和互动请求发送给 B 站，画面增
 
 ## 平台与发行状态
 
-- **Windows x64**　当前版本 `1.2.10`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.10.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
+- **Windows x64**　当前版本 `1.2.11`，于 2026-12-15 发布。查看[发行记录](docs/release-1.2.11.md)或[历次发布](https://github.com/JonasWooh/Kaleido/releases)。
 - **macOS**　由实验分支 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#平台与发行状态) 单独维护，面向 macOS 13 及以上版本。
 
 Windows 安装程序未使用 Authenticode 签名，系统可能显示「未知发布者」。应用内更新会验证清单签名和更新包的 SHA-256。更新后首次启动失败时，下次启动会自动回退。需要重新安装时，应用会提供发布页链接。
