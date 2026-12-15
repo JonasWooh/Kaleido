@@ -46,6 +46,24 @@ module.exports = async ({ ui, win, join }) => {
     // Going to the last room leaves its resize handle, which sits in the gap to its right, inside the window and on top.
     await ui.evaluate('document.querySelector(".rooms").style.width="640px";document.querySelector(".rooms").scrollLeft=0;void 0')
     await ui.wait('document.querySelector(".room-strip") && !document.querySelector(".room-chip:last-child.is-visible")')
+    const row = 'document.querySelector(".rooms")'
+    const wheelAt = async (above, deltaY) => {
+      const point = await ui.evaluate(`(()=>{const el=${row},r=el.getBoundingClientRect();return {x:Math.round(r.left+180),y:Math.round(r.top+el.clientHeight-(${above}))}})()`)
+      win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY, canScroll: true })
+    }
+    await wheelAt(7, -120)
+    await ui.wait(`${row}.scrollLeft > 0`, 'wheel below the columns scrolls to the right')
+    const right = await ui.evaluate(`${row}.scrollLeft`)
+    await wheelAt(-3, 120)
+    await ui.wait(`${row}.scrollLeft < ${right}`, 'wheel on the scrollbar scrolls to the left')
+    assert.deepEqual(await ui.evaluate(`(()=>{const el=${row}, r=el.getBoundingClientRect()
+      const dispatch=(target,dy,opts={})=>target.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientY:r.top+el.clientHeight-5,deltaY:dy,...opts}))
+      el.scrollLeft=0
+      const ignored=[dispatch(el,-60),dispatch(el,60,{ctrlKey:true}),dispatch(el,30,{deltaX:70}),dispatch(el,60,{clientY:r.top+20}),dispatch(el.querySelector('.event-list'),60)]
+      const stayed=el.scrollLeft
+      const lines=dispatch(el,3,{deltaMode:1}),left=el.scrollLeft
+      el.scrollLeft=0
+      return [...ignored,stayed,lines,left]})()`), [true,true,true,true,true,0,false,120])
     await ui.click('.room-chip:last-child')
     await ui.wait('document.querySelector(".room-chip:last-child.is-visible")')
     const handle = `(()=>{const root=document.querySelector('.rooms').getBoundingClientRect(),el=document.querySelector('.room-slot:last-child .col-resizer'),r=el.getBoundingClientRect()

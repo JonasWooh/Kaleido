@@ -305,6 +305,27 @@ export default function App() {
     setSettings(await window.api.settings.update({ dynamicReminders: { ...current.dynamicReminders, enabled: true } }))
   }, [])
   const roomsRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const row = roomsRef.current
+    if (!row) return
+    // Only the native horizontal scrollbar and the empty gutter immediately above it. Wheel events over
+    // a column (including the message list, volume control and input) keep their original destination.
+    const wheel = (event: WheelEvent): void => {
+      if (event.target !== row || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || row.matches('.reordering, .resizing')) return
+      const rect = row.getBoundingClientRect()
+      if (event.clientY < rect.top + row.clientHeight - parseFloat(getComputedStyle(row).paddingBottom) || event.clientY > rect.bottom) return
+      const max = row.scrollWidth - row.clientWidth
+      if (max <= 0) return
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? row.clientWidth : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 40 : 1
+      const left = Math.max(0, Math.min(max, row.scrollLeft + event.deltaY * unit))
+      if (left === row.scrollLeft) return
+      event.preventDefault()
+      row.scrollLeft = left
+    }
+    row.addEventListener('wheel', wheel, { passive: false })
+    return () => row.removeEventListener('wheel', wheel)
+  }, [])
   const columnWidths = useColumnWidths()
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
   // The columns are memoized, so what they are handed has to stay the same function between renders.

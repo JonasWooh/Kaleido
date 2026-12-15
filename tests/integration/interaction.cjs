@@ -161,8 +161,24 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.deepEqual(await ui.evaluate(`(()=>{const chip=document.querySelector('${slot(458)} .sc-chip'),a=chip.getAnimations({subtree:true}).find(a=>a.animationName==='sc-drain');
     return [a.effect.pseudoElement,a.effect.getKeyframes().map(k=>Object.keys(k).includes('transform')).every(Boolean)]})()`), ['::before', true])
 
+  // A detail stays open for clicks inside it. Another chip replaces it in one click; other rooms dismiss it.
+  send('room:events', [{ roomId: 458, events: [{ roomId: 458, id: 'sc-more', kind: 'superchat', ts: Date.now(), uid: 78, uname: '另一位', text: '另一条留言', price: 50 }] }])
+  const sc = id => `${slot(458)} .sc-chip[data-sc-id="${id}"]`
+  const detail = id => `document.querySelector('${slot(458)} .sc-detail:not([data-closing]) [data-event-id="${id}"]')`
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
+  await ui.click(`${slot(458)} .sc-detail .ev-sc`)
+  await ui.frames()
+  assert.equal(await ui.evaluate(`!!${detail('sc-drain')}`), true)
+  await ui.click(sc('sc-more'))
+  await ui.wait(detail('sc-more'))
+  await ui.click(sc('sc-more'))
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
   // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.
   await ui.click(`${slot(457)} .composer-toggle`); await ui.wait(`document.querySelector('${slot(457)} .composer.is-collapsed')`)
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
   // Rows keep their arrival class while mounted. Once they have animated in, coming back from a hidden column must not
   // start them again: leaving focus mode would otherwise fade in every row of every other room at once.
   for (let i = 0; i < 6; i++) await one(457, `entered-${i}`)

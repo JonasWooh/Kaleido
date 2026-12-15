@@ -81,6 +81,26 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
     for (const id of chipShownAt.current.keys()) if (!ids.has(id)) chipShownAt.current.delete(id)
   })
   const chipsRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLOListElement>(null)
+  const detailOpen = open !== undefined
+  useEffect(() => {
+    if (!detailOpen) return
+    const close = (): void => setOpenId(undefined)
+    const outside = (event: MouseEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element) || detailRef.current?.contains(target)) return
+      // A chip in this room handles its own toggle or switch. Let other controls receive the click before
+      // the folding card moves the list under the pointer.
+      if (chipsRef.current?.contains(target) && target.closest('.sc-chip')) return
+      close()
+    }
+    document.addEventListener('click', outside, true)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('click', outside, true)
+      window.removeEventListener('blur', close)
+    }
+  }, [detailOpen])
   useFlip(chipsRef, '.sc-chip', 'scId', shown.map(({ event }) => event.id).join(','), 220)
 
   // CSS drains the chips. The board only needs another clock update when an SC ends.
@@ -135,7 +155,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
       </div>
 
       {detail && (
-        <ol className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
+        <ol ref={detailRef} className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
           <PinnedSuperChatDetail key={detail.event.id} item={detail} running={!detailFold.closing} />
         </ol>
       )}
