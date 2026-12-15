@@ -1305,33 +1305,40 @@
   "kind": "按钮文字",
   "what": "关闭确认里的按钮：关掉付款，并取消这个账号的预约 SC"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001仅对当前账号生效，换账号需重新启用，修改立即生效。\u00010": {
-  "where": "设置 → 弹幕与礼物 → 付款功能",
-  "kind": "说明文字",
-  "what": "付款开关下方的灰字，说明开关按账号分开、改了立即生效",
-  "before": "只对当前登录的账号生效，换账号需要分别启用。这个开关立即生效，不需要点保存。"
- },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001实验：SC 自定义金额不限整十\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001赠送前核对订单\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "选项",
-  "what": "实验开关：打开后 SC 自己填的金额可以不是整十，改了立即生效"
+  "what": "是否在送礼、使用背包礼物或发送 SC 前核对订单"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001关闭后，送礼和发 SC 可直接付款，背包礼物直接送出。\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "说明文字",
-  "what": "实验开关名称下方的小字，说明能填什么和不确定的地方",
-  "before": "发送 SC 时「其他金额」可以填任意整数电池（比如 301）。B 站网页端只允许整十，服务器会拒绝、照此扣款还是按别的金额处理，目前不知道。"
+  "what": "关闭核对后的直接付款和库存消耗"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001实验：SC 自定义金额不限整十\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001赠送前核对订单\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
-  "kind": "图标按钮名称",
-  "what": "实验开关给读屏软件读的名称，界面上不显示"
+  "kind": "开关名称",
+  "what": "订单核对开关的读屏名称"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001大额付款时输入金额\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "选项",
+  "what": "单笔满 100 元时是否需要手动输入金额"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001单笔满 ¥{yuan(HIGH_VALUE_GOLD)} 时，即使跳过核对也要输入金额。\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "说明文字",
-  "what": "实验开关下方的灰字，说明关和开各是什么效果",
-  "before": "关闭时「其他金额」和网页端一样只接受整十的电池数量。开着时，这样的订单确认前必须手动输入金额，结果请到 B 站核对。立即生效。"
+  "what": "金额门槛及其与核对订单开关的关系"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001大额付款时输入金额\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "开关名称",
+  "what": "大额付款开关的读屏名称"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001修改立即生效，仅限当前账号。预约 SC 仍需输入金额。\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "说明文字",
+  "what": "说明账号范围、立即生效和预约 SC 的确认要求"
  },
  "src/renderer/src/preferencesTransfer.ts\u0001collectPreferenceReport › new Error()\u0001本机设置数据异常，无法读取\u00010": {
   "where": "设置 → 设置搬运",
@@ -8306,10 +8313,10 @@
   "kind": "按钮文字",
   "what": "把输入框里的金额存为月度提醒线；没改动或填错时点不了"
  },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001本月支出达到提醒线时在付款确认页提示，不阻止付款。\u00010": {
-  "where": "消费账本 → 底部 → 月度提醒线",
+ "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001本月支出达到提醒线时，在核对订单和付款结果中提示。\u00010": {
+  "where": "消费账本 → 月度提醒",
   "kind": "说明文字",
-  "what": "提醒线下面的说明：到线后在哪里提醒，以及不会拦住付款"
+  "what": "说明在哪些页面可以看到月度支出提醒"
  },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <button>\u0001导出 CSV{filtering ? '（当前筛选）' : ''}\u00010": {
   "where": "消费账本 → 底部",
@@ -8866,10 +8873,65 @@
   "kind": "说明文字",
   "what": "送礼物或包裹而主播没开播时的提醒"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <label>\u0001大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认 [input]\u00010": {
-  "where": "赠送面板 → 确认赠送",
-  "kind": "标签",
-  "what": "大额付款时出现的输入框标题，要求手打金额才能确认；{…} 是应输入的金额"
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › setError()\u0001账号或收件主播已变化，请重新打开面板。\u00010": {
+  "where": "赠送面板",
+  "kind": "报错",
+  "what": "登录账号或收件主播与显示的订单不一致，停止提交"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › setError()\u0001赠送内容或金额有变化，请核对订单。\u00010": {
+  "where": "赠送面板",
+  "kind": "报错",
+  "what": "报价变化时切换到订单核对页"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <p>\u0001本月支出已达到提醒线 ¥{yuan(receipt.ledger.reminderGold)}。\u00010": {
+  "where": "赠送面板 → 赠送结果",
+  "kind": "说明文字",
+  "what": "付款后本月支出达到提醒线"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <label>\u0001请输入金额 {yuan(quote.totalGold)} 元以确认 [input]\u00010": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "输入框名称",
+  "what": "付款前输入应付的人民币金额"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001支付并发送 SC\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "按钮",
+  "what": "无需核对时直接付款并发出 SC"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001下一步：核对订单\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "按钮",
+  "what": "打开核对页，此时不付款"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <small>\u0001{totalGold / 100} 电池 · ¥{yuan(totalGold)}\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "说明文字",
+  "what": "发送按钮上的电池数量和人民币金额"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001处理中…\u00011": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "按钮",
+  "what": "已提交确认，正在等待结果"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001处理中…\u00012": {
+  "where": "赠送面板",
+  "kind": "按钮",
+  "what": "正在获取报价或送出礼物"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001选择礼物和数量\u00010": {
+  "where": "赠送面板",
+  "kind": "按钮",
+  "what": "待选择礼物和有效数量"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001送出 ×${count}\u00010": {
+  "where": "赠送面板 → 包裹",
+  "kind": "按钮",
+  "what": "直接送出指定数量的背包礼物"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001支付 ¥${yuan(totalGold)}\u00010": {
+  "where": "赠送面板 → 礼物",
+  "kind": "按钮",
+  "what": "按显示的金额直接送出礼物"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001请手动输入金额\u00010": {
   "where": "赠送面板 → 确认赠送",
@@ -8926,11 +8988,6 @@
   "kind": "图标按钮名称",
   "what": "不显示；读屏软件念的自定义金额输入框的名称"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001电池数量\u00010": {
-  "where": "赠送面板 → SC 页 → 其他金额",
-  "kind": "输入框灰字",
-  "what": "设置里开了任意金额（实验）时，自定义金额输入框的灰字"
- },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001整十的电池数量\u00010": {
   "where": "赠送面板 → SC 页 → 其他金额",
   "kind": "输入框灰字",
@@ -8940,11 +8997,6 @@
   "where": "赠送面板 → SC 页 → 其他金额",
   "kind": "说明文字",
   "what": "自定义金额有效时显示；依次是折合人民币、按哪一档发、展示时长、字数上限"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <small>\u0001非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。\u00010": {
-  "where": "赠送面板 → SC 页 → 其他金额",
-  "kind": "说明文字",
-  "what": "填的电池数不是 10 的倍数（需先开实验设置）时的风险提醒"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <p>\u0001房间信息显示未开启 SC，实际能否发送以 B 站校验为准。\u00010": {
   "where": "赠送面板 → SC 页",
@@ -9155,16 +9207,6 @@
   "what": "「预约」按钮的悬停说明：这个按钮是做什么的",
   "before": "开播时或在指定时间自动发送这条 SC"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001核对中…\u00010": {
-  "where": "赠送面板 → SC 页底部",
-  "kind": "按钮文字",
-  "what": "点了下一步、正在核对时，主按钮上显示的字"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small>\u00010": {
-  "where": "赠送面板 → SC 页底部",
-  "kind": "按钮文字",
-  "what": "选好档位后的主按钮，点了进入核对页；小字是电池数和人民币金额"
- },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001请检查自定义金额\u00010": {
   "where": "赠送面板 → SC 页底部",
   "kind": "按钮文字",
@@ -9209,11 +9251,6 @@
   "where": "赠送面板 → 礼物页、包裹页底部",
   "kind": "按钮文字",
   "what": "点了重新读取余额和当前页的礼物"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001核对中…\u00011": {
-  "where": "赠送面板 → 礼物页、包裹页底部",
-  "kind": "按钮文字",
-  "what": "点了下一步、正在核对时，主按钮上显示的字"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001下一步：核对订单\u00010": {
   "where": "赠送面板 → 礼物页、包裹页底部",
@@ -12300,10 +12337,10 @@
   "kind": "说明文字",
   "what": "告诉用户这不是官方客户端，账号和资金风险自己承担"
  },
- "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001每笔付款仍需二次确认；网络中断时可能显示「待核实」，请以 B 站账单为准。\u00010": {
+ "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001付款默认需二次确认，可在设置中调整。网络中断时可能显示「待核实」，请以 B 站账单为准。\u00010": {
   "where": "启用付款功能的确认框 → 须知第 3 条",
   "kind": "说明文字",
-  "what": "告诉用户每笔仍要确认，断网可能出现「待核实」"
+  "what": "说明订单核对可调整以及断网后如何核实付款"
  },
  "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001随时可在「设置 → 弹幕与礼物」中关闭。\u00010": {
   "where": "启用付款功能的确认框 → 须知第 4 条",
@@ -14126,10 +14163,15 @@
   "kind": "报错",
   "what": "确认页超过 60 秒才点确认支付，「未发送：」加这句"
  },
- "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请输入本次应付金额以确认大额支付\u00010": {
-  "where": "赠送面板 → 赠送结果",
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请重新核对订单\u00010": {
+  "where": "赠送面板",
   "kind": "报错",
-  "what": "大额支付没填对人民币金额就提交，「未发送：」加这句"
+  "what": "付款确认条件已改变，需要重新核对订单"
+ },
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请输入本次应付金额以确认\u00010": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "报错",
+  "what": "输入的金额未通过核对"
  },
  "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001登录账号已变化，请重新确认\u00010": {
   "where": "赠送面板 → 赠送结果",
@@ -14245,11 +14287,6 @@
   "where": "赠送面板 → 确认赠送",
   "kind": "说明文字",
   "what": "确认页提醒自定义金额按哪一档发；{price} 档位价，{maxLength} 字数上限"
- },
- "src/main/bili/revenue.ts\u0001RevenueService › notices.push()\u0001实验功能：非整十电池可能被 B 站拒绝或按其他规则扣款，提交后请到 B 站核对账单。\u00010": {
-  "where": "赠送面板 → 确认赠送",
-  "kind": "说明文字",
-  "what": "确认页的警告：金额不是整十电池（开了实验功能才会出现）"
  },
  "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001该 SC 价格档位已不可用，请刷新\u00010": {
   "where": "赠送面板 → SC 页",
@@ -15922,5 +15959,15 @@
   "where": "设置 → 关于 → 版本更新",
   "kind": "报错",
   "what": "下载更新包出错时显示在红字里；后面是具体原因"
+ },
+ "src/renderer/src/paymentLock.tsx\u0001PaymentLockProvider › toast()\u0001读取付款设置失败：${errorMessage(err)}\u00011": {
+  "where": "主窗口",
+  "kind": "提示条",
+  "what": "读取当前账号的付款确认设置失败"
+ },
+ "src/main/payment-consent.ts\u0001PaymentConsentStore › new Error()\u0001无效的付款确认设置\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "报错",
+  "what": "付款确认设置格式无效"
  }
 }

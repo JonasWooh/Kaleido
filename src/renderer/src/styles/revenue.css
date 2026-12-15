@@ -163,7 +163,6 @@
 .sc-custom input[aria-invalid] { border-color: var(--danger); }
 .sc-custom-note { flex-basis: 100%; color: var(--text-3); font-size: 12px; }
 .sc-custom-note.is-error { color: var(--danger); }
-.sc-custom-note.is-experimental { color: var(--warning, var(--danger)); }
 
 .sc-wallet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 16px; padding: 8px 10px 8px 14px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; }
 .sc-wallet b { color: var(--text); font: 600 14px var(--font-num); font-variant-numeric: tabular-nums; }

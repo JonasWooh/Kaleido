@@ -140,12 +140,14 @@ const api: BiliApi = {
   revenue: {
     catalog: (roomId, source, fresh) => invoke(IPC.revenueCatalog, roomId, source, fresh),
     prepare: (request) => invoke(IPC.revenuePrepare, request),
-    confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
+    confirm: (quoteId, amountText, direct) => invoke(IPC.revenueConfirm, quoteId, amountText, direct),
     cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
   },
   payments: {
     get: (uid) => invoke(IPC.paymentsGet, uid),
     set: (uid, on) => invoke(IPC.paymentsSet, uid, on),
+    confirmations: (uid) => invoke(IPC.paymentsConfirmations, uid),
+    setConfirmations: (uid, value) => invoke(IPC.paymentsSetConfirmations, uid, value),
   },
   scReservations: {
     list: () => invoke(IPC.scReservationList),

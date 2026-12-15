@@ -1,12 +1,13 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { Yen } from './Yen'
-import { amountMatches, formatGold, yuan } from '@shared/money'
+import { amountMatches, formatGold, paymentChecks, yuan } from '@shared/money'
 import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel, SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
 import { AlarmClock, ExternalLink } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RevenueFrame } from './RevenuePanel'
 import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
 import { beginPayment } from './paymentGuard'
+import { usePaymentLock } from './paymentLock'
 import { ScReservationSetup } from './ScReservationSetup'
 import { GiftImage } from './ThumbnailImage'
 import { useSwapIn } from './useSwapIn'
@@ -33,6 +34,7 @@ interface Props {
 }
 
 export function RevenueDialog({ room, uid, profile, initialSource, initialRead, cache, frame }: Props) {
+  const payments = usePaymentLock()
   const [source, setSource] = useState(initialSource)
   const [page, setPage] = useState(() => cache.snapshot().gold?.value.tabs[0]?.id ?? 'gift')
   const [goldTabs, setGoldTabs] = useState(() => cache.snapshot().gold?.value.tabs.length ? cache.snapshot().gold!.value.tabs : DEFAULT_GOLD_TABS)
@@ -45,9 +47,6 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const [text, setText] = useState('')
   /** An SC amount typed in by hand, in 电池; it takes the place of a chosen tier while it is not empty. */
   const [customText, setCustomText] = useState('')
-  /** 设置 → 弹幕与礼物: the amount need not be a multiple of ten (experimental). The main process decides again. */
-  const [anyAmount, setAnyAmount] = useState(false)
-  useEffect(() => { void window.api.settings.get().then(value => setAnyAmount(value.scAnyAmount === true)).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   /** Why the last quiet re-read of the visible tab failed; its old content stays on screen. */
@@ -121,11 +120,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   }
 
   useEffect(() => {
-    if (!quote) return
+    if (!quote || receipt) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [quote])
+  }, [quote, receipt])
 
   const cached = catalogs[source]
   const catalog = cached?.value
@@ -137,7 +136,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   // A card's sub-options are gifts of their own; the one chosen is what gets priced, counted and sent.
   const options: GiftOption[] = card?.variants?.length && catalog
     ? [card, ...card.variants.flatMap((item) => catalog.gifts.find((g) => g.id === item.giftId && !g.bagId) ?? [])] : []
-  const gift = options.find((item) => item.id === variant) ?? card
+  const gift = variant === undefined ? card : options.find((item) => item.id === variant)
   const visibleGifts: GiftOption[] = (() => {
     if (!catalog) return []
     if (source !== 'gold') return catalog.gifts
@@ -184,7 +183,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   }
   const customBatteries = /^\d{1,7}$/.test(customText.trim()) ? Number(customText.trim()) : undefined
   const custom = source === 'superchat' && catalog && customText.trim()
-    ? customBatteries === undefined ? { error: '请输入电池数量（整数）' } : customSuperChat(catalog.tiers, customBatteries, anyAmount) : undefined
+    ? customBatteries === undefined ? { error: '请输入电池数量（整数）' } : customSuperChat(catalog.tiers, customBatteries) : undefined
   const customTier = custom && 'tier' in custom ? custom.tier : undefined
   const tier = custom ? customTier : catalog?.tiers.find((item) => String(item.id) === selection)
   const receiptTier = receipt?.superChatTiers?.find(item => item.id === tier?.id) ?? tier
@@ -205,19 +204,38 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     : `更新失败（${refreshFailure}），当前显示上次内容，请刷新。`)
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
+  // The button the user actually clicks determines whether this action can pay. A later preference read cannot
+  // turn a "下一步" click into a payment. The main process checks the same policy again with its own price.
+  const direct = payments.uid === uid && payments.enabled && paymentChecks(payments.confirmations, totalGold).canPayDirectly
 
-  const review = async () => {
+  const submitSelection = async () => {
     if (lock.current || !valid) return
     lock.current = true
     setBusy(true)
     setError(undefined)
+    const release = direct ? beginPayment(room.roomId) : undefined
     try {
       const request: RevenueRequest = source === 'superchat'
         ? (customTier ? { source, roomId: room.roomId, customBatteries: customBatteries!, text } : { source, roomId: room.roomId, tierId: tier!.id, text })
         : { source, roomId: room.roomId, giftId: gift!.id, bagId: gift!.bagId, quantity: count }
       const value = await window.api.revenue.prepare(request)
+      if (!alive.current || value.uid !== uid || value.room.roomId !== room.roomId || value.room.anchorUid !== room.anchorUid) {
+        void window.api.revenue.cancel(value.id).catch(() => {})
+        if (alive.current) setError('账号或收件主播已变化，请重新打开面板。')
+        return
+      }
       quoteRef.current = value
       setAmountText('')
+      if (direct && value.canPayDirectly && !value.requiresAmountInput) {
+        // prepare() refreshes a possibly stale catalog. Only proceed with the exact item shown at click time.
+        const matches = value.source === source && value.totalGold === totalGold && (source === 'superchat'
+          ? value.text === text.trim() : value.description === gift!.name && value.quantity === count && value.unitGold === gift!.unitGold)
+        if (matches) {
+          await submit(value, true)
+          return
+        }
+        setError('赠送内容或金额有变化，请核对订单。')
+      }
       setQuote(value)
     } catch (err) {
       const refusal = message(err)
@@ -233,7 +251,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         if (closedNow && !read && alive.current && sourceRef.current === 'superchat') setError(refusal)
       }
     }
-    finally { lock.current = false; setBusy(false) }
+    finally { release?.(); lock.current = false; setBusy(false) }
   }
 
   /** A reservation refused because SC closed since the page was read: as for 下一步 above, it ends on the plain notice. */
@@ -255,8 +273,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     setBusy(true)
     setError(undefined)
     const release = beginPayment(room.roomId)
+    try { await submit(quote, false) }
+    finally { release(); lock.current = false; setBusy(false) }
+  }
+
+  const submit = async (order: RevenueQuote, fromSelection: boolean) => {
     try {
-      const result = await window.api.revenue.confirm(quote.id, amountText)
+      const result = await window.api.revenue.confirm(order.id, fromSelection ? '' : amountText, fromSelection)
       // A rejection before submission has no receipt-side refresh from the main service.
       if (source === 'superchat' && !result.superChatTiers && !result.superChatEligibilityError && alive.current) {
         try { result.superChatTiers = (await window.api.revenue.catalog(room.roomId, source, true)).tiers }
@@ -269,10 +292,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       cache.invalidate()
       setReceipt({ state: 'unknown', message: `${message(err)}。请先核对 B 站余额和订单，勿重复付款` })
     } finally {
-      release()
+      // Direct orders only show their details together with the receipt, never an intervening pay button.
+      if (alive.current) setQuote(order)
       quoteRef.current = undefined
-      lock.current = false
-      setBusy(false)
     }
   }
 
@@ -312,6 +334,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             {receipt.sessionSpentGold !== undefined && <p>本次运行已确认支出：¥{yuan(receipt.sessionSpentGold)}</p>}
             {!!receipt.unsettledGold && <p>另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。</p>}
             {receipt.ledger && <p>账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}</p>}
+            {!!receipt.ledger?.reminderGold && !!quote?.totalGold && receipt.ledger.spentGold >= receipt.ledger.reminderGold &&
+              <p className="revenue-warning ledger-reminder">本月支出已达到提醒线 ¥{yuan(receipt.ledger.reminderGold)}。</p>}
             {receipt.refreshWarning && <p>{receipt.refreshWarning}</p>}
             {source === 'superchat' && receiptHasEligibility && <>
               <SuperChatEligibility tiers={receipt.superChatTiers} selectedTier={tier}/>
@@ -347,7 +371,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               ? '消耗背包礼物，不扣电池余额。'
               : '确认后将直接扣除电池余额，无需支付密码。'}</p>
             {quote.room.liveStatus !== 1 && <p className="revenue-warning">{quote.source === 'superchat' ? OFFLINE_SC_WARNING : '主播未开播，能否送出以 B 站返回结果为准。'}</p>}
-            {quote.requiresAmountInput && <label className="revenue-field">大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认
+            {quote.requiresAmountInput && <label className="revenue-field">请输入金额 {yuan(quote.totalGold)} 元以确认
               <input value={amountText} inputMode="decimal" autoComplete="off" disabled={busy} placeholder="请手动输入金额" onChange={(e) => setAmountText(e.target.value)} />
             </label>}
             <p className="hint">{expired ? '确认已过期，请返回刷新。' : `请在 ${Math.max(0, Math.ceil((quote.expiresAt - now) / 1000))} 秒内确认。`}</p>
@@ -378,13 +402,12 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     {catalog.customAmount !== false && catalog.tiers.length > 0 && <div className={`sc-custom${custom ? ' is-active' : ''}`}>
                       <label>其他金额
                         <input value={customText} inputMode="numeric" autoComplete="off" maxLength={7} disabled={busy} aria-label="自定义 SC 金额（电池）"
-                          aria-invalid={custom && 'error' in custom ? true : undefined} placeholder={anyAmount ? '电池数量' : '整十的电池数量'}
+                          aria-invalid={custom && 'error' in custom ? true : undefined} placeholder="整十的电池数量"
                           onChange={event => { setCustomText(event.target.value.replace(/\D/g, '')); setSelection('') }}/>
                         电池</label>
                       {custom && ('error' in custom
                         ? <small className="sc-custom-note is-error" role="alert">{custom.error}</small>
                         : <small className="sc-custom-note">¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字</small>)}
-                      {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。</small>}
                     </div>}
                     <div className="sc-availability" role="status">
                       {catalog.room.superChatCapability === 'disabled' && <p>房间信息显示未开启 SC，实际能否发送以 B 站校验为准。</p>}
@@ -470,8 +493,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
           <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "开播时或定时自动发这条 SC"} disabled={busy || !valid || !!custom}
             onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={16} aria-hidden/>预约</button>
-          <button type="button" className="primary sc-submit" disabled={busy || !valid} onClick={() => void review()}>
-            {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
+          <button key={direct ? 'direct' : 'review'} type="button" data-payment={direct || undefined} className="primary sc-submit" disabled={busy || !valid} onClick={() => void submitSelection()}>
+            {busy ? '处理中…' : tier ? <>{direct ? '支付并发送 SC' : '下一步：核对订单'}<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
           </button>
         </div> : !reserving && <div className="modal-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>{receipt ? '关闭' : '取消'}</button>
@@ -482,8 +505,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             </button>
           </> : closed ? null : <>
             {!loading && <button type="button" disabled={busy || refreshing} onClick={refresh}>重新加载</button>}
-            <button type="button" className="primary" disabled={loading || busy || !valid} onClick={() => void review()}>
-              {busy ? '核对中…' : '下一步：核对订单'}
+            <button key={direct ? 'direct' : 'review'} type="button" data-payment={direct || undefined} className="primary" disabled={loading || busy || !valid} onClick={() => void submitSelection()}>
+              {busy ? '处理中…' : !direct ? '下一步：核对订单' : !validCount ? '选择礼物和数量' : source === 'bag' ? `送出 ×${count}` : `支付 ¥${yuan(totalGold)}`}
             </button>
           </>)}
         </div>}

@@ -173,7 +173,7 @@ app.whenReady().then(() => {
     const csrf = jar.get('bili_jct')
     if (!status.loggedIn || !csrf) throw new Error('请先登录后再赠送礼物或发送 SC')
     return { uid: status.user.uid, csrf }
-  }, Date.now, ledger, uid => paymentConsent.allowed(uid), () => settings.scAnyAmount)
+  }, Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid))
 
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),
@@ -343,6 +343,12 @@ app.whenReady().then(() => {
   handle(IPC.scReservationCancel, (id: string) => reservations.cancel(id))
   handle(IPC.scReservationDismiss, (id: string) => reservations.dismiss(id))
   handle(IPC.paymentsGet, (uid: unknown) => paymentConsent.enabledAt(uid))
+  handle(IPC.paymentsConfirmations, (uid: unknown) => paymentConsent.confirmations(uid))
+  handle(IPC.paymentsSetConfirmations, async (uid: unknown, value: unknown) => {
+    if (!auth.uid) await auth.ensureChecked()
+    if (!auth.uid || uid !== auth.uid) throw new Error('登录账号已变化，请重新确认')
+    return paymentConsent.setConfirmations(uid, value)
+  })
   // Only for the account signed in now: a window still showing the previous account cannot switch this one.
   handle(IPC.paymentsSet, async (uid: unknown, on: unknown) => {
     if (!auth.uid) await auth.ensureChecked()
@@ -666,8 +672,8 @@ app.whenReady().then(() => {
   handle(IPC.assetsGet, () => assets.get())
   handle(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))
   handle(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))
-  handle(IPC.revenueConfirm, async (quoteId: string, amountText?: string) => {
-    try { return await revenue.confirm(quoteId, amountText) }
+  handle(IPC.revenueConfirm, async (quoteId: string, amountText?: string, direct?: boolean) => {
+    try { return await revenue.confirm(quoteId, amountText, undefined, direct === true ? 'direct' : 'manual') }
     catch (err) {
       // RevenueService only throws before submission; transport failures after submission are receipts.
       return { state: 'failed' as const, message: `未发送：${err instanceof Error ? err.message : String(err)}` }

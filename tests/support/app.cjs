@@ -44,17 +44,23 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     sendEmoticon: async (_id, id, check) => { check(); data.stickers.push(id); return {} }, publish: value => send('auto-send:changed', value) })
   const ledger = new (load('ledger').LedgerService)({ db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
-  const revenue = new (load('bili/revenue').RevenueService)({ room: async () => room, wallet: async () => ({ gold: 100000 }),
+  const revenue = new (load('bili/revenue').RevenueService)({
+    room: async () => ({ ...room, anchorUid: data.payeeUid ?? room.anchorUid }), wallet: async () => ({ gold: 100000 }),
     gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }, { id: 'gift', name: '礼物', giftIds: [35638] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
       coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' },
     // A card with sub-options: one dearer, one not unlocked yet.
-    { id: 35638, name: '送花花', image, unitGold: 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
+    { id: 35638, name: '送花花', image, unitGold: data.giftUnitGold ?? 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
     { id: 35640, name: '贴贴', image, unitGold: 1500, coinType: 'gold', maxQuantity: 5000, presets: [1, 10] },
-    { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => [],
+    { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => data.bag ?? [],
     // B 站's answer as BiliApiError carries it (an Error with its code): bili/http is not one of the integration build's files.
     tiers: async () => { if (data.tiersError) throw new Error(data.tiersError); if (data.scClosed) throw Object.assign(new Error('该房间未开通留言功能! [100001]'), { code: 100001 }); return tierList() },
-    post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; data.lastPost = form; assert.equal(form.pay_gold, data.expectGold ?? 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
-  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), () => settingsStore.scAnyAmount)
+    post: async (_room, _path, form, beforePost) => {
+      beforePost(); data.postCount++; data.lastPost = form
+      if (form.gift_id === undefined) assert.equal(form.pay_gold, data.expectGold ?? 30000)
+      await data.postGate
+      return { code: 0, data: { status: 5, order_id: 'local-order' } }
+    },
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid))
   function tierList() { return load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
       { id: 30, price: 30, limit: 40, second: 60 } ] }) }
@@ -142,11 +148,17 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
     'revenue:catalog': (id, source, fresh) => { data.catalogReads.push({ id, source }); return revenue.catalog(id, source, fresh) },
     'revenue:prepare': value => revenue.prepare(value),
-    'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
+    'revenue:confirm': (id, amount, direct) => {
+      data.lastDirect = direct
+      return revenue.confirm(id, amount, undefined, direct === true ? 'direct' : 'manual')
+    },
+    'revenue:cancel': id => revenue.cancel(id),
     'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'payments:get': uid => paymentConsent.enabledAt(uid),
     'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) reservations.cancelPayments(uid); return saved },
+    'payments:confirmations': uid => paymentConsent.confirmations(uid),
+    'payments:set-confirmations': (uid, value) => { assert.equal(uid, 123); return paymentConsent.setConfirmations(uid, value) },
     'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
     'overlay:close': () => overlay.close(), 'overlay:lock': locked => overlay.setLocked(locked), 'overlay:update': value => overlay.update(value),
     'overlay:resize': (width, height) => overlay.resize(width, height),

@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
-import { MAX_PAYMENT_ACCOUNTS, parsePaymentAccounts, serializePaymentAccounts, validPaymentUid } from '../shared/payments'
+import {
+  DEFAULT_PAYMENT_CONFIRMATIONS, MAX_PAYMENT_ACCOUNTS, PAYMENTS_LOCKED, parsePaymentAccounts, parsePaymentConfirmations,
+  serializePaymentAccounts, validPaymentUid, type PaymentConfirmations,
+} from '../shared/payments'
 
 /**
  * Which accounts have switched payments on (uid → when). Payments check `allowed` synchronously right before they
@@ -9,7 +12,8 @@ import { MAX_PAYMENT_ACCOUNTS, parsePaymentAccounts, serializePaymentAccounts, v
  */
 export class PaymentConsentStore {
   private accounts = new Map<number, number>()
-  /** Bumped by every "off", so an earlier "on" is invalidated whether queued or already writing. */
+  private preferences = new Map<number, PaymentConfirmations>()
+  /** Bumped by every lock, including eviction, to invalidate earlier requests even while queued. */
   private revisions = new Map<number, number>()
   private enabling = new Set<number>()
   private writeQueue: Promise<unknown> = Promise.resolve()
@@ -19,22 +23,58 @@ export class PaymentConsentStore {
 
   /** A missing or damaged file means no account has switched payments on. */
   async load(): Promise<void> {
-    try { this.accounts = parsePaymentAccounts(JSON.parse(await readFile(this.file, 'utf8'))) }
-    catch { this.accounts = new Map() }
+    this.preferences.clear()
+    try {
+      const stored = JSON.parse(await readFile(this.file, 'utf8'))
+      this.accounts = parsePaymentAccounts(stored)
+      const settings = stored?.confirmations
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return
+      for (const uid of this.accounts.keys()) {
+        const value = parsePaymentConfirmations(settings[uid])
+        if (value) this.preferences.set(uid, value)
+      }
+    } catch { this.accounts.clear() }
   }
 
   allowed(uid: number): boolean { return validPaymentUid(uid) && this.accounts.has(uid) }
 
   enabledAt(uid: unknown): number | null { return validPaymentUid(uid) ? this.accounts.get(uid) ?? null : null }
 
+  confirmations(uid: unknown): PaymentConfirmations {
+    const value = validPaymentUid(uid) ? this.preferences.get(uid) : undefined
+    return { ...(value ?? DEFAULT_PAYMENT_CONFIRMATIONS) }
+  }
+
+  private forget(uid: number): boolean {
+    this.revisions.set(uid, (this.revisions.get(uid) ?? 0) + 1)
+    this.preferences.delete(uid)
+    return this.accounts.delete(uid)
+  }
+
+  /** Share the consent queue so a lock or a failed write cannot apply a pending change to future orders. */
+  async setConfirmations(uid: unknown, input: unknown): Promise<PaymentConfirmations> {
+    const value = parsePaymentConfirmations(input)
+    if (!validPaymentUid(uid) || !value) throw new Error('无效的付款确认设置')
+    if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED)
+    const revision = this.revisions.get(uid)
+    const current = () => this.allowed(uid) && this.revisions.get(uid) === revision
+    return this.queue(async () => {
+      if (!current()) throw new Error(PAYMENTS_LOCKED)
+      const next = new Map(this.preferences).set(uid, value)
+      await this.write(this.file, serializePaymentAccounts(this.accounts, next))
+      if (!current()) throw new Error(PAYMENTS_LOCKED)
+      this.preferences.set(uid, value)
+      return { ...value }
+    })
+  }
+
   /** Returns when payments were switched on for the account, or null once they are off. */
   async set(uid: unknown, on: unknown): Promise<number | null> {
     if (!validPaymentUid(uid) || typeof on !== 'boolean') throw new Error('无效的付款设置')
     if (!on) {
-      this.revisions.set(uid, (this.revisions.get(uid) ?? 0) + 1)
-      const had = this.accounts.delete(uid)
+      const had = this.forget(uid)
       if (!had && !this.enabling.has(uid)) return null
-      try { await this.queue(() => this.write(this.file, serializePaymentAccounts(this.accounts))) }
+      try { await this.queue(() => this.write(this.file, serializePaymentAccounts(this.accounts, this.preferences))) }
       catch (error) { throw new Error(`本次运行已关闭付款，但保存失败（重启可能恢复）：${error instanceof Error ? error.message : String(error)}`) }
       return null
     }
@@ -48,12 +88,12 @@ export class PaymentConsentStore {
       const next = new Map(this.accounts).set(uid, at)
       while (next.size > MAX_PAYMENT_ACCOUNTS) next.delete(next.keys().next().value!)
       this.enabling.add(uid)
-      try { await this.write(this.file, serializePaymentAccounts(next)) }
+      try { await this.write(this.file, serializePaymentAccounts(next, this.preferences)) }
       finally { this.enabling.delete(uid) }
       // Switched off while this was being written: the "off" is queued after this write and saves the map without it.
       if (!current()) return null
       this.accounts.set(uid, at)
-      while (this.accounts.size > MAX_PAYMENT_ACCOUNTS) this.accounts.delete(this.accounts.keys().next().value!)
+      while (this.accounts.size > MAX_PAYMENT_ACCOUNTS) this.forget(this.accounts.keys().next().value!)
       return at
     })
   }

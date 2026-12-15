@@ -27,16 +27,15 @@ export const SC_CUSTOM_MAX_BATTERIES = 1_000_000
 /**
  * An SC amount typed in by hand, in 电池, the way the official page sends one: the price is what was typed (100 gold a
  * 电池), and the tier it is sent as (its id, level, length limit and display time) is the dearest one that costs no more.
- * The official page asks for a multiple of ten; `anyAmount` (设置 → 弹幕与礼物, experimental) lifts only that rule, and
- * what the server makes of such an amount is not known.
+ * Only multiples of ten batteries are supported.
  */
-export function customSuperChat(tiers: readonly SuperChatTier[], batteries: unknown, anyAmount: boolean): { tier: SuperChatTier; totalGold: number } | { error: string } {
+export function customSuperChat(tiers: readonly SuperChatTier[], batteries: unknown): { tier: SuperChatTier; totalGold: number } | { error: string } {
   if (typeof batteries !== 'number' || !Number.isSafeInteger(batteries) || batteries <= 0) return { error: '请输入电池数量（整数）' }
   if (!tiers.length) return { error: '当前没有可用的 SC 档位' }
   const lowest = tiers.reduce((low, tier) => tier.price < low.price ? tier : low)
   if (batteries < lowest.price * 10) return { error: `最少 ${lowest.price * 10} 电池` }
   if (batteries > SC_CUSTOM_MAX_BATTERIES) return { error: `单次最多 ${SC_CUSTOM_MAX_BATTERIES / 10_000} 万电池` }
-  if (!anyAmount && batteries % 10 !== 0) return { error: '请输入整十的电池数量' }
+  if (batteries % 10 !== 0) return { error: '请输入整十的电池数量' }
   const tier = tiers.filter(item => item.price * 10 <= batteries).reduce((high, item) => item.price > high.price ? item : high, lowest)
   const blocked = superChatBlockedReason(tier)
   if (blocked) return { error: `该金额对应 ¥${tier.price} 档位（${blocked}）` }

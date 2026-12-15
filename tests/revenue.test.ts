@@ -6,10 +6,10 @@ import { integer, parseBag, parseGiftCatalog, parseReceipt, parseSuperChatConfig
 import { BiliApiError } from '../src/main/bili/http'
 import { amountMatches, yuan } from '../src/shared/money'
 import { customSuperChat, SC_CUSTOM_MAX_BATTERIES, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
-import { PAYMENTS_LOCKED } from '../src/shared/payments'
+import { PAYMENTS_LOCKED, type PaymentConfirmations } from '../src/shared/payments'
 import { payThroughRevenue } from '../src/main/sc-reservations'
 
-function fixture(anyAmount: () => boolean = () => false) {
+function fixture(confirmations?: (uid: number) => PaymentConfirmations) {
   let now = 1_000_000
   let uid = 123
   let balance = 100_000
@@ -40,7 +40,7 @@ function fixture(anyAmount: () => boolean = () => false) {
     authChecks++
     if (!uid) throw new Error('请先登录')
     return { uid, csrf: 'test-csrf' }
-  }, () => now, undefined, id => unlocked.has(id), anyAmount)
+  }, () => now, undefined, id => unlocked.has(id), confirmations)
   const gift: RevenueRequest = { source: 'gold', roomId: room.roomId, giftId: 10, quantity: 2 }
   const sc: RevenueRequest = { source: 'superchat', roomId: room.roomId, tierId: 40, text: '测试留言' }
   return { service, posts, room, gift, sc, api, authChecks: () => authChecks,
@@ -653,7 +653,66 @@ describe('Bilibili revenue response contracts', () => {
   })
 })
 
-test('high value payment requires a typed amount in the main process', async () => {
+describe('per-account review and amount checks', () => {
+  test('a direct order needs both the original quote and current permission for its own account', async () => {
+    const options = { review: true, highValue: false }
+    const f = fixture(uid => { expect(uid).toBe(123); return options })
+    const reviewed = await f.service.prepare(f.gift)
+    options.review = false
+    await expect(f.service.confirm(reviewed.id, '', undefined, 'direct')).rejects.toThrow('重新核对')
+    const direct = await f.service.prepare(f.gift)
+    options.review = true
+    await expect(f.service.confirm(direct.id, '', undefined, 'direct')).rejects.toThrow('重新核对')
+    expect(f.posts).toHaveLength(0)
+    const manual = await f.service.prepare(f.gift)
+    await f.service.confirm(manual.id)
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('a high-value check cannot be waived after the quote or bypassed with a direct submission', async () => {
+    const options = { review: false, highValue: true }
+    const f = fixture(() => options)
+    f.tiers([{ id: 40, price: 100, maxLength: 50, seconds: 120 }])
+    const first = await f.service.prepare(f.sc)
+    expect(first).toMatchObject({ requiresAmountInput: true, canPayDirectly: false })
+    options.highValue = false
+    await expect(f.service.confirm(first.id)).rejects.toThrow('金额')
+    const next = await f.service.prepare(f.sc)
+    expect(next).toMatchObject({ requiresAmountInput: false, canPayDirectly: true })
+    options.highValue = true
+    await expect(f.service.confirm(next.id)).rejects.toThrow('金额')
+    await expect(f.service.confirm((await f.service.prepare(f.sc)).id, '100', undefined, 'direct')).rejects.toThrow('重新核对')
+    expect(f.posts).toHaveLength(0)
+    options.highValue = false
+    await f.service.confirm((await f.service.prepare(f.sc)).id, '', undefined, 'direct')
+    expect(f.posts).toHaveLength(1)
+  })
+
+  test('switching a check back on during the final request preparation prevents sending', async () => {
+    for (const key of ['review', 'highValue'] as const) {
+      const options = { review: false, highValue: false }
+      const f = fixture(() => options)
+      f.tiers([{ id: 40, price: 100, maxLength: 50, seconds: 120 }])
+      const order = await f.service.prepare(f.sc)
+      const post = f.api.post
+      f.api.post = (...args) => { options[key] = true; return post(...args) }
+      await expect(f.service.confirm(order.id, '', undefined, 'direct')).rejects.toThrow('重新核对')
+      expect(f.posts).toHaveLength(0)
+    }
+  })
+
+  test('a reserved SC always needs the originally confirmed amount even with both manual checks off', async () => {
+    const f = fixture(() => ({ review: false, highValue: false }))
+    const pay = payThroughRevenue(f.service)
+    const payment = { roomId: 456, tierId: 40, text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '', requireLive: false }
+    await expect(pay(payment, () => {})).rejects.toThrow('金额')
+    expect(f.posts).toHaveLength(0)
+    await pay({ ...payment, amountText: '30' }, () => {})
+    expect(f.posts).toHaveLength(1)
+  })
+})
+
+test('high value payment requires a typed amount in the main process by default', async () => {
   for (const amount of ['', '1', '100']) {
     const f = fixture()
     f.tiers([{ id: 40, price: 100, level: 2, maxLength: 50, seconds: 120 }])
@@ -773,22 +832,19 @@ describe('an SC amount typed in by hand', () => {
   const custom = (f: ReturnType<typeof fixture>, customBatteries: number): RevenueRequest => ({ source: 'superchat', roomId: f.room.roomId, customBatteries, text: '测试留言' })
 
   test('the tier follows from the amount as on the official page, and the rules are the page\'s', () => {
-    expect(customSuperChat(tiers, 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
-    expect(customSuperChat(tiers, 500, false)).toEqual({ tier: tiers[2], totalGold: 50_000 })
-    expect(customSuperChat(tiers, 20, false)).toEqual({ tier: tiers[0], totalGold: 2000 })
-    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES, false)).toEqual({ tier: tiers[3], totalGold: 100_000_000 })
-    expect(customSuperChat([...tiers].reverse(), 450, false)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    expect(customSuperChat(tiers, 450)).toEqual({ tier: tiers[1], totalGold: 45_000 })
+    expect(customSuperChat(tiers, 500)).toEqual({ tier: tiers[2], totalGold: 50_000 })
+    expect(customSuperChat(tiers, 20)).toEqual({ tier: tiers[0], totalGold: 2000 })
+    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES)).toEqual({ tier: tiers[3], totalGold: 100_000_000 })
+    expect(customSuperChat([...tiers].reverse(), 450)).toEqual({ tier: tiers[1], totalGold: 45_000 })
     for (const [value, error] of [[10, '最少 20 电池'], [SC_CUSTOM_MAX_BATTERIES + 10, '单次最多 100 万电池'], [455, '请输入整十的电池数量'], [0, '请输入电池数量（整数）'], [-30, '请输入电池数量（整数）'], [30.5, '请输入电池数量（整数）'], ['300', '请输入电池数量（整数）'], [NaN, '请输入电池数量（整数）']] as const)
-      expect(customSuperChat(tiers, value, false)).toEqual({ error })
-    expect(customSuperChat([], 300, false)).toEqual({ error: '当前没有可用的 SC 档位' })
-    // The experiment lifts the multiple of ten and nothing else.
-    expect(customSuperChat(tiers, 30_001, true)).toEqual({ tier: tiers[3], totalGold: 3_000_100 })
-    expect(customSuperChat(tiers, 19, true)).toEqual({ error: '最少 20 电池' })
-    expect(customSuperChat(tiers, SC_CUSTOM_MAX_BATTERIES + 1, true)).toEqual({ error: '单次最多 100 万电池' })
+      expect(customSuperChat(tiers, value)).toEqual({ error })
+    expect(customSuperChat([], 300)).toEqual({ error: '当前没有可用的 SC 档位' })
+    expect(customSuperChat(tiers, 30_001)).toEqual({ error: '请输入整十的电池数量' })
     // An amount that would be sent as a tier that cannot be bought is refused here, not left to the server.
     const used = [{ ...tiers[0], eligibility: { status: 'unavailable' as const, reason: '今日已用' } }, ...tiers.slice(1)]
-    expect(customSuperChat(used, 250, false)).toEqual({ error: '该金额对应 ¥2 档位（今日已用）' })
-    expect(customSuperChat(used, 300, false)).toMatchObject({ tier: tiers[1] })
+    expect(customSuperChat(used, 250)).toEqual({ error: '该金额对应 ¥2 档位（今日已用）' })
+    expect(customSuperChat(used, 300)).toMatchObject({ tier: tiers[1] })
   })
 
   test('the order carries the amount typed and the tier it falls in; the page cannot choose either', async () => {
@@ -825,29 +881,17 @@ describe('an SC amount typed in by hand', () => {
     expect(f.posts).toHaveLength(0)
   })
 
-  test('the experiment: off, an amount that is not a multiple of ten never leaves; on, it is sent as typed after the amount is entered', async () => {
-    let on = false
-    const f = fixture(() => on); f.tiers(tiers); f.balance(10_000_000)
-    await expect(f.service.prepare(custom(f, 301))).rejects.toThrow('请输入整十的电池数量')
-    on = true
-    const quote = await f.service.prepare(custom(f, 301))
-    expect(quote).toMatchObject({ totalGold: 30_100, requiresAmountInput: true, description: '醒目留言 SC · 自定义 301 电池' })
-    expect(quote.notices?.some(notice => notice.startsWith('实验功能：非整十电池'))).toBe(true)
-    await expect(f.service.confirm(quote.id)).rejects.toThrow('请输入本次应付金额')
-    // Switched off between the review and the payment: the order is built again and refused.
-    const second = await f.service.prepare(custom(f, 301))
-    on = false
-    await expect(f.service.confirm(second.id, '30.1')).rejects.toThrow('请输入整十的电池数量')
+  test('a non-multiple of ten cannot be sent even when both confirmation steps are off', async () => {
+    const f = fixture(() => ({ review: false, highValue: false }))
+    f.tiers(tiers); f.balance(10_000_000)
+    for (const value of [301, 30_001]) {
+      await expect(f.service.prepare(custom(f, value))).rejects.toThrow('请输入整十的电池数量')
+    }
     expect(f.posts).toHaveLength(0)
-    on = true
-    const third = await f.service.prepare(custom(f, 30_001))
-    expect(third.totalGold).toBe(3_000_100)
-    await expect(f.service.confirm(third.id, '3000')).rejects.toThrow('请输入本次应付金额')
-    const fourth = await f.service.prepare(custom(f, 30_001))
-    expect((await f.service.confirm(fourth.id, '3000.1')).state).toBe('accepted')
-    expect(f.posts).toHaveLength(1)
-    expect(f.posts[0].form.pay_gold).toBe(3_000_100)
-    expect(JSON.parse(String(f.posts[0].form.biz_extra))).toMatchObject({ level: 5, biz_id: 1000 })
+    const quote = await f.service.prepare(custom(f, 310))
+    expect(quote.canPayDirectly).toBe(true)
+    await f.service.confirm(quote.id, '', undefined, 'direct')
+    expect(f.posts[0].form.pay_gold).toBe(31_000)
   })
 
   test('the room\'s own switch is read from the configuration, on unless it says no', () => {

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource } from '@shared/types'
 import { integer, parseReceipt, superChatNotOpened, type RevenueGateway } from './revenue-api'
-import { amountMatches, HIGH_VALUE_GOLD } from '../../shared/money'
+import { amountMatches, paymentChecks } from '../../shared/money'
 import { customSuperChat, superChatBlockedReason, SUPER_CHAT_CLOSED } from '../../shared/superChatEligibility'
 import type { LedgerOrigin } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
-import { PAYMENTS_LOCKED } from '../../shared/payments'
+import { PAYMENTS_LOCKED, type PaymentConfirmations } from '../../shared/payments'
 
 interface Session { uid: number; csrf: string }
 interface Prepared {
@@ -39,8 +39,7 @@ export class RevenueService {
     private readonly recorder?: PaymentRecorder,
     /** The payment lock (payment-consent.ts). Without one, nothing is ever paid. */
     private readonly allowed: (uid: number) => boolean = () => false,
-    /** 设置 → 弹幕与礼物: an SC amount typed in by hand need not be a multiple of ten 电池 (experimental). */
-    private readonly anyAmount: () => boolean = () => false,
+    private readonly confirmations?: (uid: number) => PaymentConfirmations,
   ) {}
 
   private unlocked(uid: number): void { if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED) }
@@ -107,16 +106,24 @@ export class RevenueService {
   cancel(id: string): void { this.quotes.delete(id) }
 
   async confirm(id: string, amountText = '', beforeSubmit?: (quote: Readonly<RevenueQuote>) => void,
-    origin: LedgerOrigin = 'manual'): Promise<RevenueReceipt> {
+    origin: LedgerOrigin | 'direct' = 'manual'): Promise<RevenueReceipt> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请勿重复点击')
     const prepared = this.quotes.get(id)
     if (!prepared) throw new Error('确认已失效，请重新核对订单')
     this.quotes.delete(id) // Consume synchronously, before any await, including on failure.
     this.unlocked(prepared.quote.uid)
     if (prepared.quote.expiresAt <= this.now()) throw new Error('确认已过期，请重新核对金额和余额')
-    if (prepared.quote.requiresAmountInput && (typeof amountText !== 'string' || !amountMatches(amountText, prepared.quote.totalGold))) {
-      throw new Error('请输入本次应付金额以确认大额支付')
+    // A quote can outlive a preference change. Neither a pending read nor a later opt-out can waive an earlier check.
+    const checkApproval = () => {
+      const { quote } = prepared
+      const checks = paymentChecks(this.confirmations?.(quote.uid), quote.totalGold)
+      if (origin === 'direct' && (!quote.canPayDirectly || !checks.canPayDirectly)) throw new Error('请重新核对订单')
+      if ((origin === 'reservation' || quote.requiresAmountInput || checks.requiresAmountInput) &&
+          (typeof amountText !== 'string' || !amountMatches(amountText, quote.totalGold))) {
+        throw new Error('请输入本次应付金额以确认')
+      }
     }
+    checkApproval()
     this.busy = true
     this.busyRoom = prepared.quote.room.roomId
     this.reads.clear()
@@ -148,9 +155,10 @@ export class RevenueService {
             prepared.quote.expiresAt <= this.now()) throw new Error('确认已失效，未发送')
           // Switched off while this order was being checked: the last moment it can still be stopped.
           this.unlocked(session.uid)
+          checkApproval()
           beforeSubmit?.(fresh.quote)
           // Written before the request leaves, so a crash during it still leaves a record to check.
-          entry = this.recorder?.begin(fresh.quote, origin)
+          entry = this.recorder?.begin(fresh.quote, origin === 'direct' ? 'manual' : origin)
           submitted = true
         }))
       } catch (err) {
@@ -218,8 +226,6 @@ export class RevenueService {
     let bagRemaining: number | undefined
     let bagValueGold: number | undefined
     const notices: string[] = []
-    /** An amount the official page would not let through: always typed in again before it is paid. */
-    let experimental = false
     const common = { platform: 'pc', csrf: session.csrf, csrf_token: session.csrf }
     let form: Record<string, string | number>
     if (request.source === 'superchat') {
@@ -227,18 +233,14 @@ export class RevenueService {
       if (catalog.superChatClosed) throw new Error(SUPER_CHAT_CLOSED)
       if ('customBatteries' in request) {
         // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
-        // lowest and the highest amount, the multiple of ten (unless the experiment is on) and the tier it is sent as.
+        // lowest and the highest amount, the multiple of ten and the tier it is sent as.
         if (catalog.customAmount === false) throw new Error('这个直播间不支持自定义 SC 金额')
-        const custom = customSuperChat(catalog.tiers, request.customBatteries, this.anyAmount())
+        const custom = customSuperChat(catalog.tiers, request.customBatteries)
         if ('error' in custom) throw new Error(custom.error)
         tier = custom.tier
         totalGold = integer(custom.totalGold, 'SC 总价', 1)
         description = `醒目留言 SC · 自定义 ${request.customBatteries} 电池`
         notices.push(`按 ¥${tier.price} 档位发送（最多 ${tier.maxLength} 字，展示时长同该档位）。`)
-        if (request.customBatteries % 10 !== 0) {
-          experimental = true
-          notices.push('实验功能：非整十电池可能被 B 站拒绝或按其他规则扣款，提交后请到 B 站核对账单。')
-        }
       } else {
         tier = catalog.tiers.find((t) => t.id === request.tierId)
         if (!tier) throw new Error('该 SC 价格档位已不可用，请刷新')
@@ -281,7 +283,7 @@ export class RevenueService {
     return { request, path, form, quote: { id: randomUUID(), expiresAt: this.now() + 60_000,
       ...(bagValueGold ? { bagValueGold } : {}), ...(ledger ? { ledger } : {}),
       uid: session.uid, room, source: request.source, description, quantity, totalGold, unitGold, wallet, bagRemaining,
-      requiresAmountInput: totalGold >= HIGH_VALUE_GOLD || experimental, sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
+      ...paymentChecks(this.confirmations?.(session.uid), totalGold), sessionSpentGold: this.spentGold, unsettledGold: this.unsettledGold,
       text: request.source === 'superchat' ? request.text : undefined, ...(notices.length ? { notices } : {}) } }
   }
 }

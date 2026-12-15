@@ -186,7 +186,7 @@ describe('LedgerService', () => {
 })
 
 describe('RevenueService records payments', () => {
-  function setup() {
+  function setup(review = true) {
     const { ledger, db } = service()
     let balance = 100_000
     let postError = false
@@ -206,7 +206,8 @@ describe('RevenueService records payments', () => {
         return response
       },
     }
-    const revenue = new RevenueService(api, async () => ({ uid: 1, csrf: 'c' }), () => NOW, ledger, () => true)
+    const revenue = new RevenueService(api, async () => ({ uid: 1, csrf: 'c' }), () => NOW, ledger, () => true,
+      () => ({ review, highValue: true }))
     return { revenue, db, ledger, seenAtSend, failPost: () => { postError = true }, respond: (r: typeof response) => { response = r } }
   }
 
@@ -240,11 +241,20 @@ describe('RevenueService records payments', () => {
     expect(receipt.ledger).toEqual({ spentGold: 30_000, reminderGold: 0 })
   })
 
+  test('a direct payment is still a single manual ledger entry, including on timeout', async () => {
+    const f = setup(false)
+    f.failPost()
+    const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
+    expect((await f.revenue.confirm(q.id, '', undefined, 'direct')).state).toBe('unknown')
+    expect(f.seenAtSend).toHaveLength(1)
+    expect([...f.db.rows.values()][0]).toMatchObject({ state: 'unknown', origin: 'manual', totalGold: 30_000 })
+  })
+
   test('a transport failure after sending is kept as 待核实; a rejection before sending leaves no row', async () => {
     const f = setup()
     f.failPost()
     const q = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
-    expect((await f.revenue.confirm(q.id, '', undefined, 'reservation')).state).toBe('unknown')
+    expect((await f.revenue.confirm(q.id, '30', undefined, 'reservation')).state).toBe('unknown')
     expect([...f.db.rows.values()][0]).toMatchObject({ state: 'unknown', origin: 'reservation' })
     const blocked = await f.revenue.prepare({ source: 'superchat', roomId: 456, tierId: 40, text: '留言' })
     await expect(f.revenue.confirm(blocked.id, '', () => { throw new Error('付款前主播未在直播') })).rejects.toThrow('未在直播')

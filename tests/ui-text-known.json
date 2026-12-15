@@ -21,8 +21,6 @@
   {"rule":"length","file":"src/renderer/src/OverlayApp.tsx","text":"已锁定，鼠标穿透。在主窗口点「置顶弹幕窗」解锁","why":"2026-12-13 前已有，提示条 23 / 20"},
   {"rule":"length","file":"src/renderer/src/OverlayApp.tsx","text":"等待 {state.roomName} 的消息…<br/>拖标题栏移动，右下角调大小，调好后点「锁定」","why":"2026-12-13 前已有，设置和面板里的说明 32 / 30"},
   {"rule":"length","file":"src/renderer/src/OverlayControl.tsx","text":"打开置顶弹幕窗（悬浮在其他窗口上）","why":"2026-12-13 前已有，悬停提示 17 / 16"},
-  {"rule":"length","file":"src/renderer/src/PaymentSetting.tsx","text":"SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。","why":"2026-12-13 前已有，设置和面板里的说明 44 / 30"},
-  {"rule":"length","file":"src/renderer/src/PaymentSetting.tsx","text":"开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。","why":"2026-12-13 前已有，设置和面板里的说明 32 / 30"},
   {"rule":"length","file":"src/renderer/src/PlayerChrome.tsx","text":"延迟越低越接近实时，网络不稳时越易卡顿","why":"2026-12-13 前已有，悬停提示 19 / 16"},
   {"rule":"length","file":"src/renderer/src/PlayerChrome.tsx","text":"补帧 ×2（实验）","why":"2026-12-13 前已有，按钮、菜单项 9 / 8"},
   {"rule":"length","file":"src/renderer/src/RecorderSettings.tsx","text":"原样录制直播流，不打开画面也能录。点直播间标题栏 开始或停止。","why":"2026-12-13 前已有，设置和面板里的说明 31 / 30"},

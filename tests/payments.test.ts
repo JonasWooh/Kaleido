@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PaymentConsentStore } from '../src/main/payment-consent'
-import { MAX_PAYMENT_ACCOUNTS, PAYMENT_UNLOCK, parsePaymentAccounts } from '../src/shared/payments'
+import { MAX_PAYMENT_ACCOUNTS, PAYMENT_UNLOCK, PAYMENTS_LOCKED, parsePaymentAccounts } from '../src/shared/payments'
 import { settingsPatch } from '../src/shared/preferences'
 import { SettingsStore } from '../src/main/settings'
 
@@ -119,11 +119,116 @@ describe('payment consent store', () => {
   })
 })
 
+describe('payment confirmations', () => {
+  const defaults = { review: true, highValue: true }
+  const direct = { review: false, highValue: false }
+
+  test('an old consent file, malformed options or a locked account leave both checks on', async () => {
+    const path = file()
+    const store = new PaymentConsentStore(path)
+    writeFileSync(path, JSON.stringify({ version: 1, accounts: { 1: 50 } }))
+    await store.load()
+    expect(store.enabledAt(1)).toBe(50)
+    expect(store.confirmations(1)).toEqual(defaults)
+    writeFileSync(path, JSON.stringify({ version: 1, accounts: { 1: 50, 2: 60 },
+      confirmations: { 1: { review: false }, 2: { review: false, highValue: 0 }, 3: direct } }))
+    await store.load()
+    for (const uid of [1, 2, 3]) expect(store.confirmations(uid)).toEqual(defaults)
+    expect(store.allowed(3)).toBe(false)
+    await expect(store.setConfirmations(3, direct)).rejects.toThrow(PAYMENTS_LOCKED)
+    await store.set(3, true)
+    expect(store.confirmations(3)).toEqual(defaults)
+    for (const value of [null, true, {}, { review: false }, { review: 'false', highValue: true }]) {
+      await expect(store.setConfirmations(1, value)).rejects.toThrow('无效')
+    }
+    await expect(store.setConfirmations('1', direct)).rejects.toThrow('无效')
+  })
+
+  test('each switch persists per account, including across other approvals, until payments are disabled', async () => {
+    const path = file()
+    const store = new PaymentConsentStore(path)
+    const noReview = { review: false, highValue: true }, noInput = { review: true, highValue: false }
+    await store.set(1, true)
+    await store.setConfirmations(1, noReview)
+    await store.set(2, true)
+    await store.setConfirmations(2, noInput)
+    const after = new PaymentConsentStore(path)
+    await after.load()
+    expect(after.confirmations(1)).toEqual(noReview)
+    expect(after.confirmations(2)).toEqual(noInput)
+    await after.setConfirmations(1, direct)
+    await after.set(1, false)
+    await after.set(1, true)
+    await store.load()
+    expect(store.confirmations(1)).toEqual(defaults)
+    expect(store.confirmations(2)).toEqual(noInput)
+    await store.setConfirmations(2, defaults)
+    expect(JSON.parse(readFileSync(path, 'utf8')).confirmations).toBeUndefined()
+  })
+
+  test('a payment preference waits for the write, survives failed changes and cannot be mutated by reference', async () => {
+    let release!: () => void
+    let writes = 0
+    const store = new PaymentConsentStore('x', () => 1, async () => {
+      if (++writes === 2) await new Promise<void>(resolve => { release = resolve })
+      else if (writes === 3) throw new Error('磁盘已满')
+    })
+    await store.set(1, true)
+    const input = { ...direct }
+    const saved = store.setConfirmations(1, input)
+    input.review = true
+    await until(() => writes === 2)
+    expect(store.confirmations(1)).toEqual(defaults)
+    release()
+    const result = await saved
+    result.highValue = true
+    store.confirmations(1).review = true
+    expect(store.confirmations(1)).toEqual(direct)
+    await expect(store.setConfirmations(1, defaults)).rejects.toThrow('磁盘已满')
+    expect(store.confirmations(1)).toEqual(direct)
+    expect(await store.setConfirmations(1, defaults)).toEqual(defaults)
+  })
+
+  test('locking during a pending write discards both pending and queued changes', async () => {
+    const writes: string[] = []
+    let release!: () => void
+    const store = new PaymentConsentStore('x', () => 1, async (_file, text) => {
+      writes.push(text)
+      if (writes.length === 2) await new Promise<void>(resolve => { release = resolve })
+    })
+    await store.set(1, true)
+    const pending = store.setConfirmations(1, direct)
+    const queued = store.setConfirmations(1, { review: false, highValue: true })
+    await until(() => writes.length === 2)
+    const off = store.set(1, false)
+    expect(store.allowed(1)).toBe(false)
+    const results = Promise.allSettled([pending, queued])
+    release()
+    for (const result of await results) expect(result).toEqual({ status: 'rejected', reason: new Error(PAYMENTS_LOCKED) })
+    await off
+    expect(JSON.parse(writes.at(-1)!)).toEqual({ version: 1, accounts: {} })
+    await store.set(1, true)
+    expect(store.confirmations(1)).toEqual(defaults)
+  })
+
+  test('evicting the oldest account erases its preferences in memory and on disk', async () => {
+    let raw = ''
+    const store = new PaymentConsentStore('x', () => 1, async (_file, text) => { raw = text })
+    await store.set(1, true)
+    await store.setConfirmations(1, direct)
+    for (let uid = 2; uid <= MAX_PAYMENT_ACCOUNTS + 1; uid++) await store.set(uid, true)
+    expect(JSON.parse(raw).confirmations).toBeUndefined()
+    await store.set(1, true)
+    expect(store.confirmations(1)).toEqual(defaults)
+  })
+})
+
 describe('nothing else can switch payments on', () => {
   test('settings saves and imports carry no payment field', async () => {
     const settings = new SettingsStore(join(mkdtempSync(join(tmpdir(), 'settings-')), 'settings.json'))
     await expect(settings.update({ payments: { 123: 1 } } as never)).rejects.toThrow('部分设置项数值超出范围')
-    expect(Object.keys(settingsPatch({ saveDanmaku: true, payments: true, paymentAccounts: { 123: 1 } }))).toEqual(['saveDanmaku'])
+    expect(Object.keys(settingsPatch({ saveDanmaku: true, payments: true, paymentAccounts: { 123: 1 },
+      confirmations: { review: false, highValue: false } }))).toEqual(['saveDanmaku'])
   })
 
   test('the confirmation keeps the words agreed with the user', () => {
@@ -133,7 +238,7 @@ describe('nothing else can switch payments on', () => {
       points: [
         '付款直接扣除 B 站电池余额，无需输入支付密码。',
         '本客户端非 B 站官方软件，用它付款可能违反 B 站用户协议，相关账号或资金风险需自行承担。',
-        '每笔付款仍需二次确认；网络中断时可能显示「待核实」，请以 B 站账单为准。',
+        '付款默认需二次确认，可在设置中调整。网络中断时可能显示「待核实」，请以 B 站账单为准。',
         '随时可在「设置 → 弹幕与礼物」中关闭。',
       ],
       agree: '我已了解上述风险，愿意自行承担',

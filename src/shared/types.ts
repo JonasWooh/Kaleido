@@ -15,6 +15,7 @@ import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
 import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
+import type { PaymentConfirmations } from './payments'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
@@ -101,8 +102,6 @@ export interface AppSettings {
   historyKeepRooms?: Record<string, number>
   /** Ask GitHub once a day about new releases. Enabled unless explicitly switched off. */
   checkUpdates?: boolean
-  /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
-  scAnyAmount?: boolean
 }
 export interface HistoryQuery {
   before?: number
@@ -411,6 +410,8 @@ export interface RevenueQuote {
   unitGold: number
   bagRemaining?: number
   requiresAmountInput: boolean
+  /** Only a fresh quote for an account that opted out of review can permit this. */
+  canPayDirectly?: boolean
   sessionSpentGold: number
   unsettledGold: number
   wallet: WalletInfo
@@ -610,7 +611,7 @@ export interface BiliApi {
   revenue: {
     catalog(roomId: number, source: RevenueSource, fresh?: boolean): Promise<RevenueCatalog>
     prepare(request: RevenueRequest): Promise<RevenueQuote>
-    confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
+    confirm(quoteId: string, amountText?: string, direct?: boolean): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
   }
   /** The payment lock, per account: when payments were switched on, or null while they are locked. */
@@ -618,6 +619,8 @@ export interface BiliApi {
     get(uid: number): Promise<number | null>
     /** Only for the account signed in now. Switching off also cancels that account's reserved SCs. */
     set(uid: number, on: boolean): Promise<number | null>
+    confirmations(uid: number): Promise<PaymentConfirmations>
+    setConfirmations(uid: number, value: PaymentConfirmations): Promise<PaymentConfirmations>
   }
   scReservations: {
     list(): Promise<ScReservation[]>

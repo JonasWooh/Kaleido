@@ -246,7 +246,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </label>
           <button type="submit" disabled={busy || reminder === undefined || reminderGold === undefined}>保存</button>
         </form>
-        <p className="hint">本月支出达到提醒线时在付款确认页提示，不阻止付款。</p>
+        <p className="hint">本月支出达到提醒线时，在核对订单和付款结果中提示。</p>
         <div className="ledger-actions">
           <button type="button" disabled={busy || !view.filtered.length} onClick={() => void exportCsv()}>
             <Download size={14} aria-hidden/>导出 CSV{filtering ? '（当前筛选）' : ''}</button>

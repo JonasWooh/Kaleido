@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { isActiveReservation } from '@shared/scReservation'
+import { DEFAULT_PAYMENT_CONFIRMATIONS, type PaymentConfirmations } from '@shared/payments'
+import { HIGH_VALUE_GOLD, yuan } from '@shared/money'
 import { usePaymentLock } from './paymentLock'
 import { errorMessage } from './toasts'
 
@@ -17,15 +19,16 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
   const payments = usePaymentLock()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const checks = payments.confirmations ?? DEFAULT_PAYMENT_CONFIRMATIONS
+  const checksDisabled = disabled || busy || !payments.confirmations
+  const changeCheck = async (key: keyof PaymentConfirmations, on: boolean): Promise<void> => {
+    setError(undefined); setBusy(true)
+    try { await payments.setConfirmations({ ...checks, [key]: on }) }
+    catch (err) { setError(errorMessage(err)) }
+    finally { setBusy(false) }
+  }
   /** Reserved SCs of this account that switching off would cancel, while that is being asked. */
   const [asking, setAsking] = useState<number>()
-  /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Undefined until read. */
-  const [anyAmount, setAnyAmount] = useState<boolean>()
-  useEffect(() => { void window.api.settings.get().then(value => setAnyAmount(value.scAnyAmount === true)).catch(() => {}) }, [])
-  const toggleAnyAmount = async (on: boolean): Promise<void> => {
-    setError(undefined); setAnyAmount(on)
-    try { await window.api.settings.update({ scAnyAmount: on }) } catch (err) { setAnyAmount(!on); setError(errorMessage(err)) }
-  }
   const lockNow = async (): Promise<void> => {
     setAsking(undefined); setBusy(true)
     try { await payments.lock() } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
@@ -55,13 +58,17 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
       <div><button type="button" disabled={busy} onClick={() => setAsking(undefined)}>保留</button>
         <button type="button" className="payment-danger" disabled={busy} onClick={() => void lockNow()}>关闭并取消预约</button></div>
     </div>}
-    {error && <p className="error" role="alert">{error}</p>}
-    <p className="hint">仅对当前账号生效，换账号需重新启用，修改立即生效。</p>
     <label className="entry-setting">
-      <span><strong>实验：SC 自定义金额不限整十</strong><small>SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。</small></span>
-      <input type="checkbox" aria-label="实验：SC 自定义金额不限整十" checked={anyAmount === true} disabled={disabled || anyAmount === undefined}
-        onChange={event => void toggleAnyAmount(event.target.checked)}/>
+      <span><strong>赠送前核对订单</strong><small>关闭后，送礼和发 SC 可直接付款，背包礼物直接送出。</small></span>
+      <input type="checkbox" aria-label="赠送前核对订单" checked={checks.review} disabled={checksDisabled}
+        onChange={event => void changeCheck('review', event.target.checked)}/>
     </label>
-    <p className="hint">开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。</p>
+    <label className="entry-setting">
+      <span><strong>大额付款时输入金额</strong><small>单笔满 ¥{yuan(HIGH_VALUE_GOLD)} 时，即使跳过核对也要输入金额。</small></span>
+      <input type="checkbox" aria-label="大额付款时输入金额" checked={checks.highValue} disabled={checksDisabled}
+        onChange={event => void changeCheck('highValue', event.target.checked)}/>
+    </label>
+    {error && <p className="error" role="alert">{error}</p>}
+    <p className="hint">修改立即生效，仅限当前账号。预约 SC 仍需输入金额。</p>
   </section>
 }

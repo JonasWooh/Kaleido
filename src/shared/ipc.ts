@@ -113,6 +113,8 @@ export const IPC = {
   scReservationChanged: 'sc-reservation:changed',
   paymentsGet: 'payments:get',
   paymentsSet: 'payments:set',
+  paymentsConfirmations: 'payments:confirmations',
+  paymentsSetConfirmations: 'payments:set-confirmations',
   ledgerGet: 'ledger:get',
   ledgerPreferences: 'ledger:preferences',
   ledgerMark: 'ledger:mark',
