@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { onlineRetryDelay, QUICK_RETRY_MS, retryStep, SLOW_RETRIES, SLOW_RETRY_MS, starved, STARVED_MS } from '../src/renderer/src/streamRetry'
+import { onlineRetryDelay, QUICK_RETRY_MS, retryStep, SLOW_RETRIES, SLOW_RETRY_MS, starved, STARVED_MS, StreamRetries } from '../src/renderer/src/streamRetry'
 import { LogFile } from '../src/main/diagnostics'
 
 import { reconnectDelay, samePage } from '../src/main/reconnect'
@@ -17,6 +17,34 @@ test('a picture retries quickly three times, then slowly for about ten minutes, 
   // Pictures released by the network coming back do not all ask in the same instant.
   expect(onlineRetryDelay(0)).toBe(500)
   expect(onlineRetryDelay(1)).toBe(2500)
+})
+
+test('an empty live list gets 18 spread-out waits, then the limited slow retries and a manual restart', () => {
+  const retries = new StreamRetries()
+  expect(retries.next('empty-live')).toEqual({ wait: 1000, gaveUp: false })
+  expect(retries.next('empty-live')).toEqual({ wait: 3000, gaveUp: false })
+  for (let n = 0; n < 18; n++) {
+    expect(retries.next('empty-live', n % 2)).toEqual({ wait: n % 2 ? 8000 : 5000, gaveUp: n > 0 })
+  }
+  for (let n = 0; n < SLOW_RETRIES; n++) expect(retries.next('empty-live', 0)).toEqual({ wait: SLOW_RETRY_MS, gaveUp: true })
+  expect(retries.next('empty-live')).toEqual({ gaveUp: true })
+  expect(retries.next('media')).toEqual({ gaveUp: true })
+  retries.reset()
+  expect(retries.next('media').wait).toBe(1000)
+  expect(retries.next('media').wait).toBe(3000)
+  expect(retries.next('empty-live', 0.5).wait).toBe(6500)
+})
+
+test('alternating empty lists and ordinary errors never restarts either allowance', () => {
+  const retries = new StreamRetries()
+  for (const wait of QUICK_RETRY_MS) expect(retries.next('media')).toEqual({ wait, gaveUp: false })
+  for (let n = 0; n < 18; n++) {
+    expect(retries.next('empty-live', 0)).toEqual({ wait: 5000, gaveUp: true })
+    expect(retries.next('media', 0)).toEqual({ wait: SLOW_RETRY_MS, gaveUp: true })
+  }
+  expect(retries.next('empty-live', 0).wait).toBe(SLOW_RETRY_MS)
+  expect(retries.next('media', 0).wait).toBe(SLOW_RETRY_MS)
+  expect(retries.next('empty-live')).toEqual({ gaveUp: true })
 })
 
 test('a silent stream counts as dead only when playing, out of buffer and without new data for a while', () => {

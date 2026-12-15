@@ -18,7 +18,7 @@ import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
-import { onlineRetryDelay, retryStep, STABLE_PLAY_MS, starved } from './streamRetry'
+import { onlineRetryDelay, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
 import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
@@ -237,7 +237,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const expired = shift !== undefined && shift.tape !== tape
   const sourceStatus = shift ? undefined : liveStatus
   const nextAlternate = useRef<string>(undefined)
-  const retries = useRef(0)
+  const retries = useRef(new StreamRetries())
   /** Set by the connection in use: ends it as a failed stream, from the watch on the buffer further down. */
   const stalled = useRef<() => void>(undefined)
   const endedRound = useRef<{ id: number; duration: number; checks: number } | undefined>(undefined)
@@ -309,7 +309,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // and the two can be told apart. Switching off and on again loads the model anew, which is no comparison.
   const [comparing, setComparing] = useState(false)
   useEffect(() => {
-    retries.current = 0; setWanted(requested)
+    retries.current.reset(); setWanted(requested)
     if (!requested) setPhase('paused')
   }, [requested])
   useEffect(() => {
@@ -320,7 +320,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (expired) { lookBack(undefined); setShiftNotice('上一场录像已不可用，已退出回看'); return }
     if (!wanted) return
     // 回看 goes on after the broadcast has ended: what was saved of it is still there to be seen to its end.
-    if (!shift && sourceStatus !== 1 && sourceStatus !== 2) { setPhase('offline'); return }
+    if (!shift && sourceStatus !== 1 && sourceStatus !== 2) { retries.current.reset(); setPhase('offline'); return }
     let disposed = false
     let failed = false
     const startup = new AbortController()
@@ -342,7 +342,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       if (disposed || failed) return
       // A source that starts and drops at once must not be retried every second for ever: the count only starts again
       // once the picture has stayed up.
-      stableTimer = setTimeout(() => { retries.current = 0 }, STABLE_PLAY_MS)
+      stableTimer = setTimeout(() => retries.current.reset(), STABLE_PLAY_MS)
       setPhase('playing')
       const picture = video.current
       if (audioOnly || media !== picture || !picture?.requestVideoFrameCallback) return
@@ -367,21 +367,22 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     setPhase('loading'); setMessage(undefined)
     // 回看: where the picture was seen before this connection says nothing of where it is on this one.
     if (shift !== undefined) setShiftSeen(undefined)
-    const fail = (text: string): void => {
+    const fail = (text: string, reason: 'media' | 'empty-live' = 'media'): void => {
       if (disposed || failed) return
       failed = true
-      void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
-      if (codec !== 'auto') {
-        setMessage('所选编码起播失败，正在恢复自动选择')
-        setCodec('auto')
-        return
+      if (reason === 'media') {
+        void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
+        if (codec !== 'auto') {
+          setMessage('所选编码起播失败，正在恢复自动选择')
+          setCodec('auto')
+          return
+        }
       }
       clearTimeout(stableTimer)
-      const { wait, gaveUp } = retryStep(retries.current)
+      const { wait, gaveUp } = retries.current.next(reason)
       setMessage(gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text)
       setPhase(gaveUp ? 'error' : 'loading')
       if (wait === undefined) return
-      retries.current++
       retryTimer = setTimeout(retry, wait)
       if (!gaveUp) return
       // The quick tries are spent, so this was more than a hiccup. When the network returns, do not wait out the timer.
@@ -428,13 +429,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
                 void window.api.player.shiftNext(roomId, owner, shift.tape, startMs).then(next => {
                   if (!active()) return
                   if (next !== undefined && next <= startMs) { broken(); return }
-                  retries.current = 0
+                  retries.current.reset()
                   lookBack(next === undefined ? undefined : { tape: shift.tape, at: next })
                 }).catch(broken)
               },
               stalled: () => {
                 if (!active()) return
-                if (retries.current++ === 0) retry()
+                if (retries.current.retryOnce()) retry()
                 else broken()
               },
             })
@@ -481,6 +482,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         }
         const info = await window.api.player.info(roomId, qn, videoDecoders(), { owner, codec, avoidHost, audioOnly })
         if (disposed) return
+        if (info === 'empty-live') {
+          setCurrent(undefined); setStream(undefined); setRound(false); setSoundOnly(false)
+          fail('暂未收到直播流', info)
+          return
+        }
         setQualities(info.qualities)
         setCurrent(info.qn)
         setRound(info.format === 'mp4')
@@ -605,7 +611,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     return view.length - view.start >= SHIFT_MIN_MS && place > view.start ? { at: place, tape: timeline.tape } : undefined
   }
 
-  const start = (): void => { retries.current = 0; setWanted(true); setAttempt((n) => n + 1) }
+  const start = (): void => { retries.current.reset(); setWanted(true); setAttempt((n) => n + 1) }
   const controller = useRef<LatencyState>(undefined)
   /** A seek of our own can briefly report `waiting`; that is not a network stall. */
   const jumpedAt = useRef(0)
@@ -730,7 +736,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         break
       case 'audio': setAudioOnly(v => !v); break
       case 'catchup': catchUp(); break
-      case 'refresh': if (wanted) { retries.current = 0; setAttempt(n => n + 1) }; break
+      case 'refresh': if (wanted) { retries.current.reset(); setAttempt(n => n + 1) }; break
       case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break
       case 'quality':
         if (command.value !== qn) setCodec('auto')
@@ -738,13 +744,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'switch-line':
         if (command.host && wanted && !audioOnly && !round) {
           nextAlternate.current = command.host
-          retries.current = 0
+          retries.current.reset()
           setAttempt(n => n + 1)
         }
         break
       case 'codec':
         if (wanted && !audioOnly && !round) {
-          retries.current = 0
+          retries.current.reset()
           setCodec(command.value)
         }
         break
@@ -760,7 +766,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'shift':
         if (command.value === null) { if (shift && command.tape === shift.tape) lookBack(undefined) }
         // The same place asked for again is still a place to go to: the picture has moved on from it since.
-        else if (!round && command.tape && command.tape === tape) { retries.current = 0; lookBack({ tape: command.tape, at: command.value }) }
+        else if (!round && command.tape && command.tape === tape) { retries.current.reset(); lookBack({ tape: command.tape, at: command.value }) }
         break
     }
   }

@@ -1,8 +1,11 @@
-import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfo, VideoDecoders } from '../shared/player'
+import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfoResult, VideoDecoders } from '../shared/player'
 import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
-import type { StreamSource } from './bili/stream'
+import { EmptyLiveStreamError, type StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
 import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
+
+/** A playInfo provider can report a live room that has no stream list yet. */
+export { EmptyLiveStreamError }
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
@@ -115,6 +118,7 @@ export class StreamProxy {
   private diagnosticRevision = 0
   private readonly unboundDecoders = new Map<number, VideoDecoders>()
   private readonly lookups = new Map<string, { epoch: object; promise: Promise<StreamSource> }>()
+  private readonly emptyReports = new Map<number, { at: number; summary: string }>()
   /** FLV streams found to hold sound alone (`flvHasPicture`), by room, quality asked for and codec, with when. */
   private readonly pictureless = new Map<string, number>()
 
@@ -125,7 +129,7 @@ export class StreamProxy {
     this.readyTimeoutMs = deps.readyTimeoutMs ?? READY_TIMEOUT_MS
   }
 
-  async info(roomId: unknown, qn: unknown, decoders?: unknown, options?: StreamAttemptOptions): Promise<StreamInfo> {
+  async info(roomId: unknown, qn: unknown, decoders?: unknown, options?: StreamAttemptOptions): Promise<StreamInfoResult> {
     const room = checkRoom(roomId), quality = checkQn(qn)
     const profile = decoders === undefined ? this.unboundDecoders.get(room) ?? NO_EXTRA_DECODERS : validDecoders(decoders)
     if (decoders !== undefined && !options) this.unboundDecoders.set(room, profile)
@@ -175,6 +179,10 @@ export class StreamProxy {
       const { urls: _urls, alternatives: _alternatives, segmented: _segmented, ...info } = source
       return soundOnly ? { ...info, soundOnly: true } : info
     } catch (error) {
+      if (error instanceof EmptyLiveStreamError) {
+        if (owner) this.record(room, owner, 'empty-live')
+        return 'empty-live'
+      }
       if (owner) this.record(room, owner, 'unavailable')
       throw error
     }
@@ -440,6 +448,7 @@ export class StreamProxy {
   /** Stops every stream of a room, e.g. when its column closes. */
   stop(roomId: number, allowDetach = false): void {
     this.diagnosticsByRoom.delete(roomId)
+    this.emptyReports.delete(roomId)
     this.unboundDecoders.delete(roomId)
     for (const [owner, prepared] of this.prepared) if (prepared.roomId === roomId) this.prepared.delete(owner)
     for (const [owner, source] of this.roundSources) if (source.roomId === roomId) this.roundSources.delete(owner)
@@ -455,6 +464,7 @@ export class StreamProxy {
   /** Login changes which qualities are offered. */
   reset(): void {
     this.cache.clear()
+    this.emptyReports.clear()
     this.sourceEpochs.clear()
     this.prepared.clear()
     this.unboundDecoders.clear()
@@ -543,8 +553,22 @@ export class StreamProxy {
     const current = this.lookups.get(key)
     if (current?.epoch === epoch) return current.promise
     const promise = this.deps.playInfo(roomId, qn, profile).then(source => {
-      if (this.sourceEpochs.get(roomId) === epoch) this.cache.set(key, { at: this.now(), source })
+      if (this.sourceEpochs.get(roomId) === epoch) {
+        this.emptyReports.delete(roomId)
+        this.cache.set(key, { at: this.now(), source })
+      }
       return source
+    }, error => {
+      // Once per lookup, even when several callers share it. Unchanged replies need only an occasional reminder.
+      if (error instanceof EmptyLiveStreamError && this.sourceEpochs.get(roomId) === epoch) {
+        const summary = `[stream] empty-live room=${roomId} qn=${qn} expected=${error.expectedQn ?? '-'} missing=${error.missing}`
+        const previous = this.emptyReports.get(roomId), at = this.now()
+        if (previous?.summary !== summary || at - previous.at >= 30_000) {
+          console.warn(summary)
+          this.emptyReports.set(roomId, { at, summary })
+        }
+      }
+      throw error
     }).finally(() => {
       if (this.lookups.get(key)?.promise === promise) this.lookups.delete(key)
     })

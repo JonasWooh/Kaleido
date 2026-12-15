@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 
 test('overlapping playlists retain their discontinuity timeline after trimming', () => {
   for (const cuts of [0, 1]) {
@@ -8,7 +8,8 @@ test('overlapping playlists retain their discontinuity timeline after trimming',
     expect(rewritePlaylist(older, x => x, { floor: 4 }).text).toBe(rewritePlaylist(newer, x => x).text)
   }
 })
-import { parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import { EmptyLiveStreamError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
 import { streamUrl, type VideoDecoders } from '../src/shared/player'
@@ -92,6 +93,57 @@ describe('parsePlayInfo', () => {
     expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))
       .toThrow('没有可用的直播流地址')
   })
+})
+
+test('only an unrestricted live room with a missing or empty list gets the short wait', () => {
+  for (const playurl_info of [null, undefined, {}, { playurl: null }, { playurl: {} }, { playurl: { stream: [] } }]) {
+    expect(() => parsePlayInfo(5, { live_status: 1, playurl_info })).toThrow(EmptyLiveStreamError)
+  }
+  for (const flags of [{ is_locked: true }, { is_hidden: true }, { encrypted: true }, { risk_with_delay: 1 }]) {
+    expect(() => parsePlayInfo(5, { ...data([]), ...flags })).toThrow('没有取到直播流')
+  }
+  expect(() => parsePlayInfo(5, data([], 0))).toThrow('主播未开播')
+  expect(() => parsePlayInfo(5, data([], 2))).toThrow('没有取到直播流')
+  expect(() => parsePlayInfo(5, data([{}]))).toThrow('暂不支持')
+})
+
+test('empty live replies are never cached, double-counted as media failures or logged with response data', async () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  let now = 0, reads = 0
+  let payload: unknown = { live_status: 1, uid: 7654321, playurl_info: { conf_json: 'secret', expected_quality: { qn: 250 },
+    playurl: { stream: [], signed: 'https://private.invalid/?token=secret' } } }
+  const request = (async () => { reads++; return payload }) as typeof biliData
+  const proxy = new StreamProxy({ now: () => now, userAgent: 'test', requirePrepared: true,
+    playInfo: (id, qn, decoders) => getPlayInfo(id, qn, request, decoders), fetch: async () => { throw Error('unexpected CDN') } })
+  const lookup = () => proxy.info(5, 10000, allDecoders, { owner: 'player', codec: 'avc' })
+  try {
+    expect(await lookup()).toBe('empty-live')
+    expect(proxy.diagnostics(5)?.events.map(e => e.kind)).toEqual(['selecting', 'empty-live'])
+    expect((await proxy.handle(new Request(streamUrl(5, 10000, 1, 'player')))).status).toBe(409)
+    now = 29_999
+    expect(await lookup()).toBe('empty-live')
+    expect(reads).toBe(2)
+    expect(warn.mock.calls).toEqual([['[stream] empty-live room=5 qn=10000 expected=250 missing=empty-array']])
+    now++
+    expect(await lookup()).toBe('empty-live')
+    expect(warn).toHaveBeenCalledTimes(2)
+    payload = { live_status: 1, playurl_info: { expected_quality: { qn: 'secret' }, playurl: null } }
+    expect(await lookup()).toBe('empty-live')
+    expect(warn.mock.calls.at(-1)).toEqual(['[stream] empty-live room=5 qn=10000 expected=- missing=playurl'])
+    payload = data([hlsStream(codec('avc', { base_url: '/live/index.m3u8' }))])
+    expect(await lookup()).toMatchObject({ qn: 10000, format: 'hls', codec: 'avc' })
+    expect(reads).toBe(5)
+    expect(proxy.diagnostics(5)?.events.some(e => e.kind === 'media-error')).toBe(false)
+    expect(warn).toHaveBeenCalledTimes(3)
+  } finally { proxy.dispose(); warn.mockRestore() }
+})
+
+test('a refused lookup keeps its original error even when the message matches an empty list', async () => {
+  const proxy = new StreamProxy({ userAgent: 'test', playInfo: async () => { throw Error('暂未收到直播流') }, fetch })
+  try {
+    await expect(proxy.info(5, 10000, allDecoders, { owner: 'player' })).rejects.toThrow('暂未收到直播流')
+    expect(proxy.diagnostics(5)?.events.at(-1)?.kind).toBe('unavailable')
+  } finally { proxy.dispose() }
 })
 
 test('production-style leases keep the chosen codec and stream reference when another room starts', async () => {

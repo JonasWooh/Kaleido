@@ -453,6 +453,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-diagnostics-content li { display: flex; align-items: center; gap: 8px; }
 .player-diagnostics-content li::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
 .player-diagnostics-content li:first-child::before { background: var(--accent); }
+.player-diagnostics-content li[data-kind='empty-live']::before { background: var(--warn); }
 .player-diagnostics-content li[data-kind='failed']::before, .player-diagnostics-content li[data-kind='unavailable']::before, .player-diagnostics-content li[data-kind='media-error']::before { background: var(--danger); }
 .player-diagnostics-content time { color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .player-diagnostics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }

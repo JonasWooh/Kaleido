@@ -13,7 +13,7 @@ import type {
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo, VideoDecoders } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfoResult, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 import type { PaymentConfirmations } from './payments'
 
@@ -674,7 +674,7 @@ export interface BiliApi {
      * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
      * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
      */
-    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfo>
+    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfoResult>
     /** null means the last received revision is still current. */
     diagnostics(roomId: number, knownRevision?: number): Promise<import('./player').StreamDiagnostics | null | undefined>
     signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): Promise<void>

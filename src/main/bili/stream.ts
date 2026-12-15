@@ -14,15 +14,33 @@ interface PlayCodec {
 interface PlayInfoData {
   room_id?: number
   live_status?: number
+  is_locked?: boolean
+  is_hidden?: boolean
+  encrypted?: boolean
+  risk_with_delay?: number
   /** When the broadcast began, in seconds. */
   live_time?: number
   playurl_info?: {
+    expected_quality?: { qn?: number }
     playurl?: {
       stream?: { protocol_name?: string; format?: { format_name?: string; codec?: PlayCodec[] }[] }[]
       /** `media_base_desc.detail_desc.desc` is the name with the picture's height, `1080P 原画`; not every quality has one. */
       g_qn_desc?: { qn?: number; desc?: string; media_base_desc?: { detail_desc?: { desc?: string } | null } | null }[]
-    }
+    } | null
   } | null
+}
+
+/** Only fixed labels and a checked quality may leave the response. Never retain the raw data or signed URLs. */
+export class EmptyLiveStreamError extends Error {
+  readonly missing: 'playurl_info' | 'playurl' | 'stream' | 'empty-array'
+  readonly expectedQn?: number
+
+  constructor(info: PlayInfoData['playurl_info']) {
+    super('暂未收到直播流')
+    this.missing = !info ? 'playurl_info' : !info.playurl ? 'playurl' : !info.playurl.stream ? 'stream' : 'empty-array'
+    const qn = info?.expected_quality?.qn
+    if (qn !== undefined && Number.isSafeInteger(qn) && qn > 0 && qn <= 100_000) this.expectedQn = qn
+  }
 }
 
 /** Stream info plus the CDN addresses to try in order. */
@@ -86,7 +104,12 @@ const CODEC_NAMES: Record<string, string> = { avc: 'H.264', hevc: 'H.265', av1: 
 export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: VideoDecoders = NO_EXTRA_DECODERS, wanted = DEFAULT_QN): StreamSource {
   const liveStatus = (data.live_status === 1 || data.live_status === 2 ? data.live_status : 0) as LiveStatus
   const playurl = data.playurl_info?.playurl
-  if (!playurl?.stream?.length) throw new Error(liveStatus === 0 ? '主播未开播' : '没有取到直播流，请稍后重试')
+  if (!playurl?.stream?.length) {
+    // A room can be live before the server lists its streams. Never accelerate a restricted or refused request.
+    if (liveStatus === 1 && !data.is_locked && !data.is_hidden && !data.encrypted && !data.risk_with_delay &&
+      (playurl?.stream == null || Array.isArray(playurl.stream))) throw new EmptyLiveStreamError(data.playurl_info)
+    throw new Error(liveStatus === 0 ? '主播未开播' : '没有取到直播流，请稍后重试')
+  }
   const offered: { kind: Kind; order: number; codec: PlayCodec; urls: string[] }[] = []
   const unknown: string[] = []
   for (const stream of playurl.stream) for (const format of stream.format ?? []) for (const codec of format.codec ?? []) {

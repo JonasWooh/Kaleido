@@ -13,7 +13,7 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
-  const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
+  const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError } = load('stream-proxy')
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
   const { OverlayService } = load('overlay')
   const primaryRoomId = roomIds[0]
@@ -46,7 +46,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
   let domHost, popoutChild
-  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
+  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false, emptyLive: false }
   // 回看: a scenario that records a room says what its recording holds (as the recorder service would) and where to read it.
   let shiftSource, recordings = [], shifts = []
   const shiftAsked = [], shiftFrames = [], shiftLoads = []
@@ -67,7 +67,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
-    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
+    playInfo: async (roomId, qn, decoders) => {
+      sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1)
+      if (faults.emptyLive) throw new EmptyLiveStreamError({ playurl: { stream: [] } })
+      return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
       ? { roomId, qn: 10000, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], codec: 'avc', urls: [`http://127.0.0.1:${port}/live/${roomId}`],
         ...(soundOnlyFlv(roomId) === 'hls' ? { segmented: [{ format: 'hls', container: 'fmp4', codec: 'avc', urls: [`http://127.0.0.1:${port}/hls/${roomId}/index.m3u8`] }] } : {}) } : hlsFixture
       ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })

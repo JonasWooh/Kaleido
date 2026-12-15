@@ -6,6 +6,8 @@
 export const QUICK_RETRY_MS = [1000, 3000, 10_000]
 export const SLOW_RETRY_MS = 30_000
 export const SLOW_RETRIES = 20
+/** About two minutes while a live room is waiting for its stream list. */
+const EMPTY_RETRIES = 18
 /** A picture that has played this long has recovered: the next failure starts with the quick tries again. */
 export const STABLE_PLAY_MS = 10_000
 /** No new data for this long while the playhead has used up what there was: the connection is dead, though nobody said so. */
@@ -26,6 +28,31 @@ export function retryStep(failures: number, random = Math.random()): RetryStep {
   if (failures < QUICK_RETRY_MS.length) return { wait: QUICK_RETRY_MS[failures], gaveUp: false }
   if (failures < QUICK_RETRY_MS.length + SLOW_RETRIES) return { wait: SLOW_RETRY_MS + Math.round(random * 10_000), gaveUp: true }
   return { gaveUp: true }
+}
+
+/** One budget per player. Switching between an empty list and other failures never restarts the quick tries. */
+export class StreamRetries {
+  private failures = 0
+  private emptyTries = 0
+
+  reset(): void { this.failures = 0; this.emptyTries = 0 }
+
+  /** A stalled recording gets just one retry. */
+  retryOnce(): boolean { return this.failures++ === 0 }
+
+  next(reason: 'media' | 'empty-live', random = Math.random()): RetryStep {
+    const step = retryStep(this.failures, random)
+    if (step.wait === undefined) return step
+    // Keep 1 s and 3 s. Shorten the third wait and show the retry button as usual after it.
+    // Further empty replies spend a separate, finite allowance before the normal slow tries.
+    if (reason === 'empty-live' && this.failures >= 2 && this.emptyTries < EMPTY_RETRIES) {
+      this.emptyTries++
+      if (!step.gaveUp) this.failures++
+      return { wait: 5000 + Math.round(random * 3000), gaveUp: step.gaveUp }
+    }
+    this.failures++
+    return step
+  }
 }
 
 /** After the network comes back, pictures waiting for a slow try go at once, a little apart from each other. */

@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
 
-module.exports = async ({ ui, views, proxy, sourceReads, fixture, hls }) => {
+module.exports = async ({ ui, views, proxy, sourceReads, fixture, hls, faults }) => {
   const room = 201, video = 'document.querySelector(".player-source video")'
   const sample = () => ui.evaluate(`(() => { const v = ${video}, q = v.getVideoPlaybackQuality(); return { width: v.videoWidth, height: v.videoHeight,
     time: v.currentTime, src: v.src, frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, ahead: v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0 } })()`)
@@ -45,4 +45,35 @@ module.exports = async ({ ui, views, proxy, sourceReads, fixture, hls }) => {
   assert.equal(hls.requests.playlist, reloads, 'no playlist reloads after pause')
   console.log(`PASS hls: fMP4 HLS decoded in the page (${later.frames - first.frames} frames / 3 s, ${later.dropped} dropped), ahead ${later.ahead.toFixed(2)} s, ` +
     `${hls.requests.playlist} playlist loads on one session and one lookup, sound only, released on pause.`)
+
+  // A fresh lookup says the broadcast is live but has no streams (8283520). Pause cancels a pending retry.
+  proxy.stop(room)
+  faults.emptyLive = true
+  const command = action => ui.evaluate(`window.api.player.command({ roomId: ${room}, action: '${action}' })`)
+  const events = () => proxy.diagnostics(room)?.events ?? []
+  await command('play')
+  await until(() => views.uiState(room)?.message === '暂未收到直播流', 'waiting for streams')
+  assert.equal(views.uiState(room).current, undefined, 'no actual quality from the previous playback')
+  await command('pause')
+  await until(() => views.uiState(room)?.phase === 'paused', 'paused while waiting for streams')
+  const paused = sourceReads.get(room)
+  await ui.evaluate('new Promise(resolve => setTimeout(resolve, 1300))')
+  assert.equal(sourceReads.get(room), paused, 'no lookup after pause')
+
+  // Stay empty beyond the quick tries. The next lookup should take seconds, without a media failure or a click.
+  await command('play')
+  await until(() => views.uiState(room)?.phase === 'error', 'retry button after three quick tries', 16_000)
+  assert.equal(sourceReads.get(room), paused + 4)
+  assert.equal(hls.requests.playlist, reloads, 'no CDN requests while the list is empty')
+  assert.equal(events().filter(event => event.kind === 'empty-live').length, 5)
+  assert.match(views.uiState(room).message, /稍后自动重试$/)
+  const last = events().at(-1).at
+  faults.emptyLive = false
+  await until(() => sourceReads.get(room) === paused + 5, 'a new lookup within the short retry window', 10_000)
+  const delay = events().filter(event => event.kind === 'selecting').at(-1).at - last
+  assert.ok(delay >= 4800 && delay < 10_000, `expected 5–8 s plus scheduling, got ${delay} ms`)
+  await until(() => proxy.diagnostics(room)?.firstFrame, 'HLS picture returns automatically', 8000)
+  assert.equal(views.uiState(room).phase, 'playing')
+  assert.equal(events().some(event => event.kind === 'media-error'), false)
+  console.log(`PASS hls: live room with an empty stream list recovered after ${delay} ms, no media error or retry after pause.`)
 }

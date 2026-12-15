@@ -149,6 +149,9 @@ export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
 
+/** A live room without a stream list is retryable. Keep this distinct across IPC, independent of error wording. */
+export type StreamInfoResult = StreamInfo | 'empty-live'
+
 /** What the player UI needs; CDN URLs stay in the main process. */
 export interface StreamInfo {
   roomId: number
@@ -188,7 +191,7 @@ export interface StreamAttemptOptions {
 }
 export interface StreamDiagnosticEvent {
   at: number
-  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
+  kind: 'selecting' | 'empty-live' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
 }
 export interface StreamDiagnostics {
   revision: number
