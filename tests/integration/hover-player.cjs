@@ -25,6 +25,16 @@ module.exports = async ({ ui, win }) => {
     await ui.fill(field, '草稿', 'HTMLTextAreaElement'); await ui.wait('!document.querySelector(".wall-tile .wall-send .send-btn").disabled')
     await audit.check('monitor wall with a picture', '.monitor-wall')
     await ui.fill(field, '', 'HTMLTextAreaElement')
+    // The card a tile without the room for the field opens, on its own dark ground, holding a draft: the bar's room
+    // taken, the tile has the button instead, in its bar.
+    const card = '.wall-send.is-floating', bar = '.wall-tile[data-send="inline"] .live-player-bar'
+    await ui.evaluate(`(()=>{const bar=document.querySelector('${bar}');bar.classList.add('hover-squeezed');bar.style.paddingRight=(bar.querySelector('.live-player-spacer').getBoundingClientRect().width+80)+'px'})()`)
+    await ui.click('.hover-squeezed .wall-send-toggle'); await ui.wait(`document.querySelector('${card} textarea:not(:disabled)')`)
+    await ui.fill(`${card} textarea`, '草稿', 'HTMLTextAreaElement'); await ui.wait(`!document.querySelector('${card} .send-btn').disabled`)
+    await audit.check('monitor wall send card', card)
+    await ui.fill(`${card} textarea`, '', 'HTMLTextAreaElement')
+    await ui.click('.wall-send-toggle[aria-pressed="true"]'); await ui.wait(`!document.querySelector('${card}')`)
+    await ui.evaluate(`(()=>{const bar=document.querySelector('.hover-squeezed');bar.style.paddingRight='';bar.classList.remove('hover-squeezed')})()`)
     await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
   })
   audit.finish('surfaces over a picture')

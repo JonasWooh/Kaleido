@@ -63,12 +63,17 @@
 .wall-tile-action:hover { background: rgb(255 255 255 / 20%); }
 .wall-tile-action:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .wall-tile-action[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--brand) 35%, rgb(0 0 0 / 62%)); }
-/* A draft waits in a tile whose input is closed: its button stays in view, alone, also while the pointer rests. */
-.wall-tile-actions:has(> .has-draft) { opacity: 1; transform: none; }
-.wall-tile-actions:has(> .has-draft) > :not(.has-draft) { opacity: 0; transition: opacity 200ms var(--ease-out); }
-.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-actions > :not(:disabled), .wall-tile:focus-within .wall-tile-actions > :not(:disabled) { opacity: 1; }
-.wall-send-toggle { position: relative; }
+/* 发弹幕 where a tile has no control bar (未开播, 轮播 not started, over the limit): its bottom left corner, where the bar
+   starts on the others. It comes with the pointer like the other buttons; with a draft waiting, or its card open, it
+   stays. In the bar it is one of the bar's own icon buttons, next to the sound controls. */
+.wall-tile-send { position: absolute; z-index: 4; bottom: 8px; left: 8px; opacity: 0; pointer-events: none; transform: translateY(3px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-send, .wall-tile:focus-within .wall-tile-send,
+.wall-tile-send.has-draft, .wall-tile-send[aria-pressed='true'] { opacity: 1; pointer-events: auto; transform: none; }
+.player-bar-slot > .wall-send-toggle { position: relative; flex: none; margin-left: 4px; }
 .wall-send-toggle.has-draft::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+/* The bar holding the button of an open card stays, so the button that closes it does too. */
+.wall-tile .live-player.phase-playing .live-player-bar:has(.wall-send-toggle[aria-pressed='true']) { opacity: 1; pointer-events: auto; }
 
 /* A tile's own input (WallSend.tsx): a field in the player's control bar where the tile has one with room to spare, a
    card opened from the tile's button otherwise. Plain scrims, no blur: a blur over every playing picture is paid for on
@@ -101,6 +106,8 @@
    never the rest of the bar. The bar keeps its height: a second line of text, or a notice about a send, grows upwards
    over the picture. */
 .player-bar-slot { display: contents; }
+/* Holding the keyboard until its field can take it (its send config on its way): nothing to mark. */
+.wall-send:focus { outline: none; }
 .wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 4px; }
 .wall-send.is-inline .danmaku-input { position: absolute; right: 0; bottom: 0; left: 0; }
 /* A send under way or just reported keeps the bar in view until the report has gone. */
@@ -123,6 +130,9 @@
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+/* A panel the bar opened (播放) stays usable after the bar has faded: it is in the top layer, drawn whatever the bar's
+   opacity, but would otherwise take the bar's pointer-events with it. */
+.wall-bar :popover-open { pointer-events: auto; }
 /* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
 .monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
@@ -284,6 +294,6 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .monitor-wall, .wall-bar { animation: none; transition: none; }
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
-  .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
+  .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions, .wall-tile-send { transition: none; transform: none; }
   .wall-send.is-floating { transition: none; }
 }

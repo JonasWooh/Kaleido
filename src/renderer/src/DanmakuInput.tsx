@@ -11,7 +11,8 @@ import { errorMessage } from './errorText'
 import { useDismissable } from './dismissStack'
 import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { MAX_QUICK_PHRASES, toggleSavedPhrase, useQuickPhrases } from './quickPhrases'
-import { draftRevision, editDraft as editRoomDraft, putDraft, touchDraft, useDraft } from './drafts'
+import { draftRevision, editDraft as editRoomDraft, putDraft, readDraft, touchDraft, useDraft } from './drafts'
+import { toast } from './toasts'
 
 interface Props {
   roomId: number
@@ -26,8 +27,13 @@ interface Props {
   historySlot?: HTMLElement | null
   /** Where the input's surroundings clip (a wall tile): the emoticon panel opens in the top layer, on the side with room. */
   floatPicker?: boolean
-  /** Changes when the field should take the keyboard; it does once it can be typed in (its send config has loaded). */
+  /**
+   * Changes when the field should take the keyboard; it does once it can be typed in (its send config has loaded).
+   * Back to 0, the request is withdrawn: a field that could not take it yet no longer does.
+   */
   focusRequest?: number
+  /** The room's name, for a send that ends after this input has gone (a wall tile's card closed meanwhile). */
+  roomName?: string
 }
 
 export type Feedback = { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
@@ -37,7 +43,7 @@ const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发�
 const PLACEHOLDER_PX = 158
 const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot, floatPicker = false, focusRequest = 0 }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot, floatPicker = false, focusRequest = 0, roomName }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [configError, setConfigError] = useState<string>()
@@ -45,7 +51,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   // The room's draft, not this input's: the room's column and its wall tile show the same one (drafts.ts).
   const text = useDraft(selfUid, roomId)
   const composing = useRef(false)
-  const editDraft = (value: string): void => editRoomDraft(selfUid, roomId, value)
+  /** What this input last put in the draft: a draft that differs was changed by the room's other input. */
+  const written = useRef(text)
+  const editDraft = (value: string): void => { written.current = value; editRoomDraft(selfUid, roomId, value) }
   const [sending, setSending] = useState(false)
   // Send feedback fades out; config failures stay in the composer until the next read.
   const [feedback, setFeedback] = useTransient<Feedback>(2400)
@@ -73,6 +81,19 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (!toggleSavedPhrase(value)) setFeedback({ tone: 'warn', text: `常用语最多 ${MAX_QUICK_PHRASES} 条，每条不超过 200 字` }, SEND_PROBLEM_MS)
   }
   useEffect(() => { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false) }, [roomId, historyLimit])
+  // The draft is the room's: typed into in the room's other input (column or wall tile) while this one was walking
+  // through earlier lines, it is no longer a recalled line, and the draft kept aside for ↓ is out of date.
+  useEffect(() => {
+    if (text === written.current) return
+    written.current = text
+    if (recall.current) { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false) }
+  }, [text])
+  // Gone while showing an earlier line (a wall card closes on a press elsewhere), the draft goes back to what was
+  // typed: the recalled line was only being looked at.
+  useEffect(() => () => {
+    const walking = recall.current
+    if (walking && readDraft(selfUid, roomId) === written.current) putDraft(selfUid, roomId, walking.draft)
+  }, [selfUid, roomId])
   useLayoutEffect(() => {
     if (historyOpen && recall.current) historyList.current?.children[recall.current.index]?.scrollIntoView({ block: 'nearest' })
     // Opened from its button, with nothing recalled: the newest lines are at the end of the list.
@@ -82,7 +103,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (restoreDraft && recall.current) editDraft(recall.current.draft)
     recall.current = undefined; upStreak.current = 0; setHistoryOpen(false)
   }
-  useEffect(() => { onStateChange?.({ hasDraft: Boolean(text), sending, feedback }) }, [Boolean(text), sending, feedback, onStateChange])
+  const blocked = Boolean(config && !config.canSend) || Boolean(configError)
+  useEffect(() => { onStateChange?.({ hasDraft: Boolean(text), sending, feedback, blocked }) }, [Boolean(text), sending, feedback, blocked, onStateChange])
   useEffect(() => { if (collapsed) { setPickerOpen(false); closeHistory(true) } }, [collapsed])
   const selectHistory = (value: string): void => {
     editDraft(value); closeHistory(); setFeedback(undefined)
@@ -210,6 +232,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const cooling = cooldownEndsAt > 0
   const canSend = Boolean(config?.canSend) && length > 0 && !sending && !cooling
 
+  // A result with no input left to show it on (the wall card it was sent from has closed, the room's column was closed)
+  // goes to the app's notices, with the room's name, since it no longer stands beside the room it is about (below).
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
     if (collapsed || !canSend || sendLock.current || composing.current) return
@@ -227,13 +251,14 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       const result = await window.api.rooms.sendDanmaku(roomId, text)
       markSent(roomId)
       rememberSent(roomId, text.trim())
-      if (!alive.current) return
+      if (!alive.current) { if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info'); return }
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
       else watchEcho(echoed, '已出现在直播间', seq)
     } catch (err) {
-      // The draft outlives this input (a wall tile's closes with its row), so the text goes back either way.
+      // The draft outlives this input (a wall tile's card closes on a press elsewhere), so the text goes back either way.
       if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
       if (alive.current) setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
+      else toast(roomName ? `「${roomName}」弹幕未发出：${errorMessage(err)}` : `弹幕未发出：${errorMessage(err)}`)
     } finally {
       sendLock.current = false
       if (alive.current) setSending(false)
@@ -267,9 +292,10 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       if (alive.current) {
         if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
         else watchEcho(echoed, `表情「${emoticon.name}」已出现在直播间`, seq)
-      }
+      } else if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info')
     } catch (err) {
       if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS)
+      else toast(roomName ? `「${roomName}」表情未发出：${errorMessage(err)}` : `表情未发出：${errorMessage(err)}`)
     } finally { sendLock.current = false; if (alive.current) setSending(false) }
   }
 
@@ -303,9 +329,11 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }
 
   const disabled = !config?.canSend
-  const focusWanted = useRef(0)
+  const focusWanted = useRef(0), focusSeen = useRef(0)
   useEffect(() => {
-    if (focusRequest) focusWanted.current = focusRequest
+    // A new request is kept until the field can take it; a withdrawn one (back to 0) is dropped, so a field whose send
+    // config arrives late does not take the keyboard from wherever it went since.
+    if (focusRequest !== focusSeen.current) focusWanted.current = focusSeen.current = focusRequest
     if (!focusWanted.current || disabled || collapsed) return
     focusWanted.current = 0
     input.current?.focus({ preventScroll: true })

@@ -237,7 +237,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
     <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
       extra={<><span className="composer-history-slot" ref={setHistorySlot}/><DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/></>} />
-    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot}/>
+    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot} roomName={title}/>
     <div className="revenue-actions">
       <RevenueButtons uid={selfUid} locked={paymentsLocked} active={activeRevenue} onIntent={warmRevenue} onOpen={openRevenue}/>
     </div>
