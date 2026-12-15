@@ -223,12 +223,12 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
   async function clear(roomId: number): Promise<void> {
     if (asking !== roomId) { setAsking(roomId); return }
     setBusy(roomId)
-    try { await window.api.history.clear(roomId); toast('已清空这个房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
+    try { await window.api.history.clear(roomId); toast(rooms.some(room => room.temporary) ? '仅清空了临时记录' : '已清空这个房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
     catch (err) { toast(`清空失败：${errorMessage(err)}`) }
     finally { setBusy(undefined); setAsking(undefined) }
   }
   return <>
-    <p className="hint">只删除本地记录，不影响当前弹幕显示。</p>
+    <p className="hint">{rooms.some(room => room.temporary) ? '仅删除临时记录，原记录盘未连接' : '只删除本地记录，不影响当前弹幕显示。'}</p>
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
       <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
       {asking === room.roomId && busy === undefined && <button type="button" onClick={() => setAsking(undefined)}>取消</button>}

@@ -31,7 +31,7 @@ export interface CaptureDeps {
    */
   progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; closed?: PartFile }) => void
   /** Files being closed in the background (after a split); their failures surface when the session ends. */
-  closing: (done: Promise<void>) => void
+  closing: (done: Promise<void>, path: string) => void
   /**
    * 回看: told of each file that is kept, when its first picture or sound is in it, with what is needed to play it
    * again from an earlier place while it grows (see shift.ts): an FLV file's keyframes, a segmented file's segments.
@@ -123,7 +123,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
     shift = undefined
     // Closed for a reader only when its last bytes are on disk: until then it would stop short of the end.
     if (told) { told.ms = length; const closed = (): void => { told.closed = true }; done.then(closed, closed) }
-    deps.closing(done)
+    deps.closing(done, file.path)
   }
   const remux: FlvRemuxer = new FlvRemuxer({
     write: bytes => {
@@ -238,7 +238,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     const done = part.close([], 1), told = shift
     // Closed for a reader only when its last bytes are on disk, as in `captureFlv`.
     if (told) { const closed = (): void => { told.closed = true }; done.then(closed, closed) }
-    deps.closing(done)
+    deps.closing(done, part.path)
     offset += told?.ms ?? partMs
     part = undefined; partMs = 0; shift = undefined
   }

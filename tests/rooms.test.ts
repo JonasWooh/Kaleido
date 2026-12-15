@@ -1,6 +1,7 @@
 import { expect, jest, mock, spyOn, test } from 'bun:test'
 import type { ChatEvent, RoomEventBatch, RoomStatus } from '../src/shared/types'
 import type { LotteryUpdate } from '../src/shared/lottery'
+import { SessionRankService } from '../src/main/session-rank'
 import { BufferedArchive, type AsyncArchive } from '../src/main/buffered-archive'
 const pending: { resolve: (conf: { address: string; key: string }) => void; reject: (err: Error) => void }[] = []
 const keys: string[] = []
@@ -378,4 +379,40 @@ test('after a reconnect the recent list only adds what was sent while disconnect
     await Bun.sleep(0)
     expect(shown()).toEqual(['dm-cccccccc02', 'dm-cccccccc03'])
   } finally { Date.now = realNow; manager.dispose() }
+})
+
+test('a pending history request cannot discard pushes or charge them to the following broadcast', async () => {
+  for (const action of ['restart', 'account', 'leave', 'quit', 'broadcast']) {
+    let release!: (events: ChatEvent[]) => void
+    const batches: RoomEventBatch[] = [], automated: string[] = [], totals: number[] = []
+    const rank = new SessionRankService()
+    rank.open(456, 1)
+    const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any,
+      value => batches.push(...value), status => {
+        rank.status(status)
+        if (status.liveStatus !== undefined) totals.push(rank.state(456).totalGold)
+      }, (event, at, retiring) => {
+        if (event.kind === 'danmaku' && !retiring && at) automated.push(event.id)
+        rank.observe(event)
+      }, undefined, undefined, () => new Promise(resolve => { release = resolve }))
+    try {
+      const next = pending.length
+      manager.join({ ...roomInfo })
+      await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'held' }); await Bun.sleep(0)
+      const ws = sockets.at(-1)!
+      ws.emit(pushOf('bbbbbbbb07')); ws.emit(pushOf('bbbbbbbb07'))
+      ws.emit({ cmd: 'SEND_GIFT', data: { uid: 1, uname: 'A', coin_type: 'gold', total_coin: 1000, giftName: '花', num: 1 } })
+      ws.emit({ cmd: 'SUPER_CHAT_MESSAGE', data: { id: 100, uid: 1, price: 30, message: 'hi', time: 60, user_info: { uname: 'A' } } })
+      ws.emit({ cmd: 'USER_TOAST_MSG_V2', data: { sender_uinfo: { uid: 1 }, pay_info: { price: 1000 } } })
+      if (action === 'restart') manager.restart(456)
+      if (action === 'account') manager.restartAll()
+      if (action === 'leave') manager.leave(456)
+      if (action === 'quit') manager.dispose()
+      if (action === 'broadcast') { ws.emit({ cmd: 'PREPARING' }); ws.emit({ cmd: 'LIVE' }) }
+      release([recentOf('aaaaaaaa01')]); await Bun.sleep(0); manager.flushPending()
+      expect(batches.flatMap(b => b.events).filter(e => e.kind !== 'system').map(e => e.kind)).toEqual(['danmaku', 'gift', 'superchat', 'guard'])
+      expect(automated).toEqual(action === 'broadcast' ? ['dm-bbbbbbbb07'] : [])
+      if (action === 'broadcast') expect(totals).toEqual([32000, 0])
+    } finally { manager.dispose() }
+  }
 })

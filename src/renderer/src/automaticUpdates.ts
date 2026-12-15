@@ -1,5 +1,5 @@
 import type { UpdateInfo } from '@shared/types'
-import { UPDATE_CHECK_INTERVAL_MS } from '../../shared/settings'
+import { PARTIAL_UPDATE_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from '../../shared/settings'
 
 const SEEN = 'update.seen.v1'
 let seen: string | undefined
@@ -24,6 +24,7 @@ export function startUpdateChecks(check: () => Promise<UpdateInfo>, announce: (v
     try {
       const result = await check()
       if (stopped) return
+      if (result.partial) delay = PARTIAL_UPDATE_INTERVAL_MS
       const elapsed = Date.now() - (result.attemptedAt ?? result.checkedAt)
       if (elapsed >= 0 && elapsed < delay) delay -= elapsed
       // A failed attempt retains the last successful answer. It is not news.

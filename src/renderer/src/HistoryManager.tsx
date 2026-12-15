@@ -53,7 +53,7 @@ export function HistoryManager({keepDays}:{keepDays:number}) {
       <button type="button" className={confirm===room.roomId?'danger':''} disabled={Boolean(deleting)||loading} aria-label={`清理房间 ${room.roomId} 的历史`} onClick={()=>void clear(room.roomId)}><Trash2 size={14}/>{deleting===room.roomId?'删除中…':confirm===room.roomId?'确认删除':'删除'}</button>
     </article>)}</div>
     {visible.length>limit && <button type="button" className="community-more" onClick={()=>setLimit(n=>n+50)}>显示更多</button>}
-    {confirm && <div className="archive-confirm" role="status"><span>再点「确认删除」将清除房间 {confirm} 的全部记录。</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消</button></div>}
+    {confirm && <div className="archive-confirm" role="status"><span>{rooms?.find(r => r.roomId === confirm)?.temporary ? '仅删除临时记录，原记录盘未连接' : <>再点「确认删除」将清除房间 {confirm} 的全部记录。</>}</span><button type="button" disabled={Boolean(deleting)} onClick={()=>setConfirm(undefined)}>取消</button></div>}
     {keepAsk && <div className="archive-confirm" role="status"><span>房间 {keepAsk.roomId} 早于 {keepAsk.days??keepDays} 天的记录会被删除，无法恢复。</span><button type="button" className="danger" onClick={()=>void keep(keepAsk.roomId,keepAsk.days,true)}>确认更改</button><button type="button" onClick={()=>setKeepAsk(undefined)}>取消</button></div>}
     {error && <p className="error" role="alert">{error}</p>}
   </section>

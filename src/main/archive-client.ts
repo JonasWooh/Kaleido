@@ -40,6 +40,7 @@ export class ArchiveClient implements AsyncArchive {
       catch (error) { this.pending.delete(id); reject(error) }
     })
   }
+  mergeWarning(): Promise<string | undefined> { return this.absorb.length ? this.rpc('mergeWarning', []) : Promise.resolve(undefined) }
   append(batches: RoomEventBatch[]): Promise<void> { return this.rpc('append', [batches]) }
   boundary(roomId: number): Promise<number> { return this.rpc('boundary', [roomId]) }
   page(roomId: number, query: HistoryQuery): Promise<HistoryPage> { return this.rpc('page', [roomId, query]) }

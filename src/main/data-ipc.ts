@@ -45,12 +45,17 @@ interface HistoryOptions {
   mainWindow: MainWindow
   archive: BufferedArchive
   archiveClient: ArchiveClient
+  temporary: boolean
   flushRooms: () => void
 }
 
-export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive, archiveClient, flushRooms }: HistoryOptions): void {
+export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive, archiveClient, temporary, flushRooms }: HistoryOptions): void {
   handle(IPC.historyPage, (roomId: number, query: HistoryQuery) => archive.page(roomId, query))
-  handle(IPC.historyRooms, () => { flushRooms(); return archive.rooms() })
+  handle(IPC.historyRooms, async () => {
+    flushRooms()
+    const rooms = await archive.rooms()
+    return temporary ? rooms.map(room => ({ ...room, temporary: true })) : rooms
+  })
   handle(IPC.historyClear, async (roomId: number) => {
     flushRooms()
     await archive.clear(roomId)

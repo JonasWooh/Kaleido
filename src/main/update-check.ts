@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import { type CodeManifest, manifestFileName, newerVersion, readSigned } from './code-bundle'
 import type { UpdateInfo, UpdateSource } from '@shared/types'
-import { UPDATE_CHECK_INTERVAL_MS } from '../shared/settings'
+import { PARTIAL_UPDATE_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from '../shared/settings'
 
 export { newerVersion, UPDATE_CHECK_INTERVAL_MS }
 
@@ -52,7 +52,7 @@ export async function fetchManifest(root: string, tag: string, version: string, 
   return signed?.manifest.version === version ? signed : undefined
 }
 
-interface Release { tag: string; url: string; origin: Origin; manifest?: CodeManifest }
+interface Release { partial?: boolean; tag: string; url: string; origin: Origin; manifest?: CodeManifest }
 
 /** One checker and one cache per source preference. A manual check shares work but reports errors to the caller. */
 export class UpdateChecker {
@@ -67,7 +67,7 @@ export class UpdateChecker {
       const source = value.code?.source
       const code = found && this.deps.bundles && typeof value.code?.size === 'number' && value.code.size > 0 && typeof value.code.tag === 'string' && TAG.test(value.code.tag) && value.code.tag.replace(/^v/, '') === value.latest
         ? { code: { size: value.code.size, tag: value.code.tag, ...(source === 'github' || source === 'cnb' ? { source } : {}) } } : {}
-      return { current: this.deps.current, checkedAt: value.checkedAt, ...(typeof value.attemptedAt === 'number' ? { attemptedAt: value.attemptedAt } : {}), ...(found ? { latest: value.latest, url: value.url, ...code } : {}) }
+      return { current: this.deps.current, checkedAt: value.checkedAt, ...(value.partial === true ? { partial: true } : {}), ...(typeof value.attemptedAt === 'number' ? { attemptedAt: value.attemptedAt } : {}), ...(found ? { latest: value.latest, url: value.url, ...code } : {}) }
     } catch { return undefined }
   }
 
@@ -76,7 +76,7 @@ export class UpdateChecker {
     if (!match || typeof repository !== 'string') throw new Error('无效的项目地址')
     const last = await this.cached(), now = this.deps.now?.() ?? Date.now()
     const attempt = last?.attemptedAt ?? last?.checkedAt
-    if (!force && last && attempt !== undefined && now >= attempt && now - attempt < UPDATE_CHECK_INTERVAL_MS) return last
+    if (!force && last && attempt !== undefined && now >= attempt && now - attempt < (last.partial ? PARTIAL_UPDATE_INTERVAL_MS : UPDATE_CHECK_INTERVAL_MS)) return last
     this.inFlight ??= this.run(repository, match, now, last).finally(() => { this.inFlight = undefined })
     const { info, failure } = await this.inFlight
     if (force && failure) throw failure
@@ -126,7 +126,7 @@ export class UpdateChecker {
     let timer: ReturnType<typeof setTimeout> | undefined
     const remember = (release: Release) => {
       replies.push(release)
-      timer ??= setTimeout(() => stop.abort(), 2000)
+      timer ??= setTimeout(() => stop.abort(), 3500)
     }
     const results = await Promise.allSettled([this.github(repository, match, signal).then(remember), this.cnb(signal).then(remember)])
     clearTimeout(timer)
@@ -135,7 +135,8 @@ export class UpdateChecker {
       throw new Error(`GitHub：${messages[0]}，国内镜像：${messages[1]}`)
     }
     const [first, second] = replies
-    if (!second || newerVersion(first.tag, second.tag)) return first
+    if (!second) return { ...first, partial: true }
+    if (newerVersion(first.tag, second.tag)) return first
     if (newerVersion(second.tag, first.tag) || (second.manifest && !first.manifest)) return second
     return first
   }
@@ -143,10 +144,14 @@ export class UpdateChecker {
   private async run(repository: string, match: RegExpExecArray, now: number, last?: UpdateInfo): Promise<{ info: UpdateInfo; failure?: Error }> {
     const current = this.deps.current
     try {
-      const { tag, url, origin, manifest } = await this.latest(repository, match)
+      const { tag, url, origin, manifest, partial } = await this.latest(repository, match)
       const latest = tag.replace(/^v/, '')
-      const info: UpdateInfo = { current, checkedAt: now, ...(newerVersion(latest, current) ? { latest, url } : {}) }
-      if (info.latest && manifest && manifest.runtime === this.deps.bundles?.runtime) {
+      const info: UpdateInfo = { current, checkedAt: now, ...(partial ? { partial: true } : {}), ...(newerVersion(latest, current) ? { latest, url } : {}) }
+      // A lone, lagging mirror cannot retract a newer version already offered by the other source.
+      if (partial && last?.latest && newerVersion(last.latest, latest)) {
+        info.latest = last.latest; info.url = last.url; info.code = last.code
+      }
+      if (info.latest === latest && manifest && manifest.runtime === this.deps.bundles?.runtime) {
         info.code = { size: manifest.size, tag, ...(this.deps.mirror ? { source: origin } : {}) }
       }
       await atomicWrite(this.deps.file, JSON.stringify(info)).catch(() => {})

@@ -43,7 +43,7 @@ function reportOnce(scope: string, error: unknown): void {
 interface Deps {
   auth: AuthService
   jar: CookieJar
-  emit: (event: ChatEvent, receivedAt?: number) => void
+  emit: (event: ChatEvent, receivedAt?: number, retiring?: boolean) => void
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
@@ -105,8 +105,7 @@ export class RoomConnection {
     this.generation++
     this.clearWatchdog()
     clearTimeout(this.retryTimer)
-    // What was held belongs to the connection that is going; the next one reads the list again.
-    clearTimeout(this.holdTimer); this.held = undefined
+    this.drain(true)
     const live = this.live
     this.live = undefined
     try { live?.close() } catch (err) { reportOnce('close socket', err) }
@@ -189,6 +188,7 @@ export class RoomConnection {
     const audience = status?.audience
     const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
     if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
+    if (status?.liveStatus !== undefined && status.liveStatus !== this.info.liveStatus) this.drainPending()
     if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
     for (const item of events ?? (event ? [event] : [])) {
       if (this.held) this.held.push({ event: item, receivedAt: Date.now() })
@@ -205,6 +205,16 @@ export class RoomConnection {
     }
   }
 
+  drainPending(): void { if (this.held?.length) this.drain() }
+
+  /** Finish delivery before a broadcast boundary or teardown. A retired socket cannot trigger replies or reservations. */
+  drain(retiring = false): void {
+    const held = this.held
+    if (!held) return
+    clearTimeout(this.holdTimer); this.held = undefined
+    for (const { event, receivedAt } of held) if (!this.isDuplicate(event)) this.deps.emit(event, receivedAt, retiring)
+  }
+
   /**
    * Reads the recent danmaku for this connection: with a login only (without one the list is empty), and before the
    * socket is opened, so the list is normally back before the first push. The ones already seen (a reconnect returns
@@ -215,11 +225,7 @@ export class RoomConnection {
     if (!recent || !emitRecent || this.deps.auth.uid <= 0 || Date.now() - this.recentAt < RECENT_INTERVAL_MS) return
     this.recentAt = Date.now()
     const held: NonNullable<typeof this.held> = []
-    const release = (): void => {
-      if (this.held !== held) return
-      clearTimeout(this.holdTimer); this.held = undefined
-      for (const { event, receivedAt } of held) if (!this.isDuplicate(event)) this.deps.emit(event, receivedAt)
-    }
+    const release = (): void => { if (this.held === held) this.drain() }
     this.held = held
     clearTimeout(this.holdTimer)
     this.holdTimer = setTimeout(release, RECENT_HOLD_MS)
@@ -288,6 +294,7 @@ export class RoomManager {
   connectionStatus(roomId: number): Pick<RoomStatus, 'state'> { return { state: this.rooms.get(roomId)?.state ?? 'closed' } }
   patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
     const info = this.rooms.get(roomId)?.info
+    if (info && patch.liveStatus !== undefined && patch.liveStatus !== info.liveStatus) this.rooms.get(roomId)?.drainPending()
     if (info) Object.assign(info, patch)
   }
   private readonly rooms = new Map<number, RoomConnection>()
@@ -303,7 +310,7 @@ export class RoomManager {
     private readonly jar: CookieJar,
     private readonly sendEvents: (batches: RoomEventBatch[]) => void,
     private readonly sendStatus: (status: RoomStatus) => void,
-    private readonly onEvent?: (event: ChatEvent) => void,
+    private readonly onEvent?: (event: ChatEvent, receivedAt?: number, retiring?: boolean) => void,
     private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
     private readonly blocksLotteryDanmaku: () => boolean = () => DEFAULT_SETTINGS.blockLotteryDanmaku,
     /** The recent danmaku of a room that has a column; see `RoomConnection.readRecent`. */
@@ -316,7 +323,16 @@ export class RoomManager {
     return this.opened.has(roomId)
   }
 
-  flushPending(): void { this.flush() }
+  /** History reads, clears and changes to the recording policy must include pushes still waiting on the recent list. */
+  flushForArchive(): void {
+    for (const conn of this.rooms.values()) if (this.opened.has(conn.info.roomId)) conn.drainPending()
+    this.flush()
+  }
+
+  flushPending(boundaryRoom?: number): void {
+    if (boundaryRoom !== undefined) this.rooms.get(boundaryRoom)?.drainPending()
+    this.flush()
+  }
 
   join(info: RoomInfo): void {
     if (this.opened.has(info.roomId)) return
@@ -348,9 +364,9 @@ export class RoomManager {
       auth: this.auth,
       jar: this.jar,
       blocksLotteryDanmaku: this.blocksLotteryDanmaku,
-      emit: (event, receivedAt) => {
-        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event, receivedAt)
-        if (this.opened.has(info.roomId)) this.queue(event)
+      emit: (event, receivedAt, retiring) => {
+        if (!retiring) for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event, receivedAt)
+        if (this.opened.has(info.roomId)) this.queue(event, receivedAt, retiring)
       },
       interact: (notice) => {
         if (!this.opened.has(info.roomId)) return
@@ -391,8 +407,8 @@ export class RoomManager {
     return true
   }
 
-  private queue(event: ChatEvent): void {
-    this.onEvent?.(event)
+  private queue(event: ChatEvent, receivedAt?: number, retiring?: boolean): void {
+    this.onEvent?.(event, receivedAt, retiring)
     const list = this.pending.get(event.roomId)
     if (list) list.push(event)
     else this.pending.set(event.roomId, [event])
@@ -405,6 +421,7 @@ export class RoomManager {
   }
 
   leave(roomId: number): void {
+    this.rooms.get(roomId)?.drain(true)
     this.flush()
     this.opened.delete(roomId)
     if (!this.watchers.has(roomId)) { this.rooms.get(roomId)?.stop(); this.rooms.delete(roomId) }
@@ -419,8 +436,8 @@ export class RoomManager {
 
   dispose(): void {
     clearInterval(this.flushTimer)
-    this.flush()
     for (const conn of this.rooms.values()) conn.stop()
+    this.flush()
     this.rooms.clear()
     this.opened.clear(); this.watchers.clear()
   }

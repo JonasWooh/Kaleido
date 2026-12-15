@@ -595,3 +595,85 @@ test('the first check of a run follows the favorites at once instead of waiting 
     expect(gateway.calls).toEqual([])
   } finally { monitor.dispose() }
 })
+
+test('notifications follow current subscriptions even during a feed read', async () => {
+  for (const action of ['remove', 'mute', 'readd', 'filter', 'empty', 'keep']) {
+    const f = await setup()
+    await baseline(f)
+    f.gateway.count = 2
+    let reply!: (value: DynamicFeedPage) => void
+    f.gateway.feed = () => new Promise(resolve => { reply = resolve })
+    const pending = f.monitor.poll()
+    await settle()
+    if (action === 'mute') f.monitor.setFavorites([{ ...FAVORITES[0], dynamics: false }, FAVORITES[1]])
+    if (action === 'remove' || action === 'readd') f.monitor.setFavorites([FAVORITES[1]])
+    if (action === 'readd' || action === 'keep') f.monitor.setFavorites(FAVORITES)
+    if (action === 'filter') f.monitor.configure({ ...ON, kinds: { ...ON.kinds, video: false } })
+    if (action === 'empty') f.monitor.setFavorites([])
+    reply(page([item(102, 1001), item(101, 1002, 'word')]))
+    await pending
+    expect(f.notices.flatMap(n => n.items.map(i => i.uid))).toEqual(action === 'empty' ? [] : action === 'keep' ? [1001, 1002] : [1002])
+    f.monitor.dispose()
+  }
+})
+
+test('a batch or a single room refusal stops resolution through a disable/enable cycle', async () => {
+  for (const batched of [true, false]) {
+    let calls = 0, now = 1_000_000, refused = true
+    const resolve = async () => { calls++; if (refused) throw new BiliApiError(429, 'slow down'); return 1001 }
+    const monitor = new DynamicsMonitor({ gateway: new FakeGateway(), store: new MemoryStore(), uid: () => 10,
+      resolveUid: resolve, ...(batched ? { resolveUids: async () => { await resolve(); return new Map([[1, 1001]]) } } : {}),
+      publish: () => {}, notify: () => {}, autoPoll: false, pause: async () => {}, now: () => now, log: () => {} })
+    monitor.configure(ON)
+    monitor.setFavorites(Array.from({ length: 40 }, (_, i) => ({ roomId: i + 1, name: '' })))
+    await settle()
+    expect(calls).toBe(1)
+    monitor.configure({ ...ON, enabled: false }); monitor.configure(ON)
+    monitor.setFavorites(FAVORITES)
+    await monitor.poll()
+    expect(calls).toBe(1)
+    expect(monitor.state().status).toBe('paused')
+    refused = false; now += 600_001
+    await monitor.poll(); await settle()
+    expect(monitor.state().resolving).toBe(0)
+    monitor.dispose()
+  }
+})
+
+test('unverified, expired and switched accounts expose only public room mappings', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, items: [item(101, 1001)], baseline: '101', readMark: '100',
+    followed: { 1001: { value: true, at: Date.now() } } }
+  let uid = 10, verify!: () => void
+  const checked = new Promise<void>(resolve => { verify = resolve })
+  const gateway = new FakeGateway()
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => uid, ensureChecked: () => checked, resolveUid: async () => 1001,
+    publish: () => {}, notify: () => {}, autoPoll: false, log: () => {} })
+  monitor.configure({ ...ON, enabled: false }); monitor.setFavorites([FAVORITES[0]])
+  const hidden = () => {
+    const state = monitor.state()
+    expect(state).toMatchObject({ authors: [{ uid: 1001, unread: 0 }], unread: 0, items: [], authorRead: {} })
+    expect(state.authors[0].followed).toBeUndefined()
+    expect(state.readMark).toBeUndefined()
+  }
+  hidden(); verify(); await checked
+  expect(monitor.state().unread).toBe(1)
+  uid = 0; hidden(); uid = 11; hidden()
+  uid = 10; monitor.configure(ON); gateway.error = new BiliApiError(-101, 'expired')
+  await monitor.poll(); hidden()
+  monitor.dispose()
+})
+
+test('statistics timestamps are bounded to the retained feed', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 20
+  for (let n = 0; n < 25; n++) {
+    f.gateway.pages[''] = page(Array.from({ length: 20 }, (_, i) => item(120 + n * 20 - i, 1001, 'video', { stat: { like: 1, liked: false, comment: 1, forward: 1 } })))
+    await f.monitor.poll()
+  }
+  const ids = f.monitor.state().items.map(i => i.id)
+  expect(ids.length).toBe(300)
+  expect(new Set(f.monitor['statAt'].keys())).toEqual(new Set(ids))
+  f.monitor.dispose()
+})

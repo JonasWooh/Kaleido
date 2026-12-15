@@ -323,6 +323,7 @@ if (!process.versions.electron) {
 
   const invokeHandlers = [
     ['auth:start-qr', () => auth.startQr()],
+    ['auth:cancel-qr', (_event, key) => auth.cancelQr(key)],
     ['auth:poll-qr', (_event, key) => auth.pollQr(key)],
     ['dynamics-probe:run', () => runProbes()],
   ]

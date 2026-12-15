@@ -1356,7 +1356,7 @@ test('a room whose FLV is sound alone is recorded from the same quality over HLS
     skew = 11 * 60_000
     await until(() => asked.flv === 2, 'the FLV was looked at again')
     await until(() => (state()?.files ?? 0) >= 3, 'recording goes on over HLS')
-    await recorder.stopAll()
+    await recorder.stop(5)
     expect(files().every(name => name.endsWith('.mp4'))).toBe(true)
     for (const name of files()) expect([...trackTimescales(readFileSync(join(dir, '主播5_5', name)))].length).toBe(2)
 
@@ -1370,4 +1370,112 @@ test('a room whose FLV is sound alone is recorded from the same quality over HLS
     await recorder.stopAll()
     expect(inspectFlv(readFileSync(file))).toMatchObject({ complete: true, media: 3500, keyframes: 0, hasVideoConfig: false })
   } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('short writes advance the source and file positions, with a complete prefix preserved on failure', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-short-'))
+  try {
+    for (const error of ['none', 'zero', 'throw', 'metadata']) {
+      const part = new PartFile(join(dir, error))
+      part.write(Buffer.from('abc')); part.mark(); await part.flush()
+      const handle = part['handle']!, write = handle.write.bind(handle)
+      let calls = 0
+      handle.write = (async (bytes: Uint8Array, offset: number, length: number, at: number) => {
+        calls++
+        if (calls === 2 && error === 'throw') throw Error('disk error')
+        if ((error === 'zero' && calls === 2) || (error === 'metadata' && at === 3)) return { bytesWritten: 0, buffer: bytes }
+        return write(bytes, offset, Math.min(length, 2), at)
+      }) as typeof handle.write
+      part.write(Buffer.from('defghij')); part.mark()
+      const close = part.close([{ at: 1, bytes: Buffer.from('12345') }])
+      if (error === 'none') {
+        await close
+        expect(readFileSync(part.path, 'utf8')).toBe('a12345ghij')
+        expect(part.written).toBe(10)
+      } else {
+        await expect(close).rejects.toThrow('写入失败')
+        if (error !== 'metadata') {
+          expect(part.written).toBe(3)
+          expect(readFileSync(part.path, 'utf8')).toBe('abc')
+        }
+      }
+    }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('shutdown reports the failed file only after all rooms have finished closing', async () => {
+  const w = world('test')
+  let entered = 0, completed = 0
+  w.recorder['capture'] = async session => {
+    const id = session.state.roomId
+    session.state.file = 'room-' + id + '.flv'
+    entered++
+    await new Promise<void>(resolve => session.abort.signal.addEventListener('abort', () => resolve(), { once: true }))
+    if (id === 2) await pause(25)
+    if (id === 3) session.closings.push({ path: 'previous.flv', done: Promise.reject(Error('split failed')) })
+    completed++
+    return id === 1 ? { end: 'disk', error: 'disk full', ms: 0 } : { end: 'stopped', ms: 500 }
+  }
+  for (const id of [1, 2, 3]) { w.live.set(id, 1); w.recorder.start(id) }
+  await until(() => entered === 3, 'all recordings started')
+  await expect(w.recorder.stopAll()).rejects.toThrow(/房间 1 room-1.flv disk full/)
+  await expect(w.recorder.stopAll()).rejects.toThrow(/房间 3 previous.flv split failed/)
+  expect(completed).toBe(3)
+  expect(w.state(1)?.phase).toBe('error')
+  expect(w.recorder.recording(2)).toBe(false)
+  expect(w.recorder['timer']).toBeUndefined()
+})
+
+test('a delayed automatic lookup cannot consume a restored wait after shutdown or override a manual stop', async () => {
+  for (const quit of [true, false]) {
+    const w = world('test', { autoRooms: [1] })
+    const saves: unknown[] = []
+    w.deps.waitingChanged = waits => saves.push(waits)
+    let release!: () => void
+    const delayed = new Promise<void>(resolve => { release = resolve })
+    w.deps.rooms = async () => {
+      await delayed
+      return new Map([[1, { roomId: 1, liveStatus: quit ? 1 : 0, anchorName: '甲', title: '' }]])
+    }
+    w.deps.playInfo = () => new Promise(() => {})
+    if (quit) w.recorder.restore([{ roomId: 1 }])
+    const tick = w.recorder.tick()
+    if (quit) await w.recorder.stopAll()
+    else { w.recorder.observe(1, 1); await w.recorder.stop(1) }
+    release(); await tick
+    w.recorder.observe(1, 1)
+    expect(w.recorder.recording(1)).toBe(false)
+    if (quit) {
+      expect(w.state(1)?.phase).toBe('waiting')
+      expect(saves).toHaveLength(0)
+      expect(() => w.recorder.start(1)).toThrow('正在退出')
+      expect(w.recorder['timer']).toBeUndefined()
+    } else {
+      w.recorder.observe(1, 0); w.recorder.observe(1, 1)
+      expect(w.recorder.recording(1)).toBe(true)
+      await w.recorder.stopAll()
+    }
+  }
+})
+
+test('the next run surfaces a failed shutdown and clears it after a clean shutdown', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-close-error-'))
+  const file = join(dir, 'recorder.json')
+  const create = () => {
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    const recorder = createRecorderService({ handle: (channel, fn) => { handlers.set(channel, fn) }, file, videos: dir, ready: Promise.resolve(),
+      send() {}, chooseFolder: async () => undefined, reveal: async () => {}, rooms: async () => new Map(),
+      playInfo: async () => { throw Error('unavailable') }, userAgent: 'test' })
+    return { recorder, get: () => handlers.get(IPC.recorderGet)!() as Promise<RecorderSnapshot> }
+  }
+  const stop = spyOn(Recorder.prototype, 'stopAll').mockRejectedValueOnce(Error('房间 42 test.flv 保存失败'))
+  try {
+    await expect(create().recorder.stopAll()).rejects.toThrow('test.flv')
+    stop.mockRestore()
+    const next = create()
+    expect((await next.get()).settings.lastCloseError).toContain('房间 42 test.flv')
+    await next.recorder.stopAll()
+    const store = new RecorderStore(file)
+    await store.load(); expect(store.get().lastCloseError).toBeUndefined()
+  } finally { stop.mockRestore(); await rm(dir, { recursive: true, force: true }) }
 })

@@ -57,7 +57,7 @@ import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
-import { DISK_CACHE_BYTES, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
+import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
 import { installDiagnostics } from './diagnostics'
 import { UpdateChecker, type Origin } from './update-check'
@@ -266,7 +266,7 @@ app.whenReady().then(() => {
       if (status.state === 'connected' && previous && previous !== 'connected') lottery.reconnected(status.roomId)
       send(IPC.roomStatus, status)
     },
-    event => { autoSend.observeEvent(event); sessionRank.observe(event) },
+    (event, receivedAt, retiring) => { if (!retiring) autoSend.observeEvent(event, receivedAt); sessionRank.observe(event) },
     (roomId, update) => lottery.apply(roomId, update),
     () => settings.blockLotteryDanmaku,
     getRecentDanmaku,
@@ -384,18 +384,31 @@ app.whenReady().then(() => {
     return saved
   })
   const liveMonitor = new LiveMonitor({
-    load: (roomId) => community.roomInfo(String(roomId), true),
+    load: (roomId) => community.roomInfo(String(roomId), true, true),
     loadMany: roomsBaseInfo,
     publish: (snapshots) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
-        popout.observe(snapshot.roomId, snapshot.liveStatus, snapshot.title)
-        overlay.observe(snapshot.roomId, snapshot.liveStatus)
-        if (!rooms.has(snapshot.roomId)) continue
-        rooms.patchInfo(snapshot.roomId, { title: snapshot.title, liveStatus: snapshot.liveStatus,
+        const { roomId, liveStatus } = snapshot, title = snapshot.titleUnavailable ? undefined : snapshot.title
+        popout.observe(roomId, liveStatus, title)
+        overlay.observe(roomId, liveStatus)
+        const info = rooms.info(roomId)
+        if (!info) continue
+        // A push has already patched the room. Only a fresh HTTP correction advances the background baseline here.
+        const changed = info.liveStatus !== liveStatus
+        const renamed = title !== undefined && (info.titleUnavailable || info.title !== title)
+        rooms.patchInfo(roomId, { ...(title !== undefined ? { title, titleUnavailable: false } : {}), liveStatus,
           anchorName: snapshot.anchorName, anchorFace: snapshot.anchorFace })
-        // Also repairs the column's metadata after a missed push while reconnecting.
-        send(IPC.roomStatus, { roomId: snapshot.roomId, ...rooms.connectionStatus(snapshot.roomId), title: snapshot.title, liveStatus: snapshot.liveStatus })
+        if (!changed && !renamed) continue
+        const status = { roomId, ...rooms.connectionStatus(roomId), title, liveStatus }
+        if (changed) {
+          streams.stop(roomId)
+          sessionRank.status(status)
+          recorder.observe(roomId, liveStatus)
+        }
+        autoSend.observeStatus(roomId, liveStatus, title, false)
+        playerView.observe(roomId)
+        send(IPC.roomStatus, status)
       }
     },
     notify: (notice) => {
@@ -411,7 +424,7 @@ app.whenReady().then(() => {
     gateway: dynamicsGateway,
     uid: () => auth.uid,
     ensureChecked: () => auth.ensureChecked(),
-    resolveUid: async (roomId) => rooms.info(roomId)?.anchorUid || (await community.roomInfo(String(roomId))).anchorUid,
+    resolveUid: async (roomId) => rooms.info(roomId)?.anchorUid || (await community.roomInfo(String(roomId), false, true)).anchorUid,
     // Open rooms already know their streamer; the rest are asked for together.
     resolveUids: async (roomIds) => {
       const found = new Map<number, number>(), rest: number[] = []
@@ -493,11 +506,15 @@ app.whenReady().then(() => {
     const failure = await shell.openPath(app.getPath('userData'))
     if (failure) throw new Error(failure)
   })
+  const storageProblem = async (): Promise<string | undefined> => {
+    const warning = await archiveClient.mergeWarning().catch(() => '本地记录暂时无法读取')
+    return [records.problem, warning].filter(Boolean).join('\n') || undefined
+  }
   const storageInfo = async (): Promise<StorageInfo> => ({ ...await storageUsage(app.getPath('userData'), records.file),
     recordsFolder: dirname(records.file), recordsCustom: dirname(records.file) !== app.getPath('userData'),
-    ...(records.pending ? { recordsPending: records.pending } : {}), ...(records.problem ? { recordsProblem: records.problem } : {}) })
+    ...(records.pending ? { recordsPending: records.pending } : {}), recordsProblem: await storageProblem() })
   handle(IPC.storageInfo, storageInfo)
-  handle(IPC.storageProblem, () => records.problem)
+  handle(IPC.storageProblem, storageProblem)
   handle(IPC.storageClearCache, async () => {
     // Only what can be fetched or compiled again: pictures, scripts' compiled code and the GPU's shaders.
     await session.defaultSession.clearCache()
@@ -568,8 +585,8 @@ app.whenReady().then(() => {
   handle(IPC.settingsGet, () => settings.get())
   registerPreferencesIpc(handle, () => mainWindow)
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
-    rooms.flushPending()
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
+    if (pause) rooms.flushForArchive()
     const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
     if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
     if (patch.historyKeepDays !== undefined || patch.historyKeepRooms !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
@@ -582,7 +599,7 @@ app.whenReady().then(() => {
   })
   handle(IPC.settingsRecordRoom, async (roomId: unknown, on: unknown) => {
     if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
-    rooms.flushPending()
+    rooms.flushPending(roomId)
     return archive.withRecordingPaused(roomId, () => settings.recordRoom(roomId, on))
   })
   handle(IPC.settingsKeepRoom, async (roomId: unknown, days: unknown) => {
@@ -590,15 +607,18 @@ app.whenReady().then(() => {
     await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
     return next
   })
-  registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient, flushRooms: () => rooms.flushPending() })
+  registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient,
+    temporary: records.file === join(app.getPath('userData'), OFFLINE_FILE), flushRooms: () => rooms.flushForArchive() })
   handle(IPC.clipboardCopy, (text: string) => {
     if (typeof text !== 'string' || text.length > 10000) throw new Error('无效的复制内容')
     clipboard.writeText(text)
   })
   handle(IPC.clipboardRead, () => clipboard.readText())
   handle(IPC.authStatus, async () => ({ ...await auth.status(), storage: jar.storageStatus() }))
-  handle(IPC.authStartQr, () => auth.startQr())
-  handle(IPC.authPollQr, async (key: string) => {
+  const handleLogin = createIpcHandler(() => sessionReady, () => mainWindow?.webContents)
+  handleLogin(IPC.authCancelQr, (key: string) => auth.cancelQr(key))
+  handleLogin(IPC.authStartQr, () => auth.startQr())
+  handleLogin(IPC.authPollQr, async (key: string) => {
     const result = await auth.pollQr(key)
     // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
     if (result.state === 'success') {
@@ -616,7 +636,7 @@ app.whenReady().then(() => {
     }
     return result
   })
-  handle(IPC.authLogout, async () => {
+  handleLogin(IPC.authLogout, async () => {
     if (revenue.isAnyPaying() || reservations.submittedCount()) throw new Error('付款正在处理，请等待结果后再退出登录')
     playerView.reset(); playback.reset(); streams.reset()
     autoSend.reset()
@@ -625,19 +645,18 @@ app.whenReady().then(() => {
     revenue.reset()
     const logout = auth.logout() // drops the in-memory identity before waiting on the server
     reservations.reset()
-    await logout
-    discovery.reset()
     dynamics.accountChanged()
     interactions.accountChanged()
     lottery.sessionChanged()
     sender.reset()
     rooms.restartAll()
+    return logout
   })
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
     const info = await resolveRoom(input)
     // Marked before the connection starts, so not one batch of a wall-only room reaches the archive. For a room that
     // is already open, what it received so far is handed on first, under the choice it arrived with.
-    rooms.flushPending()
+    rooms.flushPending(info.roomId)
     if (wallOnly === true) wallOnlyRooms.add(info.roomId)
     else wallOnlyRooms.delete(info.roomId)
     await Promise.all([
@@ -654,7 +673,7 @@ app.whenReady().then(() => {
     if (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId <= 0 || typeof on !== 'boolean') throw new Error('无效的直播间')
     // Messages wait up to 100 ms to be handed on, and whether they are saved is decided then. Hand on what is waiting
     // first: what arrived while the room was in the wall only is not saved once it gets a column, and the other way round.
-    rooms.flushPending()
+    rooms.flushPending(roomId)
     if (on) wallOnlyRooms.add(roomId)
     else wallOnlyRooms.delete(roomId)
   })
@@ -754,8 +773,11 @@ app.whenReady().then(() => {
   mainWindow = createWindow(domPlayers)
   mainWindow.on('minimize', () => countdowns.report([]))
   mainWindow.on('hide', () => countdowns.report([]))
-  mainWindow.webContents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) dynamicsPush.open = false })
-  ;({ relaunch } = installAppLifecycle({ mainWindow, onClosed: () => { mainWindow = null },
+  mainWindow.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
+  })
+  mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
+  ;({ relaunch } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },

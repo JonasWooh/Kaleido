@@ -1,5 +1,7 @@
 import type { DynamicFeedPage, DynamicsGateway } from './bili/dynamics'
 import { BiliApiError } from './bili/http'
+import { RISK_CODES } from './reconnect'
+import { ROOM_BATCH as RESOLVE_BATCH } from './bili/room-base'
 import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
 import {
   DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
@@ -7,7 +9,6 @@ import {
 } from '../shared/dynamics'
 
 /** Risk control: the follow feed is paused, 10 → 20 → 40 → 60 minutes while it keeps happening. */
-const RISK_CODES = new Set([-352, -412, 412, 429])
 const PAUSE_MINUTES = [10, 20, 40, 60]
 /** One round reads at most this many follow-feed pages before it gives up on reaching the baseline. */
 const ROUND_PAGES = 3
@@ -16,8 +17,6 @@ const MORE_PAGES = 5
 /** Between consecutive pages or lookups of one action. */
 const STEP_MS = 1500
 const RESOLVE_STEP_MS = 2000
-/** Rooms per batch lookup (matches ROOM_BATCH in bili/dynamics.ts). */
-const RESOLVE_BATCH = 20
 /** After the favorites' uids arrive, the first round follows almost at once. */
 const BASELINE_SOON_MS = 300
 /** And after the window sends the favorites, if no round has succeeded yet in this run. */
@@ -36,7 +35,7 @@ const AUTHOR_MS = 5 * 60_000
 /** A follow-state sighting older than this no longer counts. */
 const FOLLOW_TTL_MS = 30 * 24 * 60 * 60_000
 
-interface Favorite { roomId: number; name: string; muted: boolean }
+interface Favorite { token: symbol; roomId: number; name: string; muted: boolean }
 
 export interface DynamicsMonitorDeps {
   gateway: DynamicsGateway
@@ -123,7 +122,8 @@ export class DynamicsMonitor {
       this.configured = true
       this.data = this.deps.store.get()
       this.summaryPending = !!this.data.baseline
-      void (this.deps.ensureChecked?.() ?? Promise.resolve()).then(() => { this.checked = true; this.publish() })
+      if (!this.deps.ensureChecked) this.checked = true
+      else void this.deps.ensureChecked().then(() => { this.checked = true; this.publish() }, () => this.publish())
     }
     if (previous.enabled !== next.enabled) {
       if (next.enabled) {
@@ -147,7 +147,12 @@ export class DynamicsMonitor {
     if (!Array.isArray(value) || value.length > 100 || value.some(v => !v || !Number.isSafeInteger(v.roomId) || v.roomId <= 0 ||
       typeof v.name !== 'string' || v.name.length > 80 || (v.dynamics !== undefined && typeof v.dynamics !== 'boolean'))) throw new Error('无效的收藏列表')
     const seen = new Set<number>()
-    this.favorites = value.filter(v => !seen.has(v.roomId) && seen.add(v.roomId)).map(v => ({ roomId: v.roomId, name: v.name, muted: v.dynamics === false }))
+    const before = new Map(this.favorites.map(f => [f.roomId, f]))
+    this.favorites = value.filter(v => !seen.has(v.roomId) && seen.add(v.roomId)).map(v => {
+      const previous = before.get(v.roomId), muted = v.dynamics === false
+      const token = previous && previous.muted === muted ? previous.token : Symbol()
+      return { token, roomId: v.roomId, name: v.name, muted }
+    })
     this.queue = this.queue.filter(roomId => seen.has(roomId))
     this.resolveMissing()
     this.publish()
@@ -162,12 +167,12 @@ export class DynamicsMonitor {
     this.reset()
     this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
     this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedThisRun = false
-    this.statAt.clear(); this.statQueue = []
     this.publish()
     this.schedule(1500)
   }
 
   private reset(account?: number): void {
+    this.statAt.clear(); this.statQueue = []
     this.data = { ...emptyDynamicsData(this.data.uids), ...(account ? { account } : {}) }
     this.summaryPending = false
     this.save()
@@ -191,7 +196,8 @@ export class DynamicsMonitor {
 
   state(): DynamicsState {
     const list = this.authorList(), uids = new Set(list.map(a => a.uid))
-    const items = this.data.items.filter(item => uids.has(item.uid))
+    const verified = this.checked && !this.loginRequired && !!this.data.account && this.data.account === this.deps.uid()
+    const items = verified ? this.data.items.filter(item => uids.has(item.uid)) : []
     const latest = new Map<number, DynamicItem>()
     const unread = new Map<number, number>()
     for (const item of items) {
@@ -200,16 +206,16 @@ export class DynamicsMonitor {
       if (!mark || compareDynamicIds(item.id, mark) > 0) unread.set(item.uid, (unread.get(item.uid) ?? 0) + 1)
     }
     const authors: DynamicAuthor[] = list.map(a => {
-      const face = latest.get(a.uid)?.face, followed = this.followed(a.uid)
+      const face = latest.get(a.uid)?.face, followed = verified ? this.followed(a.uid) : undefined
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
         ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
     return {
-      status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(this.data.checkedAt ? { checkedAt: this.data.checkedAt } : {}), ...(this.pending ? { checking: true } : {}),
+      status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(verified && this.data.checkedAt ? { checkedAt: this.data.checkedAt } : {}), ...(this.pending ? { checking: true } : {}),
       authors, resolving: this.favorites.filter(f => !this.data.uids[f.roomId]).length, items,
-      ...(this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: { ...this.data.authorRead },
-      unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: this.moreAvailable(), full: this.full(),
+      ...(verified && this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: verified ? { ...this.data.authorRead } : {},
+      unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: verified && this.moreAvailable(), full: verified && this.full(),
     }
   }
 
@@ -227,13 +233,19 @@ export class DynamicsMonitor {
   // ---- favorite → uid -------------------------------------------------------------------------------------------
 
   private resolveMissing(): void {
-    if (!this.settings.enabled || this.disposed) return
+    if (!this.settings.enabled || this.disposed || this.paused()) return
     const now = this.now()
     for (const f of this.favorites) {
       const failed = this.resolveFailures.get(f.roomId)
       if (!this.data.uids[f.roomId] && !this.queue.includes(f.roomId) && (failed === undefined || now - failed >= RESOLVE_RETRY_MS)) this.queue.push(f.roomId)
     }
     void this.resolveQueue()
+  }
+
+  private resolutionLimited(error: unknown): boolean {
+    if (!(error instanceof BiliApiError) || !RISK_CODES.has(error.code)) return false
+    this.failed(error, () => !this.disposed && !this.paused())
+    return true
   }
 
   private async resolveQueue(): Promise<void> {
@@ -245,8 +257,11 @@ export class DynamicsMonitor {
       const batch = this.deps.resolveUids
       if (batch) {
         const wanted = this.queue.filter(roomId => !this.data.uids[roomId] && this.favorites.some(f => f.roomId === roomId))
-        for (let index = 0; index < wanted.length && !this.disposed && this.settings.enabled; index += RESOLVE_BATCH) {
-          const chunk = wanted.slice(index, index + RESOLVE_BATCH)
+        for (let index = 0; index < wanted.length && !this.disposed && this.settings.enabled && !this.paused(); index += RESOLVE_BATCH) {
+          if (index) await this.pause(RESOLVE_STEP_MS)
+          if (this.disposed || !this.settings.enabled || this.paused()) break
+          const chunk = wanted.slice(index, index + RESOLVE_BATCH).filter(id => this.queue.includes(id))
+          if (!chunk.length) continue
           try {
             const found = await batch(chunk)
             for (const roomId of chunk) {
@@ -256,12 +271,15 @@ export class DynamicsMonitor {
               this.resolveFailures.delete(roomId)
               resolved = true
             }
-          } catch (error) { this.log(`批量识别主播失败，改为逐个识别：${error instanceof Error ? error.message : String(error)}`) }
+          } catch (error) {
+            if (this.resolutionLimited(error)) break
+            this.log(`批量识别主播失败，改为逐个识别：${error instanceof Error ? error.message : String(error)}`)
+          }
         }
         this.queue = this.queue.filter(roomId => !this.data.uids[roomId])
         if (resolved) { this.save(); this.publish() }
       }
-      while (this.queue.length && !this.disposed && this.settings.enabled) {
+      while (this.queue.length && !this.disposed && this.settings.enabled && !this.paused()) {
         const roomId = this.queue.shift()!
         if (this.data.uids[roomId] || !this.favorites.some(f => f.roomId === roomId)) continue
         try {
@@ -271,7 +289,10 @@ export class DynamicsMonitor {
           this.resolveFailures.delete(roomId)
           resolved = true
           this.save(); this.publish()
-        } catch { this.resolveFailures.set(roomId, this.now()) }
+        } catch (error) {
+          if (this.resolutionLimited(error)) break
+          this.resolveFailures.set(roomId, this.now())
+        }
         if (this.queue.length) await this.pause(RESOLVE_STEP_MS)
       }
     } finally { this.resolving = false }
@@ -308,7 +329,7 @@ export class DynamicsMonitor {
   private async session(): Promise<{ uid: number; check: () => boolean } | undefined> {
     if (!this.configured || !this.settings.enabled || this.disposed) return undefined
     const generation = this.generation
-    await this.deps.ensureChecked?.()
+    try { await this.deps.ensureChecked?.() } catch { return undefined }
     this.checked = true
     const uid = this.deps.uid()
     if (generation !== this.generation || !this.settings.enabled || this.disposed) return undefined
@@ -354,6 +375,7 @@ export class DynamicsMonitor {
     const next = [...this.data.items, ...added].sort((a, b) => compareDynamicIds(b.id, a.id)).slice(0, MAX_DYNAMIC_ITEMS)
     const kept = new Set(next.map(item => item.id))
     this.data.items = next
+    for (const id of this.statAt.keys()) if (!kept.has(id)) this.statAt.delete(id)
     return added.filter(item => kept.has(item.id))
   }
 
@@ -364,10 +386,10 @@ export class DynamicsMonitor {
   private replaceKnown(items: DynamicItem[]): void {
     if (!items.length) return
     const now = this.now()
-    for (const item of items) if (!item.partial && item.stat) this.statAt.set(item.id, now)
     const fresh = new Map(items.map(item => [item.id, item]))
     this.data.items = this.data.items.map(item => {
       const next = fresh.get(item.id)
+      if (next?.stat && !next.partial) this.statAt.set(item.id, now)
       return next && (!next.partial || item.partial) ? next : item
     })
   }
@@ -426,6 +448,7 @@ export class DynamicsMonitor {
         if (!session || !session.check()) break
         const id = this.statQueue.shift()
         if (id === undefined) break
+        if (!this.data.items.some(item => item.id === id)) continue
         this.statAt.set(id, this.now())
         try {
           const item = await this.deps.detail!(id)
@@ -459,7 +482,7 @@ export class DynamicsMonitor {
     const session = await this.session()
     if (!session || !session.check()) return
     const { check } = session
-    const { all, watched } = this.favoriteUids()
+    const watched = new Set(this.authorList().filter(a => !a.muted).map(a => a.token))
     this.resolveMissing()
     if (!watched.size) return
     try {
@@ -470,6 +493,7 @@ export class DynamicsMonitor {
         if (!check()) return
         const baseline = page.baseline ?? maxId(page.items)
         if (!baseline) return
+        const { all } = this.favoriteUids()
         this.sighted(page, all, true)
         const favorites = page.items.filter(item => all.has(item.uid))
         this.replaceKnown(favorites)
@@ -497,6 +521,7 @@ export class DynamicsMonitor {
         offset = page.offset
         if (!page.hasMore || !offset || page.items.some(item => compareDynamicIds(item.id, baseline) <= 0)) break
       }
+      const { all } = this.favoriteUids()
       const seen = pages.flatMap(page => page.items).filter(item => all.has(item.uid))
       const fresh = seen.filter(item => compareDynamicIds(item.id, baseline) > 0)
       for (const page of pages) this.sighted(page, all, true)
@@ -504,7 +529,8 @@ export class DynamicsMonitor {
       const added = this.merge(fresh)
       this.data.baseline = newerId(baseline, pages[0].baseline ?? maxId(pages[0].items))
       const summary = this.summaryPending
-      const remind = added.filter(item => watched.has(item.uid) && item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
+      const eligible = new Set(this.authorList().filter(a => !a.muted && watched.has(a.token)).map(a => a.uid))
+      const remind = added.filter(item => eligible.has(item.uid) && item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
       this.log(`关注动态更新 ${count} 条，读取 ${pages.length} 页，收藏新动态 ${added.length} 条，提醒 ${remind.length} 条`)
       this.finish()
       if (remind.length) {
@@ -535,9 +561,9 @@ export class DynamicsMonitor {
 
   private async readMore(): Promise<DynamicsMoreResult> {
     if (this.paused()) throw new Error(`B 站暂时限制了查询，${clock(this.pausedUntil!)} 后重试`)
-    if (this.full()) return { added: 0, hasMore: false, full: true }
     const session = await this.session()
     if (!session) throw new Error('请先开启动态提醒并登录')
+    if (this.full()) return { added: 0, hasMore: false, full: true }
     if (!this.data.baseline) throw new Error('还在第一次读取，请稍后再试')
     const { check } = session
     let added = 0

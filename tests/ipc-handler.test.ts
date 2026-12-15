@@ -12,7 +12,7 @@ type Listener = (event: unknown, ...args: unknown[]) => Promise<unknown>
 const listeners = new Map<string, Listener>()
 const showSaveDialog = mock(async () => ({ canceled: true, filePath: '' }))
 // The same stand-ins as player-dom.test.ts, plus an in-memory IPC registry and save dialog.
-mock.module('electron', () => ({ app: { getPath: tmpdir }, dialog: { showSaveDialog }, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {},
+mock.module('electron', () => ({ safeStorage: {}, app: { getPath: tmpdir }, dialog: { showSaveDialog }, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {},
   ipcMain: { handle: (channel: string, fn: Listener) => { listeners.set(channel, fn) } } }))
 let createIpcHandler: typeof import('../src/main/ipc-handler').createIpcHandler
 beforeAll(async () => { ({ createIpcHandler } = await import('../src/main/ipc-handler')) })
@@ -100,5 +100,102 @@ test('CSV exports only the active UID and rechecks it after the file picker clos
     showSaveDialog.mockClear()
     rmSync(filePath, { force: true })
     rmdirSync(dir)
+  }
+})
+
+test('only rooms on the fallback disk are marked temporary', async () => {
+  const { registerHistoryIpc } = await import('../src/main/data-ipc')
+  for (const temporary of [true, false]) {
+    const room = { roomId: 42, name: '直播', lastTs: 1, count: 1, contentBytes: 1 }
+    registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary,
+      archive: { rooms: async () => [room] } as any, archiveClient: {} as any, flushRooms: () => {} })
+    expect(await listeners.get(IPC.historyRooms)!({})).toEqual({ ok: true, data: [temporary ? { ...room, temporary } : room] })
+  }
+})
+
+test('QR credentials remain isolated until verified, even if headers, body or nav arrive after cancellation', async () => {
+  const { CookieJar } = await import('../src/main/bili/cookies')
+  const { AuthService } = await import('../src/main/bili/auth')
+  const { initHttp } = await import('../src/main/bili/http')
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-qr-')), file = join(dir, 'fixture.bin'), original = globalThis.fetch
+  let diskFull = false
+  const crypto = { isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (s: string) => { if (diskFull) throw Error('disk full'); return Buffer.from('test:' + s) },
+    decryptStringAsync: async (b: Buffer) => ({ result: b.toString().slice(5), shouldReEncrypt: false }) }
+  const jar = new CookieJar(file, crypto)
+  const auth = new AuthService(jar)
+  initHttp(jar)
+  const read = async () => { const saved = new CookieJar(file, crypto); await saved.load(); return saved.get('SESSDATA') }
+  try {
+    jar.set('SESSDATA', 'old'); jar.set('bili_jct', 'old-csrf'); jar.set('DedeUserID', '11'); await jar.save()
+    let stage = 'offline', signal!: () => void, hold: Promise<void>
+    const ok = (data: unknown) => Response.json({ code: 0, data })
+    globalThis.fetch = (async (url: string, opts: RequestInit) => {
+      if (url.endsWith('/generate')) return ok({ qrcode_key: 'opaque', url: 'https://example.invalid/qr' })
+      if (url.includes('/poll?')) {
+        if (stage === 'headers') { signal(); await hold }
+        const url = 'https://example.invalid/?SESSDATA=new&DedeUserID=22' + (stage === 'incomplete' ? '' : '&bili_jct=new-csrf')
+        const response = ok({ code: 0, url, refresh_token: 'new-refresh' })
+        if (stage !== 'callback' && stage !== 'incomplete') response.headers.set('set-cookie', 'SESSDATA=new')
+        if (stage === 'body') {
+          const json = response.json.bind(response)
+          response.json = async () => { signal(); await hold; return json() }
+        }
+        return response
+      }
+      if (stage === 'offline') throw Error('offline')
+      if (stage === 'nav') { signal(); await hold }
+      const cookie = (opts.headers as Record<string, string>).Cookie
+      return ok({ isLogin: true, mid: cookie?.includes('SESSDATA=new') ? 22 : 11 })
+    }) as typeof fetch
+    await expect(auth.status()).rejects.toThrow('offline')
+    for (stage of ['headers', 'body', 'nav']) {
+      let release!: () => void
+      const arrived = new Promise<void>(resolve => { signal = resolve })
+      hold = new Promise<void>(resolve => { release = resolve })
+      const ticket = await auth.startQr()
+      expect(ticket.key).not.toBe('opaque')
+      const polling = auth.pollQr(ticket.key)
+      await arrived
+      auth.cancelQr(ticket.key); release()
+      await expect(polling).rejects.toThrow()
+      await jar.flush()
+      expect(jar.get('SESSDATA')).toBe('old')
+      expect(await read()).toBe('old')
+      expect(auth.uid).toBe(0)
+    }
+    stage = 'incomplete'
+    await expect(auth.pollQr((await auth.startQr()).key)).rejects.toThrow('不完整')
+    expect(jar.get('SESSDATA')).toBe('old')
+    stage = 'callback'
+    const replaced = await auth.startQr(), ticket = await auth.startQr()
+    await expect(auth.pollQr(replaced.key)).rejects.toThrow('取消')
+    expect(await auth.pollQr(ticket.key)).toMatchObject({ state: 'success', user: { uid: 22 } })
+    await jar.flush()
+    expect(await read()).toBe('new')
+    expect(jar.get('bili_jct')).toBe('new-csrf')
+    stage = 'offline'; diskFull = true
+    expect(await auth.logout()).toContain('未能确认服务器')
+    expect(auth.uid).toBe(0)
+    expect(existsSync(file)).toBe(false)
+    diskFull = false
+    jar.set('SESSDATA', 'old'); await jar.save()
+    expect(await auth.logout()).toContain('未能确认服务器')
+    expect(await read()).toBeUndefined()
+    jar.set('SESSDATA', 'old'); await jar.save()
+    stage = 'callback'; diskFull = true
+    expect(await auth.pollQr((await auth.startQr()).key)).toMatchObject({ state: 'success', user: { uid: 22 } })
+    await jar.flush()
+    expect(jar.storageStatus().mode).toBe('memory')
+    expect(auth.uid).toBe(22)
+    expect(await read()).toBeUndefined()
+    const stuck = new CookieJar(dir, crypto)
+    stuck.set('SESSDATA', 'stuck')
+    expect(await new AuthService(stuck).logout()).toContain('重启后可能恢复')
+    expect(stuck.storageStatus().mode).toBe('error')
+  } finally {
+    globalThis.fetch = original
+    await jar.flush()
+    rmSync(dir, { force: true, recursive: true })
   }
 })

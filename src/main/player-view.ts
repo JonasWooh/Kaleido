@@ -151,8 +151,8 @@ export class PlayerViewService {
     const clientId = window.id
     if (!this.clients.has(clientId)) {
       this.clients.add(clientId)
-      window.on('close', () => this.removeWindow(window))
-      window.once('closed', () => this.clients.delete(clientId))
+      // A close request can be vetoed by the quit confirmation. Keep every surface until it actually closes.
+      window.once('closed', () => { this.clients.delete(clientId); this.removeWindow(window) })
       const reconcile = () => { setImmediate(() => { if (!window.isDestroyed()) this.reconcile() }) }
       window.on('minimize', reconcile); window.on('restore', reconcile); window.on('hide', reconcile); window.on('show', reconcile)
       window.webContents.on('did-start-loading', () => this.removeWindow(window))
@@ -183,7 +183,8 @@ export class PlayerViewService {
   private removeWindow(window: UiWindow): void {
     for (const [key, surface] of this.surfaces) if (surface.window === window) this.surfaces.delete(key)
     for (const session of this.sessions.values()) if (session.parent === window && session.view) {
-      window.contentView.removeChildView(session.view); session.parent = undefined
+      if (!window.isDestroyed()) window.contentView.removeChildView(session.view)
+      session.parent = undefined
     }
     this.reconcile()
   }
@@ -240,15 +241,15 @@ export class PlayerViewService {
     for (const s of this.sessions.values()) this.place(s)
   }
   private place(s: Session): void {
-    clearTimeout(s.detachTimer)
     const candidates = [...this.surfaces.values()].filter(p => p.roomId === s.roomId && !p.window.isDestroyed())
     if (!candidates.length) {
       if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
       if (s.value.visible !== false) { s.value = { ...s.value, visible: false }; this.publish(s) }
       // Allow the replacement surface to mount before releasing this room's decoder.
-      s.detachTimer = setTimeout(() => this.destroySession(s.roomId), 250)
+      s.detachTimer ??= setTimeout(() => this.destroySession(s.roomId), 250)
       return
     }
+    clearTimeout(s.detachTimer); s.detachTimer = undefined
     const rank = { overlay: 5, popout: 4, focus: 3, wall: 2, column: 1 }
     const surface = candidates.filter(p => p.visible && p.bounds.width > 1 && p.bounds.height > 1).sort((a, b) => rank[b.variant] - rank[a.variant])[0]
     if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; this.updateTarget(s, candidates[0], false); return }

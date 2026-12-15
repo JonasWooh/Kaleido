@@ -93,7 +93,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
       // A missing message clears the previous warning. Counters are handled separately by the status listener.
       const status: RoomStatus = { ...room.status, message: undefined, ...stripUndefined(action.status) }
       const { title } = action.status
-      const info = title && title !== room.info.title ? { ...room.info, title } : room.info
+      const info = title !== undefined && (room.info.titleUnavailable || title !== room.info.title) ? { ...room.info, title, titleUnavailable: false } : room.info
       if (info === room.info && sameRoomSummary(room.status, status)) return rooms
       return rooms.map(r => r === room ? { ...r, status, info } : r)
     }

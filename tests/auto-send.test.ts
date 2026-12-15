@@ -8,7 +8,7 @@ import type { LiveEmoticon, SendDanmakuResult } from '../src/shared/types'
 const request = (patch: Partial<AutoSendRequest> = {}): AutoSendRequest => ({ roomId: 456, mode: 'repeat', text: '你好',
   intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 3, ...patch })
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
-function fixture(planner?: TextPlanner) {
+function fixture(planner?: TextPlanner, titleUnavailable = false) {
   let now = 10000, uid = 123, opened = true, availableAt = 0, seq = 0, maxLength = 5
   let sending: (text: string, check: () => void) => Promise<SendDanmakuResult> = async () => ({})
   let dictionary: RiskDictionary = { ...DEFAULT_RISK_DICTIONARY, sources: [] }
@@ -18,7 +18,7 @@ function fixture(planner?: TextPlanner) {
     { id: 'inline:[笑]', name: '笑', image: 'https://i0.hdslb.com/smile.png', kind: 'inline', text: '[笑]', allowed: true, width: 20, height: 20 }]
   const stickers: string[] = []
   const timers = new Map<number, { at: number; run: () => void }>(), sends: string[] = [], overrides: (number | undefined)[] = [], updates: AutoSendState[] = []
-  const service = new AutoSendService({ planner, room: () => ({ roomId: 456, shortId: 0, anchorUid: 789, title: '原标题', anchorName: '主播', liveStatus: 0 }), dictionary: () => dictionary, uid: () => uid, hasRoom: () => opened,
+  const service = new AutoSendService({ planner, room: () => ({ roomId: 456, shortId: 0, anchorUid: 789, title: titleUnavailable ? '' : '原标题', titleUnavailable, anchorName: '主播', liveStatus: 0 }), dictionary: () => dictionary, uid: () => uid, hasRoom: () => opened,
     config: async () => { await configGate?.(); return { canSend: uid > 0, maxLength } },
     availableIn: () => Math.max(0, availableAt - now),
     send: async (_id, text, check, customMaxLength) => { check(); const result = await sending(text, check); sends.push(text); overrides.push(customMaxLength); availableAt = now + 1500; return result },
@@ -352,4 +352,25 @@ test('emoticon requests require a usable id; account switches during catalog loa
   f.catalogGate(async () => { f.uid(999) })
   await expect(f.service.start(request({ mode: 'emoticon', text: '', emoticonId: 'owned-sticker' }))).rejects.toThrow('变化')
   expect(f.stickers).toEqual([]); expect(f.service.state(456)).toBeNull()
+})
+
+test('missing titles, status repairs and pushes received before arming cannot send a reply', async () => {
+  const f = fixture(undefined, true)
+  await f.advance(800)
+  await f.service.start(request({ rules: [{ when: 'anchor', action: 'pause' }, { when: 'live', action: 'pause' }, { when: 'title', action: 'pause', reply: '标题' }] }))
+  f.service.observeEvent(anchorEvent(10000), 10100)
+  f.service.observeStatus(456, 0, '首次读到')
+  f.service.observeStatus(456, 1, '补查', false)
+  f.service.observeStatus(456, 1, '补查')
+  expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeStatus(456, 1, '')
+  f.service.observeStatus(456, 1, '')
+  await f.advance(0)
+  expect(f.sends).toEqual(['标题'])
+  expect(f.service.state(456)?.phase).toBe('paused')
+  await f.service.control(456, 'resume')
+  f.service.observeStatus(456, 0, '')
+  expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeEvent(anchorEvent(10000), f.now())
+  expect(f.service.state(456)?.phase).toBe('paused')
 })

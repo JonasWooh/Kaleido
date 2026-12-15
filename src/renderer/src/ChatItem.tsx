@@ -166,7 +166,8 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
 }
 
 /** A combo row shows the running totals; its count bumps when a new send joins it. */
-function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
+function GiftItem({ event, fresh, bump, totals, endTs, selfUid, lastId }: {
+  lastId?: string
   event: Extract<ChatEvent, { kind: 'gift' }>; fresh: boolean; bump: boolean; totals?: GiftTotals; endTs?: number; selfUid: number
 }) {
   const paid = event.coinType === 'gold'
@@ -176,7 +177,7 @@ function GiftItem({ event, fresh, bump, totals, endTs, selfUid }: {
   const image = totals ? totals.image : event.giftImage
   const still = totals ? totals.imageIsStill : event.giftImageStill
   return (
-    <li data-event-id={event.id} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
+    <li data-event-id={event.id} data-combo-end={combo ? lastId : undefined} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
@@ -273,13 +274,13 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
-  event: ChatEvent; fresh?: boolean; stagger?: number; bump?: boolean; gift?: GiftTotals; selfUid: number; mergedCount?: number; mergedEndTs?: number
+export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, lastId, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
+  event: ChatEvent; fresh?: boolean; stagger?: number; bump?: boolean; gift?: GiftTotals; lastId?: string; selfUid: number; mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
 }) {
   switch (event.kind) {
     case 'danmaku': return <DanmakuItem event={event} fresh={fresh} stagger={stagger} selfUid={selfUid} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
-    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} endTs={mergedEndTs} selfUid={selfUid} />
+    case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} lastId={lastId} endTs={mergedEndTs} selfUid={selfUid} />
     case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />

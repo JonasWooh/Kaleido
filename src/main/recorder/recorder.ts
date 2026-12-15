@@ -64,7 +64,8 @@ interface Session {
   failure?: string
   doneBytes: number
   doneMs: number
-  closings: Promise<void>[]
+  closings: { path: string; done: Promise<void> }[]
+  failedFiles?: string[]
   /** What this recording was asked to use in place of the settings. */
   options: RecordOptions
   /** The save location its files go to: the one whose free space matters to it, whatever the settings say by now. */
@@ -142,6 +143,9 @@ export class Recorder {
   private ticking = false
   /** `stopAll` is ending every session: the application is quitting. */
   private closing = false
+  private shutdown?: Promise<void>
+  /** Only the current batch needs invalidation. A push or a manual decision supersedes its result. */
+  private checking = new Set<number>()
   private ticks = 0
   private notifyTimer?: ReturnType<typeof setTimeout>
   private lastNotify = 0
@@ -153,6 +157,7 @@ export class Recorder {
 
   /** The timer runs only while there is something for it to do: a recording, or a room on the automatic list. */
   private schedule(): void {
+    if (this.closing) return
     const needed = this.sessions.size > 0 || this.waiting.size > 0 || this.deps.settings().autoRooms.length > 0
     if (needed && !this.timer) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref?.() }
     else if (!needed && this.timer) { clearInterval(this.timer); this.timer = undefined }
@@ -230,6 +235,8 @@ export class Recorder {
    * With no broadcast to record the room is left waiting for its next one, which replaces a wait it was already in.
    */
   start(roomId: number, options: RecordOptions = {}): void {
+    if (this.closing) throw new Error('正在退出')
+    this.checking.delete(roomId)
     if (this.sessions.has(roomId)) return
     if (this.sessions.size >= MAX_RECORDINGS) throw new Error(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
     this.suppressed.delete(roomId); this.cooldown.delete(roomId)
@@ -238,6 +245,7 @@ export class Recorder {
 
   /** Stops a recording, or dismisses the note about a failed one. Resolves when its file is closed. */
   async stop(roomId: number): Promise<void> {
+    this.checking.delete(roomId)
     const session = this.sessions.get(roomId)
     if (!session) {
       // Nothing runs: the wait for its next broadcast is ended, or the note about a failure put away. Ending a wait
@@ -253,19 +261,30 @@ export class Recorder {
     await session.done
   }
 
-  async stopAll(): Promise<void> {
+  stopAll(): Promise<void> {
+    if (this.shutdown) return this.shutdown
+    this.closing = true
+    this.checking.clear()
     clearInterval(this.timer); this.timer = undefined
     clearTimeout(this.notifyTimer)
     const all = [...this.sessions.values()]
-    // A wait that had just turned into its recording and saved nothing yet goes back to being a wait (see `finish`):
-    // quitting in those seconds must not lose what was asked for, perhaps hours before.
-    this.closing = true
+    this.shutdown = Promise.allSettled(all.map(session => session.done)).then(results => {
+      const failures = results.flatMap((result, i) => {
+        const { failure, state } = all[i]
+        const message = result.status === 'rejected' ? text(result.reason) : failure
+        const files = all[i].failedFiles?.join('、') ?? state.file ?? ''
+        return message === undefined ? [] : [`房间 ${state.roomId} ${files} ${message}`]
+      })
+      if (failures.length) throw new Error(failures.join('\n'))
+    })
     for (const session of all) session.abort.abort()
-    try { await Promise.all(all.map(session => session.done)) } finally { this.closing = false }
+    return this.shutdown
   }
 
   /** The settings changed: a room that failed (a folder that could not be written, say) may be tried again. */
   settingsChanged(): void {
+    if (this.closing) return
+    this.checking.clear()
     for (const roomId of this.errors.keys()) this.suppressed.delete(roomId)
     this.errors.clear()
     const listed = new Set(this.deps.settings().autoRooms)
@@ -279,7 +298,8 @@ export class Recorder {
 
   /** A room's connection reported its live state: quicker than the next look at the automatic list. */
   observe(roomId: number, liveStatus: number | undefined): void {
-    if (liveStatus === undefined) return
+    if (this.closing || liveStatus === undefined) return
+    this.checking.delete(roomId)
     if (liveStatus !== 1) { this.offline(roomId); return }
     this.consider(roomId, true)
   }
@@ -298,7 +318,7 @@ export class Recorder {
    * Switched on in the room's own panel while it is live: the list takes the room from its next broadcast. The one that
    * is on is the panel's own button's to start, and must not begin by itself while a quality is being chosen there.
    */
-  leaveBroadcast(roomId: number): void { if (!this.sessions.has(roomId)) this.suppressed.add(roomId) }
+  leaveBroadcast(roomId: number): void { this.checking.delete(roomId); if (!this.sessions.has(roomId)) this.suppressed.add(roomId) }
 
   /**
    * A room is live. One that waited for this is started with what it was asked to use: by hand, so not the list's, and
@@ -319,6 +339,8 @@ export class Recorder {
   }
 
   private begin(roomId: number, auto: boolean, hinted: boolean, options: RecordOptions = {}, since?: number): void {
+    if (this.closing) return
+    this.checking.delete(roomId)
     this.errors.delete(roomId); this.crowded.delete(roomId); this.ended.delete(roomId)
     if (this.waiting.delete(roomId)) this.saveWaiting()
     const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
@@ -381,11 +403,18 @@ export class Recorder {
         // What the room gave, which is the quality asked for only where the room has it; kept with what was asked, so a
         // default changed since is not taken for what this connection wanted.
         if (source.qn > 0) { state.actualQn = source.qn; state.actualName = source.qualities.find(quality => quality.qn === source.qn)?.name; state.askedQn = asked }
-        const result = await this.capture(session, source)
+        const result = await this.capture(session, source).catch((error): CaptureResult => ({ end: 'disk', error: text(error), ms: 0 }))
         // Files closed in the background (splits) and the last one: a failure to write any of them ends the session.
-        const closed = await Promise.allSettled(session.closings.splice(0))
-        const refused = closed.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
-        if (result.end === 'disk' || refused) { session.failure = `${result.end === 'disk' ? result.error : text(refused!.reason)}，录像已停止`; return }
+        const files = session.closings.splice(0)
+        const closed = await Promise.allSettled(files.map(file => file.done))
+        const errors = closed.flatMap((outcome, i) => outcome.status === 'rejected' ? [{ path: files[i].path, message: text(outcome.reason) }] : [])
+        if (result.end === 'disk' || errors.length) {
+          if (errors.length) session.failedFiles = errors.map(error => error.path)
+          const messages = new Set(errors.map(error => error.message))
+          if (result.end === 'disk') messages.add(result.error || '文件写入失败')
+          session.failure = `${[...messages].join('，')}，录像已停止`
+          return
+        }
         if (result.end === 'stopped' || signal.aborted) return
         // Picture was saved: the stream was there, so from here on "offline" is the end of the broadcast and is
         // believed at once, however lately the start was hinted at.
@@ -451,7 +480,7 @@ export class Recorder {
         }
       },
       // Looked at when the connection ends; until then a failed close must not count as unhandled.
-      closing: done => { done.catch(() => {}); session.closings.push(done) },
+      closing: (done, path) => { done.catch(() => {}); session.closings.push({ done, path }) },
       // A file is told of once picture or sound is in it (see `CaptureDeps.progress`): that is when it counts, when
       // its name is shown, and when the recording is said to have begun. One that never gets there is removed unseen.
       progress: update => {
@@ -502,13 +531,13 @@ export class Recorder {
 
   /** Every ten seconds while anything is recording, listed or waiting for its broadcast: the disk, and the rooms that may have gone live. */
   async tick(): Promise<void> {
-    if (this.ticking) return
+    if (this.closing || this.ticking) return
     this.ticking = true
     try {
       // Each recording answers for the disk its own file is on: a save location chosen since then is not where it writes.
       const folders = new Set([...this.sessions.values()].flatMap(session => session.folder ?? []))
       for (const folder of folders) {
-        if (!await this.lowSpace(folder)) continue
+        if (!await this.lowSpace(folder) || this.closing) continue
         for (const session of this.sessions.values()) if (session.folder === folder) { session.failure ??= '磁盘剩余空间不足 1 GB，录像已停止'; session.abort.abort() }
       }
       // A save location the recordings have not moved to yet is looked at ahead, so their next file can (`roomFor`).
@@ -520,11 +549,14 @@ export class Recorder {
 
   private async checkAuto(): Promise<void> {
     const waiting = [...new Set([...this.deps.settings().autoRooms, ...this.waiting.keys()])].filter(roomId => !this.sessions.has(roomId))
-    for (let at = 0; at < waiting.length; at += BATCH) {
+    for (let at = 0; !this.closing && at < waiting.length; at += BATCH) {
       const batch = waiting.slice(at, at + BATCH)
       let found: Map<number, RoomBase>
-      try { found = await this.deps.rooms(batch) } catch { continue }
+      this.checking = new Set(batch)
+      try { found = await this.deps.rooms(batch) } catch { this.checking.clear(); continue }
+      if (this.closing) return
       for (const roomId of batch) {
+        if (!this.checking.delete(roomId)) continue
         // A wait kept from the last run has no name yet: the look that serves it brings one.
         const waited = this.waiting.get(roomId), name = found.get(roomId)?.anchorName
         if (waited && !waited.name && name) { waited.name = name; this.notify(true) }
@@ -539,6 +571,7 @@ export class Recorder {
 
   /** At once for a change of state; growing numbers at most once a second. */
   private notify(now: boolean): void {
+    if (this.closing) return
     const send = (): void => { clearTimeout(this.notifyTimer); this.notifyTimer = undefined; this.lastNotify = this.now(); this.deps.changed() }
     if (now) { send(); return }
     if (this.notifyTimer) return

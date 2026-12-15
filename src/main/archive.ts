@@ -1,10 +1,21 @@
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
 import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
 import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
+
+/** writeSync can make partial progress, even in the middle of a multi-byte character. */
+export function writeExportChunk(fd: number, text: string, write = writeSync): void {
+  const bytes = Buffer.from(text)
+  for (let offset = 0; offset < bytes.length;) {
+    const n = write(fd, bytes, offset, bytes.length - offset)
+    if (!Number.isSafeInteger(n) || n <= 0 || n > bytes.length - offset) throw new Error('导出文件写入失败')
+    offset += n
+  }
+}
 
 const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 const SEARCH_PAGE = 50
@@ -32,6 +43,13 @@ export class ArchiveStore {
   private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[]; builder: SessionBuilder }>()
   private deletionGeneration = 0
   private readonly leftovers: string[]
+  private unmerged = false
+
+  /** Only called at startup when a previous database was actually found. */
+  mergeWarning(): string | undefined {
+    this.database()
+    return this.unmerged ? '部分记录库未能合并，已保留原文件' : undefined
+  }
   /** `absorb`: databases of runs that could not reach this one (storage.ts), oldest first. */
   constructor(private readonly file: string, absorb: readonly string[] = []) { this.leftovers = [...absorb] }
 
@@ -44,18 +62,32 @@ export class ArchiveStore {
     for (const file of this.leftovers.splice(0)) {
       if (!existsSync(file)) continue
       try {
-        const other = new DatabaseSync(file)
+        const other = new DatabaseSync(file, { readOnly: true })
         try {
           const tables = new Set(other.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name)))
-          if (tables.has('events')) {
+          const fields = other.prepare('PRAGMA table_info(events)').all()
+          const known = new Set(['events', 'sqlite_sequence', 'room_names', 'room_totals', 'totals_backfill', 'fts_backfill', 'index_debt',
+            'events_fts', 'events_fts_data', 'events_fts_idx', 'events_fts_content', 'events_fts_docsize', 'events_fts_config', 'sqlite_stat1', 'sqlite_stat4'])
+          const unique = other.prepare(`SELECT 1 FROM pragma_index_list('events') i WHERE i.[unique] = 1 AND i.partial = 0
+            AND (SELECT group_concat(name) FROM pragma_index_info(i.name)) = 'room,id'`).get()
+          if (!unique || !tables.has('events') || [...tables].some(table => !known.has(table)) || other.prepare('PRAGMA user_version').get()?.user_version !== 0 ||
+            fields.map(field => field.name).join(',') !== 'seq,room,id,payload' || fields[0].pk !== 1 || fields.slice(1).some(field => !field.notnull) ||
+            fields.map(field => String(field.type).toUpperCase()).join(',') !== 'INTEGER,INTEGER,TEXT,TEXT') {
+            throw new Error('无法识别记录库，已保留原文件')
+          }
+          {
             const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
             const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
             const name = db.prepare('INSERT INTO room_names(room,name) VALUES (?,?) ON CONFLICT(room) DO UPDATE SET name=excluded.name')
+            const exists = db.prepare('SELECT 1 FROM events WHERE room = ? AND id = ?')
             db.exec('BEGIN')
             try {
               for (const row of other.prepare('SELECT room, id, payload FROM events ORDER BY seq').iterate()) {
                 const saved = insert.run(Number(row.room), String(row.id), String(row.payload))
-                if (!saved.changes) continue
+                if (!saved.changes) {
+                  if (!exists.get(Number(row.room), String(row.id))) throw new Error('合并记录失败，已保留原文件')
+                  continue
+                }
                 let fields
                 try { fields = indexedFields(JSON.parse(String(row.payload)) as ChatEvent) } catch { continue } // Damaged record: kept, not indexed.
                 if (fields) index.run(Number(saved.lastInsertRowid), fields.text, fields.name)
@@ -66,7 +98,10 @@ export class ArchiveStore {
           }
         } finally { other.close() }
         for (const part of ['', '-wal', '-shm']) rmSync(file + part, { force: true })
-      } catch (error) { console.error('[archive] could not take in', file, error) }
+      } catch (error) {
+        this.unmerged = true
+        console.error('[archive] could not take in', file, error)
+      }
     }
   }
 
@@ -232,8 +267,8 @@ export class ArchiveStore {
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
   async exportFile(options: HistoryExportOptions, path: string): Promise<number> {
     this.checkRoom(options.roomId)
-    const temporary = `${path}.part`, kinds = new Set<string>(options.kinds)
-    const fd = openSync(temporary, 'w')
+    const temporary = `${path}.${randomUUID()}.part`, kinds = new Set<string>(options.kinds)
+    const fd = openSync(temporary, 'wx')
     let count = 0, closed = false
     let reader: DatabaseSync | undefined
     try {
@@ -243,7 +278,7 @@ export class ArchiveStore {
       let chunk = exportHeader(options), scanned = 0
       for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
         if (++scanned === EXPORT_CHUNK) {
-          if (chunk) writeSync(fd, chunk)
+          if (chunk) writeExportChunk(fd, chunk)
           chunk = ''; scanned = 0
           await yieldToWorker()
         }
@@ -256,7 +291,7 @@ export class ArchiveStore {
         if (!line) continue
         chunk += line; count++
       }
-      if (chunk) writeSync(fd, chunk)
+      if (chunk) writeExportChunk(fd, chunk)
       closeSync(fd); closed = true
       if (!count) throw new Error('没有符合条件的记录')
       renameSync(temporary, path)

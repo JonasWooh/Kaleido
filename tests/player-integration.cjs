@@ -21,6 +21,33 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
   const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
+  if (!research && !desktop && !round) {
+    // A cancelled close keeps the same playback session. Other tiles never extend a removed tile's lifetime.
+    const host = createLayeredWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+    const view = new PlayerViewService({ preload: '', load() {}, room: id => ({ ...room, roomId: id }), publish() {} })
+    const tile = roomId => ({ id: 'test' + roomId, roomId, activate: true, variant: 'column', visible: true, bounds: { x: 0, y: 0, width: 640, height: 360 } })
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+    try {
+      await host.loadURL('data:text/html,<title>test</title>')
+      view.setDomHost(host.webContents)
+      view.attach(host, [tile(42)])
+      host.once('close', event => event.preventDefault())
+      const before = view.state(42)
+      host.close()
+      await delay(420)
+      assert.ok(!host.isDestroyed() && view.canStream(42))
+      assert.deepEqual(view.state(42), before)
+      view.attach(host, [tile(43), tile(44)])
+      view.detach(host, 'test43')
+      for (let i = 0; i < 8; i++) { await delay(80); view.observe(44) }
+      assert.ok(!view.playbackState().rooms.some(item => item.roomId === 43))
+      view.detach(host, 'test42'); await delay(40); view.attach(host, [tile(42)])
+      await delay(280)
+      assert.ok(view.playbackState().rooms.some(item => item.roomId === 42))
+      host.close()
+      await until(() => !view.playbackState().rooms.length, 'closed window releases every player')
+    } finally { view.dispose(); if (!host.isDestroyed()) host.destroy() }
+  }
   const offscreen = !showWindow
   let joins = 0
   const joinFlags = [], wallOnlyCalls = [], leaveCalls = []

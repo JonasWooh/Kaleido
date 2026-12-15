@@ -10,6 +10,7 @@ export interface AsyncArchive {
   close(): Promise<void>
 }
 
+type PendingBatch = RoomEventBatch & { generation: number }
 const PRESSURE_LIMIT = 20000
 const WRITE_CHUNK = 500
 /** Hard cap while writes keep failing; the oldest unsaved messages are dropped first. */
@@ -22,7 +23,7 @@ export class ArchiveOverflowError extends Error {
 }
 /** UI delivery and saving have separate clocks. Failed writes remain queued for the next attempt. */
 export class BufferedArchive {
-  private pending: RoomEventBatch[] = []
+  private pending: PendingBatch[] = []
   private head = 0
   private count = 0
   private active?: Promise<void>
@@ -30,9 +31,8 @@ export class BufferedArchive {
   private retryAfter = 0
   private pausedRooms = new Map<number | undefined, number>()
   private cancelTimer?: () => void
-  /** Each flush gets a number; a room clear discards retries from flushes started before it. */
-  private flushes = 0
-  private clearedAt = new Map<number, number>()
+  /** A successful clear discards only batches accepted before that request, including failed writes. */
+  private generation = 0
   constructor(private readonly store: AsyncArchive, private readonly onError: (error: unknown) => void = console.error,
     private readonly every: (callback: () => void, ms: number) => () => void = (callback, ms) => {
       const timer = setInterval(callback, ms); timer.unref?.(); return () => clearInterval(timer)
@@ -44,7 +44,7 @@ export class BufferedArchive {
   enqueue(batches: RoomEventBatch[]): void {
     if (this.pausedRooms.has(undefined)) return
     const retained = batches.filter(({ roomId }) => !this.pausedRooms.has(roomId))
-      .map((b) => ({ roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
+      .map((b) => ({ generation: this.generation, roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
     for (const batch of retained) this.pending.push(batch)
     this.count += retained.reduce((sum, b) => sum + b.events.length, 0)
     this.limit()
@@ -69,7 +69,7 @@ export class BufferedArchive {
     while (excess > 0) {
       const first = this.pending[this.head]
       if (first.events.length <= excess) { delete this.pending[this.head++]; excess -= first.events.length }
-      else { this.pending[this.head] = { roomId: first.roomId, events: first.events.slice(excess) }; excess = 0 }
+      else { this.pending[this.head] = { ...first, events: first.events.slice(excess) }; excess = 0 }
     }
     if (this.head * 2 >= this.pending.length) {
       this.pending = this.pending.slice(this.head)
@@ -80,16 +80,15 @@ export class BufferedArchive {
   }
   flush(): Promise<void> {
     if (this.active) return this.active
-    if (this.clearing) return this.clearing.then(() => this.flush())
+    if (this.clearing) return this.clearing.catch(() => {}).then(() => this.flush())
     if (!this.count) return Promise.resolve()
-    const started = ++this.flushes
     const batches = this.pending.slice(this.head)
     this.pending = []; this.head = 0; this.count = 0
-    const chunks: RoomEventBatch[][] = []
-    let chunk: RoomEventBatch[] = [], remaining = WRITE_CHUNK
+    const chunks: PendingBatch[][] = []
+    let chunk: PendingBatch[] = [], remaining = WRITE_CHUNK
     for (const batch of batches) for (let offset = 0; offset < batch.events.length;) {
       const size = Math.min(remaining, batch.events.length - offset)
-      chunk.push({ roomId: batch.roomId, events: batch.events.slice(offset, offset + size) })
+      chunk.push({ generation: batch.generation, roomId: batch.roomId, events: batch.events.slice(offset, offset + size) })
       offset += size; remaining -= size
       if (!remaining) { chunks.push(chunk); chunk = []; remaining = WRITE_CHUNK }
     }
@@ -98,8 +97,7 @@ export class BufferedArchive {
       for (let i = 0; i < chunks.length; i++) {
         try { await this.store.append(chunks[i]) }
         catch (error) {
-          // Rooms cleared while this write was in flight must not get their old messages back.
-          const retry = chunks.slice(i).flat().filter((b) => (this.clearedAt.get(b.roomId) ?? 0) < started)
+          const retry = chunks.slice(i).flat()
           this.pending = retry.concat(this.pending.slice(this.head))
           this.head = 0
           this.count += retry.reduce((sum, b) => sum + b.events.length, 0)
@@ -117,13 +115,14 @@ export class BufferedArchive {
   async rooms(): Promise<ArchivedRoom[]> { await this.sync(); return this.store.rooms() }
   remember(roomId: number, name: string): Promise<void> { return this.store.remember(roomId, name) }
   clear(roomId: number): Promise<void> {
-    this.pending = this.pending.slice(this.head).filter((b) => b.roomId !== roomId)
-    this.head = 0
-    this.count = this.pending.reduce((sum, b) => sum + b.events.length, 0)
-    this.clearedAt.set(roomId, this.flushes)
-    // A failing in-flight write is reported to its own caller; it drops this room's retry and must not block the clear.
+    const boundary = ++this.generation
     const before = this.clearing ?? this.active
-    const clear = (before ?? Promise.resolve()).catch(() => {}).then(() => this.store.clear(roomId))
+    const clear = (before ?? Promise.resolve()).catch(() => {}).then(async () => {
+      await this.store.clear(roomId)
+      this.pending = this.pending.slice(this.head).filter(b => b.roomId !== roomId || b.generation >= boundary)
+      this.head = 0
+      this.count = this.pending.reduce((sum, b) => sum + b.events.length, 0)
+    })
       .finally(() => { if (this.clearing === clear) this.clearing = undefined })
     this.clearing = clear
     return clear

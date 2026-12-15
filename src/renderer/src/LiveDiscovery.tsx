@@ -172,7 +172,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       const live = liveRooms[id]
       const status = opened?.liveStatus ?? live?.liveStatus ?? card.liveStatus
       const isSaved = saved.has(id) || !!(card.shortId && saved.has(card.shortId))
-      return <DiscoveryRow key={card.roomId} card={card} id={id} title={opened?.title || live?.title || card.title} status={status}
+      return <DiscoveryRow key={card.roomId} card={card} id={id} title={(opened?.titleUnavailable ? undefined : opened?.title) ?? (live?.titleUnavailable ? undefined : live?.title) ?? card.title} status={status}
         entry={opened ? preview ? '预览' : '定位' : '打开'} saved={isSaved} acting={acting} opening={!opened && opening.has(id)} openRoom={openRoom} addFavorite={addFavorite}/>
     })}
   </div>

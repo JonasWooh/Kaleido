@@ -187,12 +187,17 @@ export class DanmakuSender {
 
       const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
+      let submitted = false
       let res: Awaited<ReturnType<typeof biliRequest>>
       try {
-        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession, beforePost)
+        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession, () => {
+          beforePost?.()
+          submitted = true
+        })
       } catch (err) {
-        this.lastSent.delete(roomId)
-        throw err
+        if (!submitted) throw err
+        if (this.generation === generation) this.lastSent.set(roomId, Date.now())
+        throw new Error('弹幕可能已送达，请先核对再重试')
       }
 
       if (res.code !== 0) {

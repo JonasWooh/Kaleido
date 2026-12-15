@@ -12,6 +12,9 @@ app.disableHardwareAcceleration()
 process.env.ELECTRON_RENDERER_URL = process.env.KALEIDO_SMOKE_URL
 process.env.NODE_ENV = 'development'
 writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
+writeFileSync(join(dir, 'dynamics.json'), JSON.stringify({ version: 2, account: 99, uids: { 456: 789 }, baseline: '123', readMark: '100',
+  followed: { 789: { value: true, at: Date.now() } }, items: [{ id: '123', uid: 789, kind: 'word', name: '测试', publishedAt: Date.now(),
+    text: 'previous-account-item', images: [], url: 'https://t.bilibili.com/123' }] }))
 // Reveal intent is allowed; no native window may appear or take focus.
 for (const Window of [BaseWindow, BrowserWindow]) {
   Window.prototype.show = () => {}
@@ -24,10 +27,12 @@ dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
 const fixtureRoomId = 456, sockets = []
+let fixtureLive = 0, fixtureTitle = '收包集成测试'
 let signedIn = false, orders = 0, finishOrder
 safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  if (path === '/x/passport-login/web/qrcode/generate') return Response.json({ code: 0, data: { url: 'https://fixture.invalid', qrcode_key: 'fixture' } })
   if (path === '/x/passport-login/web/qrcode/poll') {
     signedIn = true
     return Response.json({ code: 0, data: { code: 0, url: 'https://fixture.invalid/?SESSDATA=mock&bili_jct=mock' } })
@@ -43,7 +48,7 @@ global.fetch = async input => {
     '/xlive/revenue/v1/wallet/myWallet': { gold: 100000 },
     '/av/v1/SuperChat/config': { rate: 1000, price_configs: [{ id: 30, price: 30, limit: 40, second: 60 }] },
     '/xlive/web-room/v1/index/getInfoByRoom': {
-      room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: 0, title: '收包集成测试' },
+      room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: fixtureLive, title: fixtureTitle },
       anchor_info: { base_info: { uname: '测试主播' } },
     },
     '/xlive/web-room/v1/index/getDanmuInfo': { token: 'fixture-token', host_list: [{ host: 'fixture.invalid', wss_port: 443 }] },
@@ -141,6 +146,12 @@ app.whenReady().then(async () => {
   const danmu = (text, dm_v2) => ({
     cmd: 'DANMU_MSG', dm_v2, info: [[0, 1, 25, 16777215, Date.now(), 0, 0, 0, 0, 0], text, [1, '观众']],
   })
+  await ui.evaluate('window.api.live.watch([{roomId:456,name:"测试主播"}])')
+  const cached = await ui.evaluate('window.api.dynamics.state()')
+  assert.equal(cached.authors[0].uid, 789)
+  assert.equal(cached.authors[0].followed, undefined)
+  assert.deepEqual([cached.unread, cached.items, cached.readMark], [0, [], undefined])
+  await ui.evaluate('window.api.live.watch([])')
   const socket = sockets[0]
   socket.receive(danmu('过滤用天选口令', 'WAE='))
   socket.receive(danmu('仍应出现的普通弹幕'))
@@ -159,6 +170,22 @@ app.whenReady().then(async () => {
   assert.equal(sockets.length, 1)
   assert.equal(await overlayUi.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
   await ui.evaluate('window.api.overlay.close()')
+  // HTTP repairs a missed start. The later socket confirmation must not reset the new tally a second time.
+  const gift = tid => socket.receive({ cmd: 'SEND_GIFT', data: { tid, uid: 1, uname: '甲', num: 1, giftName: '花', coin_type: 'gold', total_coin: 1000 } })
+  const gold = () => ui.evaluate('window.api.community.sessionRank(456).then(result=>result.totalGold)')
+  gift('old')
+  await until(async () => await gold() === 1000, 'old session gift')
+  fixtureLive = 1; fixtureTitle = ''
+  await ui.evaluate('window.api.community.room("456",true)')
+  await ui.wait('document.querySelector(".room-sub").title===""')
+  assert.equal(await gold(), 0)
+  gift('new')
+  await until(async () => await gold() === 1000, 'new session gift')
+  socket.receive({ cmd: 'LIVE' })
+  gift('third')
+  await until(async () => await gold() === 2000, 'duplicate start keeps new gifts')
+  fixtureLive = 0; fixtureTitle = '收包集成测试'
+  await ui.evaluate('window.api.community.room("456",true)')
   const backup = { format: 'kaleido-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
   await ui.evaluate(`window.api.preferences.backup(${JSON.stringify(backup)})`)
   assert.deepEqual((await ui.evaluate('window.api.preferences.readBackup()')).groups.favorites, [])
@@ -192,7 +219,7 @@ app.whenReady().then(async () => {
   const cleared = await ui.evaluate('window.api.appWindow.clearCache()')
   assert(cleared.cacheBytes <= storage.cacheBytes && cleared.recordsBytes === storage.recordsBytes, JSON.stringify([storage, cleared]))
   // Only local fixtures. Hold the mock gateway after submission and exercise the production IPC and exit handlers.
-  assert.equal((await ui.evaluate('window.api.auth.pollQr("fixture")')).state, 'success')
+  assert.equal((await ui.evaluate('window.api.auth.startQr().then(ticket=>window.api.auth.pollQr(ticket.key))')).state, 'success')
   await ui.evaluate('window.api.payments.set(123,true)')
   const prepare = () => ui.evaluate('window.api.revenue.prepare({source:"superchat",roomId:456,tierId:30,text:"本地测试"})')
   const old = await prepare()

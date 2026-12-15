@@ -32,6 +32,7 @@ export function RecorderSettings() {
   </li>
   return <section className="settings-group settings-recorder">
     <h4>录像</h4>
+    {settings.lastCloseError && <p className="hint about-path" role="alert">上次退出时录像保存失败<br/>{settings.lastCloseError}</p>}
     <p className="hint">原样录制直播流，不打开画面也能录。点直播间标题栏 <Video size={12} aria-hidden/> 开始或停止。</p>
     <dl className="about-facts">
       <div><dt>保存位置</dt><dd className="about-path" title={recorder.folder}>{recorder.folder}{settings.folder ? '' : '（默认）'}</dd></div>

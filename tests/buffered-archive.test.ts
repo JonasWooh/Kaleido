@@ -168,3 +168,20 @@ test('a failed flush recovers a backlog of individual batches in order', async (
   await buffer.sync()
   expect(written).toBe(MAX_PENDING)
 })
+
+test('failed clear retains earlier failed writes and new arrivals in both rooms', async () => {
+  const { store, calls } = fakeStore()
+  const append = store.append
+  store.append = async () => { throw Error('write failed') }
+  store.clear = async () => { throw Error('clear failed') }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(1, 2), batch(3, 1, 2)])
+  const write = buffer.flush(), clearing = buffer.clear(1)
+  buffer.enqueue([batch(4, 1), batch(5, 1, 2)])
+  const results = await Promise.allSettled([write, clearing])
+  expect(results.map(r => r.status === 'rejected' && r.reason.message)).toEqual(['write failed', 'clear failed'])
+  store.append = append
+  await buffer.sync()
+  expect(calls.flat(2).flatMap(b => b.events.map(e => e.id))).toEqual(['e1', 'e2', 'e3', 'e4', 'e5'])
+  await buffer.close()
+})

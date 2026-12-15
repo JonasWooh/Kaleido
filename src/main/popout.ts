@@ -129,8 +129,8 @@ export class PopoutService {
   /** Live status / title pushes for the room being shown (it starts and stops with the room). */
   observe(roomId: number, liveStatus?: LiveStatus, title?: string): void {
     if (!this.win || this.room?.roomId !== roomId) return
-    if ((liveStatus === undefined || liveStatus === this.room.liveStatus) && (!title || title === this.room.subtitle)) return
-    this.room = { ...this.room, ...(liveStatus !== undefined ? { liveStatus } : {}), ...(title ? { subtitle: title } : {}) }
+    if ((liveStatus === undefined || liveStatus === this.room.liveStatus) && (title === undefined || title === this.room.subtitle)) return
+    this.room = { ...this.room, ...(liveStatus !== undefined ? { liveStatus } : {}), ...(title !== undefined ? { subtitle: title } : {}) }
     this.publish()
   }
 

@@ -53,11 +53,26 @@ export class PartFile {
       this.lastFlush = this.now()
       this.queue(async () => {
         if (!this.handle) { await mkdir(dirname(this.path), { recursive: true }); this.handle = await open(this.path, 'wx') }
-        await this.handle.write(out, 0, out.length)
+        const start = this.written
+        try { await this.writeAll(this.handle, out, start) }
+        catch (error) {
+          // A partial tag is not a usable end. Keep the previously completed prefix if the disk permits it.
+          await this.handle.truncate(start).catch(() => {})
+          throw error
+        }
         this.written += out.length
       })
     }
     return this.settled()
+  }
+
+  private async writeAll(handle: FileHandle, bytes: Uint8Array, at: number): Promise<void> {
+    for (let offset = 0; offset < bytes.length;) {
+      const remaining = bytes.length - offset
+      const { bytesWritten } = await handle.write(bytes, offset, remaining, at + offset)
+      if (!Number.isSafeInteger(bytesWritten) || bytesWritten <= 0 || bytesWritten > remaining) throw new Error('文件写入未完成')
+      offset += bytesWritten
+    }
   }
 
   /** Puts bytes over places already on disk (the length and the keyframes in an FLV description); the file goes on growing at its end. */
@@ -65,7 +80,7 @@ export class PartFile {
     if (patches.length) this.queue(() => this.overwrite(patches))
   }
   private async overwrite(patches: readonly { at: number; bytes: Uint8Array }[]): Promise<void> {
-    for (const patch of patches) if (this.handle && this.written >= patch.at + patch.bytes.length) await this.handle.write(patch.bytes, 0, patch.bytes.length, patch.at)
+    for (const patch of patches) if (this.handle && this.written >= patch.at + patch.bytes.length) await this.writeAll(this.handle, patch.bytes, patch.at)
   }
 
   /**

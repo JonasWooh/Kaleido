@@ -64,6 +64,8 @@ test('automatic checks compare numeric versions, prefer a signed offer, and disc
   expect((await check({ ...githubFiles, [latest]: older.text, [gh + '-update.json']: slow })).code?.source).toBe('github')
   expect((await check({ ...githubFiles, [latest]: slow, [githubApi]: JSON.stringify({ tag_name: 'v1.2.9' }) })).code?.source).toBe('cnb')
   expect((await check({ ...githubFiles, [latest]: newer.text, [gh + '-update.json']: slow })).code?.source).toBe('cnb')
+  // A fresh installation has no previously verified offer to retain.
+  fs.rmSync(join(dir, 'auto.json'), { force: true })
   expect((await check({ ...githubFiles, [latest]: older.text, [gh + '-update.json']: 'broken' })).latest).toBe('1.2.9')
   for (const invalid of ['<html>login</html>', ' '.repeat(17_000) + newer.text, newer.text.replace('1.2.10', '9.9.99')]) {
     expect((await check({ ...githubFiles, [latest]: invalid })).code?.source).toBe('github')
@@ -135,4 +137,14 @@ test('the saved source is independent of the automatic check opt-out and cannot 
   const again = new SettingsStore(path)
   await again.load()
   expect(again.get()).toMatchObject({ checkUpdates: false, updateSource: 'cnb' })
+})
+
+test('a slower new release beats a fast old mirror, and one stale reply cannot downgrade the cached offer', async () => {
+  const { checker } = app({ ...githubFiles, [latest]: older.text,
+    [gh + '-update.json']: async () => { await Bun.sleep(2250); return new Response(newer.text) } })
+  expect((await checker.check(github, true)).latest).toBe('1.2.10')
+  const onlyOld = app({ [latest]: older.text })
+  expect(await onlyOld.checker.check(github, true)).toMatchObject({ latest: '1.2.10', partial: true })
+  const restored = app({ ...githubFiles, ...cnbFiles })
+  expect((await restored.checker.check(github, true)).partial).toBeFalsy()
 })

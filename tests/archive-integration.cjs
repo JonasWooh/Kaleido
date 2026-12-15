@@ -8,7 +8,7 @@ const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1
 
 module.exports = async ({ dir, built }) => {
 const { CookieJar } = require(join(built, 'main/bili/cookies.js'))
-const { ArchiveStore } = require(join(built, 'main/archive.js'))
+const { ArchiveStore, writeExportChunk } = require(join(built, 'main/archive.js'))
 const { SettingsStore } = require(join(built, 'main/settings.js'))
 const { ArchiveClient } = require(join(built, 'main/archive-client.js'))
 const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(built, 'main/buffered-archive.js'))
@@ -71,6 +71,23 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     // The saved rooms' totals are kept as records are saved, and counted in steps for a database from before they
     // existed. At every point the list equals what counting the records themselves gives.
     const Sqlite = require('node:sqlite').DatabaseSync
+    for (const [i, sql] of [
+      "CREATE TABLE other(id INTEGER); INSERT INTO other VALUES (5)",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER, id TEXT)",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room,id)); PRAGMA user_version=9",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room,id)); CREATE TABLE private(content TEXT)",
+    ].entries()) {
+      const source = join(dir, 'unrecognized-' + i + '.sqlite')
+      const foreign = new Sqlite(source)
+      foreign.exec(sql); foreign.close()
+      const before = readFileSync(source)
+      const target = new ArchiveStore(homeFile, [source])
+      try {
+        assert.match(target.mergeWarning(), /保留原文件/)
+        assert.equal(target.rooms().find(r => r.roomId === 20).count, 4)
+      } finally { target.close() }
+      assert.deepEqual(readFileSync(source), before)
+    }
     const totalsFile = join(dir, 'totals.sqlite')
     const old = new Sqlite(totalsFile)
     old.exec('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room, id)); CREATE INDEX events_room_seq ON events(room, seq);')
@@ -322,11 +339,23 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(pageTwo.hits.length, 10); assert.equal(pageTwo.hasMore, false)
     assert.equal(new Set([...pageOne.hits, ...pageTwo.hits].map(item => item.event.id)).size, 60)
     // Export: atomic, filtered, and nothing left behind when there is nothing to write.
+    const parts = []
+    writeExportChunk(0, '导出😀', (_, bytes, start, length) => {
+      const n = Math.min(length, 2)
+      parts.push(bytes.subarray(start, start + n))
+      return n
+    })
+    assert.equal(Buffer.concat(parts).toString(), '导出😀')
+    assert.throws(() => writeExportChunk(0, 'zero', () => 0), /导出文件写入失败/)
     const exported = join(dir, 'export.csv')
+    writeFileSync(exported + '.part', 'belongs to user')
     assert.equal(await tools.exportFile({ roomId: 10, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported), 3)
     const csv = readFileSync(exported, 'utf8')
     assert.ok(csv.startsWith('﻿时间,类型,昵称')); assert.ok(csv.includes('主播好厉害')); assert.ok(!csv.includes('另一个房间'))
-    assert.equal(existsSync(`${exported}.part`), false)
+    assert.equal(readFileSync(exported + '.part', 'utf8'), 'belongs to user')
+    await assert.rejects(tools.exportFile({ roomId: 1234567, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported))
+    assert.equal(readFileSync(exported + '.part', 'utf8'), 'belongs to user')
+    assert.equal(readFileSync(exported, 'utf8'), csv)
     const missing = join(dir, 'empty.csv')
     await assert.rejects(() => tools.exportFile({ roomId: 10, format: 'csv', kinds: ['guard'], includeUid: true }, missing), /没有符合条件/)
     assert.equal(existsSync(missing), false); assert.equal(existsSync(`${missing}.part`), false)

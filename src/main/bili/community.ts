@@ -163,11 +163,11 @@ export class CommunityService {
     this.pending.set(key, promise)
     return promise
   }
-  async roomInfo(input: string, refresh=false): Promise<RoomInfo> {
+  async roomInfo(input: string, refresh=false, background=false): Promise<RoomInfo> {
     if (typeof input!=='string' || input.length>2048) throw new Error('请输入有效的直播间号或链接')
     const roomId=parseRoomInput(input), session=await this.session(false)
     return this.cached(`room:${session.uid}:${roomId}`,30_000,refresh,async()=>{
-      const room=await resolveRoom(String(roomId));session.check()
+      const room=await resolveRoom(String(roomId), background);session.check()
       if(!id(room.roomId) || !id(room.anchorUid)) throw new Error('未找到这个直播间')
       return room
     })

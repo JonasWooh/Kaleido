@@ -11,7 +11,7 @@ import { useDynamicsUnread } from './useDynamics'
 const DynamicsFeed = lazy(() => import('./DynamicsFeed'))
 
 export type CommunityTab = 'following' | 'dynamics' | 'medals'
-export interface RoomContext { roomId: number; name: string; title: string; liveStatus: LiveStatus }
+export interface RoomContext { roomId: number; name: string; title: string; titleUnavailable?: boolean; liveStatus: LiveStatus }
 const labels = { following: '直播列表', dynamics: '动态', medals: '粉丝牌' }
 const TABS = [['following', Heart], ['dynamics', Newspaper], ['medals', Medal]] as const
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)

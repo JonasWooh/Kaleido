@@ -24,6 +24,7 @@ export type UpdateSource = 'auto' | 'github' | 'cnb'
 export interface UpdateInfo {
   current: string; latest?: string; url?: string; checkedAt: number
   attemptedAt?: number
+  partial?: boolean
   /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
   code?: { size: number; tag: string; source?: 'github' | 'cnb' }
   /** A version that is downloaded and takes over at the next start. */
@@ -123,7 +124,7 @@ export interface HistoryQuery {
   afterId?: string
 }
 export interface HistoryPage { events: ChatEvent[]; before: number; hasMore: boolean }
-export interface ArchivedRoom { roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
+export interface ArchivedRoom { temporary?: boolean; roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'closed'
 
@@ -594,7 +595,8 @@ export interface BiliApi {
     status(): Promise<AuthStatus>
     startQr(): Promise<QrCodeTicket>
     pollQr(key: string): Promise<QrPollResult>
-    logout(): Promise<void>
+    cancelQr(key: string): Promise<void>
+    logout(): Promise<string | undefined>
   }
   rooms: {
     /** `wallOnly`: opened from the monitor wall, with no column; nothing of it is saved locally until it gets one. */

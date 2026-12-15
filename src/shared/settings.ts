@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: AppSettings = { saveDanmaku: false, checkUpdates:
 export const MIN_SAVE_INTERVAL_SECONDS = 5
 export const MAX_SAVE_INTERVAL_SECONDS = 300
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60_000
+export const PARTIAL_UPDATE_INTERVAL_MS = 15 * 60_000
 /** Choices offered for how long saved messages are kept; 0 keeps everything. Any whole number of days up to the maximum is valid. */
 export const HISTORY_KEEP_DAYS = [0, 30, 90, 180, 365] as const
 export const MAX_HISTORY_KEEP_DAYS = 3650

@@ -235,7 +235,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     return byLiveStatus(baseItems.map(item=>{
       const opened=roomsById.get(item.roomId),snapshot=liveRooms[item.roomId]
       const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
-      return {...item,title:opened?.title || (useSnapshot?snapshot.title:item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
+      return {...item,title:(opened?.titleUnavailable ? undefined : opened?.title) ?? (useSnapshot && !snapshot.titleUnavailable ? snapshot.title : item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
         face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
     }))
   }, [mode, favorites, statuses, failures, following, offline, liveIds, roomsById, liveRooms])

@@ -1,5 +1,7 @@
 import type { ChatEvent, LiveStatus, RoomInfo } from '@shared/types'
-import { biliData } from './http'
+import { BiliApiError, biliData } from './http'
+import { readRoomBatch } from './room-base'
+import { RISK_CODES } from '../reconnect'
 import { parseRecentDanmaku, parseSuperChat } from './parse'
 import { signWbi } from './wbi'
 import { parseRoomInput } from '../../shared/roomInput'
@@ -42,7 +44,7 @@ export function superChatCapability(data: Pick<InfoByRoom, 'super_chat_info' | '
 // The renderer recognises an already open room with the same rule, before asking for it again.
 export { parseRoomInput }
 
-export async function resolveRoom(input: string): Promise<RoomInfo> {
+export async function resolveRoom(input: string, background = false): Promise<RoomInfo> {
   const id = parseRoomInput(input)
   try {
     const query = await signWbi({ room_id: id, web_location: '444.8' })
@@ -64,6 +66,7 @@ export async function resolveRoom(input: string): Promise<RoomInfo> {
         .map((item) => parseSuperChat(room.room_id, item)),
     }
   } catch (err) {
+    if (background && err instanceof BiliApiError && RISK_CODES.has(err.code)) throw err
     // room_init is older and carries less, but is rarely risk-controlled.
     console.warn('[room] getInfoByRoom failed, falling back to room_init', err)
     const data = await biliData<RoomInit>(`${LIVE_API}/room/v1/Room/room_init?id=${id}`)
@@ -90,8 +93,8 @@ export async function getDanmuConf(roomId: number): Promise<DanmuConf> {
 }
 
 /** What the reminder poll needs of a room, and all the batch endpoint is read for. */
-export type RoomBase = Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'liveStatus'>
-export const ROOM_BASE_BATCH = 20
+export type RoomBase = Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'titleUnavailable' | 'liveStatus'>
+export { ROOM_BATCH as ROOM_BASE_BATCH } from './room-base'
 
 /**
  * `getRoomBaseInfo` with several `room_ids`: `data.by_room_ids` is keyed by the real room id, each entry with `room_id`,
@@ -107,17 +110,14 @@ export function parseRoomBase(raw: unknown, requested: readonly number[]): Map<n
     if (!entry || typeof entry !== 'object' || !wanted.has(roomId) || entry.room_id !== roomId) continue
     if (entry.live_status !== 0 && entry.live_status !== 1 && entry.live_status !== 2) continue
     found.set(roomId, { roomId, liveStatus: entry.live_status, title: typeof entry.title === 'string' ? entry.title : '',
-      anchorName: typeof entry.uname === 'string' ? entry.uname : '' })
+      ...(typeof entry.title === 'string' ? {} : { titleUnavailable: true }), anchorName: typeof entry.uname === 'string' ? entry.uname : '' })
   }
   return found
 }
 
 /** Up to {@link ROOM_BASE_BATCH} rooms in one unsigned request. */
 export async function roomsBaseInfo(roomIds: readonly number[]): Promise<Map<number, RoomBase>> {
-  const ids = roomIds.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, ROOM_BASE_BATCH)
-  if (!ids.length) return new Map()
-  const query = `${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`
-  return parseRoomBase(await biliData(`${LIVE_API}/xlive/web-room/v1/index/getRoomBaseInfo?${query}`), ids)
+  return readRoomBatch(roomIds, parseRoomBase)
 }
 
 /**

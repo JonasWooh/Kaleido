@@ -16,6 +16,7 @@ export class RecorderStore {
   async load(): Promise<void> {
     try {
       const stored = JSON.parse(await readFile(this.file, 'utf8')) as Partial<RecorderSettings>
+      if (typeof stored.lastCloseError === 'string' && stored.lastCloseError) this.current.lastCloseError = stored.lastCloseError.slice(0, 16000)
       if (validFolder(stored.folder)) this.current.folder = stored.folder
       if (validRecordQn(stored.qn)) this.current.qn = stored.qn
       if (validSplitMinutes(stored.splitMinutes)) this.current.splitMinutes = stored.splitMinutes
@@ -167,7 +168,19 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     /** Recordings that a quit would end. A room waiting for its broadcast is not one: the wait is kept and goes on at the next start. */
     active: (): number => recorder.list().filter(takesPlace).length,
     /** Resolves once every file is closed and the rooms still waiting for their broadcast are in the settings file. */
-    stopAll: (): Promise<void> => loaded.then(() => recorder.stopAll()).then(flushWaiting),
+    stopAll: async (): Promise<void> => {
+      const closing = recorder.stopAll()
+      const errors: string[] = []
+      const failure = await closing.then(() => '', (error: unknown) => error instanceof Error ? error.message : String(error))
+      if (failure) errors.push(failure)
+      await loaded
+      try { await flushWaiting() } catch (error) { errors.push(String(error)) }
+      if (failure || store.get().lastCloseError) {
+        try { await store.change(({ lastCloseError: _, ...current }) => failure ? { ...current, lastCloseError: failure } : current) }
+        catch (error) { errors.push(String(error)) }
+      }
+      if (errors.length) throw new Error(errors.join('\n'))
+    },
     /** Resolves once the stored settings are read. */
     loaded,
   }

@@ -120,6 +120,7 @@ const api: BiliApi = {
     status: () => invoke(IPC.authStatus),
     startQr: () => invoke(IPC.authStartQr),
     pollQr: (key) => invoke(IPC.authPollQr, key),
+    cancelQr: key => invoke(IPC.authCancelQr, key),
     logout: () => invoke(IPC.authLogout),
   },
   rooms: {

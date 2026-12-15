@@ -46,6 +46,7 @@ export interface LiveRoomSnapshot {
   roomId: number
   anchorName: string
   title: string
+  titleUnavailable?: boolean
   liveStatus: LiveStatus
   anchorFace?: string
   updatedAt: number

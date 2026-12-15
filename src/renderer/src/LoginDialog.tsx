@@ -25,15 +25,26 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
   const generation = useRef(0)
   const modal = useRef<ModalHandle>(null)
 
+  const key = useRef<string>(undefined)
+  const cancel = useCallback(() => {
+    generation.current++
+    if (key.current) void window.api.auth.cancelQr(key.current).catch(() => {})
+    key.current = undefined
+    return true
+  }, [])
   const start = useCallback(async () => {
+    cancel()
     const gen = ++generation.current
     setState('loading')
     setError(undefined)
     setQrImage(undefined)
     try {
       const [ticket, { default: QRCode }] = await Promise.all([window.api.auth.startQr(), import('qrcode')])
+      if (gen !== generation.current) { void window.api.auth.cancelQr(ticket.key).catch(() => {}); return }
+      key.current = ticket.key
+      const image = await QRCode.toDataURL(ticket.url, { width: 220, margin: 1 })
       if (gen !== generation.current) return
-      setQrImage(await QRCode.toDataURL(ticket.url, { width: 220, margin: 1 }))
+      setQrImage(image)
       setState('waiting')
 
       while (gen === generation.current) {
@@ -44,6 +55,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
         setState(result.state)
         if (result.state === 'expired') return
         if (result.state === 'success' && result.user) {
+          key.current = undefined
           const user = result.user
           // Let the dialog leave with its exit transition before the account switches.
           if (modal.current) modal.current.close(() => onSuccess(user))
@@ -54,17 +66,15 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
     } catch (err) {
       if (gen === generation.current) setError(err instanceof Error ? err.message : String(err))
     }
-  }, [onSuccess])
+  }, [onSuccess, cancel])
 
   useEffect(() => {
     void start()
-    return () => {
-      generation.current++
-    }
-  }, [start])
+    return () => { cancel() }
+  }, [start, cancel])
 
   return (
-    <Modal ref={modal} className="modal" label="扫码登录" onClose={onClose}>
+    <Modal ref={modal} className="modal" label="扫码登录" canClose={cancel} onClose={onClose}>
         <h2>扫码登录哔哩哔哩</h2>
         <div className="qr-box">
           {qrImage ? (
@@ -81,7 +91,7 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
               刷新二维码
             </button>
           )}
-          <button type="button" onClick={() => modal.current?.close()}>
+          <button type="button" onClick={() => { cancel(); modal.current?.close() }}>
             取消
           </button>
         </div>

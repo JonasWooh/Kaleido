@@ -11,6 +11,7 @@ export const MAX_AUTO_RECORD_ROOMS = 50
 export const MAX_RECORDINGS = 8
 
 export interface RecorderSettings {
+  lastCloseError?: string
   /** Where the files go; unset means the default folder (the system's videos folder, `Kaleido`). */
   folder?: string
   qn: number

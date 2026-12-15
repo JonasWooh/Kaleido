@@ -291,4 +291,23 @@ exports.run = async context => {
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'highlight-alert')
   await ui.evaluate('[...document.querySelectorAll(".toast")].find(el=>el.textContent.includes("来一下")).querySelector(".toast-action").click()')
   await ui.wait('![...document.querySelectorAll(".toast:not(.is-leaving)")].some(el=>el.textContent.includes("来一下"))')
+
+  // One combo crosses two 25-row chunk boundaries. Slide the 200-event window past both ends.
+  let delivered = 0
+  const rows = Array.from({ length: 600 }, (_, i) => {
+    const base = { ...named('combo-' + i, 'message ' + i), uid: 123 }
+    return i === 9 || i === 61 ? { ...base, kind: 'gift', giftName: '花', giftId: 7, action: '送出', num: 1,
+      comboId: 'test-combo', coinType: 'gold', totalCoin: 1000 } : base
+  })
+  for (const offset of [0, 25, 100, 200, 400]) {
+    const end = offset + 200
+    send('room:events', [{ roomId: 456, events: rows.slice(delivered, end) }])
+    delivered = end
+    const selector = column + ' .event-list [data-event-id^="combo-"]'
+    const expected = rows.slice(offset, end).map(e => e.id)
+    if (!offset) { expected.splice(61, 1, 'combo-9'); expected.splice(9, 1) }
+    await ui.wait(`document.querySelector('${column} .event-list [data-event-id="combo-${end - 1}"]') && document.querySelectorAll('${selector}').length>=${expected.length}`)
+    await ui.frames()
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${selector}')].map(e => e.dataset.eventId)`), expected)
+  }
 }

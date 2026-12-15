@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { AuthStatus, QrCodeTicket, QrPollResult, UserInfo } from '@shared/types'
 import type { CookieJar } from './cookies'
 import { biliData, biliRequest } from './http'
@@ -26,6 +27,7 @@ export class AuthService {
   private user: UserInfo | undefined
   private userCookie: string | undefined
   private generation = 0
+  private qr?: { id: string; key?: string; abort: AbortController; session: CookieJar; polling?: boolean }
   private buvidCheck?: { generation: number; promise: Promise<void> }
   private checking?: { cookie: string; promise: Promise<AuthStatus> }
   private recent?: { cookie: string; at: number; status: AuthStatus }
@@ -98,68 +100,86 @@ export class AuthService {
     }
     if (res.code === -101) {
       // Session expired or revoked elsewhere.
-      await this.jar.clearLogin()
       this.user = undefined
+      await this.jar.clearLogin()
       return { loggedIn: false }
     }
     throw new Error(`获取登录状态失败：${res.message} [${res.code}]`)
   }
 
+  cancelQr(id?: string): void {
+    if (!this.qr || (id !== undefined && id !== this.qr.id)) return
+    this.qr.abort.abort()
+    this.qr = undefined
+  }
+
   async startQr(): Promise<QrCodeTicket> {
+    this.cancelQr()
+    const attempt = this.qr = { id: randomUUID(), abort: new AbortController(), session: this.jar.pendingLogin() }
     const data = await biliData<{ url: string; qrcode_key: string }>(
       `${PASSPORT}/x/passport-login/web/qrcode/generate`,
-      { referer: LOGIN_REFERER },
+      { referer: LOGIN_REFERER, session: attempt.session, signal: attempt.abort.signal },
     )
-    return { url: data.url, key: data.qrcode_key }
+    if (this.qr !== attempt || !data.qrcode_key) throw new Error('登录请求已取消')
+    this.qr.key = data.qrcode_key
+    return { url: data.url, key: attempt.id }
   }
 
-  async pollQr(key: string): Promise<QrPollResult> {
-    const generation = this.generation
-    const data = await biliData<QrPollData>(
-      `${PASSPORT}/x/passport-login/web/qrcode/poll?qrcode_key=${encodeURIComponent(key)}`,
-      { referer: LOGIN_REFERER },
-    )
-    if (generation !== this.generation) throw new Error('登录请求已取消')
-    switch (data.code) {
-      case 86101:
-        return { state: 'waiting' }
-      case 86090:
-        return { state: 'scanned' }
-      case 86038:
-        return { state: 'expired' }
-      case 0:
-        break
-      default:
-        throw new Error(`扫码登录失败：${data.message} [${data.code}]`)
-    }
-
-    // Cookies normally arrive via Set-Cookie; the redirect URL carries the same values as a fallback.
-    if (!this.jar.get('SESSDATA') && data.url) {
-      const params = new URL(data.url).searchParams
-      for (const name of ['DedeUserID', 'DedeUserID__ckMd5', 'SESSDATA', 'bili_jct']) {
-        const value = params.get(name)
-        if (value) this.jar.set(name, value)
+  async pollQr(id: string): Promise<QrPollResult> {
+    const attempt = this.qr
+    if (!attempt?.key || attempt.id !== id || attempt.polling) throw new Error('登录请求已取消')
+    attempt.polling = true
+    const { session, abort, key } = attempt
+    const options = { referer: LOGIN_REFERER, session, signal: abort.signal }
+    try {
+      const data = await biliData<QrPollData>(
+        `${PASSPORT}/x/passport-login/web/qrcode/poll?qrcode_key=${encodeURIComponent(key)}`, options)
+      abort.signal.throwIfAborted()
+      switch (data.code) {
+        case 86101: return { state: 'waiting' }
+        case 86090: return { state: 'scanned' }
+        case 86038: this.cancelQr(id); return { state: 'expired' }
+        case 0: break
+        default: throw new Error(`扫码登录失败：${data.message} [${data.code}]`)
       }
-    }
-    this.generation++; this.checking = undefined; this.recent = undefined; this.initialCheck = undefined; this.user = undefined; this.userCookie = undefined
-    this.jar.refreshToken = data.refresh_token
-    await this.jar.save()
-    invalidateWbiKey()
-
-    const status = await this.status()
-    if (!status.loggedIn) throw new Error('扫码成功但未能获取登录信息')
-    return { state: 'success', user: status.user }
+      // Both sources belong to this attempt. Never complete a new identity with cookies from the old one.
+      if (data.url) {
+        const params = new URL(data.url).searchParams
+        for (const name of ['DedeUserID', 'DedeUserID__ckMd5', 'SESSDATA', 'bili_jct']) {
+          const value = params.get(name)
+          if (value && !session.get(name)) session.set(name, value)
+        }
+      }
+      const cookie = session.get('SESSDATA')
+      if (!cookie || !session.get('bili_jct')) throw new Error('登录信息不完整，请重新扫码')
+      const nav = await biliData<NavData>('https://api.bilibili.com/x/web-interface/nav', options)
+      abort.signal.throwIfAborted()
+      if (!nav.isLogin || !nav.mid || session.get('SESSDATA') !== cookie || !session.get('bili_jct') ||
+        (session.get('DedeUserID') && Number(session.get('DedeUserID')) !== nav.mid)) throw new Error('登录信息不一致，请重新扫码')
+      // Commit in a single turn after the last cancellable read. The write queue is drained on quit.
+      this.qr = undefined
+      this.generation++; this.checking = undefined; this.recent = undefined; this.initialCheck = undefined
+      session.refreshToken = data.refresh_token
+      this.jar.acceptLogin(session)
+      this.userCookie = cookie
+      this.user = { uid: nav.mid, uname: nav.uname ?? '', face: httpsUrl(nav.face) }
+      invalidateWbiKey()
+      return { state: 'success', user: this.user }
+    } catch (error) {
+      this.cancelQr(id)
+      throw error
+    } finally { attempt.polling = false }
   }
 
-  async logout(): Promise<void> {
+  async logout(): Promise<string | undefined> {
+    this.cancelQr()
     this.generation++; this.checking = undefined; this.recent = undefined; this.initialCheck = undefined; this.user = undefined
     const csrf = this.jar.get('bili_jct')
-    // Capture revoke headers now, clear local identity immediately, then await the independent revoke.
-    const revoke = csrf ? biliRequest(`${PASSPORT}/login/exit/v2`, { form: { biliCSRF: csrf }, referer: LOGIN_REFERER }).catch(
-      err => console.warn('[auth] server logout failed', err),
-    ) : Promise.resolve()
-    await this.jar.clearLogin()
+    const revoke = csrf ? biliRequest(`${PASSPORT}/login/exit/v2`, { form: { biliCSRF: csrf }, referer: LOGIN_REFERER })
+      .then(result => result.code === 0 || result.code === -101, () => false) : Promise.resolve(!this.jar.get('SESSDATA'))
+    const local = this.jar.clearLogin()
     invalidateWbiKey()
-    await revoke
+    try { await local } catch { return '本机旧登录未能移除，重启后可能恢复' }
+    return await revoke ? undefined : '本机已退出，未能确认服务器已退出'
   }
 }

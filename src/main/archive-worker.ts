@@ -74,6 +74,7 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
+      case 'mergeWarning': data = store.mergeWarning(); break
       case 'context': data = store.context(args[0], args[1], args[2]); break
       case 'sessions': {
         const task = statsDone.then(() => store.sessions(args[0]))

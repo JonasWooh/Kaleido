@@ -222,12 +222,12 @@ export default function App() {
       toast(`进入监控室失败：${errorMessage(err)}`)
     }
   }, [anyRoom, leaveWall, showView, wakeWallRooms])
-  const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus]))
-  const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
+  const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.info.titleUnavailable,r.status.liveStatus??r.info.liveStatus]))
+  const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,titleUnavailable:r.info.titleUnavailable,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   // Over the wall, the drawer's 已打开 means "on the wall", and closing there takes a room off the wall.
-  const wallSignature = JSON.stringify([[...wallHidden], wallRooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.status.liveStatus??r.info.liveStatus])])
+  const wallSignature = JSON.stringify([[...wallHidden], wallRooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.info.titleUnavailable,r.status.liveStatus??r.info.liveStatus])])
   const wallContexts = useMemo(() => [...contexts.filter(room => !wallHidden.has(room.roomId)),
-    ...wallRooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,liveStatus:r.status.liveStatus??r.info.liveStatus}))], [contexts, wallSignature])
+    ...wallRooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,titleUnavailable:r.info.titleUnavailable,liveStatus:r.status.liveStatus??r.info.liveStatus}))], [contexts, wallSignature])
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   /** From the wall: a column taken off the wall comes back; any other room opens in the wall only. */
   const addToWall = useCallback(async (roomId: number) => {
@@ -524,7 +524,8 @@ export default function App() {
 
   const onLogout = async () => {
     try {
-      await window.api.auth.logout()
+      const warning = await window.api.auth.logout()
+      if (warning) toast(warning, 'error', { duration: 10000 })
       setAuth({ loggedIn: false })
       setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
     } catch (err) {

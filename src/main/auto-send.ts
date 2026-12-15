@@ -263,17 +263,17 @@ export class AutoSendService {
     task.reactionTimer = undefined
     if (task.state.reaction === '等待回复') task.state.reaction = '回复已取消'
   }
-  observeEvent(event: ChatEvent): void {
+  observeEvent(event: ChatEvent, receivedAt = this.now()): void {
     const task = this.tasks.get(event.roomId)
-    if (event.kind === 'danmaku' && task?.baseline?.anchorUid && event.uid === task.baseline.anchorUid && event.ts >= Math.floor(task.armedAt / 1000) * 1000 && event.ts >= this.now() - 30_000 && event.ts <= this.now() + 10_000) this.trigger(task, 'anchor')
+    if (event.kind === 'danmaku' && task?.baseline?.anchorUid && event.uid === task.baseline.anchorUid && receivedAt >= task.armedAt && event.ts >= Math.floor(task.armedAt / 1000) * 1000 && event.ts >= this.now() - 30_000 && event.ts <= this.now() + 10_000) this.trigger(task, 'anchor')
   }
-  observeStatus(roomId: number, liveStatus?: number, title?: string): void {
+  observeStatus(roomId: number, liveStatus?: number, title?: string, trigger = true): void {
     const task = this.tasks.get(roomId)
     if (!task?.baseline) return
     const baseline = task.baseline
-    if (title !== undefined && title !== baseline.title) this.trigger(task, 'title')
-    if (liveStatus === 1 && baseline.liveStatus !== 1) this.trigger(task, 'live')
-    if (title !== undefined) baseline.title = title
+    if (trigger && !baseline.titleUnavailable && title !== undefined && title !== baseline.title) this.trigger(task, 'title')
+    if (trigger && liveStatus === 1 && baseline.liveStatus !== 1) this.trigger(task, 'live')
+    if (title !== undefined) { baseline.title = title; baseline.titleUnavailable = false }
     if (liveStatus === 0 || liveStatus === 1 || liveStatus === 2) baseline.liveStatus = liveStatus
   }
   private trigger(task: Task, when: 'anchor' | 'title' | 'live'): void {

@@ -25,6 +25,7 @@ const QUIT_SAVE_TIMEOUT_MS = 15_000
 
 interface Services {
   mainWindow: UiWindow
+  saveSession?: () => Promise<void>
   onClosed: () => void
   /** The page is being replaced (a reload, or a reload after a crash): what only the old page knew about is let go. */
   onPageReplaced: () => void
@@ -51,7 +52,7 @@ interface Services {
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
-export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
+export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
   streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean> } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
@@ -173,8 +174,9 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`录像保存失败：${String(error)}`) })
     let paymentSaved = false
     const consent = paymentConsent.flush().then(() => { paymentSaved = true })
-    void Promise.race([Promise.allSettled([consent, archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
-      for (const result of results) if (result.status === 'rejected') throw result.reason
+    void Promise.race([Promise.allSettled([consent, archive.close(), dynamicsSaved, recordingsClosed, saveSession?.()]).then(results => {
+      const failures = results.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
+      if (failures.length) throw new Error(failures.join('\n'))
     }), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
       const warning = paymentSaved ? '' : '付款设置可能未保存，重启后请先检查付款开关。\n'

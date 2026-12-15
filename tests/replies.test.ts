@@ -90,7 +90,7 @@ test('an UP\'s 充电表情 become a comment pack of codes, locked ones saying w
 const TARGET: ReplyTarget = { oid: '123456', type: 11 }
 const item: DynamicItem = { id: '1000', kind: 'draw', uid: 1, name: '甲', publishedAt: 0, text: '', images: [], url: 'https://t.bilibili.com/1000', reply: TARGET }
 
-function setup() {
+function setup(ensureChecked = async (): Promise<void> => {}) {
   const calls: unknown[][] = [], account = { uid: 10, csrf: 'token' as string | undefined }, clock = { now: 0 }
   let gate: Promise<void> | undefined
   const gateway: ReplyGateway = {
@@ -107,7 +107,7 @@ function setup() {
     },
   }
   const liked: [string, boolean][] = [], refreshed: string[] = []
-  const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked: async () => {}, gateway,
+  const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked, gateway,
     detail: async id => ({ ...item, id }), liked: (id, value) => liked.push([id, value]), refreshed: next => refreshed.push(next.id), now: () => clock.now })
   return { service, calls, account, clock, liked, refreshed, hold: () => { let open!: () => void; gate = new Promise(resolve => { open = resolve }); return () => { gate = undefined; open() } } }
 }
@@ -232,4 +232,18 @@ test('an account change while a request is out discards its result', async () =>
   expect(await like).toContain('登录账号已变化')
   expect(await list).toContain('登录账号已变化')
   expect(f.liked).toEqual([])
+})
+
+test('switching account during verification prevents each write at the gateway', async () => {
+  for (const write of [(s: DynamicInteractions) => s.like('1000', true), (s: DynamicInteractions) => s.likeReply(TARGET, '8', true),
+    (s: DynamicInteractions) => s.post(TARGET, '你好'), (s: DynamicInteractions) => s.post(TARGET, '你好', { root: '8', parent: '9' })]) {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const f = setup(() => gate)
+    const pending = write(f.service)
+    f.account.uid++; f.account.csrf = 'new'
+    release()
+    await expect(pending).rejects.toThrow('登录账号已变化')
+    expect(f.calls).toEqual([])
+  }
 })

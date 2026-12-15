@@ -90,6 +90,7 @@ export const IPC = {
   authStorageChanged: 'auth:storage-changed',
   authStartQr: 'auth:start-qr',
   authPollQr: 'auth:poll-qr',
+  authCancelQr: 'auth:cancel-qr',
   authLogout: 'auth:logout',
   roomJoin: 'room:join',
   roomWallOnly: 'room:wall-only',

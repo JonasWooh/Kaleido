@@ -108,8 +108,10 @@ export class DynamicInteractions {
   }
 
   private async session(login: boolean): Promise<{ csrf: string; check: () => void }> {
-    const generation = this.generation
+    const generation = this.generation, originalUid = this.deps.uid(), originalCsrf = this.deps.csrf()
     await this.deps.ensureChecked()
+    if (generation !== this.generation || (login && (originalUid !== this.deps.uid() || originalCsrf !== this.deps.csrf())))
+      throw new Error('登录账号已变化，请重新打开')
     const uid = this.deps.uid(), csrf = this.deps.csrf()
     if (login && (!uid || !csrf)) throw new Error('请先登录')
     const check = (): void => {
@@ -133,6 +135,7 @@ export class DynamicInteractions {
     this.likes.add(id)
     try {
       const { csrf, check } = await this.session(true)
+      check()
       await this.deps.gateway.likeDynamic(id, liked, csrf)
       check()
       this.deps.liked(id, liked)
@@ -165,6 +168,7 @@ export class DynamicInteractions {
     this.likes.add(key)
     try {
       const { csrf, check } = await this.session(true)
+      check()
       await this.deps.gateway.likeReply(t, r, liked, csrf)
       check()
     } finally { this.likes.delete(key) }
@@ -184,6 +188,7 @@ export class DynamicInteractions {
     this.posting = true
     try {
       const { csrf, check } = await this.session(true)
+      check()
       const posted = await this.deps.gateway.post(t, message.trim(), csrf, answer)
       this.postedAt = this.now()
       check()

@@ -44,6 +44,7 @@ function setup() {
     }
     if (!url.pathname.endsWith('/msg/send')) throw new Error('Unexpected mocked endpoint: ' + url.pathname)
     expect(init?.method).toBe('POST')
+    expect(init?.redirect).toBe('error')
     const form = new URLSearchParams(String(init?.body))
     posts.push({ room: Number(form.get('roomid')), text: form.get('msg')!, at: Date.now() })
     active++; peak = Math.max(peak, active)
@@ -134,13 +135,13 @@ test('a signing failure or stale session never signals submission, a successful 
   expect([submissions, s.posts.length]).toEqual([1, 1])
 })
 
-test('HTTP failures free the room and are never retried automatically', async () => {
+test('an uncertain HTTP result keeps the room cooldown and is never retried automatically', async () => {
   const s = setup()
   s.onSubmit(async text => { if (text === 'failed') throw new Error('network failed'); return { code: 0, message: 'OK' } })
   const results = await Promise.allSettled([s.sender.send(101, 'failed'), s.sender.send(102, 'following')])
   expect(results.map(item => item.status)).toEqual(['rejected', 'fulfilled'])
   expect(s.posts.map(post => post.text).sort()).toEqual(['failed', 'following'])
-  expect(s.sender.availableIn(101)).toBe(0)
+  expect(s.sender.availableIn(101)).toBeGreaterThan(0)
 })
 
 test('API failures release room cooldown; accepted filtered sends keep their warning', async () => {
@@ -189,4 +190,32 @@ test('a stale catalog response cannot be cached or served after switching accoun
   expect(current.uid).toBe(456)
   expect(await s.sender.getEmoticons(101)).toBe(current)
   expect(s.catalogReads).toEqual([101, 101])
+})
+
+test('losing the reply to a submitted POST keeps the cooldown but cancelling before it does not', async () => {
+  const s = setup()
+  await expect(s.sender.send(101, 'cancel', () => { throw Error('cancel') })).rejects.toThrow('cancel')
+  expect(s.posts).toHaveLength(0)
+  s.onSubmit(async () => { throw Error('lost') })
+  await expect(s.sender.send(101, 'once')).rejects.toThrow('可能已送达')
+  await expect(s.sender.send(101, 'once')).rejects.toThrow('发送太快')
+  expect(s.posts).toHaveLength(1)
+})
+
+test('a 307 or 308 never forwards a form or JSON write to the redirect target', async () => {
+  const { biliRequest } = await import('../src/main/bili/http')
+  initHttp({ header: () => '', get: () => '', applySetCookie: () => false } as any)
+  let redirected = 0, submitted = 0
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+    if (new URL(req.url).pathname === '/next') { redirected++; return Response.json({ code: 0 }) }
+    submitted++
+    return new Response(null, { status: submitted === 1 ? 307 : 308, headers: { location: '/next' } })
+  } })
+  try {
+    for (const options of [{ form: { test: 1 } }, { json: { test: 1 } }]) {
+      await expect(biliRequest(server.url.href, options)).rejects.toThrow()
+    }
+    expect(submitted).toBe(2)
+    expect(redirected).toBe(0)
+  } finally { server.stop(true) }
 })

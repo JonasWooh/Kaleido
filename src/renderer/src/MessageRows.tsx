@@ -81,13 +81,13 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     const entrance = prior?.entrance ?? (arrived && !combo)
     // The keyed count can animate for each new send, independently of the row's entrance.
     const bump = combo && (prior?.item.lastId === item.lastId ? prior.bump : arrived)
-    if (prior?.appearance === appearance && prior.bump === bump && prior.item.count === item.count && prior.item.endTs === item.endTs &&
+    if (prior?.appearance === appearance && prior.bump === bump && prior.item.count === item.count && prior.item.lastId === item.lastId && prior.item.endTs === item.endTs &&
       prior.item.gift?.num === item.gift?.num && prior.item.gift?.totalCoin === item.gift?.totalCoin &&
       prior.item.gift?.sends === item.gift?.sends && prior.item.gift?.image === item.gift?.image &&
       prior.item.gift?.imageIsStill === item.gift?.imageIsStill) return prior.element
     // Decided when the row arrives, like the entrance itself.
     const stagger = prior ? prior.stagger : entrance ? cascade?.get(item.event.id) : undefined
-    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} stagger={stagger} bump={bump} gift={item.gift}
+    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} stagger={stagger} bump={bump} gift={item.gift} lastId={item.lastId}
       selfUid={selfUid} mergedCount={item.count} mergedEndTs={item.endTs}
       highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
     cache.set(item.event.id, { item, live, entrance, bump, appearance, element, stagger })
@@ -117,7 +117,8 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     const inChunks = (items: MessageRow[], live: boolean, prefix: string): ReactElement[] => {
       let chunk = `${prefix}-`
       return chunked(items.flatMap((item, index) => {
-        const ordinal = ordinals.get(item.event.id)
+        // A gift combo moves to its last send. Folded danmaku stay at their first occurrence.
+        const ordinal = ordinals.get(item.gift ? item.lastId : item.event.id)
         if (ordinal !== undefined) chunk = `${prefix}${Math.floor(ordinal / CHUNK_ROWS)}`
         const element = row(item, live), gap = live ? undefined : gapBefore(index)
         return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : gap ? [{ element: gap, chunk }, { element, chunk }] : [{ element, chunk }]

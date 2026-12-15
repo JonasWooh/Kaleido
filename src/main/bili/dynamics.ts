@@ -3,6 +3,7 @@ import {
   type DynamicContent, type DynamicEmote, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat, type ReplyTarget,
 } from '../../shared/dynamics'
 import { biliData } from './http'
+import { readRoomBatch } from './room-base'
 import { biliImage } from './image'
 import { signWbi } from './wbi'
 
@@ -216,7 +217,7 @@ export function parseRoomUids(raw: unknown, requested: readonly number[]): Map<n
   }
   return found
 }
-export const ROOM_BATCH = 20
+export { ROOM_BATCH } from './room-base'
 
 export interface DynamicsGateway {
   updateCount(baseline: string): Promise<number>
@@ -272,8 +273,5 @@ export async function dynamicDetail(id: string): Promise<DynamicItem> {
 
 /** Favorite rooms → streamer uids, up to {@link ROOM_BATCH} rooms per request. */
 export async function roomUids(roomIds: readonly number[]): Promise<Map<number, number>> {
-  const ids = roomIds.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, ROOM_BATCH)
-  if (!ids.length) return new Map()
-  const query = `${ids.map(id => `room_ids=${id}`).join('&')}&req_biz=web_room_componet`
-  return parseRoomUids(await biliData(`https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo?${query}`), ids)
+  return readRoomBatch(roomIds, parseRoomUids)
 }

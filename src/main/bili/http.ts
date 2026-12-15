@@ -29,6 +29,8 @@ export interface RequestOptions {
   referer?: string
   timeoutMs?: number
   redirect?: 'error'
+  /** Isolated, memory-only jar for a pending QR sign-in. */
+  session?: CookieJar
   signal?: AbortSignal
 }
 
@@ -40,7 +42,7 @@ export function initHttp(cookieJar: CookieJar): void {
 
 export async function biliRequest<T>(url: string, options: RequestOptions = {}): Promise<BiliResponse<T>> {
   if (!jar) throw new Error('HTTP client not initialised')
-  const requestJar = jar, loginRevision = jar.loginRevision, sessionCookie = jar.get('SESSDATA')
+  const requestJar = options.session ?? jar, loginRevision = requestJar.loginRevision, sessionCookie = requestJar.get('SESSDATA')
   const referer = options.referer ?? 'https://live.bilibili.com/'
   const headers: Record<string, string> = {
     'User-Agent': USER_AGENT,
@@ -48,7 +50,7 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
     Origin: new URL(referer).origin,
     Accept: 'application/json, text/plain, */*',
   }
-  const cookie = jar.header()
+  const cookie = requestJar.header()
   if (cookie) headers.Cookie = cookie
 
   let body: string | undefined
@@ -63,7 +65,7 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000)
   const res = await fetch(url, {
     method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
-    redirect: options.redirect,
+    redirect: body !== undefined || options.method === 'POST' ? 'error' : options.redirect,
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
   options.signal?.throwIfAborted()

@@ -119,7 +119,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
   const [input, setInput] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const preview = others.find(r => r.info.roomId === selected) ?? others[0]
   const previewId = preview?.info.roomId
-  const contexts = rooms.map(r => ({ roomId: r.info.roomId, name: r.info.anchorName, title: r.info.title, liveStatus: liveStatusOf(r) }))
+  const contexts = rooms.map(r => ({ roomId: r.info.roomId, name: r.info.anchorName, title: r.info.title, titleUnavailable: r.info.titleUnavailable, liveStatus: liveStatusOf(r) }))
 
   // The one input both narrows the list below and opens a room that is not in it yet.
   const query = input.trim().toLowerCase()

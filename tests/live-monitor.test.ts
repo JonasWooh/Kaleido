@@ -241,7 +241,43 @@ test('the batch reader keeps requested rooms with a known state and ignores the 
     9: { room_id: 9, live_status: 1, title: 'x', uname: 'y' },
     5: null,
   } }, [1, 2, 3, 4, 5])
-  expect([...parsed]).toEqual([[1, { roomId: 1, liveStatus: 1, title: '直播中', anchorName: '甲' }], [2, { roomId: 2, liveStatus: 0, title: '', anchorName: '' }]])
+  expect([...parsed]).toEqual([[1, { roomId: 1, liveStatus: 1, title: '直播中', anchorName: '甲' }], [2, { roomId: 2, liveStatus: 0, title: '', titleUnavailable: true, anchorName: '' }]])
   expect(parseRoomBase(null, [1]).size).toBe(0)
   expect(parseRoomBase({ by_room_ids: [] }, [1]).size).toBe(0)
+})
+
+test('an unknown title keeps the last known value, while a confirmed empty title clears it', async () => {
+  const { monitor } = fixture()
+  const unknown = { ...room(456, 1, ''), titleUnavailable: true }
+  monitor.open(unknown)
+  expect(monitor.snapshots()[0].titleUnavailable).toBe(true)
+  monitor.status({ roomId: 456, state: 'connected', title: '标题' })
+  expect((await monitor.refresh(456, async () => unknown)).title).toBe('标题')
+  expect(monitor.snapshots()[0].titleUnavailable).toBeFalsy()
+  await monitor.refresh(456, async () => room(456, 1, ''))
+  expect(monitor.snapshots()[0].title).toBe('')
+  monitor.dispose()
+})
+
+test('the live, recording and UID batch readers share one cooldown for their room endpoint', async () => {
+  const { roomUids } = await import('../src/main/bili/dynamics')
+  const { roomsBaseInfo } = await import('../src/main/bili/room')
+  const { initHttp } = await import('../src/main/bili/http')
+  const { ROOM_PAUSE_MS } = await import('../src/main/bili/room-base')
+  const original = fetch, clock = Date.now
+  let now = 10000, calls = 0
+  try {
+    Date.now = () => now
+    initHttp({ get: () => '', header: () => '', applySetCookie: () => false } as any)
+    globalThis.fetch = (async () => {
+      if (!calls++) return new Response(null, { status: 429 })
+      return Response.json({ code: 0, data: { by_room_ids: { 1: { room_id: 1, uid: 22, live_status: 1, title: '' } } } })
+    }) as typeof fetch
+    await expect(roomUids([1])).rejects.toThrow('429')
+    await expect(roomsBaseInfo([1])).rejects.toThrow('429')
+    expect(calls).toBe(1)
+    now += ROOM_PAUSE_MS
+    expect((await roomsBaseInfo([1])).get(1)?.title).toBe('')
+    expect(calls).toBe(2)
+  } finally { globalThis.fetch = original; Date.now = clock }
 })
