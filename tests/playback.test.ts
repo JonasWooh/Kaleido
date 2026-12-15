@@ -18,6 +18,13 @@ test('one voice among several pictures; silence and closing never pick another v
   policy.listen(1); policy.pause(1)
   expect(policy.snapshot()).toEqual({ mode: 'multi-single', playing: [2, 3], listening: [] })
 })
+test('mute all is idempotent, leaves every picture playing and does not toggle a silent room back on', () => {
+  const policy = new PlaybackPolicy()
+  policy.open(1); policy.open(2); policy.open(3); policy.listen(2)
+  expect(policy.snapshot().listening).toEqual([1, 2])
+  policy.muteAll(); policy.muteAll()
+  expect(policy.snapshot()).toEqual({ mode: 'multi-mix', playing: [1, 2, 3], listening: [] })
+})
 test('mixing is the default: a new room never starts talking by itself, and leaving the mode retains the most recently selected voice without resuming paused pictures', () => {
   const policy = new PlaybackPolicy()
   expect(policy.snapshot().mode).toBe('multi-mix')

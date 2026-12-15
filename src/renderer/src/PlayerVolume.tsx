@@ -2,8 +2,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { Volume1, Volume2, VolumeX } from '@icons'
 import { errorMessage, toast } from './toasts'
 import { useDraftValue } from './useDraftValue'
+import { usePlayback } from './usePlayback'
 
 export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { volume: number; muted: boolean } }) {
+  const playing = usePlayback().rooms.some(room => room.roomId === roomId && room.playing)
   const id = useId(), button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false), [narrow, setNarrow] = useState(false), [position, setPosition] = useState<CSSProperties>()
   const change = (action: 'volume' | 'mute', value = 0) => {
@@ -54,7 +56,7 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
     <div id={id} popover="auto" className={`player-volume-panel${narrow ? ' is-vertical' : ''}`} style={position} aria-label="音量调节" role="group" onBeforeToggle={e => setOpen(e.newState === 'open')}>
       <output>{Math.round(level * 100)}<small>%</small></output>
       <input type="range" className="live-player-volume" min={0} max={1} step={0.01} value={level} aria-label="音量" aria-orientation={narrow ? 'vertical' : 'horizontal'} onChange={e => setLevel(Number(e.target.value))}/>
-      <button type="button" className="icon-btn player-volume-mute" aria-label={volume.muted ? '收听直播间' : '静音直播间'} aria-pressed={!volume.muted} title={volume.muted ? '收听' : '静音'} onClick={() => change('mute')}><Icon size={16}/></button>
+      <button type="button" className="icon-btn player-volume-mute" disabled={!playing} aria-label={volume.muted ? '收听直播间' : '静音直播间'} aria-pressed={!volume.muted} title={volume.muted ? '收听' : '静音'} onClick={() => change('mute')}><Icon size={16}/></button>
     </div>
   </div>
 }

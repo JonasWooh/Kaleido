@@ -32,6 +32,45 @@
 .live-player-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .live-player-bar .icon-btn:disabled { color: rgb(255 255 255 / 35%); }
 .live-player-bar .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--brand) 35%, transparent); color: #fff; }
+/* 回看: what can be looked back into, in the bar's own fade above its controls (PlayerSeek.tsx). The row is the place
+   to press; the line in it is 4 px, 6 under the pointer. Saved picture is drawn as stretches with breaks between them,
+   once dim and once white: the white ones are cut off at the thumb. White on the scrim like the rest of the bar. */
+.live-player-bar.has-seek { padding-top: 20px; }
+.live-player-seek { position: absolute; top: 0; right: 8px; left: 8px; height: 20px; cursor: pointer; touch-action: none; outline: none; }
+.live-player-seek-track { position: absolute; inset: 0; }
+.live-player-seek-track > i:not([class]), .live-player-seek-track > i.is-mark, .live-player-seek-played > i { position: absolute; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: rgb(255 255 255 / 30%);
+  transition: height 120ms var(--ease-out); }
+.live-player-seek:hover .live-player-seek-track > i:not([class]), .live-player-seek:hover .live-player-seek-track > i.is-mark, .live-player-seek:hover .live-player-seek-played > i,
+.live-player-seek.is-dragging .live-player-seek-track > i:not([class]), .live-player-seek.is-dragging .live-player-seek-track > i.is-mark, .live-player-seek.is-dragging .live-player-seek-played > i { height: 6px; }
+.live-player-seek-played { position: absolute; inset: 0; }
+.live-player-seek-played > i { background: #fff; }
+.live-player-seek-track > b { position: absolute; top: 2px; width: 1px; height: 4px; background: rgb(255 255 255 / 50%); opacity: 0; transition: opacity 120ms var(--ease-out); }
+.live-player-seek-track > b.is-major { top: 0; height: 6px; }
+.live-player-seek:hover .live-player-seek-track > b, .live-player-seek.is-dragging .live-player-seek-track > b { opacity: 1; }
+.live-player-seek-thumb, .live-player-seek-ghost { position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; pointer-events: none; }
+.live-player-seek-thumb { box-shadow: 0 1px 4px rgb(0 0 0 / 40%); }
+.live-player-seek-ghost { background: rgb(255 255 255 / 50%); }
+.live-player-seek:focus-visible .live-player-seek-thumb { outline: 2px solid #fff; outline-offset: 2px; }
+/* On its way to a place: a ring round the thumb, once the wait is long enough to be one. */
+.live-player-seek-thumb.is-jumping::after { content: ''; position: absolute; inset: -4px; border: 2px solid rgb(255 255 255 / 85%); border-top-color: transparent; border-radius: 50%; opacity: 0;
+  animation: fade-in 120ms 150ms forwards, player-seek-turn 1s 150ms linear infinite; }
+@keyframes player-seek-turn { to { rotate: 360deg; } }
+.live-player-seek-tip { position: absolute; bottom: 100%; left: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: rgb(24 28 22 / 94%); color: #fff;
+  font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.live-player-seek-tip[hidden], .live-player-seek-tip canvas[hidden] { display: none; }
+.live-player-seek-tip p { display: flex; gap: 8px; margin: 0; line-height: 16px; }
+/* The small picture of the place pointed at: flush with the tip's top and sides but for a hair of its colour. */
+.live-player-seek-tip canvas { display: block; margin: 0 -4px; border-radius: var(--radius-xs); background: #000; }
+.live-player-seek-tip span:empty { display: none; }
+.live-player-seek-tip span + span { font-weight: 400; opacity: 0.7; }
+.live-player-tag.shift-tag { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+/* The way back to the live picture: drawn as the bar's other boxed controls (对比, the lists). Too narrow for its words, the icon alone. */
+.live-player-bar .shift-live { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.live-player-bar .shift-live:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+@container (max-width: 380px) { .live-player-bar .shift-live span { display: none; } .live-player-bar .shift-live { padding: 2px 6px; } }
+/* A place being gone to is there in well under a second: the words come only when it is not. */
+.live-player-overlay.is-late { animation: fade-in 160ms 1s var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }
 .live-player-volume { width: 64px; min-width: 40px; }
 .live-player-spacer { flex: 1; }
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }

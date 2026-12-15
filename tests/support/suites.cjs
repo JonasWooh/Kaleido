@@ -1,10 +1,16 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry']
-// Not part of a normal run: the design review (integration/tour.cjs), asked for by name.
-exports.onRequest = ['tour']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shifthls', 'seek']
+// Run the design review and the standalone decoder's alternate replay path explicitly.
+exports.onRequest = ['tour', 'shiftnative']
 // Which suites a change calls for (`bun run test:changed`, run by the pre-push hook). A stylesheet can change how any
 // control looks under the pointer, also over the picture; a component can change what is hovered and whether its
 // text still fits.
 const CHANGE_SUITES = [
+  [/^src\/main\/(recorder\/|shift-playback|player-(runtime|view))/, ['shift', 'shifthls', 'seek']],
+  [/^src\/(shared\/(shift-scale|player|recorder)|renderer\/src\/(LivePlayer|PlayerSeek|PlayerChrome|recorder|shiftPlayback|styles\/player\.css))/, ['shift', 'shifthls', 'seek']],
+  [/^tests\/(integration\/(shift|seek)|shift.*\.test|player-integration)/, ['shift', 'shifthls', 'seek']],
+  [/^src\/(main\/playback|renderer\/src\/(mediaKeys|PlayerVolume|MonitorWall))/, ['shift']],
+  [/^src\/renderer\/src\/SuperChatBoard\.tsx$|^tests\/integration\/interaction\.cjs$/, ['interaction']],
+  [/^tests\/room-strip-integration\.cjs$/, ['rooms']],
   [/^src\/renderer\/.*\.css$/, ['hover', 'hoverplayer']],
   [/^src\/renderer\/.*\.tsx$/, ['hover', 'fit']],
 ]

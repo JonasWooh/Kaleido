@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
-import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState, type WaitingRecording } from '../../shared/recorder'
+import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
 import { PICTURELESS_MS } from '../stream-readiness'
+import { ShiftTape, type ShiftSource } from './shift'
 
 /** Recording stops when less than this is free where the files go: a full system disk does worse than end a recording. */
 export const MIN_FREE_BYTES = MIN_RECORD_FREE_BYTES
@@ -28,6 +29,8 @@ const BATCH = 20
 const KEEP_FINISHED = 20
 /** The pages hear about growing files at most this often. */
 const NOTIFY_MS = 1000
+/** 回看: what was saved of a broadcast that ended is kept this long for a picture still looking back into it. */
+const SHIFT_KEEP_MS = 2 * 60 * 60_000
 
 export interface RecorderDeps {
   /** The room's stream at this quality, with every codec allowed: nothing is decoded here. */
@@ -72,6 +75,8 @@ interface Session {
   since?: number
   /** The FLV stream (quality and codec) last found to hold sound alone, and when: see `capture`. */
   pictureless?: { stream: string; at: number }
+  /** 回看: what this recording adds its FLV files to (see `Recorder.tapes`); none before its first stream was found. */
+  tape?: ShiftTape
 }
 
 /** A room started by hand with nothing to record: its next broadcast is recorded once, with what that start asked for. */
@@ -118,6 +123,14 @@ export class Recorder {
   private readonly crowded = new Set<number>()
   /** The last recording of a room that ended with picture saved, until the room is recorded again. */
   private readonly ended = new Map<number, FinishedRecording>()
+  /**
+   * 回看: by room, what was saved of its broadcast (see shift.ts). Kept when the recording stops, so the picture can
+   * still look back into it and a recording started again later in the same broadcast goes on the same clock; replaced
+   * when the room's next broadcast is recorded or played.
+   */
+  private readonly tapes = new Map<number, ShiftTape>()
+  /** A replaced broadcast is addressable only by its original room and tape ID. */
+  private readonly previous = new Map<string, { roomId: number; tape: ShiftTape }>()
   /** Rooms started by hand with nothing to record: each waits for its next broadcast. */
   private readonly waiting = new Map<number, Waiting>()
   /** Save locations last seen with enough room, and when; and those being looked at (see `roomFor`). */
@@ -170,6 +183,47 @@ export class Recorder {
   /** Rooms, listed or waiting for their broadcast, that are live but not recorded because as many as allowed are being recorded. */
   waitingForPlace(): number[] { return [...this.crowded] }
   finished(): FinishedRecording[] { return [...this.ended.values()].map(item => ({ ...item })) }
+  private retire(roomId: number, tape: ShiftTape): void {
+    tape.growing = false
+    tape.overAt ??= this.now()
+    this.tapes.delete(roomId)
+    if (tape.parts.length) this.previous.set(tape.id, { roomId, tape })
+  }
+
+  private expired(tape: ShiftTape): boolean {
+    return tape.overAt !== undefined && this.now() - tape.overAt > SHIFT_KEEP_MS
+  }
+
+  /** An old request can still finish its own broadcast. Never fall back to the room's newer recording. */
+  shift(roomId: number, id?: string): ShiftSource | undefined {
+    const tape = this.tapes.get(roomId)
+    if (id === undefined || tape?.id === id) return tape && !this.expired(tape) ? tape.source() : undefined
+    const old = this.previous.get(id)
+    if (!old || old.roomId !== roomId) return undefined
+    if (this.expired(old.tape)) { this.previous.delete(id); return undefined }
+    return old.tape.source()
+  }
+  /** 回看, as the pages are told of it: every broadcast with something to look back into. */
+  shifts(): ShiftTimeline[] {
+    const out: ShiftTimeline[] = []
+    for (const [id, { tape }] of this.previous) if (this.expired(tape)) this.previous.delete(id)
+    for (const [roomId, tape] of this.tapes) {
+      if (this.expired(tape)) { this.tapes.delete(roomId); continue }
+      const pieces = tape.pieces()
+      if (pieces.length) out.push({ roomId, tape: tape.id, pieces, growing: tape.growing, ...(tape.overAt !== undefined ? { over: true } : {}) })
+    }
+    return out
+  }
+  /**
+   * 回看: a picture of the room was just asked for, in the broadcast that began at `liveTime`. What was saved of an
+   * earlier broadcast is not this one's past: a recording stopped by hand is not there to see its broadcast end.
+   */
+  broadcast(roomId: number, liveTime: number | undefined): void {
+    const tape = this.tapes.get(roomId)
+    if (!tape || tape.growing || tape.holds(liveTime) || (liveTime !== undefined && tape.liveTime !== undefined && liveTime < tape.liveTime)) return
+    this.retire(roomId, tape)
+    this.notify(true)
+  }
 
   /**
    * By hand: also clears what kept the automatic list away from this room. `options` hold for this recording alone.
@@ -232,7 +286,12 @@ export class Recorder {
 
   private offline(roomId: number): void {
     this.suppressed.delete(roomId)
-    if (this.crowded.delete(roomId)) this.notify(true)
+    // 回看: what was saved of the broadcast before its recording was stopped has seen it end. (One still recorded
+    // finds that out for itself.)
+    const tape = this.tapes.get(roomId), ended = !!tape && !tape.growing && tape.overAt === undefined
+    if (tape) tape.offline = true
+    if (ended) tape!.overAt = this.now()
+    if (this.crowded.delete(roomId) || ended) this.notify(true)
   }
 
   /**
@@ -275,6 +334,9 @@ export class Recorder {
     const { roomId } = session.state
     if (this.sessions.get(roomId) === session) this.sessions.delete(roomId)
     if (!this.sessions.size) this.issued.clear()
+    // 回看: nothing adds to it now. Stopped by hand or by an error the broadcast goes on, and so may the recording;
+    // ended by itself, the room was seen offline.
+    if (session.tape) { session.tape.growing = false; if (session.tape.offline || (session.failure === undefined && !session.abort.signal.aborted)) session.tape.overAt = this.now() }
     if (session.failure !== undefined) {
       this.errors.set(roomId, { ...session.state, phase: 'error', message: session.failure })
       // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
@@ -358,7 +420,19 @@ export class Recorder {
   private capture(session: Session, source: StreamSource): Promise<CaptureResult> {
     const { state } = session, signal = session.abort.signal, settings = this.deps.settings
     let current = 0, currentMs = 0
+    // 回看: this connection's files go behind what was already saved of the same broadcast, by this recording or by
+    // one stopped earlier. Another broadcast starts a tape of its own.
+    let tape = this.tapes.get(state.roomId)
+    if (!tape?.holds(source.liveTime) || this.expired(tape)) {
+      if (tape) this.retire(state.roomId, tape)
+      tape = new ShiftTape(source.liveTime)
+      this.tapes.set(state.roomId, tape)
+    }
+    tape.liveTime ??= source.liveTime
+    tape.overAt = undefined; tape.offline = false; tape.growing = true
+    session.tape = tape
     const deps: CaptureDeps = {
+      shift: tape.join(state.actualName),
       fetch: this.deps.fetch, userAgent: this.deps.userAgent, now: this.now, wait: this.wait, stallMs: this.deps.stallMs,
       // Asked at every keyframe, so a change of splitting holds for the file being written too: lowered, that file is
       // cut at the next keyframe once it is as long; raised, it goes on to the new length. Not only from the next break.

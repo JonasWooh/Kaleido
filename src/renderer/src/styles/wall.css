@@ -48,8 +48,9 @@
 .monitor-wall[data-awake] .wall-tile:hover .live-player.phase-playing .live-player-bar,
 .wall-tile .live-player.phase-playing .live-player-bar:focus-within { opacity: 1; pointer-events: auto; }
 .monitor-wall:not([data-awake]):not([data-gesture]) .wall-tile:has(.live-player.phase-playing:not(.audio-only)) { cursor: none; }
-/* The wall's own tag already says 轮播; buffering moves to the other corner. */
-.wall-tile .live-player-tag:not(.live-player-buffering) { display: none; }
+/* Keep 回看 visible below the transient room label, even after the controls fade out. */
+.wall-tile .live-player-tag:not(.live-player-buffering, .shift-tag) { display: none; }
+.wall-tile .live-player-tag.shift-tag { top: 40px; pointer-events: none; }
 .wall-tile .live-player-buffering { left: auto; right: 8px; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall-tile-only { flex: none; padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 18%); font-size: 11px; line-height: 16px; }

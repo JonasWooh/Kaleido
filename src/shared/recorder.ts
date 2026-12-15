@@ -86,6 +86,20 @@ export interface RecordingState {
   /** The stream being saved holds sound alone, and the room has no other at this quality: the file will have no picture. */
   soundOnly?: boolean
 }
+/**
+ * 回看: one file of a broadcast's recording as a picture can look back into it. `from` and `to` are milliseconds on the
+ * recording's clock, which counts what was saved and runs through every file of the broadcast; `end` is when the
+ * picture at `to` arrived (the time of day), so the one at `t` is from `end - (to - t)`. `gap`: between this file and
+ * the one before lies time nothing was saved in (recording was stopped, or the stream was away ten seconds or more).
+ */
+export interface ShiftPiece { from: number; to: number; end: number; gap?: 'unsaved'; quality?: string; preview?: boolean }
+/**
+ * 回看: what of a room's broadcast can be looked back into. Kept after the recording is stopped, for as long as the
+ * broadcast is the same one. `growing`: a recording is adding to it now. `over`: the broadcast ended.
+ */
+export interface ShiftTimeline { roomId: number; tape: string; pieces: ShiftPiece[]; growing: boolean; over?: boolean }
+/** A stretch the stream was away for at least this long is shown as a gap; a shorter one (a reconnect) is closed up unseen. */
+export const SHIFT_GAP_MS = 10_000
 /** A recording that ended with picture saved: kept until the room is recorded again, so the page can say where it went. */
 export interface FinishedRecording {
   roomId: number
@@ -119,6 +133,8 @@ export interface RecorderSnapshot {
   crowded?: number[]
   /** The last recording of each room that ended with picture saved, oldest first. */
   finished?: FinishedRecording[]
+  /** 回看: the broadcasts that can be looked back into, whether or not they are still being recorded. */
+  shifts?: ShiftTimeline[]
 }
 /** The name of a quality as the recorder offers it; a number it does not offer is shown as it is. */
 export const recordQualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)

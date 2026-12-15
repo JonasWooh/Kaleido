@@ -3,6 +3,7 @@ import { flvHasPicture, withFlvPrefix } from '../stream-readiness'
 import { FlvRemuxer } from './flv'
 import { Fmp4Rebase, trackTimescales } from './fmp4'
 import { DiskError, PartFile } from './part'
+import { ShiftPart } from './shift'
 
 /**
  * How one connection to a stream ended. `failed`: it could not be reached or was not what it should be. `disk`: the
@@ -31,6 +32,11 @@ export interface CaptureDeps {
   progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; closed?: PartFile }) => void
   /** Files being closed in the background (after a split); their failures surface when the session ends. */
   closing: (done: Promise<void>) => void
+  /**
+   * 回看: told of each file that is kept, when its first picture or sound is in it, with what is needed to play it
+   * again from an earlier place while it grows (see shift.ts): an FLV file's keyframes, a segmented file's segments.
+   */
+  shift?: (part: ShiftPart) => void
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -107,24 +113,35 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
   // `shown`: the file whose first picture or sound tag is complete. It is the one told of and the one kept; a file
   // that got only the header and the description before the connection ended is neither.
   let part: PartFile | undefined, shown: PartFile | undefined, saved = 0
+  // 回看: the current file's keyframes, and where its zero lies counted from this connection's first picture.
+  let shift: ShiftPart | undefined, offset = 0
   const finish = (file: PartFile): void => {
     const kept = file === shown, length = kept ? remux.ms : 0
     saved += length
     if (kept) deps.progress({ path: file.path, bytes: file.taken, ms: length, closed: file })
-    deps.closing(file.close(remux.patches(), kept ? 1 : Infinity))
+    const done = file.close(remux.patches(), kept ? 1 : Infinity), told = shift
+    shift = undefined
+    // Closed for a reader only when its last bytes are on disk: until then it would stop short of the end.
+    if (told) { told.ms = length; const closed = (): void => { told.closed = true }; done.then(closed, closed) }
+    deps.closing(done)
   }
   const remux: FlvRemuxer = new FlvRemuxer({
-    write: bytes => { part ??= new PartFile(deps.nextPath('flv'), now); part.write(bytes) },
+    write: bytes => {
+      if (!part) { part = new PartFile(deps.nextPath('flv'), now); shift = deps.shift && new ShiftPart(part.path, offset, remux.opening.flags, part) }
+      part.write(bytes)
+    },
     tag: () => {
       if (!part) return
       part.mark()
-      if (shown !== part && remux.mediaTags > 0) { shown = part; deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms, opened: true }) }
+      if (shift) { shift.ms = remux.ms; shift.endAt = now() }
+      if (shown !== part && remux.mediaTags > 0) { shown = part; deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms, opened: true }); if (shift) deps.shift!(shift) }
     },
-    split: ms => {
+    split: (ms, at) => {
       if (!deps.splitMs || ms < deps.splitMs || !part) return false
-      finish(part); part = undefined
+      finish(part); part = undefined; offset += at
       return true
     },
+    keyframe: (position, ms) => shift?.note(position, ms, remux.opening),
   })
   let lastData = now(), stalled = false, patched: PartFile | undefined, patchedAt = 0
   const watchdog = setInterval(() => { if (now() - lastData > (deps.stallMs ?? STALL_MS)) { stalled = true; link.abort.abort() } }, 1000)
@@ -161,7 +178,7 @@ export interface MediaPlaylist {
   /** Seconds a client should wait between reloads at most. */
   target: number
   map?: string
-  segments: { uri: string; seconds: number; keyframe: boolean | undefined }[]
+  segments: { uri: string; seconds: number; keyframe: boolean | undefined; map?: string; discontinuity?: boolean; gap?: boolean }[]
   ended: boolean
   /** A list of other playlists instead of segments: the first one's address. */
   variant?: string
@@ -171,10 +188,12 @@ export interface MediaPlaylist {
 export function parseMediaPlaylist(text: string): MediaPlaylist {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   const list: MediaPlaylist = { sequence: Number(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(text)?.[1] ?? 0), target: Number(/^#EXT-X-TARGETDURATION:(\d+)/m.exec(text)?.[1] ?? 1) || 1, segments: [], ended: false }
-  let seconds = 0, keyframe: boolean | undefined, stream = false
+  let seconds = 0, keyframe: boolean | undefined, stream = false, discontinuity = false, gap = false
   for (const line of lines) {
     if (line.startsWith('#EXT-X-STREAM-INF')) stream = true
     else if (line.startsWith('#EXT-X-MAP:')) list.map = /URI="([^"]+)"/.exec(line)?.[1]
+    else if (line === '#EXT-X-DISCONTINUITY') discontinuity = true
+    else if (line === '#EXT-X-GAP') gap = true
     else if (line.startsWith('#EXTINF:')) seconds = Number.parseFloat(line.slice(8)) || 0
     else if (line.startsWith('#EXT-BILI-AUX:')) keyframe = /^#EXT-BILI-AUX:[^|]*\|K\|/.test(line)
     else if (line === '#EXT-X-ENDLIST') list.ended = true
@@ -182,8 +201,8 @@ export function parseMediaPlaylist(text: string): MediaPlaylist {
     else if (line.startsWith('#EXT-X-BYTERANGE')) list.unsupported = '不支持按字节范围分段的直播流'
     else if (!line.startsWith('#')) {
       if (stream) { list.variant ??= line; stream = false }
-      else list.segments.push({ uri: line, seconds, keyframe })
-      seconds = 0; keyframe = undefined
+      else list.segments.push({ uri: line, seconds, keyframe, ...(list.map ? { map: list.map } : {}), ...(discontinuity ? { discontinuity } : {}), ...(gap ? { gap } : {}) })
+      seconds = 0; keyframe = undefined; discontinuity = false; gap = false
     }
   }
   return list
@@ -208,23 +227,40 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
   const now = deps.now ?? Date.now, wait = deps.wait ?? sleep, extension = container === 'ts' ? 'ts' : 'mp4'
   let bases = [...urls], part: PartFile | undefined, partMs = 0, saved = 0
   let last: number | undefined, map: string | undefined, init: Uint8Array | undefined, failures = 0, lastNew = now(), started = false
-  let rebase: Fmp4Rebase | undefined
+  let rebase: Fmp4Rebase | undefined, previousMs = 0
+  // 回看: where each segment lies in the current file, and where that file's zero lies counted from this connection's first picture.
+  let shift: ShiftPart | undefined, offset = 0
   const finish = (): void => {
     if (!part) return
     saved += partMs
     deps.progress({ path: part.path, bytes: part.taken, ms: partMs, closed: part })
     // A file is begun only for a segment that is there to go in it, so every file holds picture and is kept.
-    deps.closing(part.close([], 1))
-    part = undefined; partMs = 0
+    const done = part.close([], 1), told = shift
+    // Closed for a reader only when its last bytes are on disk, as in `captureFlv`.
+    if (told) { const closed = (): void => { told.closed = true }; done.then(closed, closed) }
+    deps.closing(done)
+    offset += told?.ms ?? partMs
+    part = undefined; partMs = 0; shift = undefined
+  }
+  /** `bytes`, a whole segment `seconds` long, goes into the current file. */
+  const add = (bytes: Uint8Array, seconds: number, keyframe: boolean | undefined): void => {
+    const file = part!, at = file.taken, length = Math.round(seconds * 1000)
+    file.write(bytes); file.mark()
+    // A dependent prefix after a reset is still saved to disk. Keep it off the playback clock and out of
+    // the playlist: nothing can decode it, and counting it puts every later seek ahead by that much.
+    if (shift && (shift.keyAt.length || keyframe !== false)) shift.segment(at, bytes.length, shift.ms, length, keyframe !== false)
+    partMs += length; previousMs = length
+    if (shift) shift.endAt = now()
   }
   /** A new file, its init segment and `first`, the segment it is begun for; told of once that segment is in it. */
-  const begin = (first: Uint8Array): void => {
+  const begin = (first: Uint8Array, segment: MediaPlaylist['segments'][number], continuous: boolean): void => {
     const file = part = new PartFile(deps.nextPath(extension), now)
     if (init) { file.write(init); file.mark() }
-    rebase?.reset()
-    rebase?.apply(first)
-    file.write(first); file.mark()
+    if (deps.shift) { shift = new ShiftPart(file.path, offset, 0, file); shift.kind = container; shift.init = init?.length ?? 0 }
+    if (shift) { shift.zero = rebase?.taken; shift.continuous = continuous }
+    add(first, segment.seconds, segment.keyframe)
     deps.progress({ path: file.path, bytes: file.taken, ms: 0, opened: true })
+    if (shift) deps.shift!(shift)
   }
   const download = async (uri: string, base: string): Promise<Uint8Array | undefined> => {
     const candidates = [...new Set([base, ...bases].flatMap(from => resolve(uri, from) ?? []))]
@@ -278,31 +314,35 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
         continue
       }
       started = true
-      if (list.map !== map) {
-        // Another init segment: what follows cannot go on in the same file.
-        finish()
-        map = list.map; init = undefined; rebase = undefined
-        if (map !== undefined) {
-          init = await download(map, base)
-          if (!init) { if (signal.aborted) { end = 'stopped'; break } end = 'failed'; error = '直播流初始化段读取失败'; break }
-          if (container === 'fmp4') rebase = new Fmp4Rebase(trackTimescales(init))
-        }
-      }
+      // A restarted encoder can also restart its media sequence under a new init segment.
+      const tail = list.sequence + list.segments.length - 1
+      if (last !== undefined && tail <= last && list.segments.length && list.segments.at(-1)?.map !== map) last = undefined
       let from = last === undefined ? 0 : Math.max(0, last + 1 - list.sequence)
       // The first file starts on a segment that begins with a keyframe, where the playlist says which do.
       if (last === undefined) { const key = list.segments.findIndex(segment => segment.keyframe === true); if (key > 0) from = key }
       for (let index = from; index < list.segments.length; index++) {
-        const segment = list.segments[index]
-        const bytes = await download(segment.uri, base)
+        const segment = list.segments[index], sequence = list.sequence + index
+        if (segment.discontinuity || (last !== undefined && sequence !== last + 1)) finish()
+        if (segment.map !== map) {
+          finish()
+          map = segment.map; init = undefined; rebase = undefined
+          if (map !== undefined) {
+            init = await download(map, base)
+            if (!init) { if (signal.aborted) break; throw new Error('直播流初始化段读取失败') }
+            if (container === 'fmp4') rebase = new Fmp4Rebase(trackTimescales(init))
+          }
+        }
+        const bytes = segment.gap ? undefined : await download(segment.uri, base)
         if (signal.aborted) break
-        // A segment that cannot be had is left out: the next one still plays, with a jump.
-        last = list.sequence + index
-        if (!bytes) continue
-        if (part && deps.splitMs && partMs >= deps.splitMs && segment.keyframe !== false) finish()
-        // Each file's picture starts at zero, not at the weeks the encoder has been running.
-        if (!part) begin(bytes)
-        else { rebase?.apply(bytes); part.write(bytes); part.mark() }
-        partMs += Math.round(segment.seconds * 1000)
+        last = sequence
+        if (!bytes?.length) { finish(); continue }
+        // Only a scheduled split on an uninterrupted clock is seamless. A missing segment, a new map or a
+        // decoder reset starts a new clock even when the filename, track IDs or quality did not change.
+        const split = !!part && deps.splitMs > 0 && partMs >= deps.splitMs && segment.keyframe !== false
+        const continuous = container === 'ts' || rebase?.apply(bytes, { split: !part || split, previousMs })
+        if (part && (continuous === false || split)) finish()
+        if (!part) begin(bytes, segment, split && continuous === true)
+        else add(bytes, segment.seconds, segment.keyframe)
         lastNew = now()
         if (part!.due) { await part!.flush(); deps.progress({ path: part!.path, bytes: part!.taken, ms: partMs }) }
       }

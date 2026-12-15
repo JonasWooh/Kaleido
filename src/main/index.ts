@@ -148,7 +148,8 @@ app.whenReady().then(() => {
   app.on('child-process-gone', refreshFullSpeed)
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
-    room: id => rooms.info(id), mainWindow: () => mainWindow })
+    room: id => rooms.info(id), mainWindow: () => mainWindow, shift: (id, tape) => recorder.shift(id, tape),
+    timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
   const manualSendRooms = new Map<number, object>()
@@ -219,7 +220,10 @@ app.whenReady().then(() => {
   const wallOnlyRooms = new Set<number>()
   // 录像: saves a room's stream to files. Its reads carry every codec: nothing is decoded, so H.265 is as good as H.264.
   const recorder = createRecorderService({ handle, file: join(app.getPath('userData'), 'recorder.json'), videos: app.getPath('videos'), ready: sessionReady,
-    send: (channel, payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload) },
+    send: (channel, payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+      playerView.publishTimelines(payload.shifts ?? [], mainWindow)
+    },
     chooseFolder: async () => {
       const options = { title: '选择保存录像的文件夹', properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[] }
       const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)

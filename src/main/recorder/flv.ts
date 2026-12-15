@@ -38,9 +38,12 @@ export interface FlvSink {
   tag(ms: number): void
   /**
    * Asked before each video keyframe (never the first tag of a file): return true after starting a new file, and the
-   * keyframe opens it behind a fresh header.
+   * keyframe opens it behind a fresh header. `at` is the keyframe's own time in the file it would leave, which is where
+   * the new file's zero lies on that file's clock.
    */
-  split?(ms: number): boolean
+  split?(ms: number, at: number): boolean
+  /** A video keyframe's tag starts at `position` in the current file, at `ms`: a place the file can be played from. */
+  keyframe?(position: number, ms: number): void
 }
 
 export class FlvError extends Error {}
@@ -101,6 +104,10 @@ export class FlvRemuxer {
 
   /** Length of the current file in milliseconds. */
   get ms(): number { return this.lastOut }
+  /** The stream's header flags (sound, picture), and its configurations as they are now: whole tags at time zero. */
+  get opening(): { flags: number; video?: Uint8Array; audio?: Uint8Array } { return { flags: this.flags, video: this.videoConfig, audio: this.audioConfig } }
+  /** Where the current file's first picture or sound tag starts, once it has one. */
+  get firstMedia(): number | undefined { return this.mediaTags > 0 ? this.firstMediaAt : undefined }
 
   push(chunk: Uint8Array): void {
     let at = 0
@@ -200,7 +207,7 @@ export class FlvRemuxer {
     else if (raw < this.lastRaw - JUMP_BACK_MS || raw > this.lastRaw + JUMP_FORWARD_MS) this.offset = raw - (this.lastOut + STEP_MS)
     this.lastRaw = raw
     let out = Math.max(0, raw - this.offset)
-    if (keyframe && this.opened && this.mediaTags > 0 && this.sink.split?.(this.lastOut)) {
+    if (keyframe && this.opened && this.mediaTags > 0 && this.sink.split?.(this.lastOut, out)) {
       // A new file: its own header and opening tags, and this keyframe at zero.
       this.opened = false; this.position = 0; this.mediaTags = 0; this.keyframes = 0
       this.offset = raw; this.lastOut = 0; out = 0
@@ -210,7 +217,7 @@ export class FlvRemuxer {
     const head = this.fixed.slice(0, 11 + peeked)
     setTime(head, out)
     if (this.mediaTags === 0) this.firstMediaAt = this.position
-    if (keyframe) this.noteKeyframe(out)
+    if (keyframe) { this.noteKeyframe(out); this.sink.keyframe?.(this.position, out) }
     this.emit(head)
     this.mediaTags++
     if (keyframe) this.keyframes++

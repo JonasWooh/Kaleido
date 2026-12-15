@@ -7,6 +7,7 @@ import { FlvRemuxer, KEYFRAME_SLOTS, inspectFlv, keyframesBlock, type FlvPatch }
 import { Fmp4Rebase, fragmentTimes, trackTimescales } from '../src/main/recorder/fmp4'
 import { PartFile } from '../src/main/recorder/part'
 import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
+import { locateShift, shiftPiece, shiftPlaylist, type ShiftPart } from '../src/main/recorder/shift'
 import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorder/recorder'
 import { RecorderStore, createRecorderService } from '../src/main/recorder/service'
 import { IPC } from '../src/shared/ipc'
@@ -185,7 +186,7 @@ test('a live playlist is read for what a recorder needs', () => {
   const list = parseMediaPlaylist(['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-MEDIA-SEQUENCE:120', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="h1.m4s"',
     '#EXT-BILI-AUX:a|N|1|2', '#EXTINF:1.00,x', '120.m4s', '#EXT-BILI-AUX:b|K|1|2', '#EXTINF:0.96,x', '121.m4s?x=1', ''].join('\n'))
   expect(list).toMatchObject({ sequence: 120, target: 1, map: 'h1.m4s', ended: false })
-  expect(list.segments).toEqual([{ uri: '120.m4s', seconds: 1, keyframe: false }, { uri: '121.m4s?x=1', seconds: 0.96, keyframe: true }])
+  expect(list.segments).toEqual([{ uri: '120.m4s', seconds: 1, keyframe: false, map: 'h1.m4s' }, { uri: '121.m4s?x=1', seconds: 0.96, keyframe: true, map: 'h1.m4s' }])
   expect(parseMediaPlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n').variant).toBe('low/index.m3u8')
   expect(parseMediaPlaylist('#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n')).toMatchObject({ ended: true, sequence: 0 })
   expect(parseMediaPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:1,\na.ts\n').unsupported).toBe('直播流已加密')
@@ -367,6 +368,64 @@ test('100 manifest and 100 segment reads leave no listener on the session', asyn
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('HLS playback restores timestamps at ordinary splits, starts fresh on new maps and decoder resets, and leaves files unchanged', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-clock-'))
+  try {
+    const times = [100, 101, 102, 103, 0, 1, 0, 1, 2]
+    const lines = ['#EXTM3U', '#EXT-X-MAP:URI="a.init"']
+    for (let i = 0; i < times.length; i++) {
+      if (i === 4) lines.push('#EXT-X-MAP:URI="b.init"')
+      if (i === 8) lines.push('#EXT-X-DISCONTINUITY')
+      lines.push('#EXTINF:1,', `${i}.m4s`)
+    }
+    lines.push('#EXT-X-ENDLIST')
+    const parts: ShiftPart[] = []
+    const run = captureDeps(dir, async url => {
+      if (url.endsWith('m3u8')) return new Response(lines.join('\n'))
+      if (url.endsWith('.init')) return new Response(INIT.slice())
+      const at = BigInt(times[Number(/(\d+)\.m4s/.exec(url)![1])])
+      return new Response(fragment(at * 90_000n, at * 48_000n))
+    }, { splitMs: 2000, shift: part => { part.base = part.offset; parts.push(part) } })
+    const result = await captureHls(['https://a.example/index.m3u8'], 'fmp4', run.deps, new AbortController().signal)
+    expect(result).toMatchObject({ end: 'ended', ms: 9000 })
+    await Promise.all(run.closings)
+    expect(parts.map(part => part.continuous)).toEqual([false, true, false, false, false])
+    const source = { parts, ended: () => true }
+    const list = shiftPlaylist(source, locateShift(parts, 0)!, 0, index => String(index))!
+    expect(list.split('\n').filter(line => line === '#EXT-X-DISCONTINUITY')).toHaveLength(3)
+    for (const [index, part] of parts.entries()) {
+      const original = readFileSync(part.path)
+      const response = await shiftPiece(source, index, part.segAt[0], part.segAt[0] + part.segSize[0])
+      expect(response.status).toBe(200)
+      const decoded = fragmentTimes(concat(INIT, new Uint8Array(await response.arrayBuffer())))
+      expect(decoded.map(track => track.seconds)).toEqual(index === 1 ? [2, 2] : [0, 0])
+      expect(readFileSync(part.path)).toEqual(original)
+    }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a new HLS init with a restarted media sequence retains even an equal-length replacement playlist', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-sequence-'))
+  try {
+    let reads = 0
+    const parts: ShiftPart[] = []
+    const run = captureDeps(dir, async url => {
+      if (url.endsWith('m3u8')) {
+        const id = ++reads === 1 ? 'a' : 'b'
+        return new Response(['#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:0', `#EXT-X-MAP:URI="${id}.init"`,
+          '#EXTINF:1,', `${id}0.m4s`, '#EXTINF:1,', `${id}1.m4s`, reads === 3 ? '#EXT-X-ENDLIST' : ''].join('\n'))
+      }
+      if (url.endsWith('.init')) return new Response(INIT.slice())
+      const at = BigInt(url.endsWith('0.m4s') ? 0 : 1)
+      return new Response(fragment(at * 90_000n, at * 48_000n))
+    }, { shift: part => parts.push(part), wait: async () => {} })
+    const result = await captureHls(['https://a.example/index.m3u8'], 'fmp4', run.deps, new AbortController().signal)
+    await Promise.all(run.closings)
+    expect(result).toMatchObject({ end: 'ended', ms: 4000 })
+    expect(parts.map(part => [part.offset, part.continuous])).toEqual([[0, false], [2000, false]])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('an HLS stream: new segments are appended, a new init segment or the split length starts a file', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-'))
   try {
@@ -389,7 +448,8 @@ test('an HLS stream: new segments are appended, a new init segment or the split 
       return n === 104 ? new Response('gone', { status: 404 }) : new Response(segment(n), { status: 200 })
     }
     const stop = new AbortController()
-    const run = captureDeps(dir, fetch, { splitMs: 4000, wait: async () => { await pause(5) } })
+    const told: ShiftPart[] = []
+    const run = captureDeps(dir, fetch, { splitMs: 4000, wait: async () => { await pause(5) }, shift: part => { part.base = part.offset; told.push(part) } })
     const result = captureHls(['https://a.example/live/index.m3u8'], 'fmp4', run.deps, stop.signal)
     await until(() => asked.includes('/live/102.m4s'), 'the first playlist was saved')
     // The first file starts on the first segment marked as starting with a keyframe (100).
@@ -404,8 +464,8 @@ test('an HLS stream: new segments are appended, a new init segment or the split 
     expect(await result).toMatchObject({ end: 'ended' })
     await Promise.all(run.closings)
     const files = run.paths.map(path => fragmentTimes(readFileSync(path)).filter(time => time.track === 1).map(time => time.seconds))
-    // 100–103 (four seconds, then the split waits for a keyframe segment: 105 is not one, 106 is), 105; 106–108; 109–110.
-    expect(files).toEqual([[0, 1, 2, 3, 5], [0, 1, 2], [0, 1]])
+    // 100–103; 105–108 after the missing segment; 109–110 under another init segment.
+    expect(files).toEqual([[0, 1, 2, 3], [0, 1, 2, 3], [0, 1]])
     expect(run.paths.every(path => path.endsWith('.mp4'))).toBe(true)
     // Every file begins with the init segment it belongs to.
     for (const path of run.paths) expect([...trackTimescales(readFileSync(path))].length).toBe(2)
@@ -413,6 +473,40 @@ test('an HLS stream: new segments are appended, a new init segment or the split 
     const opened = run.updates.filter(update => update.opened)
     expect(opened.length).toBe(3)
     expect(opened.every(update => update.bytes > INIT.length)).toBe(true)
+
+    // 回看: each file is told of with where its segments lie, which of them a picture can start on (those the playlist
+    // marked as starting with a keyframe), and where it is on the connection's clock.
+    expect(told.map(part => [part.kind, part.offset, part.ms, part.closed, part.init])).toEqual([['fmp4', 0, 4000, true, INIT.length], ['fmp4', 4000, 3000, true, INIT.length], ['fmp4', 7000, 1000, true, INIT.length]])
+    expect(told.map(part => part.segMs)).toEqual([[0, 1000, 2000, 3000], [0, 1000, 2000], [0]])
+    expect(told.map(part => part.keyMs)).toEqual([[0, 2000], [0, 2000], [0]])
+    const one = fragment(0n, 0n).length
+    for (const [index, part] of told.entries()) {
+      const skipped = index > 0 ? 1 : 0
+      expect(part.segAt).toEqual(part.segMs.map((_, item) => INIT.length + (item + skipped) * one))
+      expect(part.segAt.at(-1)! + part.segSize.at(-1)!).toBe(readFileSync(run.paths[index]).length)
+      expect(part.written).toBe(readFileSync(run.paths[index]).length)
+    }
+    expect(told.map(part => [...part.zero!])).toEqual([100n, 105n, 109n].map(second => [[1, (start + second) * 90_000n], [2, (start + second) * 48_000n]]))
+    // Both an interruption and an init change require a new clock. 105 and 109 stay on disk but cannot start it.
+    const source = { parts: told, ended: () => true }
+    const list = shiftPlaylist(source, locateShift(told, 0)!, 0, (part, from, to) => `${part}/${from}/${to}`)!.split('\n')
+    expect(list.filter(line => line.startsWith('#EXT-X-MAP')).length).toBe(3)
+    expect(list.filter(line => line === '#EXT-X-DISCONTINUITY')).toHaveLength(2)
+    expect(list.filter(line => /^\d/.test(line))).toHaveLength(8)
+    for (const index of [1, 2]) {
+      expect(list.find(line => line.startsWith(`${index}/`))?.split('/')[1]).toBe(String(INIT.length + one))
+      expect(locateShift(told, told[index].base)).toMatchObject({ index, at: INIT.length + one })
+    }
+    expect(list.at(-2)).toBe('#EXT-X-ENDLIST')
+    // The first independent segments of these files start at one second in their respective files.
+    const timesOf = async (part: number, item: number): Promise<number[]> => fragmentTimes(concat(INIT, new Uint8Array(await (await shiftPiece(source, part, told[part].segAt[item], told[part].segAt[item] + told[part].segSize[item])).arrayBuffer()))).map(time => time.seconds)
+    expect(await timesOf(0, 3)).toEqual([3, 3])
+    expect(await timesOf(1, 0)).toEqual([1, 1])
+    expect(await timesOf(1, 2)).toEqual([3, 3])
+    expect(await timesOf(2, 0)).toEqual([1, 1])
+    expect(files).toEqual(run.paths.map(path => fragmentTimes(readFileSync(path)).filter(time => time.track === 1).map(time => time.seconds)))
+    // The init segment is given as it is.
+    expect([...new Uint8Array(await (await shiftPiece(source, 1, 0, INIT.length)).arrayBuffer())]).toEqual([...INIT])
     // Three playlist reads that all fail end the connection.
     const failing = captureDeps(dir, async () => new Response('no', { status: 500 }), { wait: async () => {} })
     expect(await captureHls(['https://a.example/live/index.m3u8'], 'fmp4', failing.deps, new AbortController().signal)).toMatchObject({ end: 'failed', ms: 0 })

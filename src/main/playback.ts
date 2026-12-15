@@ -40,6 +40,7 @@ export class PlaybackPolicy {
     this.started = true
   }
   pause(roomId: number): void { this.playing.delete(roomId); this.listening.delete(roomId) }
+  muteAll(): void { this.listening.clear() }
   setLimit(limit: number | null): void {
     if (!validPlaybackLimit(limit)) throw new Error('播放上限须为正整数或不限')
     this.limit = limit

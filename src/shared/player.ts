@@ -4,6 +4,19 @@ import type { LiveStatus } from './types'
 export const STREAM_SCHEME = 'kaleido-stream'
 export const streamUrl = (roomId: number, qn: number, nonce: number | string, owner = ''): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}&owner=${encodeURIComponent(owner)}`
 
+/**
+ * 回看 (prototype): the room's recording from `at` (milliseconds on the recording's clock) on, read from its files by
+ * the main process. `at` is the keyframe `player.shift` answered with, so the picture starts exactly there.
+ */
+export const shiftUrl = (roomId: number, at: number, nonce: number | string, owner: string, tape: string): string => `${STREAM_SCHEME}://shift/${roomId}?t=${at}&n=${nonce}&owner=${encodeURIComponent(owner)}&tape=${encodeURIComponent(tape)}`
+/**
+ * The same of a recording saved from an HLS stream (`player.shift` says which it is): a playlist of its files' segments
+ * that begins at `at`. `since`: when the player began, by the clock; the list moves on from there with time.
+ */
+export const shiftListUrl = (roomId: number, at: number, since: number, owner: string, tape: string): string => `${STREAM_SCHEME}://shift/${roomId}/list.m3u8?t=${at}&since=${Math.round(since)}&owner=${encodeURIComponent(owner)}&tape=${encodeURIComponent(tape)}`
+/** How close to the end of what is recorded a place asked for counts as the live picture, in milliseconds. */
+export const SHIFT_LIVE_MS = 5000
+
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
 export const DEFAULT_QN = 10000
 
@@ -30,7 +43,7 @@ export const validPlaybackLimit = (value: unknown): value is number | null => va
 export interface PlaybackState {
   mode: PlaybackMode
   limit: number | null
-  rooms: { roomId: number; title: string; playing: boolean; listening: boolean }[]
+  rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean }[]
   revision: number
 }
 export interface PlayerShortcut { key: string; code: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; roomId?: number }
@@ -90,6 +103,14 @@ export interface PlayerUiState {
   interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
   /** The original picture is on screen for as long as the compare control is held, with 超分 or 补帧 going on behind it. */
   comparing?: boolean
+  /**
+   * 回看: the picture is the room's recording, not its live stream. `at` is where it was on the recording's clock (ms)
+   * at `when` (the clock on the wall); while `moving` it has gone on from there at the speed of time, so whoever draws
+   * it need not be told more than once a second. `jump`: it is on its way to `at` and shows nothing from there yet.
+   */
+  shift?: { tape: string; startMs?: number; at: number; when: number; moving: boolean; jump?: boolean }
+  /** Brief explanation when a recording ends unexpectedly, also shown outside the decoder's own window. */
+  shiftNotice?: string
 }
 export type PlayerCommand = { roomId: number } & (
   { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
@@ -98,6 +119,8 @@ export type PlayerCommand = { roomId: number } & (
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
   | { action: 'interpolation'; value: boolean }
   | { action: 'compare'; value: boolean }
+  /** 回看: play the recording from `value` ms on its clock; `null` goes back to the live stream. */
+  | { action: 'shift'; value: number | null; tape: string }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )

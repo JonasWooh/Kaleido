@@ -63,7 +63,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
   const folder = (): string => store.get().folder ?? defaultFolder
-  const snapshot = (): RecorderSnapshot => ({ ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished() })
+  const snapshot = (): RecorderSnapshot => ({ ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: recorder.shifts() })
   // The rooms waiting for their next broadcast are written behind the recorder, which knows them first; a request that
   // changed them answers once they are in the file.
   let kept: Promise<void> = Promise.resolve()
@@ -160,6 +160,10 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
 
   return {
     observe: (roomId: number, liveStatus: number | undefined): void => recorder.observe(roomId, liveStatus),
+    /** 回看: the files saved of the room's broadcast (see shift.ts), and word of the broadcast a picture is being played from. */
+    shift: (roomId: number, tape?: string) => recorder.shift(roomId, tape),
+    shifts: () => recorder.shifts(),
+    broadcast: (roomId: number, liveTime: number | undefined): void => recorder.broadcast(roomId, liveTime),
     /** Recordings that a quit would end. A room waiting for its broadcast is not one: the wait is kept and goes on at the next start. */
     active: (): number => recorder.list().filter(takesPlace).length,
     /** Resolves once every file is closed and the rooms still waiting for their broadcast are in the settings file. */

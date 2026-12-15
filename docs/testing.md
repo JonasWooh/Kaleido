@@ -4,10 +4,12 @@
 
 ```powershell
 bun run test          # 类型检查 + 逻辑测试，无窗口
-bun run test:changed  # 上述检查 + 改动的文件对应的集成场景（样式表：hover、hoverplayer；组件：hover、fit）
+bun run test:changed  # 上述检查 + 按改动选择集成场景，规则见 tests/support/suites.cjs
 bun run test:all      # 上述检查 + 全部后台集成
 bun run dev          # 开发模式手动体验
 ```
+
+`rooms` 还检查底部空隙和滚动条上的滚轮方向、边界和修饰键。`interaction` 验证 SC 详情的内部点击、直接切换、重复点击和外部收起。
 
 `test:changed` 比较的是 `origin/main` 以来的提交和还没提交的改动；`.githooks/pre-push` 在每次 push 前跑它，`bun install` 会把 git 指向 `.githooks`（已设过别的钩子目录时不动）。
 
@@ -45,6 +47,10 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `nopicture` | 只有声音的 FLV（[integration/nopicture.cjs](../tests/integration/nopicture.cjs)，仿照 24904525 的原画：头部标志 4、没有视频标签）：201 同清晰度还有 HLS，检查 FLV 只被请求一次、画面经 HLS 解码并持续出帧、清晰度不变、没有错误提示、诊断里有「没有画面」、暂停再播直接走 HLS、仅听声音仍用 FLV 而回到画面时不再试 FLV；202 只有这条 FLV，检查拒绝一次后播放声音、画面区写明只有声音、声音在走、另一个房间不受影响。`KALEIDO_UI_SHOTS` 下存一张 `sound-only-stream.png` |
 | `stall` | 对端不再发数据也不断开（[integration/recovery.cjs](../tests/integration/recovery.cjs)）：真实播放器经真实 `StreamProxy` 播本地 FLV，上游保持连接但停止发送；检查约 8 秒后放弃这条连接、只重连一次、期间显示正在连接而不是错误、画面继续走、旧连接被关闭 |
 | `retry` | 对端拒绝连接（同一个文件）：上游断开并对之后的请求一律返回 503；检查三次快速重试后显示带「稍后自动重试」的错误和「重试」按钮，上游恢复并收到联网事件后几秒内自己恢复播放，其间没有多余请求 |
+| `shift` | [FLV 回看](../tests/integration/shift.cjs)。本地录制、跨文件播放、暂停后定位、下播和换场、监控室标记，以及两路同时出声时的媒体键交接。 |
+| `shifthls` | [HLS 回看](../tests/integration/shifthls.cjs)。验证 fMP4 时间戳、连续分段、停录后播完回直播、双向跨格式播放时不跳过首文件。 |
+| `seek` | [进度条](../tests/integration/seek.cjs)。模拟两小时录像、断口、按住和取消、缩略图缓存、延迟响应、窄栏和矮画面。 |
+| `shiftnative` | 单独运行 `bun run test:integration -- --suite=shiftnative`。在独立解码窗口验证直播暂停留位、恢复和双向跨格式续播。 |
 | `tour` | 不在默认场景里，只在点名时运行：设计巡检（[integration/tour.cjs](../tests/integration/tour.cjs)）。`KALEIDO_UI_SHOTS=<文件夹>` 下把主界面、输入区的常用语和表情、预约弹幕与预约 SC 的四种触发方式、独轮车、礼物与 SC、预约列表、右键菜单、用户资料、本场排行、SC 历史、顶栏各菜单、设置每一页（长页分段）、本地记录工具、账本、直播列表三种模式、粉丝牌、动态、四栏和 340 px 最窄栏各存一张 `tour-<名字>.png`，并在 `tour.txt` 里列出每张图上值得看一眼的地方：同一行的控件中线相差超过 1.5 px、按钮文字折成两行、文字被裁掉却没有省略号、顶栏超出窗口、常用语列表盖住自己的按钮。清单是提示不是结论（输入框和它下沿的按钮也会被列出），场景本身不对图片做断言。`KALEIDO_TOUR_THEME=light` 换浅色 |
 
 逻辑测试负责组合、边界、协议解析和竞态枚举；集成检查保留真实 React → preload → 服务和解码路径。颜色或排版检查使用实际 DOM/CSS 断言，常规成功流程不再写无断言截图。必要的透明像素检查统一等待绘制帧；仅对 `UnknownVizError` 最多尝试五次并记录重试，其他错误、空图片及持续失败立即报错。

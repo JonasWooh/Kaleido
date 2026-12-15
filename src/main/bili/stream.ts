@@ -14,6 +14,8 @@ interface PlayCodec {
 interface PlayInfoData {
   room_id?: number
   live_status?: number
+  /** When the broadcast began, in seconds. */
+  live_time?: number
   playurl_info?: {
     playurl?: {
       stream?: { protocol_name?: string; format?: { format_name?: string; codec?: PlayCodec[] }[] }[]
@@ -32,6 +34,8 @@ interface StreamVariant {
 }
 export interface StreamSource extends StreamInfo {
   urls: string[]
+  /** When this broadcast began, as the site says it (seconds): what tells one broadcast of a room from its next. */
+  liveTime?: number
   /** The stream of each codec at this quality, the chosen one included. */
   alternatives?: StreamVariant[]
   /**
@@ -120,6 +124,7 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   }
   const chosen = choices.get(best.kind.codec)!
   return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...chosen, alternatives: [...choices.values()],
+    ...(typeof data.live_time === 'number' && data.live_time > 0 ? { liveTime: data.live_time } : {}),
     ...(chosen.format !== 'hls' && segmented.length ? { segmented } : {}) }
 }
 

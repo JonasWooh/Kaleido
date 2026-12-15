@@ -10,6 +10,7 @@ import { PlayerSurface } from './PlayerSurface'
 import { PlaybackMenu } from './PlaybackMenu'
 import { addLayoutMotion } from './playerLayout'
 import { playerCommand, usePlayback } from './usePlayback'
+import { errorMessage, toast } from './toasts'
 import { useRoomProjection, type RoomView } from './useRooms'
 import { updateWallPreferences, useWallPreferences } from './wallPreferences'
 import { WALL_SEND_OPEN } from './composerFocus'
@@ -126,7 +127,7 @@ function openPlaybackMenu(): void {
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, main, listening, playing, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
+  room, rect, index, selected, admitted, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
   selfUid, historyLimit, sendFloating, sendFocus, onSendToggle, onSendClose, onSendDrop, onSendPick, onSendLeave, onSendGone,
 }: {
   room: RoomView
@@ -155,6 +156,7 @@ const WallTile = memo(function WallTile({
   main: boolean
   listening: boolean
   playing: boolean
+  replaying: boolean
   playingCount: number
   limit: number | null
   movable: boolean
@@ -168,7 +170,7 @@ const WallTile = memo(function WallTile({
 }) {
   const liveStatus = useRoomProjection(room.info.roomId, room, readLiveStatus)
   const [manualPlay, setManualPlay] = useState(false)
-  const showPlayer = !parked && (liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing))
+  const showPlayer = !parked && (replaying || (liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing)))
   const title = roomTitle(room)
   const style = { left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
   const activate = (): void => onSelect(room.info.roomId)
@@ -241,9 +243,9 @@ const WallTile = memo(function WallTile({
     {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
       ? <strong>正在连接…</strong>
       : <><strong>未连接</strong>{room.status.message && <span>{room.status.message}</span>}<button type="button" onClick={onReconnect}>重新连接</button></>}</div>}
-    {!parked && liveStatus === 0 && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
+    {!parked && liveStatus === 0 && !showPlayer && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
     {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
-    {!parked && liveStatus === 1 && !admitted && <div className="wall-tile-state" role="status">
+    {!parked && liveStatus === 1 && !showPlayer && <div className="wall-tile-state" role="status">
       <strong>已播放 {playingCount} 路，请先暂停其他画面或调高上限</strong>
       {limit !== null && <span>当前上限 {limit} 路</span>}
       <button type="button" onClick={openPlaybackMenu}>调整上限</button>
@@ -251,7 +253,7 @@ const WallTile = memo(function WallTile({
     <div className="wall-tile-tag">
       <span className="wall-tile-name">{title}</span>
       {listening && <span className="wall-tile-sound" aria-label="正在出声"><Volume2 size={14}/></span>}
-      {liveStatus === 2 && <span>轮播中</span>}
+      {liveStatus === 2 && !replaying && <span>轮播中</span>}
       {wallOnly && <span className="wall-tile-only" title="只在监控室里打开，没有房间栏">仅监控室</span>}
     </div>
     {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
@@ -277,7 +279,7 @@ const WallTile = memo(function WallTile({
   previous.parked === next.parked && previous.onReconnect === next.onReconnect &&
   previous.rect === next.rect && previous.index === next.index &&
   previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
-  previous.listening === next.listening && previous.playing === next.playing &&
+  previous.listening === next.listening && previous.playing === next.playing && previous.replaying === next.replaying &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
   previous.movable === next.movable && previous.moving === next.moving && previous.wallOnly === next.wallOnly &&
   previous.selfUid === next.selfUid && previous.historyLimit === next.historyLimit &&
@@ -377,11 +379,13 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     return orderWallRooms(rooms.map(room => room.info.roomId), preferences.order).map(id => byId.get(id)!)
   }, [rooms, free, preferences.order])
   const visibleRooms = useMemo(() => {
-    const filtered = preferences.liveOnly ? orderedRooms.filter(room => readLiveStatus(room) === 1) : orderedRooms
+    // The last pictures of a broadcast can still be playing when its status switches to offline.
+    const filtered = preferences.liveOnly ? orderedRooms.filter(room => readLiveStatus(room) === 1 ||
+      playback.rooms.some(item => item.roomId === room.info.roomId && item.replaying)) : orderedRooms
     if (preferences.layout !== 'spotlight' || filtered.length < 2) return filtered
     const main = filtered.find(room => room.info.roomId === preferences.main) ?? filtered[0]
     return [main, ...filtered.filter(room => room.info.roomId !== main.info.roomId)]
-  }, [orderedRooms, preferences.layout, preferences.main, preferences.liveOnly])
+  }, [orderedRooms, preferences.layout, preferences.main, preferences.liveOnly, playback.rooms])
 
   // Free layout: one stored tree for every open room; filters only change what is drawn.
   const roomKey = rooms.map(room => room.info.roomId).join(',')
@@ -874,7 +878,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   }
 
   function muteAll(): void {
-    for (const room of playback.rooms) if (room.listening) playerCommand(room.roomId, 'mute')
+    void window.api.player.muteAll().catch(error => toast(errorMessage(error)))
   }
 
   const movingRoom = moving && rooms.find(room => room.info.roomId === moving.room)
@@ -940,6 +944,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           main={preferences.layout === 'spotlight' && index === 0}
           listening={current?.listening ?? false}
           playing={current?.playing ?? false}
+          replaying={current?.replaying ?? false}
           playingCount={playingCount}
           limit={playback.limit}
           movable={movable}

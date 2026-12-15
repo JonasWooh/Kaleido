@@ -11,6 +11,9 @@ import { getPlayInfo } from './bili/stream'
 import { USER_AGENT } from './bili/http'
 import type { SettingsStore } from './settings'
 import type { IpcHandler } from './ipc-handler'
+import { parseShiftUrl, shiftFrame, type ShiftSource } from './recorder/shift'
+import { ShiftPlayback } from './shift-playback'
+import type { ShiftTimeline } from '../shared/recorder'
 
 interface Options {
   handle: IpcHandler
@@ -18,10 +21,15 @@ interface Options {
   settings: SettingsStore
   room: (id: number) => RoomInfo | undefined
   mainWindow: () => UiWindow | null
+  /** 回看: the files saved of a room's broadcast, if any can be looked back into. */
+  shift: (roomId: number, tape: string) => ShiftSource | undefined
+  timelines: () => ShiftTimeline[]
+  /** 回看: told of the broadcast (by when it began) each time a room's stream is found for playing. */
+  broadcast?: (roomId: number, liveTime: number | undefined) => void
 }
 
 /** Native player views, stream ownership and the protocol share one lifetime. */
-export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow }: Options) {
+export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow, shift, timelines, broadcast }: Options) {
   const playerView = new PlayerViewService({ preload: join(__dirname, '../preload/index.js'), room,
     load: view => {
       if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(`${process.env.ELECTRON_RENDERER_URL}#player`)
@@ -65,6 +73,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   })
   ipcMain.handle(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
+  handle(IPC.playbackMuteAll, () => playerView.muteAll())
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
     await sessionReady
     await settings.update({ playbackMode: mode })
@@ -96,6 +105,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   const playback = new PlaybackCoordinator(leases => {
     const owners = leases.map(lease => lease.owner)
     streams.retainOwners(owners)
+    recordings.retain()
     for (const [roomId, source] of switchInFlight) if (!owners.includes(source)) switchInFlight.delete(roomId)
     for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(IPC.playerChanged, owners)
   })
@@ -117,7 +127,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
-  const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders).then(source => { broadcast?.(roomId, source.liveTime); return source }), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
   ipcMain.handle(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
     try {
       await sessionReady
@@ -136,6 +146,39 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       streams.signal(roomId, owner, kind)
     return { ok: true, data: undefined }
   })
-  protocol.handle(STREAM_SCHEME, async (request) => { await sessionReady; return streams.handle(request) })
+  const recordings = new ShiftPlayback({
+    source: shift, active: (id, owner) => playerView.canStream(id) && playback.canPlay(id, owner),
+    state: id => playerView.uiState(id)?.shift,
+  })
+  ipcMain.handle(IPC.playerTimelines, event => {
+    const roomId = playerView.roomFor(event.sender)
+    return { ok: true, data: uiWindow(event.sender) ? timelines() : timelines().filter(item => item.roomId === roomId) }
+  })
+  ipcMain.handle(IPC.playerShift, (event, roomId: number, owner: string, at: number, tape: string) => {
+    try {
+      if (!playerView.hosts(event.sender, roomId)) throw new Error('播放已停止')
+      return { ok: true, data: recordings.prepare(roomId, owner, at, tape) }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
+  ipcMain.handle(IPC.playerShiftNext, (event, roomId: number, owner: string, tape: string, startMs: number) => {
+    try {
+      if (!playerView.hosts(event.sender, roomId)) throw new Error('播放已停止')
+      return { ok: true, data: recordings.next(roomId, owner, tape, startMs) }
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+  })
+  // 回看: one picture of a place on the bar, for the small picture shown over the pointer. Read from the user's own
+  // recording; a window of the app, or the room's own player, may ask.
+  ipcMain.handle(IPC.playerShiftFrame, async (event, roomId: number, at: number, tape: string) => {
+    try {
+      const source = (uiWindow(event.sender) || playerView.roomFor(event.sender) === roomId) && Number.isFinite(at) && typeof tape === 'string' && tape ? shift(roomId, tape) : undefined
+      return { ok: true, data: source && source.tape === tape ? await shiftFrame(source, Math.max(0, at)) : undefined }
+    } catch { return { ok: true, data: undefined } }
+  })
+  protocol.handle(STREAM_SCHEME, async (request) => {
+    await sessionReady
+    const back = parseShiftUrl(request.url)
+    if (!back) return streams.handle(request)
+    return recordings.answer(back, request.signal)
+  })
   return { playerView, playback, streams }
 }

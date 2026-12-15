@@ -3,6 +3,7 @@ import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
+import type { ShiftTimeline } from '../shared/recorder'
 import { PlaybackPolicy } from './playback'
 import { canEnhancePlayer, PLAYER_SHORTCUT_CODES } from '../shared/player'
 
@@ -21,7 +22,7 @@ const PICTURE_RECT = `(() => {
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
   roomId: number; value: PlayerViewState; ui?: PlayerUiState; view?: WebContentsView; parent?: UiWindow
-  requested: boolean; detachTimer?: ReturnType<typeof setTimeout>
+  requested: boolean; resumeSound?: boolean; detachTimer?: ReturnType<typeof setTimeout>
   bounds?: { x: number; y: number; width: number; height: number }; visible?: boolean; raised?: boolean
 }
 
@@ -59,6 +60,14 @@ export class PlayerViewService {
     return { ...(roomId === undefined ? undefined : this.sessions.get(roomId)?.value) ?? { roomId, variant: 'column', revision: this.revision, listening: false } }
   }
   uiState(roomId = this.recentRoom): PlayerUiState | undefined { return roomId === undefined ? undefined : this.sessions.get(roomId)?.ui }
+  /** Main UI gets the full recorder snapshot. A standalone decoder needs just its room's timeline. */
+  publishTimelines(timelines: ShiftTimeline[], mainWindow: UiWindow | null): void {
+    for (const win of uiWindows()) if (win !== mainWindow && !win.isDestroyed())
+      win.webContents.send(IPC.playerTimelinesChanged, timelines)
+    if (this.dom) return
+    for (const { roomId, view } of this.sessions.values()) if (view && !view.webContents.isDestroyed())
+      view.webContents.send(IPC.playerTimelinesChanged, timelines.filter(item => item.roomId === roomId))
+  }
   roomFor(sender: WebContents): number | undefined { return [...this.sessions.values()].find(s => s.view?.webContents === sender)?.roomId }
   /** A key a picture's page passed on, as the main window should get it; nothing for a key that is no window shortcut. */
   shortcut(sender: WebContents, key: PlayerShortcut): PlayerShortcut | undefined {
@@ -73,6 +82,7 @@ export class PlayerViewService {
     return { mode: policy.mode, limit: this.policy.limit, revision: this.revision, rooms: [...this.sessions.values()].filter(s => s.view || this.dom).map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
+      ...(s.ui?.shift ? { replaying: true } : {}),
     })) }
   }
   setMode(mode: PlaybackMode): PlaybackState { this.policy.setMode(mode); this.applyPolicy(); return this.playbackState() }
@@ -81,10 +91,17 @@ export class PlayerViewService {
   // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
   get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
   setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }
+  muteAll(): void {
+    for (const session of this.sessions.values()) session.resumeSound = false
+    this.policy.muteAll()
+    this.applyPolicy()
+  }
   report(sender: WebContents, state: PlayerUiState): void {
     const session = this.sessions.get(state?.roomId)
     if (this.disposed || !session || sender !== (this.dom ?? session.view?.webContents)) return
+    const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift)
     session.ui = state
+    if (changedSource) this.publishPlayback()
     for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.playerUiChanged, state)
   }
   command(sender: WebContents, command: PlayerCommand): void {
@@ -93,7 +110,12 @@ export class PlayerViewService {
     if (this.disposed || !session || !player || player.isDestroyed()) return
     // Trusted UI windows share sound controls, including rooms currently playing in another window.
     if (!uiWindows().some(win => win.webContents === sender)) return
-    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec'].includes(command.action)) return
+    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
+    if (command.action === 'shift') {
+      if (typeof command.tape !== 'string' || !command.tape) return
+      // A late End from a previous broadcast must not displace the room that is playing now.
+      if (command.value === null ? session.ui?.shift?.tape !== command.tape : !Number.isFinite(command.value) || command.value < 0) return
+    }
     if (command.action === 'compare' && typeof command.value !== 'boolean') return
     if (command.action === 'interpolation' && (typeof command.value !== 'boolean' || (command.value && (!canEnhancePlayer(session.value.variant, session.value.fullscreen) || !session.value.visible || session.value.effect !== 'clear')))) return
     if (command.action === 'enhancement' && (!['off', 'clarity', 'anime'].includes(command.value) || (command.strength !== undefined && !['low', 'medium', 'high'].includes(command.strength)) || (command.value !== 'off' && (!canEnhancePlayer(session.value.variant, session.value.fullscreen) || !session.value.visible || session.value.effect !== 'clear')))) return
@@ -101,12 +123,26 @@ export class PlayerViewService {
     if (command.action === 'quality' && !session.ui?.qualities.some(q => q.qn === command.value)) return
     if (command.action === 'latency' && !['low', 'normal', 'stable'].includes(command.value)) return
     if (command.action === 'mute') { this.policy.listen(command.roomId); this.applyPolicy(); return }
-    if (command.action === 'play') {
-      const alreadyRequested = session.requested
-      this.policy.open(command.roomId); this.applyPolicy()
-      if (!alreadyRequested) return
+    const toLive = command.action === 'shift' && command.value === null
+    if (!session.requested && (command.action === 'play' || toLive)) {
+      // First check admission. Clear a held seek before publishing "requested" so it cannot briefly reopen that file.
+      this.policy.open(command.roomId)
+      const { listening } = this.policy.snapshot()
+      if (session.ui?.shift && session.resumeSound !== undefined) {
+        const selected = listening.includes(command.roomId)
+        if (selected !== session.resumeSound && (selected || !listening.length || this.policy.mode === 'multi-mix'))
+          this.policy.listen(command.roomId)
+      }
+      session.resumeSound = undefined
+      if (toLive) player.send(IPC.playerCommand, command)
+      this.applyPolicy()
+      return
     }
-    if (command.action === 'pause') { this.policy.pause(command.roomId); this.applyPolicy(); return }
+    // The player hears of a pause asked for by hand before the policy takes its picture away: 回看 keeps the place then.
+    if (command.action === 'pause') {
+      if (session.requested) session.resumeSound = session.value.listening
+      player.send(IPC.playerCommand, command); this.policy.pause(command.roomId); this.applyPolicy(); return
+    }
     player.send(IPC.playerCommand, command)
   }
   attach(window: UiWindow, specs: PlayerSurfaceSpec[]): PlayerSurfaceResult[] {

@@ -47,7 +47,23 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // scenario can flip to make the picture window fail at either step.
   let domHost, popoutChild
   const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
-  const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
+  // 回看: a scenario that records a room says what its recording holds (as the recorder service would) and where to read it.
+  let shiftSource, recordings = [], shifts = []
+  const shiftAsked = [], shiftFrames = [], shiftLoads = []
+  const recorderSnapshot = () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings, shifts })
+  const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); reads.retain(); broadcast('player:changed', owners) })
+  const reads = new (load('shift-playback').ShiftPlayback)({
+    source: (id, tape) => shiftSource?.(id, tape), active: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
+    state: id => views.uiState(id)?.shift,
+  })
+  const shift = {
+    source: read => { shiftSource = read }, asked: shiftAsked, frames: shiftFrames, loads: shiftLoads,
+    tell: (list, timelines) => {
+      recordings = list; shifts = timelines
+      if (!win.isDestroyed()) win.webContents.send('recorder:changed', recorderSnapshot())
+      views.publishTimelines(shifts, win)
+    },
+  }
   const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     maxStreams: () => views.streamLimit,
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
@@ -69,7 +85,26 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
     'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
-    'recorder:get': () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings: [] }),
+    'recorder:get': () => recorderSnapshot(),
+    // 回看, as player-runtime.ts: where a picture that looks back starts in the room's recording.
+    'player:timelines': event => shifts.filter(item => views.roomFor(event.sender) === undefined || item.roomId === views.roomFor(event.sender)),
+    'player:shift': (event, id, owner, at, tape) => {
+      if (!views.hosts(event.sender, id)) throw Error('播放已停止')
+      const start = reads.prepare(id, owner, at, tape)
+      shiftAsked.push({ roomId: id, at, startMs: start.startMs, hls: !!start.hls, tape })
+      return start
+    },
+    'player:shift-next': (event, id, owner, tape, start) => {
+      if (!views.hosts(event.sender, id)) throw Error('播放已停止')
+      return reads.next(id, owner, tape, start)
+    },
+    // The small picture over the pointer, as player-runtime.ts: one keyframe of the recording.
+    'player:shift-frame': async (_event, id, at, tape) => {
+      const source = Number.isFinite(at) ? shiftSource?.(id, tape) : undefined
+      const frame = source && source.tape === tape ? await load('recorder/shift').shiftFrame(source, Math.max(0, at)) : undefined
+      shiftFrames.push({ roomId: id, at, tape, ms: frame?.ms, codec: frame?.codec, bytes: frame?.data.length })
+      return frame
+    },
     'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
@@ -109,6 +144,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:view-state': (event, id) => views.state(views.roomFor(event.sender) ?? id), 'player:ui-state': (event, id) => views.uiState(views.roomFor(event.sender) ?? id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
+    'player:mute-all': () => views.muteAll(),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => views.command(event.sender, command),
     // As player-runtime.ts: a window shortcut typed while a picture has the keyboard goes on to the main window.
@@ -127,11 +163,22 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
   })) handle(channel, fn)
   const preload = join(built, 'preload/index.js')
-  const watch = contents => { checks.push(trapErrors(contents)) }
+  const renderers = new Set()
+  const watch = contents => {
+    checks.push(trapErrors(contents))
+    renderers.add(contents)
+    contents.once('destroyed', () => renderers.delete(contents))
+  }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('kaleido-stream', request => {
       const id = Number(new URL(request.url).pathname.split('/')[1])
+      // 回看, as player-runtime.ts: the recording, read from its files.
+      const { parseShiftUrl } = load('recorder/shift'), back = parseShiftUrl(request.url)
+      if (back) {
+        if (back.what !== 'stream') shiftLoads.push({ roomId: back.roomId, what: back.what, t: back.t, part: back.part, bytes: back.what === 'piece' ? back.to - back.from : undefined })
+        return reads.answer(back, request.signal)
+      }
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
     })
@@ -210,7 +257,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     if (inDom) {
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
-        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
+        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
+        shift }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)
@@ -230,7 +278,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await until(() => host.evaluate(firstVideoReady).then(Boolean), 'first video frame', sourceFactory ? 90000 : 8000)
     await host.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const id = views.contents.id
-    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow }); return }
+    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow, shift, fixture, encoded, dir, built, port }); return }
     let initial = roomConnections.get(201)
     const same = async label => {
       assert.equal(views.contentsFor(201).id, id, label + ': same renderer')
@@ -975,8 +1023,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
     protocol.unhandle('kaleido-stream')
+    // A closing WebContentsView can still release a lease or finish a queued layout. Keep IPC installed until
+    // the renderer has actually gone away. Stop accepting connections before draining the fixture server.
+    const closed = new Promise(resolve => upstream.close(resolve))
     upstream.closeAllConnections()
-    await new Promise(resolve => upstream.close(resolve))
+    await closed
+    await until(() => !renderers.size, 'player renderers closed before IPC teardown')
     for (const channel of channels) ipcMain.removeHandler(channel)
   }
 }

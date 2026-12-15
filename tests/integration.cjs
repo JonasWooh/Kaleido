@@ -49,6 +49,12 @@ async function run(name, context) {
     const recovery = require('./integration/recovery.cjs')(name)
     return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
   }
+  // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
+  if (name === 'shift') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/shift.cjs') })
+  if (name === 'seek') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], research: require('./integration/seek.cjs') })
+  // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
+  if (name === 'shifthls' || name === 'shiftnative') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: name === 'shifthls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    research: require('./integration/shifthls.cjs') })
   // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
   if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
@@ -68,7 +74,7 @@ app.whenReady().then(async () => {
       // The design review photographs some sixty surfaces; everything else is a check and gets 45 s. The player suite
       // takes about 40 s on a quiet machine, so on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs,
       // each time as a different failed assertion); it gets twice that.
-      const limit = name === 'tour' ? 240000 : name === 'player' ? 90000 : 45000
+      const limit = name === 'tour' ? 240000 : name === 'player' || name.startsWith('shift') ? 90000 : 45000
       const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })

@@ -8,7 +8,7 @@ import type { ScReservation } from '@shared/scReservation'
 import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
-import type { RecorderSnapshot } from '@shared/recorder'
+import type { RecorderSnapshot, ShiftTimeline } from '@shared/recorder'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -182,10 +182,16 @@ const api: BiliApi = {
     playbackState: () => invoke(IPC.playbackState),
     setMode: mode => invoke(IPC.playbackMode, mode),
     setLimit: limit => invoke(IPC.playbackLimit, limit),
+    muteAll: () => invoke(IPC.playbackMuteAll),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn, decoders, options) => invoke(IPC.playerInfo, roomId, qn, decoders, options),
     diagnostics: (roomId, knownRevision) => invoke(IPC.playerDiagnostics, roomId, knownRevision),
     signal: (roomId, owner, kind) => invoke(IPC.playerSignal, roomId, owner, kind),
+    shift: (roomId, owner, at, tape) => invoke(IPC.playerShift, roomId, owner, at, tape),
+    shiftNext: (roomId, owner, tape, startMs) => invoke(IPC.playerShiftNext, roomId, owner, tape, startMs),
+    timelines: () => invoke(IPC.playerTimelines),
+    onTimelinesChanged: listener => subscribe<ShiftTimeline[]>(IPC.playerTimelinesChanged, listener),
+    shiftFrame: (roomId, at, tape) => invoke(IPC.playerShiftFrame, roomId, at, tape),
     declareHost: inDom => invoke(IPC.playerHost, inDom),
   },
   appWindow: {
