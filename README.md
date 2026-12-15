@@ -8,7 +8,7 @@
 
 [**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
-<img src="https://img.shields.io/badge/version-1.3.0-e5497d?style=flat-square" alt="版本 1.3.0">
+<img src="https://img.shields.io/badge/version-1.3.1-e5497d?style=flat-square" alt="版本 1.3.1">
 
 </div>
 
@@ -25,7 +25,9 @@
 | 安装版 | `Kaleido-1.3.0-win-x64-Setup.exe` | 运行安装，完成后从快捷方式打开 |
 | 免安装版 | `Kaleido-1.3.0-win-x64.zip` | 完整解压后运行 `Kaleido.exe` |
 
-可从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 或 [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载，当前版本 `1.3.0`。已经装了 `1.2.0` 或更新的版本，不用重新下载，在软件内「设置 → 关于」检查更新就能升级。
+当前版本 `1.3.1` 通过应用内更新提供。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.1) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.1)
+
+首次使用请从 [GitHub](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.0) 或 [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0) 下载上表中的 `1.3.0` 完整版。打开后，在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。已安装 `1.2.0` 或更新版本的用户可直接在应用内更新。
 
 - `1.1.0` 及更早的版本不支持应用内更新，需下载安装包覆盖安装。
 - `1.2.11` 及更早的版本只能从 GitHub 更新。连不上 GitHub 时，先退出 Kaleido，从[国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.0)下载 1.3.0 覆盖安装，或把免安装版解压到新目录；之后可在「设置 → 关于 → 更新源」选择国内镜像。
