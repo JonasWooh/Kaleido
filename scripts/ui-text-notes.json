@@ -974,6 +974,31 @@
   "what": "「录像」下的要点：提醒退出程序后录像就停",
   "before": "↑ 同上"
  },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001回看\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "标题",
+  "what": "一组要点的小标题：回看"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001录像满 10 秒后，向左拖画面进度条\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：什么时候有进度条、怎么往回看"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001点「回到最新」回到直播\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：怎么从回看回到直播"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001回看时弹幕列表仍是实时的\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：回看时右侧弹幕不跟着画面倒回去"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001监控室和置顶弹幕窗里没有进度条\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：哪些画面上不能回看"
+ },
  "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001礼物和 SC\u00010": {
   "where": "设置 → 使用说明 → 直播间",
   "kind": "标题",
@@ -4859,10 +4884,10 @@
   "kind": "标题",
   "what": "没在录时录像面板顶部的标题"
  },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › head()\u0001原样保存直播流，不打开画面也能录。\u00010": {
+ "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › head()\u0001录制时可拖画面进度条回看。\u00010": {
   "where": "直播间标题栏 → 录像面板",
   "kind": "说明文字",
-  "what": "没在录时标题下面，说明录的是什么、之后怎么查看和停止"
+  "what": "没在录时标题下面，说明录着的直播能在画面上往回拖着看"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001上一次录像已停止：{state.message ?? '出错'}\u00010": {
   "where": "直播间标题栏 → 录像面板",

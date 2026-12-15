@@ -193,7 +193,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         {autoSwitch}
       </> : <>
         <div className="record-panel-body">
-          {head('idle', <Video size={16}/>, <strong>录制直播</strong>, '原样保存直播流，不打开画面也能录。')}
+          {head('idle', <Video size={16}/>, <strong>录制直播</strong>, '录制时可拖画面进度条回看。')}
           {state?.phase === 'error' && <p className="record-panel-error" role="alert"><CircleAlert size={14} aria-hidden/><span>上一次录像已停止：{state.message ?? '出错'}</span></p>}
           {state?.phase !== 'error' && last && <p className="record-panel-last"><CircleCheck size={14} aria-hidden/><span><b>上一次录像已保存</b><small>{clock(last.ms)} · {megabytes(last.bytes)}{last.files > 1 ? `，${last.files} 个文件` : ''}</small></span>
             <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={12} aria-hidden/>在文件夹中显示</button></p>}
