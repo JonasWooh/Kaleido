@@ -10,6 +10,7 @@ const phaseNames: Record<PlayerUiState['phase'], string> = {
 }
 const eventNames: Record<StreamDiagnosticEvent['kind'], string> = {
   selecting: '开始选流', 'empty-live': '直播流列表为空', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '当前流无画面，已自动切换格式',
+  'from-recording': '从录像连接起播', 'own-connection': '已换到自己的连接', 'stay-on-recording': '继续用录像连接',
 }
 interface Counts { total: number; dropped: number }
 

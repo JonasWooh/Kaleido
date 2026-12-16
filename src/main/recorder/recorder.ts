@@ -3,6 +3,7 @@ import type { StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
 import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
+import { LiveTap } from '../live-tap'
 import { PICTURELESS_MS } from '../stream-readiness'
 import { ShiftTape, type ShiftSource } from './shift'
 
@@ -49,6 +50,8 @@ export interface RecorderDeps {
   changed: () => void
   /** The rooms waiting for their next broadcast are other than they were: to be kept, so the wait outlasts a restart. */
   waitingChanged?: (waiting: WaitingRecording[]) => void
+  /** 回到最新: a picture of the room is open, so a start may come from its recording connection (live-tap.ts). */
+  pictured?: (roomId: number) => boolean
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
@@ -130,6 +133,8 @@ export class Recorder {
    * when the room's next broadcast is recorded or played.
    */
   private readonly tapes = new Map<number, ShiftTape>()
+  /** 回到最新: by room, the FLV connection being recorded, kept in memory a few seconds deep (live-tap.ts). */
+  private readonly taps = new Map<number, LiveTap>()
   /** A replaced broadcast is addressable only by its original room and tape ID. */
   private readonly previous = new Map<string, { roomId: number; tape: ShiftTape }>()
   /** Rooms started by hand with nothing to record: each waits for its next broadcast. */
@@ -502,13 +507,25 @@ export class Recorder {
     const segmented = (): Promise<CaptureResult> => { delete state.soundOnly; return captureHls(standIn!.urls, standIn!.container ?? 'fmp4', deps, signal) }
     if (known && standIn) return segmented()
     if (known) state.soundOnly = true; else delete state.soundOnly
+    // 回到最新: this connection's newest seconds, for a player of the room to start from (live-tap.ts).
+    const tap = new LiveTap(state.roomId, source.qn, source.codec, this.now, () => this.deps.pictured?.(state.roomId) ?? true)
+    this.taps.set(state.roomId, tap)
+    deps.tap = tap
+    const untap = (): void => {
+      tap.end()
+      if (this.taps.get(state.roomId) === tap) this.taps.delete(state.roomId)
+      delete deps.tap
+    }
     return captureFlv(source.urls, deps, signal, known ? undefined : () => {
       session.pictureless = { stream, at: this.now() }
       if (standIn) return false
       state.soundOnly = true
       return true
-    }).then(result => result.end === 'no-picture' && standIn ? segmented() : result)
+    }).then(result => { untap(); return result.end === 'no-picture' && standIn ? segmented() : result }, (error: unknown) => { untap(); throw error })
   }
+
+  /** 回到最新: the room's recording connection as it comes in, while one is open. */
+  liveTap(roomId: number): LiveTap | undefined { return this.taps.get(roomId) }
 
   /** Too little room where `folder` is. Each answer is noted for `roomFor`; one that cannot be had is not held against it. */
   private async lowSpace(folder: string): Promise<boolean> {

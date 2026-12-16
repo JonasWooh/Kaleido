@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shifthls', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
 // Run the design review and the standalone decoder's alternate replay path explicitly.
 exports.onRequest = ['tour', 'shiftnative']
 
@@ -31,6 +31,9 @@ const source = [
   [/^renderer\/src\/(onboarding\.ts|OnboardingTour\.tsx)$/, ['shell']],
   [/^main\/(bili\/stream|stream-proxy)\.ts$|^renderer\/src\/streamRetry\.ts$/, ['hls']],
   [/^main\/(recorder\/(capture|part|shift)|shift-playback|player-view)\.ts$/, ['shift', 'shifthls']],
+  // 回到最新 from the recording's connection: the tap the capture feeds, and the proxy's start from it.
+  [/^main\/(live-tap|live-stitch|flv-tags)\.ts$/, ['shift', 'shiftlive']],
+  [/^main\/(stream-proxy|recorder\/capture)\.ts$/, ['shiftlive']],
   [/^shared\/(player|recorder)\.ts$|^renderer\/src\/(LivePlayer\.tsx|shiftPlayback\.ts)$/, ['shift', 'shifthls']],
   [/^main\/(recorder\/flv|playback)\.ts$|^renderer\/src\/mediaKeys\.ts$/, ['shift']],
   [/^main\/(recorder\/fmp4|hls-playlist)\.ts$/, ['shifthls']],

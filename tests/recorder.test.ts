@@ -14,6 +14,10 @@ import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
 import { savedQuality, splitLabel, validRecordOptions, validWaitingRooms, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings, type WaitingRecording } from '../src/shared/recorder'
 import type { StreamSource } from '../src/main/bili/stream'
+import { tagBytes, type FlvTag } from '../src/main/flv-tags'
+import { LiveTap } from '../src/main/live-tap'
+import { stitchLive } from '../src/main/live-stitch'
+import { Broadcast, chunked, readFrames, type ReadTag } from './support/flv-broadcast'
 
 const concat = (...parts: Uint8Array[]): Uint8Array => { const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length } return out }
 const ascii = (text: string): Uint8Array => Uint8Array.from(text, char => char.charCodeAt(0))
@@ -1478,4 +1482,340 @@ test('the next run surfaces a failed shutdown and clears it after a clean shutdo
     const store = new RecorderStore(file)
     await store.load(); expect(store.get().lastCloseError).toBeUndefined()
   } finally { stop.mockRestore(); await rm(dir, { recursive: true, force: true }) }
+})
+
+// 回到最新: a recorded FLV connection is also read by a tap (live-tap.ts) that a player starts from. The tap holds views
+// of the very chunks the recording writes to disk, so the recording must come out exactly as it does without one.
+
+/** Chunk sizes that cut tag headers and bodies in many places, and put many tags in one chunk. */
+const TAP_PIECES = [1, 13, 700, 4096, 97, 33_000, 11]
+const NOTHING_HELD = { tags: 0, bytes: 0, keys: 0, listeners: 0 }
+
+/** A real tap that also notes every chunk it was given, as it was then. */
+class WatchedTap extends LiveTap {
+  readonly given: Uint8Array[] = []
+  givenBytes = 0
+  override push(chunk: Uint8Array): void { this.given.push(chunk.slice()); this.givenBytes += chunk.length; super.push(chunk) }
+}
+
+/**
+ * An FLV answer handed out in `pieces`, each only when the reader asks for it: a capture that asks for a piece is done
+ * with the one before. `hold(i)` keeps piece `i` (at `pieces.length`: the end) back until the returned function is
+ * called. Each piece goes out in a buffer of its own, as from the network, and is kept with a copy made as it went.
+ */
+function paced(pieces: readonly Uint8Array[]) {
+  const holds = new Map<number, Promise<void>>(), delivered: { chunk: Uint8Array; copy: Uint8Array }[] = []
+  const hold = (index: number): (() => void) => { let release!: () => void; holds.set(index, new Promise<void>(resolve => { release = resolve })); return release }
+  const fetch = async (_url: string, init: RequestInit): Promise<Response> => {
+    let next = 0, out!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({
+      start: controller => { out = controller },
+      pull: async controller => {
+        await holds.get(next)
+        try {
+          if (next === pieces.length) { controller.close(); return }
+          const chunk = pieces[next++].slice()
+          delivered.push({ chunk, copy: chunk.slice() })
+          controller.enqueue(chunk)
+        } catch { /* stopped while held */ }
+      },
+    }, { highWaterMark: 0 })
+    init.signal?.addEventListener('abort', () => { try { out.error(new DOMException('Aborted', 'AbortError')) } catch { /* over already */ } }, { once: true })
+    return new Response(body)
+  }
+  return { fetch, hold, delivered }
+}
+
+/** Where each tag of FLV bytes starts, with what it holds. */
+function tagsAt(bytes: Uint8Array): { at: number; tag: ReadTag }[] {
+  let at = 13
+  return readFrames(bytes).tags.map(tag => { const item = { at, tag }; at += tag.size; return item })
+}
+
+/** '' for the same bytes, else where they part: a failure says where, not only that. */
+function differ(a: Uint8Array, b: Uint8Array): string {
+  if (a.length !== b.length) return `${a.length} bytes against ${b.length}`
+  if (Buffer.from(a.buffer, a.byteOffset, a.length).equals(Buffer.from(b.buffer, b.byteOffset, b.length))) return ''
+  return `byte ${a.findIndex((byte, i) => byte !== b[i])} differs`
+}
+
+test('a recorded FLV connection gives its tap every byte from the header on, the tap holds from its newest keyframe a second back, and the files are as without a tap', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-tap-'))
+  try {
+    // Pictures through 9 s: the newest keyframe, at 8 s, is a second back, and nothing before it is needed.
+    const whole = new Broadcast().connection(0).upTo(9000), pieces = chunked(whole, TAP_PIECES)
+    const from = tagsAt(whole).filter(item => item.tag.key).at(-1)!.at
+    const runs: { ms: number; files: Uint8Array[] }[] = []
+    // Without a tap; with one; and with one behind the look for a picture, which the recorder takes at a connection's start.
+    for (const mode of ['none', 'tap', 'look'] as const) {
+      const answer = paced(pieces), finish = answer.hold(pieces.length)
+      const tap = mode === 'none' ? undefined : new WatchedTap(1, 10000, 'avc')
+      // The first host does not answer: the tap is to name the one that did.
+      const run = captureDeps(dir, (url, init) => url.startsWith('https://a.example/') ? Promise.resolve(new Response('gone', { status: 404 })) : answer.fetch(url, init),
+        { splitMs: 3000, ...(tap ? { tap } : {}) })
+      const result = captureFlv(['https://a.example/live.flv', 'https://b.example/live.flv'], run.deps, new AbortController().signal, mode === 'look' ? () => true : undefined)
+      if (tap) {
+        await until(() => tap.givenBytes === whole.length, 'the whole answer given to the tap')
+        expect(differ(concat(...tap.given), whole)).toBe('')
+        expect(tap).toMatchObject({ host: 'b.example', flags: 5, picture: true, ended: false })
+        expect(tap.ready(Date.now())).toBe(true)
+        // Held from that keyframe through the newest tag: where the earliest start begins.
+        const earliest = tap.subscribe({ tag: () => {}, end: () => {} }, Infinity)!
+        expect(differ(concat(...earliest.tags.map(tagBytes)), whole.subarray(from))).toBe('')
+        expect(tap.held).toEqual({ tags: earliest.tags.length, bytes: whole.length - from, keys: 1, listeners: 1 })
+        earliest.close()
+      }
+      finish()
+      const { end, ms } = await result
+      expect(end).toBe('ended')
+      await Promise.all(run.closings)
+      // Let go with the connection: the chunks it held can be freed.
+      if (tap) expect([tap.ended, tap.held]).toEqual([true, NOTHING_HELD])
+      runs.push({ ms, files: run.paths.map(path => readFileSync(path)) })
+    }
+    // Split at the first keyframe after 3 s of picture: three files, byte for byte the same in every run.
+    expect(runs[0].files).toHaveLength(3)
+    for (const run of runs.slice(1)) expect([run.ms, ...run.files.map((file, i) => differ(file, runs[0].files[i]))]).toEqual([runs[0].ms, '', '', ''])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a recorded FLV connection ends its tap however it ends: the stream, a stop, silence, bad bytes or the disk', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-tap-end-'))
+  try {
+    // A file stands where the disk run's folder would be made.
+    writeFileSync(join(dir, 'taken'), 'x')
+    const connection = new Broadcast().connection(0)
+    const head = connection.upTo(3000), next = connection.upTo(4000), pieces = chunked(head, TAP_PIECES)
+    // A tag of no FLV type.
+    const bad = Uint8Array.of(5, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 15)
+    // All at once: silence is found by a watchdog that looks once a second.
+    const runs = await Promise.all((['ended', 'stopped', 'stalled', 'failed', 'disk'] as const).map(async kind => {
+      let clock = 0
+      const answer = paced(kind === 'failed' ? [...pieces, bad] : kind === 'disk' ? [...pieces, next] : pieces), resume = answer.hold(pieces.length)
+      const stop = new AbortController(), tap = new WatchedTap(1, 10000, 'avc')
+      const run = captureDeps(dir, answer.fetch, { tap, ...(kind === 'stalled' ? { stallMs: 1 } : {}),
+        // On this clock nothing goes to disk until a second has passed, so the failure comes when the test says.
+        ...(kind === 'disk' ? { now: () => clock, nextPath: () => join(dir, 'taken', 'part.flv') } : {}) })
+      const result = captureFlv(['https://a.example/live.flv'], run.deps, stop.signal)
+      await until(() => tap.givenBytes === head.length, `${kind}: three seconds in the tap`)
+      // A player reading from the tap must hear that the connection is over, to go over to its own.
+      let told = 0
+      expect(tap.subscribe({ tag: () => {}, end: () => { told++ } })).toBeDefined()
+      if (kind === 'stopped') stop.abort()
+      else if (kind !== 'stalled') { clock += 1000; resume() }
+      return { kind, result: await result, tap, told }
+    }))
+    for (const { kind, result, tap, told } of runs)
+      expect([kind, result.end, told, tap.held, tap.ready(Date.now()), tap.subscribe({ tag: () => {}, end: () => {} })]).toEqual([kind, kind, 1, NOTHING_HELD, false, undefined])
+    expect(runs.find(run => run.kind === 'failed')!.result.error).toBe('直播流数据已损坏')
+    // Bytes that are no FLV at all: the tap stops on them, before the recording gives up.
+    const tap = new WatchedTap(1, 10000, 'avc'), run = captureDeps(dir, async () => new Response('<html>blocked</html>'), { tap })
+    expect(await captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal)).toMatchObject({ end: 'failed', error: '不是 FLV 直播流' })
+    expect([tap.ended, tap.flags, tap.held]).toEqual([true, 0, NOTHING_HELD])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a recorded FLV connection ends its tap also when it gives up before reading the stream', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-tap-early-'))
+  try {
+    const rows: [string, string, boolean][] = []
+    const attempt = async (name: string, fetch: CaptureDeps['fetch'], options: { signal?: AbortSignal; look?: () => boolean; stallMs?: number } = {}): Promise<void> => {
+      const tap = new WatchedTap(1, 10000, 'avc'), run = captureDeps(dir, fetch, { tap, ...(options.stallMs ? { stallMs: options.stallMs } : {}) })
+      const { end } = await captureFlv(['https://a.example/live.flv'], run.deps, options.signal ?? new AbortController().signal, options.look)
+      rows.push([name, end, tap.ended])
+    }
+    const halted = new AbortController()
+    halted.abort()
+    await attempt('no host answers', async () => new Response('gone', { status: 404 }))
+    await attempt('stopped while connecting', async () => new Response(liveFlv(0, 1)), { signal: halted.signal })
+    // The look for a picture at a connection's start, before any file.
+    await attempt('sound alone, not wanted', async () => new Response(soundOnlyFlv(70)), { look: () => false })
+    await attempt('not FLV', async () => new Response('<html>blocked</html>'), { look: () => false })
+    await attempt('over within the header', async () => new Response(SOUND_HEADER.subarray(0, 6)), { look: () => false })
+    const silent = feed(), quiet = attempt('silent', silent.fetch, { look: () => false, stallMs: 20 })
+    await until(() => silent.opened === 1, 'connected')
+    silent.push(SOUND_HEADER.subarray(0, 6))
+    await quiet
+    expect(rows).toEqual([['no host answers', 'failed', true], ['stopped while connecting', 'stopped', true], ['sound alone, not wanted', 'no-picture', true],
+      ['not FLV', 'failed', true], ['over within the header', 'ended', true], ['silent', 'stalled', true]])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the recording shares its chunks with the tap and nothing writes to them: a start kept and a player on the tap leave the files as they are without', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-tap-shared-'))
+  try {
+    const connection = new Broadcast().connection(0)
+    const head = connection.upTo(5000), whole = concat(head, connection.upTo(9000))
+    const first = chunked(head, TAP_PIECES), pieces = [...first, ...chunked(whole.subarray(head.length), TAP_PIECES)]
+    // The same answer recorded with no tap at all.
+    const alone = paced(pieces), plain = captureDeps(dir, alone.fetch, { splitMs: 3000 })
+    expect((await captureFlv(['https://a.example/live.flv'], plain.deps, new AbortController().signal, () => true)).end).toBe('ended')
+    await Promise.all(plain.closings)
+    const expected = plain.paths.map(path => readFileSync(path))
+
+    const answer = paced(pieces), resume = answer.hold(first.length)
+    const tap = new WatchedTap(1, 10000, 'avc'), run = captureDeps(dir, answer.fetch, { splitMs: 3000, tap })
+    const result = captureFlv(['https://a.example/live.flv'], run.deps, new AbortController().signal, () => true)
+    await until(() => tap.givenBytes === head.length, 'five seconds in the tap')
+    // A start that is kept, and what its listener gets after it: views of the recording's own chunks, not copies.
+    const later: FlvTag[] = []
+    const start = tap.subscribe({ tag: tag => later.push(tag), end: () => {} })!
+    const chunks = new Set(answer.delivered.map(item => item.chunk.buffer))
+    expect(start.tags.every(tag => tag.parts.every(part => chunks.has(part.buffer)))).toBe(true)
+    const kept = start.tags.map(tagBytes)
+    // A player started from the tap whose own connection never comes: it reads the recording's tags as they arrive.
+    let released = 0
+    const player = stitchLive({ tap, connect: () => new Promise(() => {}), stop: new AbortController().signal, release: () => { released++ } })!.getReader()
+    const out: Uint8Array[] = []
+    const reading = (async () => { for (let next = await player.read(); !next.done; next = await player.read()) out.push(next.value) })()
+    resume()
+    expect((await result).end).toBe('ended')
+    await Promise.all(run.closings)
+
+    expect(run.paths.map((path, i) => differ(readFileSync(path), expected[i] ?? new Uint8Array(0)))).toEqual(expected.map(() => ''))
+    // Not one chunk the connection brought was written to, and the start still holds what it held.
+    expect(answer.delivered.flatMap((item, i) => differ(item.chunk, item.copy) ? [i] : [])).toEqual([])
+    expect(start.tags.map((tag, i) => differ(tagBytes(tag), kept[i]))).toEqual(kept.map(() => ''))
+    const from = tagsAt(whole).find(item => item.tag.key && item.tag.ts === start.tags[0].ts)!.at
+    expect(differ(concat(...[...start.tags, ...later].map(tagBytes)), whole.subarray(from))).toBe('')
+    // The player was given copies, never the recording's chunks: a header and the opening, then the stream from the
+    // same keyframe through its end.
+    const size = 13 + start.opening.reduce((sum, tag) => sum + tag.length, 0) + whole.length - from
+    await until(() => out.reduce((sum, chunk) => sum + chunk.length, 0) >= size, 'the player has the stream through its end')
+    expect(out.filter(chunk => chunks.has(chunk.buffer)).length).toBe(0)
+    const got = concat(...out)
+    expect([got.length, differ(got.subarray(size - (whole.length - from)), whole.subarray(from))]).toEqual([size, ''])
+    await player.cancel()
+    await reading
+    expect(released).toBe(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a recording\'s tap keeps its seconds only while a picture of the room is open, asked at each keyframe', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-pictured-'))
+  try {
+    const w = world(dir), connection = new Broadcast().connection(0)
+    let open = false
+    const asked: number[] = []
+    w.deps.pictured = roomId => { asked.push(roomId); return open }
+    w.live.set(1, 1)
+    w.recorder.start(1)
+    const stream = await w.feedOf(1)
+    const tap = w.recorder.liveTap(1)!
+    // Keyframes at 0, 2 and 4 s with no picture open: the tags are walked, nothing is kept.
+    stream.push(connection.upTo(5000))
+    await until(() => asked.length >= 3, 'the keyframes looked at')
+    expect({ asked: [...new Set(asked)], keys: tap.held.keys, ready: tap.ready(Date.now()) }).toEqual({ asked: [1], keys: 0, ready: false })
+    // A picture opens: kept from the next keyframe (6 s) on.
+    open = true
+    stream.push(connection.upTo(7000))
+    await until(() => tap.ready(Date.now()), 'a keyframe kept')
+    expect(tap.held.keys).toBe(1)
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the recorder offers a room\'s FLV connection as its tap while it is saved: with its quality and codec, one for each connection, none for HLS or once over', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-livetap-'))
+  try {
+    const w = world(dir), broadcast = new Broadcast()
+    w.live.set(1, 1); w.best.set(1, 400)
+    w.recorder.start(1)
+    let stream = await w.feedOf(1)
+    // What the room gave, not what was asked for: a player is started from the tap only for the same stream.
+    const first = w.recorder.liveTap(1)!
+    expect(first).toMatchObject({ roomId: 1, qn: 400, codec: 'avc', ended: false })
+    stream.push(broadcast.connection(0).upTo(3000))
+    await until(() => first.ready(Date.now()), 'a keyframe to start from')
+    expect(first).toMatchObject({ host: 'cdn.example', flags: 5, picture: true })
+    // The stream breaks while the room is live: the next connection has a tap of its own, and the old one is let go.
+    stream.end()
+    stream = await w.feedOf(1, 1)
+    const second = w.recorder.liveTap(1)!
+    expect(second).not.toBe(first)
+    expect(second).toMatchObject({ roomId: 1, qn: 400, codec: 'avc', ended: false })
+    expect([first.ended, first.held]).toEqual([true, NOTHING_HELD])
+    stream.push(broadcast.connection(5000).upTo(8000))
+    await until(() => second.ready(Date.now()), 'a keyframe of the new connection')
+    // Stopped by hand: none is left.
+    await w.recorder.stop(1)
+    expect([w.recorder.liveTap(1), second.ended]).toEqual([undefined, true])
+    // Over by itself: the same.
+    w.live.set(2, 1)
+    w.recorder.start(2)
+    stream = await w.feedOf(2)
+    const third = w.recorder.liveTap(2)!
+    stream.push(broadcast.connection(0).upTo(3000))
+    await until(() => w.state(2)?.phase === 'recording', 'recording')
+    w.live.set(2, 0); stream.end()
+    await until(() => !w.state(2), 'over')
+    expect([w.recorder.liveTap(2), third.ended]).toEqual([undefined, true])
+    // An HLS stream has none: its player starts from a connection of its own, as before.
+    const flvInfo = w.deps.playInfo, flvFetch = w.deps.fetch
+    let lists = 0
+    w.deps.playInfo = async (roomId, qn) => roomId === 3 ? { ...(await flvInfo(roomId, qn)), format: 'hls', container: 'ts', urls: ['https://cdn.example/3/index.m3u8'] } : flvInfo(roomId, qn)
+    w.deps.fetch = async (url, init) => {
+      if (!url.includes('/3/')) return flvFetch(url, init)
+      if (url.endsWith('.m3u8')) { lists++; return new Response(`#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${lists}\n#EXTINF:1,\n${lists}.ts\n`) }
+      return new Response(Uint8Array.of(0x47, 0, 0, 0))
+    }
+    w.live.set(3, 1)
+    w.recorder.start(3)
+    await until(() => w.state(3)?.phase === 'recording' && lists > 2, 'recording over HLS')
+    expect(w.recorder.liveTap(3)).toBeUndefined()
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('an FLV of sound alone leaves no tap behind when HLS stands in for it; saved as it is, its tap says it has no picture', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-livetap-sound-'))
+  try {
+    let hls = true, over = false
+    const open = feed(), atFlv: (LiveTap | undefined)[] = [], atHls: (LiveTap | undefined)[] = []
+    const current: RecorderSettings = { qn: 10000, splitMinutes: 0, autoRooms: [] }
+    const deps: RecorderDeps = {
+      playInfo: async (roomId, qn) => ({ roomId, liveStatus: 1, qn, qualities: [{ qn: 10000, name: '原画' }], codec: 'avc', urls: [`https://cdn.example/${roomId}.flv`],
+        ...(hls ? { segmented: [{ codec: 'avc' as const, format: 'hls' as const, container: 'fmp4' as const, urls: ['https://cdn.example/avc/index.m3u8'] }] } : {}) }),
+      rooms: async ids => new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: 1 as const }])),
+      // Each request notes the tap the recorder offers for the room at that moment.
+      fetch: async (url, init) => {
+        if (url.endsWith('.flv')) {
+          atFlv.push(recorder.liveTap(5))
+          if (hls) return new Response(soundOnlyFlv(2), { status: 200 })
+          const response = await open.fetch(url, init)
+          open.push(soundOnlyFlv(70))
+          return response
+        }
+        atHls.push(recorder.liveTap(5))
+        if (url.endsWith('index.m3u8')) return new Response(['#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:100', '#EXT-X-TARGETDURATION:1', '#EXT-X-MAP:URI="init.m4s"', '#EXTINF:1.0,', '100.m4s', over ? '#EXT-X-ENDLIST' : ''].join('\n'), { status: 200 })
+        if (url.endsWith('init.m4s')) return new Response(INIT.slice(), { status: 200 })
+        return new Response(fragment(0n, 0n), { status: 200 })
+      },
+      userAgent: 'test', settings: () => current, folder: () => dir, exists: existsSync, changed: () => {},
+      wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
+    }
+    const recorder = new Recorder(deps)
+    const state = () => recorder.list().find(item => item.roomId === 5)
+    recorder.start(5)
+    await until(() => state()?.phase === 'recording', 'recording over HLS')
+    // The connections after the first go straight to HLS.
+    over = true
+    await until(() => (state()?.files ?? 0) >= 3, 'more HLS connections saved')
+    // The FLV had a tap while it was looked at and it ended with it; the HLS in its place has none.
+    expect(atFlv).toHaveLength(1)
+    expect(atFlv[0]).toMatchObject({ roomId: 5, ended: true })
+    expect(atHls.length).toBeGreaterThan(0)
+    expect(atHls.filter(tap => tap !== undefined).length).toBe(0)
+    expect(recorder.liveTap(5)).toBeUndefined()
+    await recorder.stop(5)
+    // No HLS at that quality: the sound is saved from the FLV, and its tap says there is no picture in it.
+    hls = false
+    recorder.start(5)
+    await until(() => state()?.phase === 'recording' && state()?.soundOnly === true, 'recording the sound')
+    const tap = recorder.liveTap(5)!
+    expect(tap).toBe(atFlv[1]!)
+    expect(tap).toMatchObject({ host: 'cdn.example', flags: 4, picture: false, ended: false })
+    await recorder.stopAll()
+    expect([recorder.liveTap(5), tap.ended]).toEqual([undefined, true])
+  } finally { await rm(dir, { recursive: true, force: true }) }
 })

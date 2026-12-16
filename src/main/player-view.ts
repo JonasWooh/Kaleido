@@ -88,6 +88,8 @@ export class PlayerViewService {
   setMode(mode: PlaybackMode): PlaybackState { this.policy.setMode(mode); this.applyPolicy(); return this.playbackState() }
   get limit(): number | null { return this.policy.limit }
   canStream(roomId: number): boolean { return this.sessions.get(roomId)?.requested === true }
+  /** A picture of the room is open, playing, paused or looking back: 回到最新 may start from its recording (live-tap.ts). */
+  showsRoom(roomId: number): boolean { return this.sessions.has(roomId) }
   // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
   get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
   setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }

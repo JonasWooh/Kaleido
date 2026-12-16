@@ -13,6 +13,9 @@ import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
 import { streamUrl, type VideoDecoders } from '../src/shared/player'
+import type { StreamAttemptOptions, StreamCodec } from '../src/shared/player'
+import { LiveTap, TAP_FRESH_MS } from '../src/main/live-tap'
+import { Broadcast, TAG_AUDIO, TAG_VIDEO, concat, flvHeaderBytes, readFrames, type Connection } from './support/flv-broadcast'
 
 const codec = (name: string, extra: object = {}) => ({ codec_name: name, current_qn: 10000, accept_qn: [10000, 400, 150], base_url: '/live/abc.flv',
   url_info: [{ host: 'https://cn-a.bilivideo.com', extra: '?sig=1' }, { host: 'https://cn-b.bilivideo.com', extra: '?sig=2' }, { host: 'http://insecure', extra: '' }], ...extra })
@@ -824,5 +827,525 @@ describe('an FLV stream that holds no picture (room 24904525, 2026-12-08: 原画
       // What was found about H.265 says nothing about the H.264 stream.
       expect(await service.info(5, 10000, allDecoders, { owner: 'c' })).not.toHaveProperty('soundOnly')
     } finally { service.dispose() }
+  })
+})
+
+describe('a live start while the room is recorded (回到最新: live-tap.ts, live-stitch.ts)', () => {
+  const A = 'cn-a.bilivideo.com', B = 'cn-b.bilivideo.com'
+  /** Each lookup signs the addresses anew, so a test can tell which lookup an address came from. */
+  const hosts = (lookup: number) => [A, B].map(host => ({ host: `https://${host}`, extra: `?lookup=${lookup}` }))
+  /** A room at the quality asked for: H.264 and H.265 FLV on both hosts, the recording's host (B) listed second. */
+  const flvOffer = (roomId: number, qn: number, lookup: number) => ({ ...data([flvStream(codec('avc', { current_qn: qn, url_info: hosts(lookup) }),
+    codec('hevc', { base_url: '/hevc.flv', current_qn: qn, url_info: hosts(lookup) }))]), room_id: roomId })
+  const playlist = ['#EXTM3U', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:7', '#EXTINF:1.00,', '7.m4s'].join('\n')
+
+  /**
+   * Lets every read, fetch and flush that can go on do so. They are promise jobs, so no timer is waited for (a timer turn
+   * is a clock tick, some 16 ms, on Windows); the longest chain here is about 15 jobs deep.
+   */
+  const settle = async (): Promise<void> => { for (let turn = 0; turn < 100; turn++) await Promise.resolve() }
+  /** Whether a promise has settled once nothing is left to run but timers. */
+  async function answered(promise: Promise<unknown>): Promise<boolean> {
+    let done = false
+    void promise.then(() => { done = true }, () => { done = true })
+    await settle()
+    return done
+  }
+  const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  /** Pictures or sound frames, configurations left out. */
+  const frames = (bytes: Uint8Array, type: number) => readFrames(bytes).tags.filter(tag => tag.type === type && !tag.config)
+  /** A host that never answers, until its request is given up. */
+  const silent = (_url: string, signal: AbortSignal): Promise<Response> => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+  })
+
+  /** Reads a response as the player does, keeping each chunk and how it ended. */
+  function collect(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader()
+    const chunks: Uint8Array[] = []
+    let end: 'open' | 'closed' | 'failed' = 'open'
+    void (async () => {
+      try {
+        for (let next = await reader.read(); !next.done; next = await reader.read()) chunks.push(next.value)
+        end = 'closed'
+      } catch { end = 'failed' }
+    })()
+    return { chunks, bytes: () => concat(chunks), end: () => end, cancel: () => reader.cancel() }
+  }
+  type Collected = ReturnType<typeof collect>
+
+  /** A host's answer whose bytes come when the test sends them. */
+  function upstream(connection: Connection) {
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({ start: c => { controller = c }, cancel: () => { cancelled = true } })
+    return { answer: () => new Response(body), send: (ms: number) => controller.enqueue(connection.upTo(ms)), close: () => controller.close(), cancelled: () => cancelled }
+  }
+
+  /**
+   * Room 5 while it is recorded at 原画 H.264 over host B: the recorder's connection is 12 s in, read a tenth of a second
+   * at a time as the clock goes on. Room 6 is not recorded. Set up as in production (requirePrepared, canPlay), with the
+   * clock injected. A host answers as `route` says, or never; the stagger is long, so the next host is asked only when
+   * one fails.
+   */
+  function recordedRoom(options: { limit?: number; codec?: StreamCodec; source?: (roomId: number, qn: number, decoders: VideoDecoders, lookup: number) => StreamSource } = {}) {
+    let now = 1_000_000, lookups = 0, recordedTo = 0
+    let gate: Promise<void> | undefined
+    const broadcast = new Broadcast()
+    const recording = broadcast.connection(0)
+    const tap = new LiveTap(5, 10000, options.codec ?? 'avc', () => now)
+    tap.host = B
+    let offered: LiveTap | undefined = tap
+    const calls: { host: string; url: string; signal: AbortSignal }[] = []
+    const routes = new Map<string, (url: string, signal: AbortSignal) => Response | Promise<Response>>()
+    const owners = new Map([[5, 'viewer'], [6, 'other']])
+    const service = new StreamProxy({ userAgent: 'UA', requirePrepared: true, now: () => now, staggerMs: 10_000,
+      canPlay: (id, owner) => owners.get(id) === owner, maxStreams: () => options.limit ?? MAX_STREAMS, liveTap: id => id === 5 ? offered : undefined,
+      playInfo: async (id, qn, decoders) => {
+        const lookup = ++lookups
+        await gate
+        return options.source?.(id, qn, decoders, lookup) ?? parsePlayInfo(id, flvOffer(id, qn, lookup), decoders, qn)
+      },
+      fetch: async (url, init) => {
+        const host = new URL(url).hostname
+        calls.push({ host, url, signal: init.signal! })
+        return (routes.get(host) ?? silent)(url, init.signal!)
+      } })
+    const room = {
+      service, broadcast, tap, owners, calls,
+      /** The recorder's connection on to broadcast time `ms`. */
+      record(ms: number): void {
+        while (recordedTo < ms) {
+          const to = Math.min(recordedTo + 100, ms)
+          now += to - recordedTo
+          recordedTo = to
+          tap.push(recording.upTo(to))
+        }
+      },
+      later(ms: number): void { now += ms },
+      now: () => now,
+      /** What the proxy is given for room 5 in place of the recorder's tap. */
+      offer(other: LiveTap | undefined): void { offered = other },
+      route(host: string, answer: (url: string, signal: AbortSignal) => Response | Promise<Response>): void { routes.set(host, answer) },
+      /** The hosts asked, in order, each with the lookup its address came from. */
+      asked: () => calls.map(call => `${call.host}#${new URL(call.url).searchParams.get('lookup')}`),
+      lookups: () => lookups,
+      /** Lookups wait from now until the returned function is called. */
+      holdLookups(): () => void {
+        let open!: () => void
+        gate = new Promise<void>(resolve => { open = resolve })
+        return () => { gate = undefined; open() }
+      },
+      events: () => service.diagnostics(5)?.events.map(event => event.kind),
+      /** What a host sends a connection of the player's own: 8 s of backlog from a keyframe, then it ends. */
+      cdn: () => broadcast.connection(recordedTo, { backlogMs: 8000 }).upTo(recordedTo),
+    }
+    room.record(12_000)
+    return room
+  }
+  type Room = ReturnType<typeof recordedRoom>
+  const start = (room: Room, owner = 'viewer', nonce = 1, init?: RequestInit) => room.service.handle(new Request(streamUrl(5, 10000, nonce, owner), init))
+  /** A start served as before this feature: a connection of its own on the first host, the recording left alone. */
+  async function servedOwn(room: Room, res: Response, cdn: Uint8Array, { tap = room.tap, events = ['selecting', 'connected'] }: { tap?: LiveTap; events?: string[] } = {}): Promise<void> {
+    // Looked at before the body is read: a response from the recording never ends.
+    expect(room.events()).toEqual(events)
+    expect(tap.held.listeners).toBe(0)
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(cdn)
+  }
+
+  test('answers at once from the recording, asks for its own connection behind it on the recording\'s host first, and goes over to that at a keyframe both have', async () => {
+    const room = recordedRoom()
+    const own = upstream(room.broadcast.connection(12_000, { backlogMs: 8000 }))
+    let refuse!: () => void
+    room.route(B, (_url, signal) => new Promise((resolve, reject) => {
+      refuse = () => resolve(new Response('busy', { status: 503 }))
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+    }))
+    room.route(A, () => own.answer())
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const pending = start(room)
+      // No CDN host has answered yet.
+      expect(await answered(pending)).toBe(true)
+      const res = await pending
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('video/x-flv')
+      // Asked once, the recording's host first though the address lists it second.
+      expect(room.asked()).toEqual([`${B}#1`])
+      const out = collect(res.body!)
+      await settle()
+      // The start comes as one chunk: the header, the description and configurations at the keyframe's time, then the
+      // newest keyframe at least TAP_LEAD_MS behind the newest picture (12 s in: the one at 10 s, picture 250) and on.
+      expect(out.chunks).toHaveLength(1)
+      const { flags, tags, rest } = readFrames(out.chunks[0])
+      expect([flags, rest]).toEqual([5, 0])
+      const [script, video, audio, key] = tags
+      expect([script.script, video.type === TAG_VIDEO && video.config, audio.type === TAG_AUDIO && audio.config, key.key, key.index]).toEqual([true, true, true, true, 250])
+      expect([script.ts, video.ts, audio.ts]).toEqual([key.ts, key.ts, key.ts])
+      expect(frames(out.chunks[0], TAG_VIDEO).map(tag => tag.index)).toEqual(range(250, 300))
+      expect(room.events()).toEqual(['selecting', 'from-recording'])
+      expect(room.service.diagnostics(5)?.host).toBe(B)
+
+      // The recording's host refuses; the other brings 8 s of backlog, then a little more than the recording has.
+      refuse()
+      await settle()
+      expect(room.asked()).toEqual([`${B}#1`, `${A}#1`])
+      own.send(12_000); await settle()
+      own.send(14_100); await settle()
+      expect(room.events()).toEqual(['selecting', 'from-recording'])
+      // At the recording's next keyframe, which its own connection has brought too, the player goes over to that.
+      room.record(14_000); await settle()
+      expect(room.events()).toEqual(['selecting', 'from-recording', 'connected', 'own-connection'])
+      expect(room.service.diagnostics(5)?.host).toBe(A)
+      expect(room.tap.held.listeners).toBe(0)
+      // From then on only its own connection is read: every picture and sound frame once, on the clock it started with.
+      own.send(16_000); room.record(16_000); await settle()
+      const pictures = frames(out.bytes(), TAG_VIDEO)
+      expect(pictures.map(tag => tag.index)).toEqual(range(250, 400))
+      expect(pictures.map(tag => tag.ts)).toEqual(range(250, 400).map(index => index * 40 + 2))
+      expect(frames(out.bytes(), TAG_AUDIO).map(tag => tag.index)).toEqual(range(435, 695))
+      expect(out.end()).toBe('open')
+    } finally { room.service.dispose() }
+  })
+
+  test('its own connection on the recording\'s host: the line shown stays, and is the one 换线路 keeps off', async () => {
+    const room = recordedRoom()
+    const own = upstream(room.broadcast.connection(12_000, { backlogMs: 8000 }))
+    room.route(B, () => own.answer())
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const out = collect((await start(room)).body!)
+      own.send(14_100); await settle()
+      room.record(14_000); await settle()
+      expect(room.asked()).toEqual([`${B}#1`])
+      expect(room.events()).toEqual(['selecting', 'from-recording', 'own-connection'])
+      room.service.signal(5, 'viewer', 'first-frame')
+      expect(room.service.diagnostics(5)).toMatchObject({ host: B, canSwitchLine: true, firstFrame: true })
+      expect(room.service.switchHost(5, 'viewer')).toBe(B)
+      expect(frames(out.bytes(), TAG_VIDEO).map(tag => tag.index)).toEqual(range(250, 352))
+    } finally { room.service.dispose() }
+  })
+
+  test('换线路 while the picture still comes over the recording\'s connection keeps off the recording\'s host', async () => {
+    const room = recordedRoom()
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const out = collect((await start(room)).body!)
+      await settle()
+      room.service.signal(5, 'viewer', 'first-frame')
+      // The menu offers another line and shows the recording's host as the one in use...
+      expect(room.service.diagnostics(5)).toMatchObject({ host: B, canSwitchLine: true, firstFrame: true })
+      // ...so that is the host the next start is to keep off.
+      expect(room.service.switchHost(5, 'viewer')).toBe(B)
+      room.owners.set(5, 'switched')
+      const cdn = room.cdn()
+      room.route(A, () => new Response(cdn))
+      await room.service.info(5, 10000, allDecoders, { owner: 'switched', avoidHost: B })
+      expect(new Uint8Array(await (await start(room, 'switched', 2)).arrayBuffer())).toEqual(cdn)
+      expect(room.service.diagnostics(5)).toMatchObject({ host: A, lineChanged: true })
+      expect(out.end()).not.toBe('open')
+    } finally { room.service.dispose() }
+  })
+
+  test('another quality or another codec than the recording\'s starts over a connection of its own', async () => {
+    for (const [qn, codec, path] of [[400, 'auto', '/live/abc.flv'], [10000, 'hevc', '/hevc.flv']] as const) {
+      const room = recordedRoom()
+      const cdn = room.cdn()
+      room.route(A, () => new Response(cdn))
+      try {
+        await room.service.info(5, qn, allDecoders, { owner: 'viewer', codec })
+        await servedOwn(room, await room.service.handle(new Request(streamUrl(5, qn, 1, 'viewer'))), cdn)
+        expect(room.calls.map(call => call.host + new URL(call.url).pathname)).toEqual([A + path])
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('a recording with nothing to start from is passed over: ended, before its first keyframe, or silent for TAP_FRESH_MS', async () => {
+    const cases: ((room: Room) => LiveTap)[] = [
+      room => { room.tap.end(); return room.tap },
+      room => {
+        // Its header, description and configurations have come, and no picture yet.
+        const opening = new LiveTap(5, 10000, 'avc', room.now)
+        opening.push(room.broadcast.connection(12_000).upTo(11_999))
+        room.offer(opening)
+        return opening
+      },
+      room => { room.later(TAP_FRESH_MS); return room.tap },
+    ]
+    for (const prepare of cases) {
+      const room = recordedRoom()
+      const cdn = room.cdn()
+      room.route(A, () => new Response(cdn))
+      try {
+        const tap = prepare(room)
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+        await servedOwn(room, await start(room), cdn, { tap })
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('a recording counts as stalled once nothing has come over it for TAP_FRESH_MS', async () => {
+    const room = recordedRoom()
+    const cdn = room.cdn()
+    room.route(A, () => new Response(cdn))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(TAP_FRESH_MS - 1)
+      const first = collect((await start(room)).body!)
+      expect(room.events()).toEqual(['selecting', 'from-recording'])
+      room.later(1)
+      await servedOwn(room, await start(room, 'viewer', 2), cdn, { events: ['selecting', 'from-recording', 'connected'] })
+      expect(first.end()).not.toBe('open')
+    } finally { room.service.dispose() }
+  })
+
+  test('换线路: a start asked to keep off a host opens a connection of its own, whichever host it keeps off', async () => {
+    for (const [avoid, other] of [[B, A], [A, B]]) {
+      const room = recordedRoom()
+      const cdn = room.cdn()
+      for (const host of [A, B]) room.route(host, () => new Response(cdn))
+      try {
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer', avoidHost: avoid })
+        await servedOwn(room, await start(room), cdn)
+        expect(room.calls.map(call => call.host)).toEqual([other])
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('a player that wants the picture is not started from a recording of sound alone', async () => {
+    const room = recordedRoom()
+    const b = room.broadcast
+    // As room 24904525's 原画 FLV (2026-12-08): flags 4, and not one video tag.
+    const sound = new LiveTap(5, 10000, 'avc', room.now)
+    sound.push(concat([flvHeaderBytes(4), b.script(0), b.audioConfig(0),
+      ...b.frames(0, 12_000).filter(frame => frame.kind === 'audio').map(frame => b.tag(frame, frame.ms + 2))]))
+    room.offer(sound)
+    const cdn = room.cdn()
+    room.route(A, () => new Response(cdn))
+    try {
+      expect([sound.flags, sound.picture]).toEqual([4, false])
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      await servedOwn(room, await start(room), cdn, { tap: sound })
+    } finally { room.service.dispose() }
+  })
+
+  test('HLS and round-play MP4 are served as ever', async () => {
+    const hls = recordedRoom({ source: (id, qn, decoders, lookup) =>
+      parsePlayInfo(id, data([hlsStream(codec('avc', { base_url: '/live/x/index.m3u8', current_qn: qn, url_info: hosts(lookup) }))]), decoders, qn) })
+    hls.route(A, () => new Response(playlist, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }))
+    try {
+      // The same quality and codec as the recording: only the format keeps it off.
+      expect(await hls.service.info(5, 10000, allDecoders, { owner: 'viewer' })).toMatchObject({ format: 'hls', codec: 'avc', qn: 10000 })
+      const res = await start(hls)
+      expect(res.headers.get('content-type')).toBe('application/vnd.apple.mpegurl')
+      expect(hls.events()).toEqual(['selecting', 'connected'])
+      expect(hls.tap.held.listeners).toBe(0)
+      expect(await res.text()).toContain('kaleido-stream://live/5/m/0?owner=viewer')
+    } finally { hls.service.dispose() }
+
+    const round = recordedRoom({ source: id => ({ roomId: id, liveStatus: 2, format: 'mp4', qn: 10000, qualities: [], urls: [`https://${A}/round.mp4`],
+      round: { position: 0, syncedAt: 0, duration: 60 } }) })
+    const mp4 = new Uint8Array([0, 0, 0, 8, 109, 100, 97, 116])
+    round.route(A, () => new Response(mp4, { headers: { 'Content-Type': 'video/mp4' } }))
+    try {
+      expect(await round.service.info(5, 10000, allDecoders, { owner: 'viewer' })).toMatchObject({ format: 'mp4' })
+      const res = await start(round)
+      expect(res.headers.get('content-type')).toBe('video/mp4')
+      await servedOwn(round, res, mp4)
+    } finally { round.service.dispose() }
+  })
+
+  test('info answers at once from an address older than the cache keeps while the recording can start the picture, and looks a new one up behind it', async () => {
+    const room = recordedRoom()
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(60_001)
+      room.record(12_200)
+      const release = room.holdLookups()
+      const info = room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      expect(await answered(info)).toBe(true)
+      expect(await info).toMatchObject({ qn: 10000, codec: 'avc' })
+      expect(room.lookups()).toBe(2)
+      // Asked again while that lookup is out: it is the one, not a second.
+      expect(await answered(room.service.info(5, 10000, allDecoders, { owner: 'viewer' }))).toBe(true)
+      expect(room.lookups()).toBe(2)
+      release(); await settle()
+      // The picture starts from the recording; its own connection goes to the address looked up behind it.
+      const out = collect((await start(room)).body!)
+      await settle()
+      expect(room.events()?.at(-1)).toBe('from-recording')
+      expect(room.asked()).toEqual([`${B}#2`])
+      expect(out.end()).toBe('open')
+    } finally { room.service.dispose() }
+  })
+
+  test('with no recording to start from, a codec picked by hand or 换线路, info waits for the new address as before', async () => {
+    const cases: [StreamAttemptOptions, (room: Room) => void][] = [
+      [{ owner: 'viewer' }, room => room.offer(undefined)],
+      [{ owner: 'viewer' }, room => room.later(TAP_FRESH_MS)],
+      [{ owner: 'viewer', codec: 'avc' }, () => {}],
+      [{ owner: 'viewer', codec: 'hevc' }, () => {}],
+      [{ owner: 'viewer', avoidHost: B }, () => {}],
+    ]
+    for (const [options, prepare] of cases) {
+      const room = recordedRoom()
+      try {
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+        room.later(60_001)
+        room.record(12_200)
+        prepare(room)
+        const release = room.holdLookups()
+        const info = room.service.info(5, 10000, allDecoders, options)
+        expect({ options, answered: await answered(info), lookups: room.lookups() }).toEqual({ options, answered: false, lookups: 2 })
+        release()
+        expect(await answered(info)).toBe(true)
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('an address that ran out is asked for once more: the lookup info started behind it is the one waited for', async () => {
+    const room = recordedRoom()
+    const own = upstream(room.broadcast.connection(12_200, { backlogMs: 8000 }))
+    const expired = (url: string) => url.includes('lookup=1')
+    room.route(B, url => expired(url) ? new Response('expired', { status: 403 }) : own.answer())
+    room.route(A, (url, signal) => expired(url) ? new Response('expired', { status: 403 }) : silent(url, signal))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(60_001)
+      room.record(12_200)
+      const release = room.holdLookups()
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const out = collect((await start(room)).body!)
+      await settle()
+      // Both hosts refused the old address; the lookup already under way is waited for, not a second one.
+      expect(room.asked()).toEqual([`${B}#1`, `${A}#1`])
+      expect(room.lookups()).toBe(2)
+      release(); await settle()
+      expect(room.asked()).toEqual([`${B}#1`, `${A}#1`, `${B}#2`])
+      own.send(14_100); await settle()
+      room.record(14_000); await settle()
+      expect(room.events()).toEqual(['selecting', 'selecting', 'from-recording', 'own-connection'])
+      expect(frames(out.bytes(), TAG_VIDEO).map(tag => tag.index)).toEqual(range(250, 352))
+    } finally { room.service.dispose() }
+  })
+
+  test('an address that ran out is looked up again with the decoders the player gave info: an H.265 picture gets its own connection too', async () => {
+    // 原画 only in H.265, which this computer decodes; the recorder takes the same stream.
+    const room = recordedRoom({ codec: 'hevc', source: (id, qn, decoders, lookup) =>
+      parsePlayInfo(id, data([flvStream(codec('hevc', { base_url: '/hevc.flv', current_qn: qn, url_info: hosts(lookup) }))]), decoders, qn) })
+    const own = upstream(room.broadcast.connection(12_000, { backlogMs: 8000 }))
+    const expired = (url: string) => url.includes('lookup=1')
+    room.route(B, url => expired(url) ? new Response('expired', { status: 403 }) : own.answer())
+    room.route(A, (url, signal) => expired(url) ? new Response('expired', { status: 403 }) : silent(url, signal))
+    try {
+      expect(await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })).toMatchObject({ codec: 'hevc', qn: 10000 })
+      const out = collect((await start(room)).body!)
+      await settle()
+      expect(room.asked()).toEqual([`${B}#1`, `${A}#1`, `${B}#2`])
+      own.send(14_100); await settle()
+      room.record(14_000); await settle()
+      expect(room.events()).toEqual(['selecting', 'from-recording', 'own-connection'])
+      expect(out.end()).toBe('open')
+    } finally { room.service.dispose() }
+  })
+
+  test('its own connection failing on every host, the new address too, leaves the picture on the recording until that ends', async () => {
+    const room = recordedRoom()
+    for (const host of [A, B]) room.route(host, () => new Response('busy', { status: 503 }))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const out = collect((await start(room)).body!)
+      await settle()
+      // Every host refused: the address was dropped, looked up once more and raced again, then given up.
+      expect(room.asked()).toEqual([`${B}#1`, `${A}#1`, `${B}#2`, `${A}#2`])
+      expect(room.lookups()).toBe(2)
+      expect(room.events()).toEqual(['selecting', 'from-recording', 'failed', 'stay-on-recording'])
+      // The picture goes on over the recording's connection.
+      room.record(16_000); await settle()
+      expect(frames(out.bytes(), TAG_VIDEO).map(tag => tag.index)).toEqual(range(250, 400))
+      expect([out.end(), room.service.streams]).toEqual(['open', 1])
+      // Once that ends there is nothing to go on with: the response fails, and the player reconnects.
+      room.tap.end(); await settle()
+      expect([out.end(), room.service.streams, room.tap.held.listeners]).toEqual(['failed', 0, 0])
+    } finally { room.service.dispose() }
+  })
+
+  test('the room stopping, the lease going, the request going away or the player stopping each end the response and let go of all it holds', async () => {
+    const ends: [string, (room: Room, request: AbortController, out: Collected) => Promise<unknown>][] = [
+      ['stop', async room => room.service.stop(5)],
+      ['lease', async room => {
+        room.service.retainOwners([])
+        // The renderer is given a moment to let go of it first.
+        await settle()
+        expect(room.service.streams).toBe(1)
+        await Bun.sleep(150)
+      }],
+      ['request', async (_room, request) => request.abort()],
+      ['player', async (_room, _request, out) => out.cancel()],
+    ]
+    for (const [way, end] of ends) {
+      const room = recordedRoom()
+      try {
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+        const request = new AbortController()
+        const out = collect((await start(room, 'viewer', 1, { signal: request.signal })).body!)
+        await settle()
+        const [own] = room.calls
+        const state = () => ({ way, ended: out.end() !== 'open', streams: room.service.streams, listeners: room.tap.held.listeners, ownAborted: own.signal.aborted })
+        expect(state()).toEqual({ way, ended: false, streams: 1, listeners: 1, ownAborted: false })
+        await end(room, request, out)
+        await settle()
+        expect(state()).toEqual({ way, ended: true, streams: 0, listeners: 0, ownAborted: true })
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('after the switch the response lasts as long as its own connection: stopping cancels that, and that ending fails the response', async () => {
+    for (const ending of ['stop', 'own ends'] as const) {
+      const room = recordedRoom()
+      const own = upstream(room.broadcast.connection(12_000, { backlogMs: 8000 }))
+      room.route(B, () => own.answer())
+      try {
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+        const out = collect((await start(room)).body!)
+        own.send(14_100); await settle()
+        room.record(14_000); await settle()
+        expect(room.events()?.at(-1)).toBe('own-connection')
+        if (ending === 'stop') room.service.stop(5)
+        else own.close()
+        await settle()
+        // Never a clean end: the player reconnects after an error only, and would stop at its last picture.
+        expect({ ending, response: out.end(), streams: room.service.streams, ownAborted: room.calls[0].signal.aborted, cancelled: own.cancelled() })
+          .toEqual({ ending, response: 'failed', streams: 0, ownAborted: true, cancelled: ending === 'stop' })
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('a picture started from the recording counts toward the playback limit, and a new start of its room takes its place', async () => {
+    const room = recordedRoom({ limit: 1 })
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const first = collect((await start(room)).body!)
+      await settle()
+      // 回到最新 again: the new start takes the room's place and the recording's listener over from the old one.
+      const second = collect((await start(room, 'viewer', 2)).body!)
+      await settle()
+      expect([first.end() !== 'open', second.end(), room.service.streams, room.tap.held.listeners]).toEqual([true, 'open', 1, 1])
+      expect(room.events()).toEqual(['selecting', 'from-recording', 'from-recording'])
+      // Another room is refused while it plays.
+      await room.service.info(6, 10000, allDecoders, { owner: 'other' })
+      expect((await room.service.handle(new Request(streamUrl(6, 10000, 1, 'other')))).status).toBe(429)
+      room.service.stop(5); await settle()
+      expect([second.end() !== 'open', room.service.streams]).toEqual([true, 0])
+      const cdn = room.cdn()
+      room.route(A, () => new Response(cdn))
+      const other = await room.service.handle(new Request(streamUrl(6, 10000, 2, 'other')))
+      expect(other.status).toBe(200)
+      // And the recording gets no start round the limit either.
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      expect((await start(room, 'viewer', 3)).status).toBe(429)
+      expect(room.tap.held.listeners).toBe(0)
+      expect(new Uint8Array(await other.arrayBuffer())).toEqual(cdn)
+    } finally { room.service.dispose() }
   })
 })

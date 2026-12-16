@@ -191,7 +191,12 @@ export interface StreamAttemptOptions {
 }
 export interface StreamDiagnosticEvent {
   at: number
-  kind: 'selecting' | 'empty-live' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
+  /**
+   * `from-recording`: started from the room's recording connection (回到最新, live-tap.ts); `own-connection`: gone over
+   * to a connection of its own after that; `stay-on-recording`: its own is too far behind, or was given up, and the
+   * picture stays on the recording's connection for now.
+   */
+  kind: 'selecting' | 'empty-live' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture' | 'from-recording' | 'own-connection' | 'stay-on-recording'
 }
 export interface StreamDiagnostics {
   revision: number

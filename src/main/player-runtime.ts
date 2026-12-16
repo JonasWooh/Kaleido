@@ -12,6 +12,7 @@ import { USER_AGENT } from './bili/http'
 import type { SettingsStore } from './settings'
 import type { IpcHandler } from './ipc-handler'
 import { parseShiftUrl, shiftFrame, type ShiftSource } from './recorder/shift'
+import type { LiveTap } from './live-tap'
 import { ShiftPlayback } from './shift-playback'
 import type { ShiftTimeline } from '../shared/recorder'
 
@@ -26,10 +27,12 @@ interface Options {
   timelines: () => ShiftTimeline[]
   /** 回看: told of the broadcast (by when it began) each time a room's stream is found for playing. */
   broadcast?: (roomId: number, liveTime: number | undefined) => void
+  /** 回到最新: the room's recording connection, for a live start to begin from (live-tap.ts). */
+  liveTap?: (roomId: number) => LiveTap | undefined
 }
 
 /** Native player views, stream ownership and the protocol share one lifetime. */
-export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow, shift, timelines, broadcast }: Options) {
+export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow, shift, timelines, broadcast, liveTap }: Options) {
   const playerView = new PlayerViewService({ preload: join(__dirname, '../preload/index.js'), room,
     load: view => {
       if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(`${process.env.ELECTRON_RENDERER_URL}#player`)
@@ -127,7 +130,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
-  const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders).then(source => { broadcast?.(roomId, source.liveTime); return source }), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT })
+  const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders).then(source => { broadcast?.(roomId, source.liveTime); return source }), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT, liveTap })
   ipcMain.handle(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
     try {
       await sessionReady

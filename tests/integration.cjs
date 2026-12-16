@@ -51,6 +51,13 @@ async function run(name, context) {
   }
   // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
   if (name === 'shift') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/shift.cjs') })
+  // 回到最新 from the recording's connection, on connections that each keep their own clock. Eight seconds of numbered
+  // pictures: a frame's bytes come round again only after that, longer than any gap between two connections here.
+  if (name === 'shiftlive') {
+    const scenario = require('./integration/shiftlive.cjs')()
+    return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], connectionClock: true,
+      fixture: { width: 320, height: 180, bitrate: 400000, barcode: true, seconds: 8 }, upstreamHook: scenario.hook, research: scenario.run })
+  }
   if (name === 'seek') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], research: require('./integration/seek.cjs') })
   // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
   if (name === 'shifthls' || name === 'shiftnative') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: name === 'shifthls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },

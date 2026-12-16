@@ -66,6 +66,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `stall` | 对端不再发数据也不断开（[integration/recovery.cjs](../tests/integration/recovery.cjs)）：真实播放器经真实 `StreamProxy` 播本地 FLV，上游保持连接但停止发送；检查约 8 秒后放弃这条连接、只重连一次、期间显示正在连接而不是错误、画面继续走、旧连接被关闭 |
 | `retry` | 对端拒绝连接（同一个文件）：上游断开并对之后的请求一律返回 503；检查三次快速重试后显示带「稍后自动重试」的错误和「重试」按钮，上游恢复并收到联网事件后几秒内自己恢复播放，其间没有多余请求 |
 | `shift` | [FLV 回看](../tests/integration/shift.cjs)。本地录制、跨文件播放、暂停后定位、下播和换场、监控室标记，以及两路同时出声时的媒体键交接。 |
+| `shiftlive` | [回到最新](../tests/integration/shiftlive.cjs)从录像连接起播。每条连接的时间戳从约 2 毫秒起，播放器自己的连接晚 1.5 秒应答：点下 0.8 秒内出画面（不经录像要等满 1.5 秒），换到自己的连接时画面里读出的帧号逐帧连续、不停顿，之后停录不影响画面。自己的连接晚 3 秒、点下 0.5 秒后停录时，画面停一阵后接上，不重连。`KALEIDO_SHIFTLIVE_DUMP=<文件>` 另存逐帧记录 |
 | `shifthls` | [HLS 回看](../tests/integration/shifthls.cjs)。验证 fMP4 时间戳、连续分段、停录后播完回直播、双向跨格式播放时不跳过首文件。 |
 | `seek` | [进度条](../tests/integration/seek.cjs)。模拟两小时录像、断口、按住和取消、缩略图缓存、延迟响应、窄栏和矮画面；「后退 10 秒」从直播点按、暂停时连按两次、340 px 下只剩箭头。 |
 | `shiftnative` | 单独运行 `bun run test:integration -- --suite=shiftnative`。在独立解码窗口验证直播暂停留位、恢复和双向跨格式续播。 |

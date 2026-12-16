@@ -153,7 +153,7 @@ app.whenReady().then(() => {
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
     room: id => rooms.info(id), mainWindow: () => mainWindow, shift: (id, tape) => recorder.shift(id, tape),
-    timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime) })
+    timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime), liveTap: roomId => recorder.liveTap(roomId) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
   const manualSendRooms = new Map<number, object>()
@@ -236,7 +236,8 @@ app.whenReady().then(() => {
       return picked.canceled ? undefined : picked.filePaths[0]
     },
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
-    playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, userAgent: USER_AGENT })
+    playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, userAgent: USER_AGENT,
+    pictured: roomId => playerView.showsRoom(roomId) })
   const rooms = new RoomManager(
     auth,
     jar,

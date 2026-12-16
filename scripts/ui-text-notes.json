@@ -4280,6 +4280,21 @@
   "kind": "状态文字",
   "what": "事件记录：这条流只有声音，自动改用另一种格式；前面带时间"
  },
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › from-recording\u0001从录像连接起播\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
+  "kind": "状态文字",
+  "what": "事件记录：房间正在录像，画面直接用录像连接里已有的最近几秒起播；前面带时间"
+ },
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › own-connection\u0001已换到自己的连接\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
+  "kind": "状态文字",
+  "what": "事件记录：从录像连接起播后，画面已在一个关键帧处换到自己的直播连接；前面带时间"
+ },
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › stay-on-recording\u0001继续用录像连接\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
+  "kind": "状态文字",
+  "what": "事件记录：画面自己的连接连不上或一直跟不上，画面继续用录像连接，录像连接结束时再重连；前面带时间"
+ },
  "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001切换未完成\u00010": {
   "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
   "kind": "状态文字",

@@ -57,9 +57,11 @@ interface Options {
   rooms: RecorderDeps['rooms']
   userAgent: string
   ready: Promise<unknown>
+  /** 回到最新: a picture of the room is open (see `RecorderDeps.pictured`). */
+  pictured?: RecorderDeps['pictured']
 }
 
-export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, userAgent, ready }: Options) {
+export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, userAgent, ready, pictured }: Options) {
   const store = new RecorderStore(file)
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
@@ -84,7 +86,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()),
-    waitingChanged: saveWaiting })
+    waitingChanged: saveWaiting, pictured })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
   // The waits kept from the last run are there before the first request is answered.
   void loaded.then(() => recorder.restore(store.get().waiting ?? []))
@@ -165,6 +167,8 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     shift: (roomId: number, tape?: string) => recorder.shift(roomId, tape),
     shifts: () => recorder.shifts(),
     broadcast: (roomId: number, liveTime: number | undefined): void => recorder.broadcast(roomId, liveTime),
+    /** 回到最新: the room's recording connection, for the picture to start from (live-tap.ts). */
+    liveTap: (roomId: number) => recorder.liveTap(roomId),
     /** Recordings that a quit would end. A room waiting for its broadcast is not one: the wait is kept and goes on at the next start. */
     active: (): number => recorder.list().filter(takesPlace).length,
     /** Resolves once every file is closed and the rooms still waiting for their broadcast are in the settings file. */

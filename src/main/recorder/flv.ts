@@ -1,8 +1,9 @@
 /**
  * 录像: a live HTTP-FLV stream made into files that play from zero.
  *
- * A live stream joined in the middle carries the time since the broadcast began in every tag, so a plain copy plays
- * with a progress bar that starts hours in. Here the tags are walked as they arrive: each timestamp is moved so the file
+ * A live stream's tag times count from wherever its sender began them: on Bilibili each connection starts near 2 ms
+ * (three connections to one room, 2026-12-15), elsewhere they may count from the start of the broadcast, hours in, and a
+ * split file would start in the middle either way. Here the tags are walked as they arrive: each timestamp is moved so the file
  * starts at zero, a jump in the stream's clock (the streamer's own reconnect) is closed up, and the three tags a player
  * needs first (the description, the video and the audio configuration) are remembered so a later file can start with
  * them. Nothing is decoded or re-encoded: the 11 bytes at the head of each tag are copied and corrected, the rest

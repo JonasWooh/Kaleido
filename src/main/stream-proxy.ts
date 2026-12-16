@@ -2,6 +2,8 @@ import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, St
 import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import { EmptyLiveStreamError, type StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
+import { stitchLive } from './live-stitch'
+import type { LiveTap } from './live-tap'
 import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
 
 /** A playInfo provider can report a live room that has no stream list yet. */
@@ -43,6 +45,11 @@ interface Deps {
   readyTimeoutMs?: number
   /** Internal comparison hook; production selects a host only after a valid FLV prefix. */
   readiness?: 'headers' | 'flv-prefix'
+  /**
+   * 回到最新: the room's recording connection, while one is open (live-tap.ts). A live FLV start of the same stream is
+   * answered from it at once, and goes over to the player's own connection behind it (live-stitch.ts).
+   */
+  liveTap?: (roomId: number) => LiveTap | undefined
 }
 
 interface Active { owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
@@ -59,6 +66,10 @@ interface Prepared {
   soundOnly: boolean
   /** Names the stream in `pictureless`. */
   pictureKey: string
+  /** The decoders the player told `info` of: a lookup made for this start again uses them, and their cache entry. */
+  profile: VideoDecoders
+  /** 换线路 asked to keep off this host: a connection of the player's own is wanted, not the recording's. */
+  avoidHost?: string
 }
 interface Diagnostic extends StreamDiagnostics { requestedHost?: string; avoidHost?: string; previousHost?: string }
 const hostname = (value: string): string => new URL(value).hostname
@@ -146,7 +157,10 @@ export class StreamProxy {
     const epoch = this.sourceEpochs.get(room) ?? {}
     this.sourceEpochs.set(room, epoch)
     try {
-      const base = await this.source(room, quality, true, profile)
+      // 回到最新 from the recording's connection needs no address to start: one older than the cache keeps stands in
+      // while a new one is looked up behind it.
+      const staleOk = owner && codec === 'auto' && !options?.avoidHost ? (stale: StreamSource) => this.tapFor(room, stale, undefined) !== undefined : undefined
+      const base = await this.source(room, quality, true, profile, staleOk)
       let source = base
       if (codec !== 'auto' && base.codec !== codec && base.liveStatus === 1) {
         const candidate = base.alternatives?.find(item => item.codec === codec)
@@ -169,7 +183,7 @@ export class StreamProxy {
         const avoid = options?.avoidHost
         const deferLast = source.liveStatus === 1 && hosts.size > 1 && !!avoid && hosts.has(avoid)
         if (deferLast) source = { ...source, urls: [...source.urls.filter(url => hostname(url) !== avoid), ...source.urls.filter(url => hostname(url) === avoid).slice(0, 1)] }
-        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey })
+        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey, profile, ...(avoid ? { avoidHost: avoid } : {}) })
         const state = this.diagnosticsByRoom.get(room)!
         state.codecs = base.alternatives?.map(item => item.codec) ?? (base.codec ? [base.codec] : [])
         state.canSwitchLine = base.liveStatus === 1 && hosts.size > 1
@@ -250,6 +264,73 @@ export class StreamProxy {
     if (this.cache.get(key)?.source === source) this.cache.delete(key)
   }
 
+  /** 回到最新: the room's recording connection, when it carries the stream this player was given and has something to start from. */
+  private tapFor(roomId: number, source: StreamSource, prepared: Prepared | undefined): LiveTap | undefined {
+    // A live FLV only: an address kept from the room's round-play (or its HLS) is another stream whatever its quality.
+    if (source.liveStatus !== 1 || source.format !== undefined) return undefined
+    const tap = this.deps.liveTap?.(roomId)
+    if (!tap || !tap.ready(this.now()) || tap.qn !== source.qn || (tap.codec ?? '') !== (source.codec ?? '')) return undefined
+    // A player that decodes a picture is not started from a recording of the sound alone.
+    if ((prepared ? prepared.picture && !prepared.soundOnly : true) && !tap.picture) return undefined
+    return tap
+  }
+
+  /**
+   * The player's live FLV from the recording's connection, going over to a connection of its own (live-stitch.ts).
+   * Undefined when the tap has nothing to start from after all: the caller starts the usual way.
+   */
+  private stitch(request: Request, entry: Active, tap: LiveTap, source: StreamSource, prepared: Prepared | undefined, key: string, profile: VideoDecoders, qn: number): ReadableStream<Uint8Array> | undefined {
+    const { roomId, owner } = entry
+    const picky = prepared ? prepared.picture && !prepared.soundOnly : true
+    const ready: Ready = (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky)
+    // The recording's host first: it is at the same place in the stream, so the switch needs no wait.
+    const order = (urls: readonly string[]): string[] => [...urls.filter(url => hostname(url) === tap.host), ...urls.filter(url => hostname(url) !== tap.host)]
+    const sameStream = (other: StreamSource | undefined): StreamSource | undefined =>
+      other && other.liveStatus === 1 && other.format === undefined && other.qn === source.qn && other.codec === source.codec && other.urls.length ? other : undefined
+    let won: Won | undefined
+    const onRequestAbort = (): void => entry.abort.abort()
+    const body = stitchLive({
+      tap,
+      stop: entry.abort.signal,
+      release: () => {
+        clearTimeout(entry.stopTimer)
+        request.signal.removeEventListener('abort', onRequestAbort)
+        const index = this.active.indexOf(entry)
+        if (index >= 0) this.active.splice(index, 1)
+      },
+      connect: async signal => {
+        // A newer address than the one the player was given, if `info` has looked one up behind it.
+        const latest = sameStream(this.cache.get(key)?.source) ?? source
+        won = await this.race(order(latest.urls), signal, ready, null, this.staggerMs)
+        if (!won && !signal.aborted) {
+          // The address may have run out while the picture was looked back into: asked for again, once.
+          this.forgetSource(key, latest)
+          const fresh = sameStream(await this.source(roomId, qn, false, profile).catch(() => undefined))
+          if (fresh && !signal.aborted) won = await this.race(order(fresh.urls), signal, ready, null, this.staggerMs)
+          if (fresh && !won && !signal.aborted) this.forgetSource(key, fresh)
+        }
+        if (!won?.response.body) { if (!signal.aborted) this.record(roomId, owner, 'failed'); return undefined }
+        if (picky && flvHasPicture(won.response) === false) { void won.response.body.cancel().catch(() => {}); return undefined }
+        return { body: won.response.body, host: hostname(won.final) }
+      },
+      switched: () => {
+        if (won) this.noteRoute(entry, won)
+        this.record(roomId, owner, 'own-connection')
+      },
+      stayed: () => this.record(roomId, owner, 'stay-on-recording'),
+    })
+    if (!body) return undefined
+    request.signal.addEventListener('abort', onRequestAbort, { once: true })
+    const state = this.diagnosticsByRoom.get(roomId)
+    if (state?.source === owner && tap.host) {
+      // The line shown is the recording's, and 换线路 keeps off it: a start asked with `avoidHost` never takes the tap.
+      state.requestedHost = tap.host
+      if (state.host !== tap.host) { state.host = tap.host; state.revision = ++this.diagnosticRevision }
+    }
+    this.record(roomId, owner, 'from-recording')
+    return body
+  }
+
   async handle(request: Request): Promise<Response> {
     let roomId: number, qn = 0, owner: string, media: string | undefined
     try {
@@ -271,7 +352,7 @@ export class StreamProxy {
 
     const prepared = this.prepared.get(owner)
     if (prepared ? prepared.roomId !== roomId || prepared.qn !== qn : this.deps.requirePrepared) return failure(409, '直播流已刷新或停止')
-    const profile = this.unboundDecoders.get(roomId) ?? NO_EXTRA_DECODERS
+    const profile = prepared?.profile ?? this.unboundDecoders.get(roomId) ?? NO_EXTRA_DECODERS
     const key = prepared?.key ?? this.key(roomId, qn, profile)
     const epoch = this.sourceEpochs.get(roomId) ?? {}
     this.sourceEpochs.set(roomId, epoch)
@@ -293,6 +374,11 @@ export class StreamProxy {
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
     if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, prepared?.cacheSource ?? source, prepared?.deferLast ?? false))
+    // 回到最新 (and any live start while the room is recorded): from the recording's connection, at once. Not when the
+    // player asked to keep off a host (换线路): that asks for a connection of its own.
+    const tap = prepared?.avoidHost ? undefined : this.tapFor(roomId, source, prepared)
+    const stitched = tap && this.stitch(request, entry, tap, source, prepared, key, profile, qn)
+    if (stitched) return new Response(stitched, { status: 200, headers: { 'Content-Type': 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
     const onRequestAbort = (): void => entry.abort.abort()
     const release = (): void => {
       clearTimeout(entry.stopTimer)
@@ -543,11 +629,17 @@ export class StreamProxy {
     })
   }
 
-  private async source(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders): Promise<StreamSource> {
+  /** `staleOk`: an address older than the cache keeps is answered at once if this allows it, and looked up anew behind it. */
+  private async source(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders, staleOk?: (source: StreamSource) => boolean): Promise<StreamSource> {
     const key = this.key(roomId, qn, profile)
     const hit = this.cache.get(key)
     // Each round-play reconnect asks for the current item/position; subsequent range requests reuse that item.
     if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return hit.source
+    if (hit && staleOk?.(hit.source)) { void this.lookup(roomId, qn, profile, key).catch(() => {}); return hit.source }
+    return this.lookup(roomId, qn, profile, key)
+  }
+
+  private lookup(roomId: number, qn: number, profile: VideoDecoders, key: string): Promise<StreamSource> {
     const epoch = this.sourceEpochs.get(roomId) ?? {}
     this.sourceEpochs.set(roomId, epoch)
     const current = this.lookups.get(key)

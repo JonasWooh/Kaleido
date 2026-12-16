@@ -10,7 +10,10 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
 // `soundOnlyFlv(roomId)`: that room's FLV holds sound alone; 'hls' also offers the same quality over HLS (needs
 // `hlsFixture`), 'alone' offers nothing else. Other rooms are untouched.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+// `connectionClock`: each FLV connection numbers its tags from its own first picture, as Bilibili's do (see liveFlv).
+// `upstreamHook(req, response, roomId, answer)`: true takes the request; `answer()` serves it the usual way later (a
+// slow host), from the keyframe current at that moment.
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook, connectionClock = false }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError } = load('stream-proxy')
@@ -57,15 +60,21 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const channels = [], checks = [], upstream = createServer((req, response) => {
     const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.startsWith('/hls') ? path.split('/')[2] : path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
-    connections++; active++; response.once('close', () => active--)
-    if (upstreamHook?.(req, response, roomId)) return
-    if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
-    if(path.startsWith('/round/')) {
-      const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
-      response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
+    let closed = false
+    connections++; active++; response.once('close', () => { closed = true; active-- })
+    const answer = () => {
+      // Answered late by a hook: a client that has gone meanwhile gets nothing (the live source would pump on forever).
+      if (closed) return
+      if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
+      if(path.startsWith('/round/')) {
+        const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
+        response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
+      }
+      liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
+      response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
     }
-    liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
-    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
+    if (upstreamHook?.(req, response, roomId, answer)) return
+    answer()
   })
   let win, views, popout, overlay, overlayWindow, serve, serveSound, mp4, hls, port, connections = 0, active = 0
   const hlsHosts = [], hlsLog = [], liveReads = new Map()
@@ -76,6 +85,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false, emptyLive: false }
   // 回看: a scenario that records a room says what its recording holds (as the recorder service would) and where to read it.
   let shiftSource, recordings = [], shifts = []
+  // 回到最新: the room's recording connection, held in memory, as recorder.liveTap gives it to player-runtime.ts.
+  let tapSource
   const shiftAsked = [], shiftFrames = [], shiftLoads = []
   const recorderSnapshot = () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings, shifts })
   const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); reads.retain(); broadcast('player:changed', owners) })
@@ -92,7 +103,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     },
   }
   const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
-    maxStreams: () => views.streamLimit,
+    maxStreams: () => views.streamLimit, liveTap: (...args) => tapSource?.(...args),
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
     playInfo: async (roomId, qn, decoders) => {
       sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1)
@@ -280,7 +291,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')
     await ui.evaluate('window.api.player.setMode("multi-single").then(()=>true)')
     const encoded=await ui.evaluate(generate(fixture))
-    serve = liveFlv(encoded); serveSound = liveFlv(encoded, { picture: false })
+    serve = liveFlv(encoded, { connectionClock }); serveSound = liveFlv(encoded, { picture: false, connectionClock })
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
     if (hlsFixture) hls = liveHls(encoded, require(join(built, 'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -289,7 +300,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
         liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
-        shift }
+        shift, liveTap: read => { tapSource = read } }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)

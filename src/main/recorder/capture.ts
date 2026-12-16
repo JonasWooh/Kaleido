@@ -1,4 +1,5 @@
 import { readPlaylist } from '../hls-playlist'
+import type { LiveTap } from '../live-tap'
 import { flvHasPicture, withFlvPrefix } from '../stream-readiness'
 import { FlvRemuxer } from './flv'
 import { Fmp4Rebase, trackTimescales } from './fmp4'
@@ -37,6 +38,11 @@ export interface CaptureDeps {
    * again from an earlier place while it grows (see shift.ts): an FLV file's keyframes, a segmented file's segments.
    */
   shift?: (part: ShiftPart) => void
+  /**
+   * 回到最新: an FLV connection's bytes are also given to this, from the FLV header on, as they arrive (live-tap.ts),
+   * and it is ended with the connection. It only reads them.
+   */
+  tap?: LiveTap
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -52,8 +58,11 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(re
   signal.addEventListener('abort', done, { once: true })
 })
 
-/** The first host that answers with a body. Each host gets its own time to connect; the body is not timed here. */
-async function connect(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<{ response: Response; url: string; abort: AbortController; close: () => void } | undefined> {
+/**
+ * The first host that answers with a body. Each host gets its own time to connect; the body is not timed here. `url`
+ * is where the answer came from after redirects; `asked` the address that was asked.
+ */
+async function connect(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal): Promise<{ response: Response; url: string; asked: string; abort: AbortController; close: () => void } | undefined> {
   for (const url of urls) {
     if (signal.aborted) return undefined
     const abort = new AbortController()
@@ -63,7 +72,7 @@ async function connect(urls: readonly string[], deps: CaptureDeps, signal: Abort
     try {
       const response = await deps.fetch(url, { signal: abort.signal, headers: headers(deps.userAgent) })
       clearTimeout(timer)
-      if (response.ok && response.body) return { response, url: response.url || url, abort, close: () => {
+      if (response.ok && response.body) return { response, url: response.url || url, asked: url, abort, close: () => {
         signal.removeEventListener('abort', stop)
         abort.abort()
       } }
@@ -87,6 +96,11 @@ const PATCH_MS = 10_000
  * as `no-picture` with nothing written, for the caller to save another stream in its place.
  */
 export async function captureFlv(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal, soundAlone?: () => boolean): Promise<CaptureResult> {
+  // The tap ends with the connection however that ends: before a host answered, while its start was looked at, or later.
+  try { return await saveFlv(urls, deps, signal, soundAlone) } finally { deps.tap?.end() }
+}
+
+async function saveFlv(urls: readonly string[], deps: CaptureDeps, signal: AbortSignal, soundAlone?: () => boolean): Promise<CaptureResult> {
   const now = deps.now ?? Date.now
   const link = await connect(urls, deps, signal)
   if (!link) return { end: signal.aborted ? 'stopped' : 'failed', error: '所有线路都连接失败', ms: 0 }
@@ -110,6 +124,9 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
     }
   }
   const reader = stream.body!.getReader()
+  const tap = deps.tap
+  // The host as asked, the way the player's addresses name it: its own connection asks this one first.
+  if (tap) { try { tap.host = new URL(link.asked).hostname } catch { /* shown without a host */ } }
   // `shown`: the file whose first picture or sound tag is complete. It is the one told of and the one kept; a file
   // that got only the header and the description before the connection ended is neither.
   let part: PartFile | undefined, shown: PartFile | undefined, saved = 0
@@ -151,6 +168,7 @@ export async function captureFlv(urls: readonly string[], deps: CaptureDeps, sig
       const next = await reader.read()
       if (next.done) break
       lastData = now()
+      tap?.push(next.value)
       remux.push(next.value)
       if (part?.due) {
         await part.flush()
