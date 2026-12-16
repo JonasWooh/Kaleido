@@ -238,6 +238,18 @@ module.exports = async ({ ui, data, send, win }) => {
         await switchTheme()
         await ui.wait('window.themeTest.animation?.playState === "paused"')
         assert.equal(await ui.evaluate('window.themeTest.animation.effect.getTiming().duration'), 480)
+        const reveal = await ui.evaluate(`(() => {
+          const list = document.querySelector('.event-list'), box = list.getBoundingClientRect()
+          const chunks = Array.from(list.querySelectorAll('.event-chunk'), chunk => {
+            const rect = chunk.getBoundingClientRect()
+            const drawn = chunk.querySelector('[data-event-id]').checkVisibility({ contentVisibilityAuto: true })
+            return { drawn, visible: rect.bottom > box.top && rect.top < box.bottom }
+          })
+          return { chunks, start: window.themeTest.animation.effect.getKeyframes()[0].clipPath }
+        })()`)
+        assert.match(reveal.start, /^circle\([1-9]/, 'the first frame already covers the icon')
+        assert(reveal.chunks.some(chunk => !chunk.drawn), 'offscreen messages can stay skipped during capture')
+        assert(reveal.chunks.every(chunk => !chunk.visible || chunk.drawn), 'every visible chunk is drawn')
         // A highlight on html forces the old message tree through another style pass at capture.
         // Both themes must still highlight selectable text and inputs through body.
         const [root, body, text, field] = await ui.evaluate(`[document.documentElement, document.body,

@@ -30,16 +30,18 @@
    instead of ten rows at once. Each row has its place in the list from the start, so nothing moves but the row itself. */
 .ev-new.ev-cascade:where(:not([data-entered])) { animation: ev-in 240ms var(--ease-out) backwards; animation-delay: calc(var(--n, 0) * 30ms); }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
-/* A room's rows come in chunks (MessageRows): the browser skips a chunk off screen as a whole, so its work per frame
-   stays with the rows near the screen however many are mounted. A chunk is always a formatting context of its own
-   (skipped or drawn, so its remembered height never changes with that), and its first row drops the margin that used
-   to collapse with the row above. */
+/* Skip distant chunks as a whole. While following, the paint boundary on the chunk lets Chromium also skip
+   nearby rows that are outside the list at theme capture. When paging back, leave those neighbours laid out:
+   scroll anchoring needs their real heights as new pages are inserted above the row being read. */
 .event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
+.event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
+.event-list[data-following] > .event-chunk:not(:last-child) > .event-chunk-rows {
+  content-visibility: auto; contain-intrinsic-block-size: auto 820px;
+}
 /* New rows join the last chunk, and a new chunk starts every 25 rows. A chunk just inserted counts as off screen until
    the browser next checks, so with content-visibility it would stand at the placeholder height when the list scrolls to
    its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
 .event-chunk:last-child { content-visibility: visible; }
-.event-chunk-rows { margin: 0; padding: 0; list-style: none; }
 .event-chunk-rows > :first-child { margin-top: 0; }
 .ev:hover { background: var(--surface-hover); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }

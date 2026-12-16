@@ -81,7 +81,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     <div className={`history-reading${readingSaved?.low ? ' is-low' : ''}`}>
       {readingSaved && !stuck && <span role="note"><History size={12} aria-hidden/>正在看本地记录 · {momentLabel(readingSaved.minute * 60_000, Date.now())}</span>}
     </div>
-    <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
+    <ul className="event-list" ref={listRef} data-following={stuck || undefined} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')
       if (!found) return

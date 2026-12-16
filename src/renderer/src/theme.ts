@@ -89,10 +89,13 @@ export function useTheme() {
         const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))
         // The centre and radius go straight into the animation. As custom properties on the root they would be two
         // more restyles of the whole document, on top of the one the new theme needs anyway.
+        // Show the new colour over the icon on the very first frame. A zero-radius circle easing from rest
+        // looks stationary for several frames, on top of the time spent capturing and repainting the rooms.
+        const startRadius = box?.width ? Math.min(10, box.width / 2, box.height / 2) : 0
         const reveal = (): void => {
           if (!active) return
-          root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-            { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.45, 0, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
+          root.animate({ clipPath: [`circle(${startRadius}px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+            { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.42, 0.12, 0.24, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
         }
         transition = document.startViewTransition(commit)
         activeThemeTransition = transition
