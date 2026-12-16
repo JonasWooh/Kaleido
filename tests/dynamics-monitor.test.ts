@@ -112,7 +112,48 @@ test('muted favorites, switched-off kinds and live cards are cached but never re
   expect(f.gateway.calls).toEqual([])
 })
 
-test('paging stops at the baseline or after three pages', async () => {
+test('old live recommendations, pinned cards and out-of-order rows do not hide the next page', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 2
+  f.gateway.pages[''] = page([item(120, 9999), item(88, 9999, 'live'), item(91, 9999), item(114, 9999),
+    item(80, 9999, 'draw', { pinned: true }), item(85, 9999, 'live')], { offset: 'page2', hasMore: true, baseline: '121' })
+  f.gateway.pages.page2 = page([item(110, 1001, 'draw'), item(100, 1001), item(98, 1002)], { offset: 'page3', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['feed:', 'update:100', 'feed:', 'feed:page2'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['110', '100', '98'])
+  expect(f.notices.flatMap(n => n.items.map(i => i.id))).toEqual(['110'])
+  expect(f.store.data.catchUp).toBeUndefined()
+  expect(f.store.data.baseline).toBe('121')
+  await f.monitor.poll()
+  expect(f.notices).toHaveLength(1)
+})
+
+test('upgrade repairs up to three recent pages once even when update_num is zero and the cache is full', async () => {
+  const store = new MemoryStore()
+  store.data = parseDynamicsData({ version: 2, account: 10, uids: { 1: 1001, 2: 1002 }, baseline: '500', readMark: '500',
+    items: Array.from({ length: 300 }, (_, i) => item(400 - i, 1001)) })
+  expect(store.data.repairRecent).toBe(true)
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const f = await setup({ store })
+  f.gateway.pages[''] = page([item(400, 1001)], { offset: 'a', hasMore: true, baseline: '501' })
+  f.gateway.pages.a = page([item(420, 1001, 'draw')], { offset: 'b', hasMore: true })
+  f.gateway.pages.b = page([item(410, 1002)], { offset: 'c', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:500', 'feed:', 'feed:a', 'feed:b'])
+  expect(store.data.items).toHaveLength(300)
+  expect(store.data.items.slice(0, 3).map(i => i.id)).toEqual(['420', '410', '400'])
+  expect(f.monitor.state().unread).toBe(0)
+  expect(f.notices).toEqual([])
+  expect(store.data.catchUp).toBeUndefined()
+  expect(store.data.repairRecent).toBeUndefined()
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const g = await setup({ store })
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:501'])
+})
+
+test('paging stops at the baseline or after three pages, then resumes across restart with no updates', async () => {
   const f = await setup()
   await baseline(f)
   f.gateway.count = 9
@@ -128,6 +169,112 @@ test('paging stops at the baseline or after three pages', async () => {
   expect(f.gateway.calls).toEqual(['update:110', 'feed:', 'feed:c', 'feed:d'])
   expect(f.notices.at(-1)).toMatchObject({ count: 3 })
   expect(f.store.data.baseline).toBe('120')
+  expect(f.store.data.catchUp).toEqual({ offset: 'e', until: '110' })
+  expect(f.store.data.cursor).toBe('p2')
+  f.monitor.dispose()
+  f.store.data = parseDynamicsData({ version: 3, ...f.store.data })
+  const g = await setup({ store: f.store })
+  g.gateway.pages.e = page([item(118, 1001), item(117, 1001), item(110, 1001)], { offset: 'f', hasMore: true, baseline: '150' })
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:120', 'feed:e'])
+  expect(g.notices.flatMap(n => n.items.map(i => i.id))).toEqual(['117'])
+  expect(g.store.data.catchUp).toBeUndefined()
+  expect(g.store.data.baseline).toBe('120')
+  expect(g.store.data.cursor).toBe('p2')
+})
+
+test('a busy head and a pending gap share three pages and keep the oldest unfinished boundary', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 10
+  for (const base of [120, 140]) {
+    for (const [i, offset] of ['', 'a', 'b'].entries()) {
+      f.gateway.pages[offset] = page([item(base - i, 1001)], { baseline: String(base), offset: ['a', 'b', 'gap' + base][i], hasMore: true })
+    }
+    await f.monitor.poll()
+    expect(f.store.data.catchUp).toEqual({ offset: 'gap' + base, until: '100' })
+  }
+  f.gateway.calls = []
+  f.gateway.pages[''] = page([item(141, 1002), item(140, 1001)], { baseline: '141', hasMore: true, offset: 'x' })
+  f.gateway.pages.gap140 = page([item(137, 1001), item(120, 1001)], { hasMore: true, offset: 'y' })
+  f.gateway.pages.y = page([item(115, 1002), item(100, 1001)])
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:140', 'feed:', 'feed:gap140', 'feed:y'])
+  expect(f.notices.at(-1)?.items.map(i => i.id)).toEqual(['141', '137', '115'])
+  expect(f.store.data.catchUp).toBeUndefined()
+  expect(f.store.data.baseline).toBe('141')
+})
+
+test('missing or repeating offsets never advance the baseline, and a retry can recover', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 1
+  f.gateway.pages[''] = page([item(110, 1001)], { hasMore: true, offset: 'a', baseline: '110' })
+  for (const offset of [undefined, 'a']) {
+    f.gateway.pages.a = page([item(108, 1002)], { hasMore: true, offset })
+    await f.monitor.poll()
+    expect(f.store.data.baseline).toBe('100')
+    expect(f.notices).toEqual([])
+  }
+  f.gateway.pages.a = page([item(108, 1002)])
+  await f.monitor.poll()
+  expect(f.store.data.baseline).toBe('110')
+  expect(f.notices[0].count).toBe(2)
+})
+
+test('an expired continuation never blocks the newest page and restarts without losing the gap', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '140', catchUp: { offset: 'expired', until: '100' } }
+  const f = await setup({ store })
+  f.gateway.count = 1
+  f.gateway.pages[''] = page([item(145, 1001), item(140, 9999)], { baseline: '145', hasMore: true, offset: 'new' })
+  const feed = f.gateway.feed.bind(f.gateway)
+  f.gateway.feed = async offset => {
+    if (offset === 'expired') throw new BiliApiError(-400, 'invalid offset')
+    return feed(offset)
+  }
+  await f.monitor.poll()
+  expect(store.data.baseline).toBe('145')
+  expect(store.data.catchUp).toEqual({ offset: '', until: '100' })
+  expect(f.notices[0].items.map(i => i.id)).toEqual(['145'])
+  f.monitor.dispose()
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const g = await setup({ store })
+  g.gateway.pages[''] = f.gateway.pages['']
+  g.gateway.pages.new = page([item(122, 1002), item(100, 9999)])
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:145', 'feed:', 'feed:new'])
+  expect(g.notices[0].items.map(i => i.id)).toEqual(['122'])
+  expect(store.data.catchUp).toBeUndefined()
+})
+
+test('a transient failure keeps the gap and a refusal pauses it, disabling clears it', async () => {
+  const store = new MemoryStore()
+  const gap = { offset: 'later', until: '100' }
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '140', catchUp: gap }
+  const f = await setup({ store })
+  f.gateway.feed = async () => { throw new TypeError('offline') }
+  await f.monitor.poll()
+  expect(store.data.catchUp).toEqual(gap)
+  expect(store.data.checkedAt).toBeUndefined()
+  f.gateway.feed = async () => { throw new BiliApiError(429, 'limited') }
+  await f.monitor.poll()
+  expect(f.monitor.state().status).toBe('paused')
+  expect(store.data.catchUp).toEqual(gap)
+  f.monitor.configure({ ...ON, enabled: false })
+  expect(store.data.catchUp).toBeUndefined()
+})
+
+test('a full cache stops a long catch-up once earlier cards can no longer fit', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '800', catchUp: { offset: 'later', until: '100' },
+    items: Array.from({ length: 300 }, (_, i) => item(700 - i, 1001)) }
+  const f = await setup({ store })
+  f.gateway.pages.later = page([item(450, 1002), item(399, 1001)], { offset: 'older', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:800', 'feed:later'])
+  expect(store.data.catchUp).toBeUndefined()
+  expect(store.data.items).toHaveLength(300)
 })
 
 test('after a restart the first round sums up what arrived meanwhile, only with numbers past 20', async () => {
@@ -393,6 +540,88 @@ test('an author\'s own dynamics are read at most every five minutes and tell whe
   expect(f.monitor.state().items.map(i => i.id)).toEqual(['101', '100', '90', '85', '80'])
 })
 
+test('selected refresh bypasses the five-minute cache but shares in-flight requests and a ten-second limit', async () => {
+  const f = await setup()
+  await baseline(f, Array.from({ length: 31 }, (_, i) => item(100 - i, 1001)), '120')
+  f.advance(2000)
+  f.gateway.calls = []
+  f.gateway.followed.set(1001, page([item(115, 1001, 'draw'), item(119, 1002)]))
+  const gate = Promise.withResolvers<void>()
+  f.gateway.gate = gate.promise
+  const first = f.monitor.author(1001)
+  await settle()
+  let done = false
+  const second = f.monitor.refresh(1001).then(() => { done = true })
+  await settle()
+  expect(done).toBe(false)
+  expect(f.gateway.calls).toEqual(['followed:1001'])
+  gate.resolve()
+  await Promise.all([first, second])
+  expect(f.monitor.state().authors[0].checkedAt).toBe(f.clock.now)
+  expect(f.monitor.state().checkedAt).toBe(1_000_000)
+  expect(f.store.data.items[0].id).toBe('115')
+  expect(f.store.data.baseline).toBe('120')
+  expect(f.notices).toEqual([])
+  f.advance(9999)
+  await f.monitor.refresh(1001)
+  f.advance(1)
+  await f.monitor.author(1001)
+  expect(f.gateway.calls).toHaveLength(1)
+  f.gateway.followed.set(1001, page([item(121, 1001)]))
+  await f.monitor.refresh(1001)
+  expect(f.gateway.calls).toEqual(['followed:1001', 'followed:1001'])
+  expect(f.store.data.items[0].id).toBe('121')
+  await expect(f.monitor.refresh('1001')).rejects.toThrow('无效的用户')
+  await expect(f.monitor.refresh(9000)).rejects.toThrow('不在收藏里')
+})
+
+test('removing and re-adding a favorite while loading drops the old request and its throttle', async () => {
+  const f = await setup()
+  await baseline(f)
+  const gate = Promise.withResolvers<void>()
+  f.gateway.gate = gate.promise
+  f.gateway.followed.set(1001, page([item(110, 1001)]))
+  const pending = f.monitor.author(1001)
+  await settle()
+  f.monitor.setFavorites([FAVORITES[1]])
+  f.monitor.setFavorites(FAVORITES)
+  gate.resolve()
+  await pending
+  expect(f.store.data.items[0].id).toBe('100')
+  await f.monitor.author(1001)
+  expect(f.store.data.items[0].id).toBe('110')
+})
+
+test('author failures can retry, and an old account response cannot complete a new account request', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.error = new TypeError('offline')
+  await expect(f.monitor.author(1001)).rejects.toThrow('offline')
+  expect(f.monitor.state().authors[0].checkedAt).toBeUndefined()
+  f.gateway.error = undefined
+  f.advance(10000)
+  const old = Promise.withResolvers<void>()
+  f.gateway.gate = old.promise
+  f.gateway.followed.set(1001, page([item(105, 1001)]))
+  const previous = f.monitor.author(1001)
+  await settle()
+  f.account.uid = 11
+  f.monitor.accountChanged()
+  const current = Promise.withResolvers<void>()
+  f.gateway.gate = current.promise
+  f.gateway.spaces.set(1001, page([item(108, 1001)]))
+  const next = f.monitor.refresh(1001)
+  await settle()
+  old.resolve()
+  await previous
+  expect(f.store.data.items).toEqual([])
+  expect(f.monitor.state().authors[0].checkedAt).toBeUndefined()
+  current.resolve()
+  await next
+  expect(f.gateway.calls).toEqual(['feed:', 'followed:1001', 'followed:1001', 'author:1001'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['108'])
+})
+
 test('the follow feed\'s version of a cached item replaces a copy from the space feed', async () => {
   const f = await setup()
   await baseline(f, [item(100, 1001)])
@@ -440,7 +669,7 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   store.save({ ...data, baseline: '1' }); store.save(data)
   await new Promise(resolve => setTimeout(resolve, 120))
   const written = JSON.parse(await readFile(file, 'utf8'))
-  expect(written.version).toBe(2)
+  expect(written.version).toBe(3)
   const reopened = new DynamicsStore(file); await reopened.load()
   expect(reopened.get()).toEqual(data)
   // flush() writes what is still waiting.
@@ -455,7 +684,10 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   expect(parsed.account).toBeUndefined(); expect(parsed.baseline).toBeUndefined(); expect(parsed.followed).toEqual({})
   expect(parsed.items.map(i => i.id)).toEqual(['1000000000000000000', '2'])
   expect(JSON.stringify(parsed)).not.toContain('script')
-  for (const bad of [null, [], { version: 3 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
+  for (const bad of [null, [], { version: 4 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
+  for (const catchUp of [{ offset: 'bad?', until: '1' }, { offset: 'abc', until: '2e3' }, { offset: 'abc', until: '101' }]) {
+    expect(parseDynamicsData({ ...written, baseline: '100', catchUp }).catchUp).toBeUndefined()
+  }
   await writeFile(file, '{ broken')
   const broken = new DynamicsStore(file); await broken.load()
   expect(broken.get()).toEqual(emptyDynamicsData())

@@ -144,13 +144,18 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     }
   }
 
-  // Picking someone with only a few cached items reads their own dynamics once (the main process limits it further).
+  // A long history says nothing about freshness. Skip avatars passed over in rapid succession.
   useEffect(() => {
-    if (author === undefined || state?.status !== 'ok' || state.items.filter(item => item.uid === author).length >= 5) return
+    if (author === undefined || state?.status !== 'ok') { setReading(undefined); return }
+    let active = true
     setReading(author)
-    window.api.dynamics.author(author).catch(e => { if (alive.current) setError(errorMessage(e)) })
-      .finally(() => { if (alive.current) setReading(current => current === author ? undefined : current) })
-  }, [author])
+    setError(undefined)
+    const timer = setTimeout(() => {
+      window.api.dynamics.author(author).catch(e => { if (active) setError(errorMessage(e)) })
+        .finally(() => { if (active) setReading(undefined) })
+    }, 180)
+    return () => { active = false; clearTimeout(timer) }
+  }, [author, state?.status, uid])
 
   // Read: the top of the list stays in view for 1.5 s. A kind filter leaves the rest of the list unread, so it waits.
   const top = useRef<HTMLDivElement>(null)
@@ -251,6 +256,8 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
   const reached = items.length <= limit
   const shownDetail = detail ?? lastDetail.current
   const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
+  const checking = selected ? reading === selected.uid || busy === 'refresh' : state.checking
+  const checkedAt = selected ? selected.checkedAt : state.checkedAt
   return <div className="dynamics-feed" ref={root}>
     {detailPresence.mounted && shownDetail && panel && createPortal(<DynamicDetail key={shownDetail.id} item={shownDetail}
       cached={state.items.find(item => item.id === shownDetail.id)} uid={uid} now={now} leaving={detailPresence.closing}
@@ -259,9 +266,9 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <div className="dynamic-status">
       {state.status === 'paused' && state.pausedUntil
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
-        : <small>{state.checking ? '正在检查…' : state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
-      <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
-        <RefreshCw size={16} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
+        : <small>{checking ? '正在检查…' : checkedAt ? `上次检查 ${clock(checkedAt)}` : selected ? '尚未检查' : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
+      <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh(author))}>
+        <RefreshCw size={16} className={busy === 'refresh' || checking ? 'spin' : undefined}/></button>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={16}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">

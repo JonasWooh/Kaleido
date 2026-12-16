@@ -498,7 +498,8 @@ export interface BiliApi {
     onOpen(listener: () => void): () => void
     /** Without a uid everything cached is read; with one, only that author. */
     read(uid?: number): Promise<void>
-    refresh(): Promise<void>
+    /** With a uid refresh that author alone, independent of the global update count. */
+    refresh(uid?: number): Promise<void>
     more(): Promise<DynamicsMoreResult>
     /** One favorite's own dynamics; at most once per five minutes each. */
     author(uid: number): Promise<void>

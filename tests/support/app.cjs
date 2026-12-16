@@ -116,7 +116,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
     'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
     'dynamics:state': open => open === false ? data.dynamics.unread : data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
-    'dynamics:refresh': () => { data.dynamicsRefreshes++ }, 'dynamics:more': () => data.dynamicsMore,
+    'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid }, 'dynamics:more': () => data.dynamicsMore,
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },
     'dynamics:like': async (id, liked) => { data.interactions.push(['like', id, liked]); await data.likeGate; return { liked } },

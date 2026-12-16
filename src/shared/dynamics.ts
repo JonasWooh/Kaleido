@@ -112,6 +112,8 @@ export function validDynamicReminders(value: unknown): value is DynamicReminderS
 export const copyDynamicReminders = (value: DynamicReminderSettings): DynamicReminderSettings => ({ ...value, kinds: { ...value.kinds } })
 
 export interface DynamicAuthor {
+  /** Last successful direct author check in this run, independent of the follow feed. */
+  checkedAt?: number
   roomId: number
   uid: number
   name: string

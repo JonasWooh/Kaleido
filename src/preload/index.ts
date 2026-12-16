@@ -48,7 +48,7 @@ const api: BiliApi = {
     onNotice: (listener) => subscribe<DynamicNotice>(IPC.dynamicsNotice, listener),
     onOpen: (listener) => subscribe<void>(IPC.dynamicsOpen, () => listener()),
     read: (uid) => invoke(IPC.dynamicsRead, uid),
-    refresh: () => invoke(IPC.dynamicsRefresh),
+    refresh: (uid) => invoke(IPC.dynamicsRefresh, uid),
     more: () => invoke(IPC.dynamicsMore),
     author: (uid) => invoke(IPC.dynamicsAuthor, uid),
     detail: (id) => invoke(IPC.dynamicsDetail, id),

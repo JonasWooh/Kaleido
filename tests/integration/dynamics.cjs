@@ -58,7 +58,16 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait(`!document.querySelector('${tab} .community-tab-count') && !document.querySelector(".dynamics-trigger").hasAttribute("data-unread")`)
   assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-divider")'), true)
 
-  // Picking one person shows only them (muted or unfollowed included) and reads their space once when few are cached.
+  // Picking one person reads their own feed even with a long local history.
+  const history = { ...read, items: [...items, ...Array.from({ length: 28 }, (_, i) => dynamic(90 - i, 789, '测试主播', 'word'))] }
+  data.dynamics = history; send('dynamics:changed', history)
+  await ui.wait('document.querySelectorAll(".dynamic-card").length===32')
+  await ui.click('.dynamic-author[aria-label^="收藏甲"]')
+  await until(() => data.dynamicsAuthors.includes(789), 'read author with 31 cached posts')
+  await ui.wait('document.querySelectorAll(".dynamic-card").length===31')
+  await ui.click('.dynamic-status [aria-label="立即检查"]')
+  await until(() => data.dynamicsRefreshUid === 789, 'refresh only the selected author')
+  data.dynamics = read; send('dynamics:changed', read)
   await ui.click('.dynamic-author[aria-label^="收藏乙"]')
   await ui.wait('document.querySelectorAll(".dynamic-card").length===1 && document.querySelector(".dynamic-card").dataset.dynamicId==="103"')
   await until(() => data.dynamicsAuthors.includes(790), 'author read')
@@ -88,6 +97,7 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   const refreshes = data.dynamicsRefreshes
   await ui.click('.dynamics-trigger')
   await until(() => data.dynamicsRefreshes === refreshes + 1, 'opening the tab with an old check checks now')
+  assert.equal(data.dynamicsRefreshUid, undefined)
   send('dynamics:changed', { ...stale, checking: true })
   await ui.wait('document.querySelector(".dynamic-status small")?.textContent==="正在检查…" && document.querySelector("[aria-label=立即检查] svg.spin")')
   data.dynamics = fresh; send('dynamics:changed', fresh)

@@ -6,8 +6,8 @@ import {
   type DynamicContent, type DynamicEmote, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat,
 } from '../shared/dynamics'
 
-/** 2 added `partial`, `stat`, `reply` and `emotes`. Version 1 files are read too (see {@link parseDynamicsData}). */
-const VERSION = 2
+/** 2 added full cards. 3 resumes interrupted feed scans and checks recent pages missed by older versions. */
+const VERSION = 3
 
 /**
  * `userData/dynamics.json`. `uids` (favorite room → streamer uid) does not depend on the account and is always kept;
@@ -17,6 +17,10 @@ export interface DynamicsData {
   uids: Record<string, number>
   account?: number
   baseline?: string
+  /** Unfinished incremental scan, independent of "load earlier". Empty offset restarts at the head. */
+  catchUp?: { offset: string; until: string }
+  /** One bounded overlap on upgrade, never a reason to send old notifications. */
+  repairRecent?: true
   /** Where "load earlier" continues in the follow feed. */
   cursor?: string
   hasMore?: boolean
@@ -38,6 +42,7 @@ const obj = (v: unknown): Record<string, any> | undefined => v && typeof v === '
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 const key = (v: string): boolean => /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v))
 const id = (v: unknown): v is string => typeof v === 'string' && DYNAMIC_ID.test(v)
+const cursor = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z_-]{1,64}$/.test(v)
 const text = (v: unknown, limit: number): v is string => typeof v === 'string' && v.length <= limit
 const size = (v: unknown): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 100_000)
 const image = (v: unknown): string | undefined => typeof v === 'string' && v.startsWith('https://') ? biliImage(v) === v ? v : undefined : undefined
@@ -127,13 +132,19 @@ export function storedDynamicItem(raw: unknown, legacy = false): DynamicItem | u
 /** Every entry is checked on its own; a bad one is dropped and the rest kept. A damaged file reads as empty. */
 export function parseDynamicsData(raw: unknown): DynamicsData {
   const v = obj(raw)
-  if (!v || (v.version !== 1 && v.version !== VERSION)) return emptyDynamicsData()
+  if (!v || (v.version !== 1 && v.version !== 2 && v.version !== VERSION)) return emptyDynamicsData()
   const legacy = v.version === 1
   const data = emptyDynamicsData()
   for (const [room, uid] of Object.entries(obj(v.uids) ?? {})) if (key(room) && positive(uid)) data.uids[room] = uid
   if (positive(v.account)) data.account = v.account
   if (id(v.baseline)) data.baseline = v.baseline
-  if (typeof v.cursor === 'string' && /^[0-9A-Za-z_-]{1,64}$/.test(v.cursor)) data.cursor = v.cursor
+  if (cursor(v.cursor)) data.cursor = v.cursor
+  if (data.account && data.baseline) {
+    const gap = obj(v.catchUp)
+    if (v.version === VERSION && gap && (gap.offset === '' || cursor(gap.offset)) && id(gap.until) && compareDynamicIds(gap.until, data.baseline) <= 0) {
+      data.catchUp = { offset: gap.offset, until: gap.until }
+    } else if (v.version !== VERSION || v.repairRecent === true) data.repairRecent = true
+  }
   if (typeof v.hasMore === 'boolean') data.hasMore = v.hasMore
   if (id(v.readMark)) data.readMark = v.readMark
   if (typeof v.checkedAt === 'number' && Number.isSafeInteger(v.checkedAt) && v.checkedAt > 0) data.checkedAt = v.checkedAt

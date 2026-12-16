@@ -462,7 +462,7 @@ app.whenReady().then(() => {
     return state.status === 'off' ? 0 : state.unread
   })
   handle(IPC.dynamicsRead, (uid?: unknown) => dynamics.read(uid))
-  handle(IPC.dynamicsRefresh, () => dynamics.refresh())
+  handle(IPC.dynamicsRefresh, (uid?: unknown) => dynamics.refresh(uid))
   handle(IPC.dynamicsMore, () => dynamics.more())
   handle(IPC.dynamicsAuthor, (uid: unknown) => dynamics.author(uid))
   const interactions = new DynamicInteractions({

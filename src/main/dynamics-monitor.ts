@@ -10,7 +10,7 @@ import {
 
 /** Risk control: the follow feed is paused, 10 → 20 → 40 → 60 minutes while it keeps happening. */
 const PAUSE_MINUTES = [10, 20, 40, 60]
-/** One round reads at most this many follow-feed pages before it gives up on reaching the baseline. */
+/** Shared page budget for new arrivals and unfinished scans. */
 const ROUND_PAGES = 3
 /** "Load earlier" pages per click. */
 const MORE_PAGES = 5
@@ -34,6 +34,7 @@ const REFRESH_MS = 10_000
 const AUTHOR_MS = 5 * 60_000
 /** A follow-state sighting older than this no longer counts. */
 const FOLLOW_TTL_MS = 30 * 24 * 60 * 60_000
+class FeedCursorError extends Error {}
 
 interface Favorite { token: symbol; roomId: number; name: string; muted: boolean }
 
@@ -93,6 +94,8 @@ export class DynamicsMonitor {
   private morePending?: Promise<{ added: number; hasMore: boolean }>
   private refreshedAt = -Infinity
   private authorReads = new Map<number, number>()
+  private authorPending = new Map<number, Promise<void>>()
+  private authorAttempts = new Map<number, number>()
   private queue: number[] = []
   private resolving = false
   private resolveFailures = new Map<number, number>()
@@ -134,6 +137,8 @@ export class DynamicsMonitor {
         // Re-enabling starts from a fresh baseline instead of a flood from the time it was off.
         this.generation++
         delete this.data.baseline; delete this.data.cursor; delete this.data.hasMore
+        delete this.data.catchUp; delete this.data.repairRecent
+        this.clearAuthorReads()
         this.summaryPending = false
         clearTimeout(this.timer); this.timer = undefined
         this.save()
@@ -154,6 +159,10 @@ export class DynamicsMonitor {
       return { token, roomId: v.roomId, name: v.name, muted }
     })
     this.queue = this.queue.filter(roomId => seen.has(roomId))
+    const active = new Set(this.authorList().map(a => a.uid))
+    for (const uid of this.authorAttempts.keys()) if (!active.has(uid)) {
+      this.authorReads.delete(uid); this.authorAttempts.delete(uid); this.authorPending.delete(uid)
+    }
     this.resolveMissing()
     this.publish()
     // The first round of a run starts before the window has sent its favorites, finds none and would otherwise wait a
@@ -166,16 +175,21 @@ export class DynamicsMonitor {
     this.generation++
     this.reset()
     this.loginRequired = false; this.pausedUntil = undefined; this.pauseLevel = 0
-    this.refreshedAt = -Infinity; this.authorReads.clear(); this.repaired.clear(); this.checkedThisRun = false
+    this.refreshedAt = -Infinity; this.checkedThisRun = false
     this.publish()
     this.schedule(1500)
   }
 
   private reset(account?: number): void {
+    this.clearAuthorReads()
     this.statAt.clear(); this.statQueue = []
     this.data = { ...emptyDynamicsData(this.data.uids), ...(account ? { account } : {}) }
     this.summaryPending = false
     this.save()
+  }
+
+  private clearAuthorReads(): void {
+    this.authorReads.clear(); this.authorAttempts.clear(); this.authorPending.clear(); this.repaired.clear()
   }
 
   /** Favorites with a known uid, one entry per uid, in the favorites' order. */
@@ -208,7 +222,8 @@ export class DynamicsMonitor {
     const authors: DynamicAuthor[] = list.map(a => {
       const face = latest.get(a.uid)?.face, followed = verified ? this.followed(a.uid) : undefined
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
-        ...(followed === undefined ? {} : { followed }), muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
+        ...(followed === undefined ? {} : { followed }), checkedAt: verified ? this.authorReads.get(a.uid) : undefined,
+        muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
     return {
@@ -319,7 +334,8 @@ export class DynamicsMonitor {
   }
 
   /** Asked for by the user: at most once per 10 seconds. */
-  async refresh(): Promise<void> {
+  async refresh(uid?: unknown): Promise<void> {
+    if (uid !== undefined) return this.author(uid, true)
     if (this.pending) return this.pending
     if (this.paused() || this.now() - this.refreshedAt < REFRESH_MS) return
     this.refreshedAt = this.now()
@@ -397,6 +413,7 @@ export class DynamicsMonitor {
   /** Once per run: authors whose cached 图文 lack text (read before the space feed asked for the full shape). */
   private async repairPartial(): Promise<void> {
     if (this.repairing || this.paused()) return
+    const generation = this.generation
     const uids = [...new Set(this.state().items.filter(item => item.partial || item.origin?.partial).map(item => item.uid))]
       .filter(uid => !this.repaired.has(uid)).slice(0, REPAIR_AUTHORS)
     if (!uids.length) return
@@ -406,7 +423,7 @@ export class DynamicsMonitor {
         if (this.disposed || !this.settings.enabled || this.paused()) break
         this.repaired.add(uid)
         await this.pause(STEP_MS)
-        this.authorReads.delete(uid)
+        if (generation !== this.generation) break
         await this.author(uid).catch(() => {})
       }
     } finally { this.repairing = false }
@@ -478,6 +495,73 @@ export class DynamicsMonitor {
     for (const [uid, value] of page.following) if (uids.has(uid) && (!fromFollowFeed || value)) this.data.followed[uid] = { value, at }
   }
 
+  /**
+   * Follow pages interleave older live cards with newer posts. Only the tail of the ordinary
+   * timeline can end a scan. Stage the pages and both cursors together so a failed request
+   * cannot move the checkpoint past data we didn't save.
+   */
+  private async scan(baseline: string, count: number, check: () => boolean) {
+    const pages: DynamicFeedPage[] = [], visited = new Set<string>()
+    // Once full, older cards would be trimmed immediately, even if the original gap went further back.
+    const oldest = this.full() ? this.data.items.at(-1)?.id : undefined
+    let next = baseline, gap = this.data.catchUp
+    const scanFrom = async (start: string, until: string, repair = false): Promise<string | undefined> => {
+      let offset = start, reached = false
+      while (pages.length < ROUND_PAGES) {
+        if (pages.length) await this.pause(STEP_MS)
+        if (!check()) return
+        if (visited.has(offset)) throw new FeedCursorError('动态分页重复')
+        visited.add(offset)
+        const page = await this.deps.gateway.feed(offset)
+        if (!check()) return
+        pages.push(page)
+        if (!offset) next = newerId(baseline, page.baseline ?? maxId(page.items)) ?? baseline
+        if (!page.hasMore) return
+        const tail = page.items.findLast(item => item.kind !== 'live' && !item.pinned)
+        if (tail && oldest && compareDynamicIds(tail.id, oldest) <= 0) return
+        if (tail && compareDynamicIds(tail.id, until) <= 0) reached = true
+        if (reached && !repair) return
+        if (!page.offset || visited.has(page.offset)) throw new FeedCursorError('动态分页没有前进')
+        offset = page.offset
+      }
+      return reached ? undefined : offset
+    }
+
+    if (gap?.offset === '') {
+      // A rejected continuation is retried from the head without rolling back the update baseline.
+      const offset = await scanFrom('', gap.until)
+      if (!check()) return
+      gap = offset ? { offset, until: gap.until } : undefined
+    } else if (count || this.data.repairRecent) {
+      const offset = await scanFrom('', baseline, this.data.repairRecent)
+      if (!check()) return
+      // A second burst can exceed the budget before we resume the first. Keep the older
+      // lower bound: rereading the overlap is safe, dropping either interval is not.
+      if (offset) gap = { offset, until: gap?.until ?? baseline }
+    }
+    if (gap && pages.length < ROUND_PAGES) {
+      const headPages = pages.length, { until } = gap
+      try {
+        const offset = await scanFrom(gap.offset, until)
+        if (!check()) return
+        gap = offset ? { offset, until } : undefined
+      } catch (error) {
+        if (!check()) return
+        const code = error instanceof BiliApiError ? error.code : undefined
+        if (code !== undefined && (RISK_CODES.has(code) || code === -101)) throw error
+        if (error instanceof FeedCursorError || code === -400 || code === 400) {
+          gap = { offset: '', until }
+          if (!headPages) { this.data.catchUp = gap; this.save() }
+        }
+        if (!headPages) throw error
+        // A slow or broken older page must not hold back successfully fetched new posts.
+        pages.length = headPages
+        this.log('补读动态失败，下轮继续')
+      }
+    }
+    return { pages, next, gap }
+  }
+
   private async round(): Promise<void> {
     const session = await this.session()
     if (!session || !session.check()) return
@@ -509,28 +593,25 @@ export class DynamicsMonitor {
       const baseline = this.data.baseline
       const count = await this.deps.gateway.updateCount(baseline)
       if (!check()) return
-      if (count === 0) { this.log('关注动态没有更新'); this.finish(); return }
-      const pages: DynamicFeedPage[] = []
-      let offset: string | undefined
-      for (let index = 0; index < ROUND_PAGES; index++) {
-        if (index) await this.pause(STEP_MS)
-        if (!check()) return
-        const page = await this.deps.gateway.feed(offset)
-        if (!check()) return
-        pages.push(page)
-        offset = page.offset
-        if (!page.hasMore || !offset || page.items.some(item => compareDynamicIds(item.id, baseline) <= 0)) break
-      }
+      if (!count && !this.data.catchUp && !this.data.repairRecent) { this.log('关注动态没有更新'); this.finish(); return }
+      const result = await this.scan(baseline, count, check)
+      if (!result || !check()) return
+      const { pages, next, gap } = result
       const { all } = this.favoriteUids()
       const seen = pages.flatMap(page => page.items).filter(item => all.has(item.uid))
-      const fresh = seen.filter(item => compareDynamicIds(item.id, baseline) > 0)
+      const since = this.data.catchUp?.until ?? baseline
       for (const page of pages) this.sighted(page, all, true)
       this.replaceKnown(seen)
-      const added = this.merge(fresh)
-      this.data.baseline = newerId(baseline, pages[0].baseline ?? maxId(pages[0].items))
+      // Late arrivals and previously missed cards belong in the list even below the baseline.
+      const added = this.merge(seen)
+      this.data.baseline = next
+      if (gap) this.data.catchUp = gap
+      else delete this.data.catchUp
+      delete this.data.repairRecent
       const summary = this.summaryPending
       const eligible = new Set(this.authorList().filter(a => !a.muted && watched.has(a.token)).map(a => a.uid))
-      const remind = added.filter(item => eligible.has(item.uid) && item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
+      const remind = added.filter(item => compareDynamicIds(item.id, since) > 0 && eligible.has(item.uid) &&
+        item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
       this.log(`关注动态更新 ${count} 条，读取 ${pages.length} 页，收藏新动态 ${added.length} 条，提醒 ${remind.length} 条`)
       this.finish()
       if (remind.length) {
@@ -587,30 +668,43 @@ export class DynamicsMonitor {
     return { added, hasMore: this.moreAvailable(), ...(this.full() ? { full: true } : {}) }
   }
 
-  /**
-   * One favorite's own dynamics, at most once per five minutes for each. Someone known to be followed is read from the
-   * follow feed filtered to them; anyone else from their space feed, whose follow flag settles the question. Both give
-   * full items; the space feed's fallback shape gives 图文 without text, kept as `partial`.
-   */
-  async author(uid: unknown): Promise<void> {
+  /** Selection uses a five-minute cache. Explicit refresh can retry after ten seconds. */
+  async author(uid: unknown, manual = false): Promise<void> {
     if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
-    if (!this.authorList().some(a => a.uid === uid)) throw new Error('这个账号不在收藏里')
+    const favorite = this.authorList().find(a => a.uid === uid)
+    if (!favorite) throw new Error('这个账号不在收藏里')
     const session = await this.session()
-    if (!session || !session.check()) return
-    if (this.now() - (this.authorReads.get(uid) ?? -Infinity) < AUTHOR_MS) return
-    this.authorReads.set(uid, this.now())
-    const { check } = session
+    if (!session || !session.check() || !this.favorites.some(a => a.token === favorite.token)) return
+    const pending = this.authorPending.get(uid)
+    if (pending) return pending
+    const now = this.now()
+    if (now - (this.authorAttempts.get(uid) ?? -Infinity) < REFRESH_MS ||
+        (!manual && now - (this.authorReads.get(uid) ?? -Infinity) < AUTHOR_MS)) return
+    this.authorAttempts.set(uid, now)
+    const task = this.readAuthor(uid, favorite.token, session.check).finally(() => {
+      if (this.authorPending.get(uid) === task) this.authorPending.delete(uid)
+    })
+    this.authorPending.set(uid, task)
+    return task
+  }
+
+  private async readAuthor(uid: number, token: symbol, check: () => boolean): Promise<void> {
     try {
       const followFeed = this.followed(uid) === true
       const page = followFeed ? await this.deps.gateway.followedAuthor(uid) : await this.deps.gateway.author(uid)
-      if (!check()) return
+      if (!check() || !this.authorList().some(a => a.uid === uid && a.token === token)) return
       this.succeeded()
+      this.authorReads.set(uid, this.now())
       this.sighted(page, new Set([uid]), followFeed)
       const own = page.items.filter(item => item.uid === uid)
       this.replaceKnown(own)
       this.merge(own)
       this.save(); this.publish()
-    } catch (error) { this.failed(error, check) }
+    } catch (error) {
+      if (!check()) return
+      this.failed(error, check)
+      if (!this.paused() && !this.loginRequired) throw error
+    }
   }
 
   /** Without a uid everything cached is read; with one, only that author is (the global mark stays). */
