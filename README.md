@@ -166,4 +166,10 @@ bun run dev
 - 画面增强：[Anime4K](https://github.com/bloc97/Anime4K)、[anime4k-webgpu](https://github.com/Anime4KWebBoost/Anime4K-WebGPU)、AMD FidelityFX CAS
 - 图标：[Lucide](https://lucide.dev)
 
-风险词典来源和第三方许可见 [third-party/](third-party/)。本仓库暂无开源许可证。
+风险词典来源和第三方许可见 [third-party/](third-party/)。
+
+## 许可
+
+Copyright © 2026 JonasWooh
+
+以 [GNU GPL v3](LICENSE)（GPL-3.0-only）发布：可以自由使用、修改和再分发；分发修改后的版本时，须同样以 GPL-3.0 公开完整源码。第三方组件沿用各自的许可，见上方「致谢」和 [third-party/](third-party/)。

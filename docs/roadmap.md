@@ -2021,3 +2021,14 @@
   - 审查：拼接、生命周期、性能、界面四个方向各一轮审查和一轮反驳式复核。确认的问题都改了并补了测试，除了上面几条，还有：录像连接提前出错时没有放掉内存里的数据；换线路被拒；自己的连接用旧地址连不上、重新查地址时用错了解码能力；静止画面换到更早的同一个关键帧；录像连接结束时从积压里的旧关键帧接着播。
 - **未验证**：用户在真实应用里的观感（需要 `bun run dev` 开一个房间的录像，往回拖再点回到最新）；H.265 FLV；几小时的录像、多路同时录像下的内存；Electron 主进程里的实际开销（性能测量在 Bun 里跑）。
 - **主要代码**：`src/main/flv-tags.ts`、`src/main/live-tap.ts`、`src/main/live-stitch.ts`、`src/main/stream-proxy.ts`（`tapFor`、`stitch`、`source` 的 `staleOk`）、`src/main/recorder/capture.ts`、`recorder.ts`（`liveTap`、`pictured`）、`player-view.ts`（`showsRoom`）、`player-runtime.ts`、`index.ts`、`PlayerDiagnostics.tsx`、`tests/support/flv-broadcast.ts`、`tests/research/live-tap-probe.ts`、`tests/research/live-tap-bench.ts`。
+
+## 开源许可：GPL-3.0 ✅（2026-12-15）
+
+- **目的**：仓库已经公开，但一直没有许可证（README 写着「本仓库暂无开源许可证」），别人严格来说不能用、不能改。用户要求在推送时选一个合适的开源协议，并在 README 里写明。
+- **做法**：根目录 `LICENSE` 放 GPL-3.0 全文（取自 GitHub 的许可接口），`package.json` 写 `"license": "GPL-3.0-only"`，打包时把 `LICENSE` 带进安装包；README 末尾加「许可」一节。
+- **取舍**：
+  - **GPL-3.0，不选 MIT**：这是一个要登录 B 站账号、能花钱（送礼、SC）的桌面客户端。GPL 要求分发修改版时公开完整源码，别人改过再发的版本对账号和付款做了什么，用户能查；也不能拿去闭源再卖。代价是别人不能把其中的代码用进闭源项目。MIT 更宽松，但允许不公开源码的修改版。
+  - **只限第 3 版（-only），不写「或更新版本」**：以后的版本条款还不知道，先不预先答应。
+  - **依赖都兼容**：查过 `node_modules` 里全部 389 个包，打进应用的都是 MIT、ISC、BSD、Apache-2.0（mpegts.js、hls.js），都能并入 GPL-3.0；MPL-2.0（lightningcss）和 WTFPL（electron-builder 的几个小包）只在构建时用，不进安装包。`third-party/` 里的词库是 MIT 和 Apache-2.0，画面增强的着色器是 MIT，许可文本原样随安装包发出。
+  - **不影响底层指纹**：`LICENSE` 加在 `build.files` 里，底层指纹只看 `build` 里除文件列表以外的部分，算过前后都是 `1fbf3672e33a8194`，已有用户照常应用内更新。
+- **以后发布要注意**：每个安装包都要能找到对应源码。GitHub 发布页自带源码包；CNB 的发布说明和仓库首页要写上 GitHub 仓库地址（写进了[开发说明](development.md#发布)）。

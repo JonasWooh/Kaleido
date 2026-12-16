@@ -48,6 +48,8 @@ React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/
 
 发布机通过 [CNB 官方 CLI](https://docs.cnb.cool/zh/develops/cnb-cli.html) 登录一次（`bun x --bun --package @cnbcool/cnb-cli@1.25.46 cnb login --host cnb.cool`）。`bun run release sums <版本>` 输出的发布命令会在 GitHub 发布成功后执行 `bun run release mirror <版本>`。镜像仅接收已发布并校验过的文件和说明，另存一份原样签名清单为 `latest.json`。同步中断可单独重跑镜像命令。最后用 `bun run release verify <版本>` 分别验证两个来源的检查、下载和启动选择。
 
+项目以 GPL-3.0 发布（2026-12-15 起，见根目录 `LICENSE`）。发出去的每个安装包都要能找到对应的源码：GitHub 发布页自带该版本的源码包；CNB 的发布说明和仓库首页要写上 GitHub 仓库地址。安装包里带一份 `LICENSE`（`build.files`，不影响底层指纹）。
+
 ## 文档
 
 - [文档导航](index.md) · [功能细则](features.md) · [首次启动引导](onboarding.md)
