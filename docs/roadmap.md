@@ -27,7 +27,7 @@
 | 只有声音的 FLV 直播流（同清晰度改走 HLS，录像同样处理） | ✅ 2026-12-08（播到一半画面消失的流未覆盖；录像改录 HLS 未在真实房间上验证） | [player.md](player.md#只有声音的-flv-直播流) · [recording.md](recording.md#文件为什么随时能播) |
 | 本地记录在弹幕栏里更容易认出来（分界、日期分隔、正在看的提示） | ✅ 2026-12-08 | 见文末 · [reading.md](reading.md) |
 | 实时回看 | ✅ 1.2.10 已发布。同一场录满 10 秒后可拖动回看，支持 FLV 和 HLS。弹幕仍实时显示。 | [录像与回看](recording.md#回看) |
-| 回到最新从录像连接起播 | 🚧 2026-12-15 原型（真实应用里的观感未验证） | 见文末 · [player.md](player.md#从录像连接起播) |
+| 回到最新从录像连接起播 | ✅ 1.3.2（2026-12-15，用户在应用里试过） | 见文末 · [player.md](player.md#从录像连接起播) |
 | 多画面播放与声音 | ✅ 2026-11-04（0.2.5） | [player.md](player.md) |
 | 置顶弹幕窗 | ✅ 2026-10-30（真实桌面待验证） | [overlay.md](overlay.md) |
 | 独轮车与本地风险词典 | ✅ 2026-11-04（0.2.5 收窄默认词典） | [auto-send.md](auto-send.md) |
@@ -1998,7 +1998,7 @@
   - **验证**：`shift-scale.test.ts`（起点、过断口、到开头为止）；`seek` 场景（从直播点按、暂停时连按两次退 20 秒且仍暂停、340 px 下只剩箭头且整行放得下）；`hoverplayer` 场景把它算进画面上控件的悬停检查，并截图看过（白字白图标在暗底上）。没有在真实直播间里按过。
 - **主要代码**：`src/main/recorder/shift.ts`（`ShiftTape`、FLV 发送、`shiftPlaylist`、`shiftPiece`、`shiftFrame`）、`capture.ts`（FLV 的关键帧和分段点、HLS 的分片位置）、`flv.ts`、`fmp4.ts`（`advanceFragments`）、`recorder.ts`（`tapes`、`shifts()`、`broadcast()`）、`bili/stream.ts`（开播时刻）、`player-runtime.ts`（`kaleido-stream://shift/…`、`player:shift`、`player:shift-frame`）、`src/shared/shift-scale.ts`（刻度）、`LivePlayer.tsx`（回看状态、暂停留位、播完再回直播、HLS 回看）、`PlayerSeek.tsx`（进度条、小画面、落后时间）、`PlayerChrome.tsx`（后退 10 秒）、`styles/player.css`。
 
-## 回到最新从录像连接起播 🚧（2026-12-15，原型）
+## 回到最新从录像连接起播 ✅（2026-12-15，1.3.2）
 
 - **目的**：用户问「既然我们一直有在获取流，为什么每次回到最新还要等一下加载」。以前回看时画面读录像文件，画面自己的直播连接已关；回到最新等于重新起播：查地址（只缓存 60 秒，回看超过一分钟就要重新问 B 站）、连视频服务器、新建解码器、攒 0.8 秒缓冲。实测查地址 0.28–0.52 秒，连上到第一个关键帧 0.03–0.88 秒。录像那条连接手里一直有最新的数据，只是画面没用。用户确认按推荐方案先做一版原型看效果，并要求注意性能。
 - **做法**：画面开着的房间，录像的 FLV 连接在内存里留够一次起播的数据（从离最新数据至少 1 秒的那个关键帧起）。画面起播时如果录像的画质、编码和格式跟画面要的一样，就先把这几秒一次发给播放器，再转发录像连接新到的数据；同时给画面开它自己的连接，对齐以后在一个关键帧处换过去，之后和录像互不依赖。详见[从录像连接起播](player.md#从录像连接起播)。
@@ -2019,7 +2019,8 @@
   - 集成场景 `shiftlive` 和真实直播间的实测见[从录像连接起播](player.md#从录像连接起播)。
   - 性能（[性能检查](performance.md)里「回到最新从录像连接起播的开销」一节）：录像连接的数据多读一遍，每秒直播流 11–24 µs；换过去以后比直接转发每秒多 0.08–0.12 ms；画面开着时每路录像多占 1.1–3.1 MB，10 分钟里不涨。
   - 审查：拼接、生命周期、性能、界面四个方向各一轮审查和一轮反驳式复核。确认的问题都改了并补了测试，除了上面几条，还有：录像连接提前出错时没有放掉内存里的数据；换线路被拒；自己的连接用旧地址连不上、重新查地址时用错了解码能力；静止画面换到更早的同一个关键帧；录像连接结束时从积压里的旧关键帧接着播。
-- **未验证**：用户在真实应用里的观感（需要 `bun run dev` 开一个房间的录像，往回拖再点回到最新）；H.265 FLV；几小时的录像、多路同时录像下的内存；Electron 主进程里的实际开销（性能测量在 Bun 里跑）。
+  - 用户在应用里试过（`bun run dev`，开着录像往回拖再点回到最新）：回到最新确实快多了，随后同意发布。
+- **未验证**：H.265 FLV；几小时的录像、多路同时录像下的内存；Electron 主进程里的实际开销（性能测量在 Bun 里跑）。
 - **主要代码**：`src/main/flv-tags.ts`、`src/main/live-tap.ts`、`src/main/live-stitch.ts`、`src/main/stream-proxy.ts`（`tapFor`、`stitch`、`source` 的 `staleOk`）、`src/main/recorder/capture.ts`、`recorder.ts`（`liveTap`、`pictured`）、`player-view.ts`（`showsRoom`）、`player-runtime.ts`、`index.ts`、`PlayerDiagnostics.tsx`、`tests/support/flv-broadcast.ts`、`tests/research/live-tap-probe.ts`、`tests/research/live-tap-bench.ts`。
 
 ## 开源许可：GPL-3.0 ✅（2026-12-15）
