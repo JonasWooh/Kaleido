@@ -314,7 +314,7 @@ app.whenReady().then(() => {
       // by a picture, so only those re-place the pictures and republish what is playing.
       if (status.title !== undefined || status.liveStatus !== undefined) playerView.observe(status.roomId)
       popout.observe(status.roomId, status.liveStatus, status.title)
-      overlay.observe(status.roomId, status.liveStatus)
+      overlay.observe(status.roomId, status.liveStatus, status.state)
       sessionRank.status(status)
       // Heartbeats also report "connected"; only a real return from a dropped connection may have missed pushes.
       const previous = connectionStates.get(status.roomId)
@@ -839,9 +839,8 @@ app.whenReady().then(() => {
   handle(IPC.popoutOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
     if (!info) throw new Error('请先在主窗口打开这个直播间')
-    // One picture per room: the overlay outranks the picture window, so give the picture back first.
-    const shown = overlay.state()
-    if (shown.open && shown.roomId === info.roomId && shown.preferences.showVideo) overlay.update({ showVideo: false })
+    // One picture per room: the overlay on the same room gives its picture up, for this opening only.
+    overlay.yieldPicture(info.roomId)
     return popout.open({ roomId: info.roomId, title: info.anchorName || `直播间 ${info.roomId}`, subtitle: info.title, liveStatus: info.liveStatus })
   })
   handle(IPC.popoutClose, () => popout.close())
@@ -849,7 +848,7 @@ app.whenReady().then(() => {
   handle(IPC.overlayOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
     if (!info) throw new Error('请先在主窗口打开这个直播间')
-    const state = overlay.open(info.roomId, info.anchorName || `直播间 ${info.roomId}`, info.liveStatus)
+    const state = overlay.open(info.roomId, info.anchorName || `直播间 ${info.roomId}`, info.liveStatus, connectionStates.get(info.roomId))
     if (state.preferences.showVideo) popout.roomClosed(info.roomId)
     return state
   })

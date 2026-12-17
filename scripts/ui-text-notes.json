@@ -3770,6 +3770,11 @@
   "what": "鼠标停在「画面弹幕」开关上时，说明打开后会怎样",
   "before": "聚焦和画面全屏时，把实时弹幕叠在画面上"
  },
+ "src/renderer/src/PictureDanmaku.tsx\u0001PictureDanmakuControls › <p>\u0001系统已关闭动画效果，暂不显示\u00010": {
+  "where": "直播画面 → 控制条 → 更多 → 画面弹幕",
+  "kind": "状态文字",
+  "what": "画面弹幕打开、但系统开着「减少动态效果」（关闭了动画效果）时显示在滑块上方；画面上不会出现弹幕"
+ },
  "src/renderer/src/PictureDanmaku.tsx\u0001PictureDanmakuControls › <span>\u0001画面弹幕\u00010": {
   "where": "直播画面 → 控制条 → 更多",
   "kind": "标签",
@@ -5271,6 +5276,11 @@
   "where": "置顶弹幕窗 → 工具栏",
   "kind": "悬停提示",
   "what": "「锁定」按钮的悬停说明；值是解锁快捷键 Ctrl+Alt+L"
+ },
+ "src/renderer/src/OverlayApp.tsx\u0001OverlayApp › 属性 title\u0001锁定后鼠标穿透；在主窗口解锁\u00010": {
+  "where": "置顶弹幕窗 → 工具栏",
+  "kind": "悬停提示",
+  "what": "「锁定」按钮的悬停说明，解锁快捷键没注册上（被别的程序占用）时显示"
  },
  "src/renderer/src/OverlayApp.tsx\u0001OverlayApp › 属性 aria-label\u0001关闭置顶弹幕窗\u00010": {
   "where": "置顶弹幕窗 → 工具栏",
@@ -11611,23 +11621,23 @@
   "kind": "空状态",
   "what": "刚进直播间、还没有任何消息也没有旧记录时显示，后面跟跳动的点"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › connecting\u0001连接中\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › connecting\u0001连接中\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
-  "what": "刚打开、正在连接这个直播间的弹幕时显示；连上后消失"
+  "what": "刚打开、正在连接这个直播间的弹幕时显示；连上后消失（置顶弹幕窗锁定时也显示）"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › connected\u0001已连接\u00010": {
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › connected\u0001已连接\u00010": {
   "where": "直播间标题栏 → 状态标记",
   "kind": "内部用",
   "what": "连上后不显示状态标记，这个词目前不会出现在界面上"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › reconnecting\u0001重连中\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › reconnecting\u0001重连中\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
-  "what": "弹幕连接断了、正在自动重连时显示；连上后消失"
+  "what": "弹幕连接断了、正在自动重连时显示；连上后消失（置顶弹幕窗锁定时也显示）"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › closed\u0001已断开\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › closed\u0001已断开\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
   "what": "弹幕连接已断开、没有在重连时显示"
  },

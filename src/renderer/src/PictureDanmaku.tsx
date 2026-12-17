@@ -7,6 +7,7 @@ import { useSelfName } from './selfName'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { onRoomEvents } from './roomEvents'
 import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
+import { danmakuParts } from './danmakuParts'
 
 const KEY = 'player.danmaku.v1'
 const MAX_LINES = 48
@@ -62,16 +63,24 @@ function writeLine(line: HTMLSpanElement, event: DanmakuEvent): (() => void)[] {
   }
   if (event.emoteUrl) { insertImage(event.emoteUrl, event.text || '表情', 2); return loadImages }
   if (!event.emots) { line.textContent = event.text; return loadImages }
-  for (const part of event.text.split(/(\[[^\]\r\n]{1,40}\])/g)) {
-    const emote = event.emots[part]
-    if (emote) insertImage(emote.url, part, Math.max(1, Math.min(3, 1.15 * emote.width / Math.max(1, emote.height))))
-    else line.append(part)
+  for (const part of danmakuParts(event.text, event.emots)) {
+    if ('url' in part) insertImage(part.url, part.label, part.width)
+    else line.append(part.text)
   }
   return loadImages
 }
 
+const subscribeMotion = (fn: () => void): (() => void) => {
+  const query = matchMedia(REDUCED_MOTION)
+  query.addEventListener('change', fn)
+  return () => query.removeEventListener('change', fn)
+}
+const reducedMotion = (): boolean => matchMedia(REDUCED_MOTION).matches
+
 export function PictureDanmakuControls() {
   const value = usePicturePreferences()
+  // The layer stops while the system reduces motion (PictureDanmaku); the switch says so instead of looking broken.
+  const still = useSyncExternalStore(subscribeMotion, reducedMotion)
   const slider = (label: string, key: 'fontSize' | 'opacity' | 'coverage', min: number, max: number, unit: string, title?: string) =>
     <label title={title}><span>{label}</span>
       <input type="range" aria-label={label} min={min} max={max} value={value[key]} style={{ '--fill': `${(value[key] - min) / (max - min) * 100}%` } as CSSProperties}
@@ -82,6 +91,7 @@ export function PictureDanmakuControls() {
     <label className="menu-switch" title="聚焦和全屏时把弹幕叠在画面上"><MessageSquareText size={16} aria-hidden/><span>画面弹幕</span>
       <input type="checkbox" aria-label="显示实时弹幕" checked={value.enabled} onChange={event => update({ enabled: event.target.checked })}/></label>
     {value.enabled && <div className="picture-danmaku-options">
+      {still && <p className="picture-danmaku-note" role="status">系统已关闭动画效果，暂不显示</p>}
       {slider('字号', 'fontSize', 14, 36, 'px')}
       {slider('不透明度', 'opacity', 20, 100, '%')}
       {slider('显示区域', 'coverage', 15, 80, '%', '弹幕从顶部起最多占用的画面高度')}

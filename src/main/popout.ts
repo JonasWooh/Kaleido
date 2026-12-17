@@ -1,11 +1,11 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type { Rectangle } from 'electron'
 import type { UiWindow } from './layered-window'
+import { replaceSmallFileSync } from './atomic-file'
 import { IPC } from '../shared/ipc'
 import { POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE, type PopoutState } from '../shared/player'
 import type { LiveStatus } from '../shared/types'
-import { fitBounds } from './overlay'
+import { fitBounds, reloadAfterCrash } from './overlay'
 
 interface Deps {
   /** Position and size only; the room is not remembered. */
@@ -94,7 +94,10 @@ export class PopoutService {
     if (!this.win) {
       if (this.hosted) { this.requested = { ...room }; return this.state() }
       const { workAreas, primary } = this.deps.displays()
-      this.track(this.deps.createWindow(fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE)))
+      const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary, POPOUT_DEFAULT_SIZE, POPOUT_MIN_SIZE))
+      this.track(win)
+      // A page of its own (option B's window shares the main page's, which recovers on its own).
+      reloadAfterCrash(win, { giveUp: () => { if (this.win === win && !win.isDestroyed()) win.destroy() } })
     }
     this.room = { ...room }
     this.publish()
@@ -107,7 +110,9 @@ export class PopoutService {
       if (win.isDestroyed()) return
       this.bounds = win.getBounds()
       clearTimeout(this.saveTimer)
-      this.saveTimer = setTimeout(() => void this.save(), 500)
+      this.saveTimer = setTimeout(() => this.save(), 500)
+      // `dispose` writes whatever is pending, so this timer alone never needs to keep the process alive.
+      this.saveTimer.unref?.()
     }
     win.on('moved', remember)
     win.on('resized', remember)
@@ -139,9 +144,9 @@ export class PopoutService {
     if (this.room?.roomId === roomId) this.close()
   }
 
+  /** Called twice on the way out (before-quit, the main window closing); only a position not yet written is written. */
   dispose(): void {
-    clearTimeout(this.saveTimer)
-    void this.save()
+    if (this.saveTimer !== undefined) this.save()
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = undefined
   }
@@ -153,10 +158,10 @@ export class PopoutService {
     if (!this.hosted && this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.popoutChanged, state)
   }
 
-  private async save(): Promise<void> {
-    try {
-      await mkdir(dirname(this.deps.file), { recursive: true })
-      await writeFile(this.deps.file, JSON.stringify({ bounds: this.bounds }, null, 2), 'utf8')
-    } catch (error) { console.warn('[popout] position not saved', error) }
+  /** Synchronous and replacing the file whole (replaceSmallFileSync), as the overlay's: a few dozen bytes. */
+  private save(): void {
+    clearTimeout(this.saveTimer)
+    this.saveTimer = undefined
+    if (!replaceSmallFileSync(this.deps.file, JSON.stringify({ bounds: this.bounds }, null, 2))) console.warn('[popout] position not saved')
   }
 }

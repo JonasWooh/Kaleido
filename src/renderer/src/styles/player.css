@@ -420,6 +420,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-more-panel .menu-switch input[type='checkbox']::after { width: 12px; height: 12px; }
 .player-more-panel .menu-switch input[type='checkbox']:checked::after { transform: translateX(12px); }
 .picture-danmaku-options { display: grid; gap: 4px; margin: 2px 4px 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-1); animation: fade-up 140ms var(--ease-out); }
+.picture-danmaku-note { margin: 0; color: var(--text-3); font-size: 12px; }
 .picture-danmaku-options > label, .picture-danmaku-density { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 3.1em; align-items: center; gap: 8px; min-height: 26px; color: var(--text-2); }
 /* Drawn here: the native track picks its own grey against the accent color and comes out near-black on a light theme. */
 .picture-danmaku-options input[type='range'] { appearance: none; width: 100%; min-width: 0; height: 18px; margin: 0; background: transparent; cursor: grab; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { LiveStatus } from '@shared/types'
 import type { PlayerVariant, PlayerViewState, PlayerUiState } from '@shared/player'
 import { usePopoutState } from './usePopoutState'
-import { useOverlayState } from './useOverlayState'
+import { useOverlaySummary } from './useOverlayState'
 import { errorMessage } from './toasts'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerChrome } from './PlayerChrome'
@@ -35,8 +35,8 @@ function NativePlayerSurface({ roomId, variant = 'column', liveStatus, onFocus, 
   const [fullscreen, setFullscreen] = useState(false)
   const revision = useRef(-1)
   const transfer = usePlayerTransfer()
-  const popout = usePopoutState(), overlay = useOverlayState()
-  const inOverlay = variant !== 'overlay' && Boolean(overlay?.open && overlay.preferences.showVideo && overlay.roomId === roomId)
+  const popout = usePopoutState(), overlay = useOverlaySummary()
+  const inOverlay = variant !== 'overlay' && Boolean(overlay?.open && overlay.showVideo && overlay.roomId === roomId)
   const popped = inOverlay || (variant !== 'popout' && variant !== 'overlay' && popout?.open && popout.roomId === roomId)
   const active = state?.surfaceId === id && state.roomId === roomId && !popped
   const current = useRef({ popped, active }); current.current = { popped, active }

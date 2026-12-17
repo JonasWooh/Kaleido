@@ -614,7 +614,8 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3], 0, 'zero background leaves real transparent pixels')
   await view.fill('[aria-label=背景不透明度]', '0.9')
   await view.wait('document.querySelector(".overlay-background output").textContent==="90%"')
-  assert.equal((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3], 230, 'slider changes the rendered alpha')
+  // 0.9 × 255 is 229.5: the compositor rounds it either way from one run to the next.
+  assert.ok([229, 230].includes((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3]), 'slider changes the rendered alpha')
   const slider = await view.evaluate('(()=>{const r=document.querySelector("[aria-label=背景不透明度]").getBoundingClientRect();return {x:Math.round(r.left+4),y:Math.round(r.top+r.height/2)}})()')
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) picture().webContents.sendInputEvent({ type, ...slider, button: 'left', clickCount: 1 })
   await view.wait('document.querySelector(".overlay-background output").textContent==="0%"')
@@ -623,6 +624,14 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await view.wait('document.querySelectorAll(".overlay-line").length===2')
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
+  // A dropped connection is shown (locked too), never in the way of a click, and goes once connected again.
+  overlay.setLocked(true); await view.wait('!document.querySelector(".overlay-grip")')
+  overlay.observe(456, undefined, 'reconnecting')
+  await view.wait('document.querySelector(".overlay-conn")?.textContent==="重连中"')
+  assert.equal(await view.evaluate('getComputedStyle(document.querySelector(".overlay-conn")).pointerEvents'), 'none')
+  overlay.observe(456, undefined, 'connected')
+  await view.wait('!document.querySelector(".overlay-conn")')
+  overlay.setLocked(false); await view.wait('document.querySelector(".overlay-grip")')
   // The message list's highlight rules mark lines here too: a keyword, and the signed-in account's own name.
   overlay.setDisplay({ blockedUsers: [], blockedKeywords: [], highlightKeywords: ['上舰'], highlightUsers: [], highlightMentions: true })
   overlay.forward([{ roomId: 456, events: [said('mark-word', 3, '今天上舰了'), said('mark-name', 4, '测试账号 你好'), said('mark-none', 5, '路过')] }])

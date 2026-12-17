@@ -221,8 +221,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
     'popout:state': () => popout.state(), 'popout:open': (_event, id) => {
       if (popoutOpenFails || faults.popoutIpc) throw Error('模拟小窗打开失败')
-      const shown = overlay.state()
-      if (shown.open && shown.roomId === id && shown.preferences.showVideo) overlay.update({ showVideo: false })
+      overlay.yieldPicture(id)
       return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
     },
     'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,

@@ -1,6 +1,26 @@
 import { mkdir, open, rename as renameFile, rm } from 'node:fs/promises'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
+
+/**
+ * For small settings files (the overlay's, the picture window's position): written beside the file and renamed over it,
+ * so a failed or cut-off write leaves the previous one readable. Synchronous, so writes never overlap or finish out of
+ * order, and the last one is on disk before the app exits. Returns whether the file was written.
+ */
+export function replaceSmallFileSync(file: string, text: string): boolean {
+  const temporary = `${file}.tmp`
+  try {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(temporary, text, 'utf8')
+    renameSync(temporary, file)
+    return true
+  } catch {
+    // Another program may briefly hold the file open on Windows, which fails the rename.
+    try { rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
+    try { writeFileSync(file, text, 'utf8'); return true } catch { return false }
+  }
+}
 
 /** Antivirus and search indexers briefly hold files open on Windows, which fails a rename over them. About 1 s in total. */
 const RENAME_RETRY_MS = [50, 100, 200, 300, 400]

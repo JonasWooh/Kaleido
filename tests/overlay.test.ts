@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fitBounds, OverlayService } from '../src/main/overlay'
@@ -78,7 +78,13 @@ class FakeWindow {
   closed = false
   bounds = { x: 0, y: 0, width: 0, height: 0 }
   private handlers = new Map<string, (() => void)[]>()
-  webContents = { isDestroyed: () => false, send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) } }
+  reloads = 0
+  pageHandlers = new Map<string, ((event: unknown, details: unknown) => void)[]>()
+  webContents = { isDestroyed: () => false, send: (channel: string, payload?: unknown) => { this.sent.push([channel, payload]) },
+    on: (event: string, fn: (event: unknown, details: unknown) => void) => { this.pageHandlers.set(event, [...(this.pageHandlers.get(event) ?? []), fn]) },
+    reload: () => { this.reloads++ } }
+  /** The page's process ending, as Electron reports it. */
+  pageGone(reason: string) { for (const fn of this.pageHandlers.get('render-process-gone') ?? []) fn({}, { reason, exitCode: 1 }) }
   contentView = {
     children: [{ webContents: this.webContents }] as unknown[],
     addChildView: (view: unknown, index?: number) => { this.contentView.children.splice(index ?? this.contentView.children.length, 0, view) },
@@ -375,5 +381,119 @@ describe('OverlayService', () => {
     expect(overlay.state().videoPositionPreview).toBeUndefined()
     expect(() => overlay.previewVideoPosition({ x: 0, y: 0 })).toThrow()
     overlay.dispose()
+  })
+})
+
+describe('overlay and picture window, lifecycle', () => {
+  test('the picture yielded to the picture window is for this opening only: saved as on, back on reopening or another room', () => {
+    const { overlay, file, published } = service()
+    overlay.update({ showVideo: true })
+    overlay.open(1, '甲')
+    // Another room's picture window takes nothing.
+    overlay.yieldPicture(2)
+    expect(overlay.state().preferences.showVideo).toBe(true)
+    const before = published.length
+    overlay.yieldPicture(1)
+    expect(overlay.state().preferences.showVideo).toBe(false)
+    expect(published.length).toBe(before + 1)
+    // Other changes meanwhile are saved, with the picture still on.
+    overlay.update({ fontSize: 22 })
+    overlay.dispose()
+    expect(JSON.parse(readFileSync(file, 'utf8')).preferences).toMatchObject({ showVideo: true, fontSize: 22 })
+
+    const again = service()
+    again.overlay.update({ showVideo: true })
+    again.overlay.open(1, '甲')
+    again.overlay.yieldPicture(1)
+    // Opened again on the same room (its picture window is still up): still given up.
+    again.overlay.open(1, '甲')
+    expect(again.overlay.state().preferences.showVideo).toBe(false)
+    // Another room: back.
+    again.overlay.open(2, '乙')
+    expect(again.overlay.state().preferences.showVideo).toBe(true)
+    // Closed and opened again: back.
+    again.overlay.yieldPicture(2)
+    again.overlay.close()
+    expect(again.overlay.open(3, '丙').preferences.showVideo).toBe(true)
+    // The user's own choice while it is given up is kept, and saved.
+    again.overlay.yieldPicture(3)
+    again.overlay.update({ showVideo: false })
+    again.overlay.close()
+    expect(again.overlay.open(3, '丙').preferences.showVideo).toBe(false)
+    again.overlay.dispose()
+    expect(JSON.parse(readFileSync(again.file, 'utf8')).preferences.showVideo).toBe(false)
+  })
+
+  test('the connection of the shown room is published on a change only, and starts from what the room reports', () => {
+    const { overlay, published } = service()
+    expect(overlay.open(1, '甲', 1, 'reconnecting').connection).toBe('reconnecting')
+    const count = published.length
+    overlay.observe(1, undefined, 'reconnecting')
+    overlay.observe(2, undefined, 'closed')
+    expect(published.length).toBe(count)
+    overlay.observe(1, 1, 'connected')
+    expect(published.length).toBe(count + 1)
+    expect(overlay.state().connection).toBe('connected')
+    // Heartbeats repeat it.
+    overlay.observe(1, 1, 'connected')
+    expect(published.length).toBe(count + 1)
+    overlay.observe(1, undefined, 'closed')
+    expect(overlay.state()).toMatchObject({ connection: 'closed', liveStatus: 1 })
+    overlay.open(2, '乙')
+    expect(overlay.state().connection).toBeUndefined()
+    overlay.close()
+    expect(overlay.state().connection).toBeUndefined()
+    overlay.dispose()
+  })
+
+  test('a page that goes is reloaded once; going again within a minute closes its window', () => {
+    const { overlay, windows } = service()
+    overlay.open(1, '甲')
+    overlay.update({ showVideo: true })
+    overlay.previewVideoPosition({ x: 0.1, y: 0.1 })
+    windows[0].pageGone('clean-exit')
+    expect(windows[0].reloads).toBe(0)
+    windows[0].pageGone('crashed')
+    expect(windows[0].reloads).toBe(1)
+    // The drag went with the page.
+    expect(overlay.state()).toMatchObject({ open: true, videoPositionPreview: undefined })
+    windows[0].pageGone('oom')
+    expect(windows[0].reloads).toBe(1)
+    expect(windows[0].closed).toBe(true)
+    expect(overlay.state().open).toBe(false)
+    overlay.dispose()
+
+    const created: FakeWindow[] = []
+    const popout = new PopoutService({ file: join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json'), publish: () => {},
+      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
+    popout.open({ roomId: 1, title: '甲' })
+    created[0].pageGone('crashed')
+    expect(created[0].reloads).toBe(1)
+    created[0].pageGone('crashed')
+    expect(popout.state()).toEqual({ open: false })
+    // Option B's window is the main page's own: nothing is attached to it.
+    popout.setHosted(true)
+    popout.open({ roomId: 2, title: '乙' })
+    const child = new FakeWindow(popout.childBounds()!)
+    popout.adopt(child as never)
+    expect(child.pageHandlers.size).toBe(0)
+    popout.dispose()
+  })
+
+  test('the picture window\'s position is written whole before dispose returns, and only once on the way out', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'popout-test-')), file = join(dir, 'popout.json')
+    const created: FakeWindow[] = []
+    const popout = new PopoutService({ file, publish: () => {},
+      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
+    popout.open({ roomId: 1, title: '甲' })
+    created[0].bounds = { x: 10, y: 20, width: 640, height: 360 }
+    created[0].emit('moved')
+    popout.dispose()
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ bounds: { x: 10, y: 20, width: 640, height: 360 } })
+    expect(readdirSync(dir)).toEqual(['popout.json'])
+    // before-quit and the main window closing both dispose; the second has nothing new to write.
+    rmSync(file)
+    popout.dispose()
+    expect(existsSync(file)).toBe(false)
   })
 })

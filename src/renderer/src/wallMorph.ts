@@ -167,7 +167,7 @@ function nameWall(morph: Morph): void {
 function writeRules(rules: string[]): void {
   const text = rules.join('\n')
   if (!sheet && !text) return
-  if (!sheet) { sheet = document.createElement('style'); sheet.dataset.wallMorph = ''; document.head.append(sheet) }
+  if (!sheet) { sheet = document.createElement('style'); sheet.dataset.wallMorph = ''; sheet.dataset.mainOnly = ''; document.head.append(sheet) }
   if (sheet.textContent !== text) sheet.textContent = text
 }
 

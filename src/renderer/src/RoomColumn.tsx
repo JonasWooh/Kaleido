@@ -4,7 +4,7 @@ import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
-import type { ConnState, RevenueSource } from '@shared/types'
+import type { RevenueSource } from '@shared/types'
 import { ChevronDown, Database, ExternalLink, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor, giftsHidden, withGiftsHidden } from './displayPreferences'
@@ -38,13 +38,7 @@ import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
 import { ErrorBoundary } from './ErrorBoundary'
 import { morphPlayer } from './focusMorph'
 import { AudienceChip } from './AudienceChip'
-
-const CONN_TEXT: Record<ConnState, string> = {
-  connecting: '连接中',
-  connected: '已连接',
-  reconnecting: '重连中',
-  closed: '已断开',
-}
+import { CONN_TEXT } from './connectionText'
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200

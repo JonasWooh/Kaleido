@@ -16,6 +16,9 @@ import { FADE_EXIT_MS, usePresence } from './usePresence'
 const OVERLAY_EXIT_MS = 140
 import { useDraftValue } from './useDraftValue'
 import { placeScrollingLines, type ScrollingFlight } from './scrollingLanes'
+import { danmakuParts, type DanmakuPart } from './danmakuParts'
+import { latestThrottle } from './latestThrottle'
+import { CONN_TEXT } from './connectionText'
 
 interface Line {
   event: ChatEvent
@@ -25,6 +28,8 @@ interface Line {
   text: string
   price?: number
   emote?: string
+  /** Words and inline emoticons, for danmaku that carry `[token]` images. */
+  parts?: DanmakuPart[]
   at: number
   /** The highlight rules of the message list match it (a keyword, a marked user, the account's own name). */
   highlighted?: boolean
@@ -42,7 +47,8 @@ const GUARD = ['', '总督', '提督', '舰长']
 
 function toLine(event: ChatEvent, at: number): Line | undefined {
   switch (event.kind) {
-    case 'danmaku': return { event, key: event.id, kind: 'danmaku', uname: event.uname, text: event.text, emote: event.emoteUrl, at }
+    case 'danmaku': return { event, key: event.id, kind: 'danmaku', uname: event.uname, text: event.text, emote: event.emoteUrl,
+      parts: !event.emoteUrl && event.emots ? danmakuParts(event.text, event.emots) : undefined, at }
     case 'superchat': return { event, key: event.id, kind: 'superchat', uname: event.uname, text: event.text, price: event.price, at }
     case 'gift': return { event, key: event.id, kind: 'gift', uname: event.uname, text: `${event.action} ${event.giftName} ×${event.num}`, at }
     case 'guard': return { event, key: event.id, kind: 'guard', uname: event.uname, text: `开通了${GUARD[event.guardLevel] ?? '大航海'} ×${event.num}${event.unit}`, at }
@@ -60,8 +66,15 @@ export function OverlayApp() {
   const [hint, setHint] = useState<string>()
   const [positionDraft, setPositionDraft] = useState<OverlayVideoPosition>()
   const draft = useRef<OverlayVideoPosition>(undefined)
-  const previewFrame = useRef(0)
   const [error, setError] = useState<string>()
+  // Each step goes to every page showing the overlay's state; about 60 a second, not one per frame of a 360 Hz display.
+  const [previewSend] = useState(() => latestThrottle<OverlayVideoPosition>(position => {
+    // A step still waiting when the window was locked (Ctrl+Alt+L mid-drag) is refused; the lock already ended the drag.
+    void window.api.overlay.previewVideoPosition(position).catch(err => {
+      if (locked.current || !draft.current) return
+      setError(err instanceof Error ? err.message : String(err))
+    })
+  }))
   const lanes = useRef<NonNullable<Line['flight']>[]>([])
   const viewport = useRef<HTMLDivElement>(null)
   const [motion] = useState(() => matchMedia(REDUCED_MOTION))
@@ -91,7 +104,7 @@ export function OverlayApp() {
       locked.current = next.locked
       const previous = prefs.current
       prefs.current = next.preferences
-      if (!next.videoPositionPreview) { cancelAnimationFrame(previewFrame.current); draft.current = undefined; setPositionDraft(undefined) }
+      if (!next.videoPositionPreview) { previewSend.cancel(); draft.current = undefined; setPositionDraft(undefined) }
       display = { ...DEFAULT_DISPLAY, ...next.display }
       mark()
       const nextRules = JSON.stringify([display.blockedKeywords, display.blockedUsers.map(user => user.uid)])
@@ -189,12 +202,12 @@ export function OverlayApp() {
     return () => clearTimeout(timer)
   }, [hint])
 
-  useEffect(() => () => { cancelAnimationFrame(previewFrame.current); if (draft.current) void window.api.overlay.previewVideoPosition(null).catch(() => {}) }, [])
+  useEffect(() => () => { previewSend.cancel(); if (draft.current) void window.api.overlay.previewVideoPosition(null).catch(() => {}) }, [])
   useEffect(() => {
     if (!positionDraft) return
     const cancel = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      event.preventDefault(); event.stopImmediatePropagation(); cancelAnimationFrame(previewFrame.current)
+      event.preventDefault(); event.stopImmediatePropagation(); previewSend.cancel()
       void window.api.overlay.previewVideoPosition(null).catch(err => setError(String(err)))
     }
     window.addEventListener('keydown', cancel, true)
@@ -218,8 +231,7 @@ export function OverlayApp() {
   const fail = (err: unknown): void => { setError(err instanceof Error ? err.message : String(err)) }
   const update = (patch: Partial<OverlayPreferences>): void => { setError(undefined); void window.api.overlay.update(patch).catch(fail) }
   const preview = (position: OverlayVideoPosition): void => {
-    draft.current = position; setPositionDraft(position); cancelAnimationFrame(previewFrame.current)
-    previewFrame.current = requestAnimationFrame(() => { void window.api.overlay.previewVideoPosition(position).catch(fail) })
+    draft.current = position; setPositionDraft(position); previewSend.push(position)
   }
   const style = { '--ov-font': `${p.fontSize}px`, '--ov-bg': String(p.background), '--ov-fade': `${p.fadeSeconds}s` } as CSSProperties
 
@@ -245,13 +257,13 @@ export function OverlayApp() {
           <button key={key} type="button" aria-pressed={p[key]} title={`显示${label}`} onClick={() => update({ [key]: !p[key] })}>{label}</button>)}
         <button type="button" className="overlay-video-toggle" aria-pressed={p.showVideo} title="把画面移到这里，弹幕叠在上面" onClick={() => update({ showVideo: !p.showVideo })}>画面</button>
         {video && (positionDraft ? <>
-          <button type="button" onClick={() => { cancelAnimationFrame(previewFrame.current); if (draft.current) update({ videoPosition: draft.current }) }}>保存位置</button>
-          <button type="button" aria-label="取消调整画面" onClick={() => { cancelAnimationFrame(previewFrame.current); void window.api.overlay.previewVideoPosition(null).catch(fail) }}>取消</button>
+          <button type="button" onClick={() => { previewSend.cancel(); if (draft.current) update({ videoPosition: draft.current }) }}>保存位置</button>
+          <button type="button" aria-label="取消调整画面" onClick={() => { previewSend.cancel(); void window.api.overlay.previewVideoPosition(null).catch(fail) }}>取消</button>
         </> : <button type="button" aria-label="调整画面位置" title="直接拖动画面，完成后保存位置" onClick={() => {
           setError(undefined); draft.current = { ...p.videoPosition }; setPositionDraft(draft.current)
           void window.api.overlay.previewVideoPosition(draft.current).catch(err => { draft.current = undefined; setPositionDraft(undefined); fail(err) })
         }}>调整画面</button>)}
-        <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={`锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁`}
+        <button type="button" className="overlay-lock" aria-label="锁定（鼠标穿透）" title={state.shortcutRegistered ? `锁定后鼠标穿透；${OVERLAY_SHORTCUT_LABEL} 解锁` : '锁定后鼠标穿透；在主窗口解锁'}
           onClick={() => void window.api.overlay.setLocked(true)}><Lock size={14}/>锁定</button>
       </div>
       <button type="button" className="overlay-close" aria-label="关闭置顶弹幕窗" title="关闭" onClick={close}><X size={14}/></button>
@@ -259,6 +271,8 @@ export function OverlayApp() {
     {error && !state.locked && <p className="overlay-error" role="alert">{error}</p>}
     {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
     <div ref={viewport} className="overlay-lines" aria-live="off">
+      {/* Locked too: a quiet window and a dropped connection look the same otherwise. */}
+      {state.connection && state.connection !== 'connected' && <p className="overlay-conn" role="status">{CONN_TEXT[state.connection]}</p>}
       {flying ? lines.map(line => <FlyingLine key={line.key} line={line}/>) : lines.map(line => <LineView key={line.key} line={line}/>)}
       {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖标题栏移动，右下角调大小，调好后点「锁定」</p>}
     </div>
@@ -284,7 +298,12 @@ const LineView = memo(function LineView({ line }: { line: Line }) {
   }
   return <div className={`overlay-line kind-${line.kind}${line.highlighted ? ' is-highlight' : ''}`}>
     <span className="overlay-name">{line.uname}</span>
-    {line.emote ? <img className="overlay-emote" src={line.emote} alt={line.text} draggable={false}/> : <span className="overlay-text">{line.text}</span>}
+    {line.emote ? <img className="overlay-emote" src={line.emote} alt={line.text} draggable={false}/>
+      : line.parts ? <span className="overlay-text">{line.parts.map((part, i) => 'url' in part
+        // Fixed width: a flying line is measured before its images load.
+        ? <img key={i} className="overlay-inline-emote" src={part.url} alt={part.label} style={{ width: `${part.width}em` }} draggable={false}/>
+        : part.text)}</span>
+      : <span className="overlay-text">{line.text}</span>}
   </div>
 })
 
@@ -297,15 +316,16 @@ function ModeButton({ mode, onChange }: { mode: OverlayMode; onChange: (mode: Ov
 /** Resizes through the main process, since a transparent frameless window has no usable system border. */
 function ResizeGrip() {
   const start = useRef<{ x: number; y: number; width: number; height: number }>(undefined)
-  const frame = useRef(0)
+  // Each step resizes a transparent window and its picture; about 60 a second, the last size always.
+  const [send] = useState(() => latestThrottle<[number, number]>(([width, height]) => void window.api.overlay.resize(width, height).catch(() => {})))
+  useEffect(() => () => send.cancel(), [send])
   const move = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const s = start.current
     if (!s) return
-    const width = s.width + event.screenX - s.x, height = s.height + event.screenY - s.y
-    cancelAnimationFrame(frame.current)
-    frame.current = requestAnimationFrame(() => void window.api.overlay.resize(width, height).catch(() => {}))
+    send.push([s.width + event.screenX - s.x, s.height + event.screenY - s.y])
   }
+  const end = (): void => { start.current = undefined; send.flush() }
   return <div className="overlay-grip" aria-hidden title="拖动调整大小"
     onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = { x: event.screenX, y: event.screenY, width: innerWidth, height: innerHeight } }}
-    onPointerMove={move} onPointerUp={() => { start.current = undefined }} onPointerCancel={() => { start.current = undefined }}/>
+    onPointerMove={move} onPointerUp={end} onPointerCancel={end}/>
 }
