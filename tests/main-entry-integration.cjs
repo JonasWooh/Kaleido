@@ -77,10 +77,10 @@ global.WebSocket = class extends EventTarget {
     this.dispatchEvent(new MessageEvent('message', { data: Buffer.concat([header, body]) }))
   }
 }
-const channels = new Set(), settingsUpdates = [], register = ipcMain.handle.bind(ipcMain)
+const channels = new Map(), settingsUpdates = [], register = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, listener) => {
   assert(!channels.has(channel), `Duplicate handler: ${channel}`)
-  channels.add(channel)
+  channels.set(channel, listener)
   register(channel, (event, ...args) => {
     if (channel === 'settings:update') settingsUpdates.push(args[0])
     return listener(event, ...args)
@@ -173,6 +173,23 @@ app.whenReady().then(async () => {
   assert.deepEqual(await history(), ['仍应出现的普通弹幕', '关闭后收到的口令'])
   assert.equal(sockets.length, 1)
   assert.equal(await overlayUi.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
+  // The overlay gets only what it uses, and the main process answers it only those channels: nothing that speaks for
+  // the user, deletes or changes what is kept, whatever the page asks.
+  assert.deepEqual(await overlayUi.evaluate('Object.keys(window.api).sort()'), ['appWindow', 'auth', 'clipboard', 'lottery', 'overlay', 'player', 'popout', 'recorder', 'rooms'])
+  assert.deepEqual(await overlayUi.evaluate('[Object.keys(window.api.rooms), Object.keys(window.api.appWindow).sort(), Object.keys(window.api.clipboard)]'),
+    [['onEvents'], ['info', 'onVisibility', 'openRoomPage'], ['copy']])
+  const overlayContents = findOverlay().webContents
+  const ask = (contents, channel, ...args) => channels.get(channel)({ sender: contents, senderFrame: contents.mainFrame }, ...args)
+  for (const [channel, ...args] of [['history:clear', 456], ['room:send-danmaku', 456, '不应发出'], ['auto-send:start', {}], ['settings:update', { saveDanmaku: false }],
+    ['app:relaunch'], ['clipboard:read'], ['storage:choose-records'], ['preferences:import'], ['room:leave', 456]]) {
+    assert.deepEqual(await ask(overlayContents, channel, ...args), { ok: false, error: '此操作只能在主窗口进行' }, channel)
+  }
+  assert.equal((await ask(overlayContents, 'overlay:state')).ok, true)
+  assert.equal((await ask(win.webContents, 'overlay:state')).ok, true)
+  assert.equal((await ask(overlayContents, 'player:diagnostics', 456)).ok, true, 'a handler that reads the event passes the same check')
+  assert.deepEqual(await ask(overlayContents, 'player:claim', 'x', 456), { ok: false, error: '此操作只能在主窗口进行' })
+  assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, true, 'the refused update changed nothing')
+  // The refused leave closed nothing: the gifts below still reach the room's tally.
   await ui.evaluate('window.api.overlay.close()')
   // HTTP repairs a missed start. The later socket confirmation must not reset the new tally a second time.
   const gift = tid => socket.receive({ cmd: 'SEND_GIFT', data: { tid, uid: 1, uname: '甲', num: 1, giftName: '花', coin_type: 'gold', total_coin: 1000 } })

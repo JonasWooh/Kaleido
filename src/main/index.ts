@@ -1,6 +1,6 @@
 import { createWindow, loadRenderer } from './app-window'
 import { installAppLifecycle } from './app-lifecycle'
-import { createIpcHandler } from './ipc-handler'
+import { createIpcHandler, handleWithEvent, markIpcPage } from './ipc-handler'
 import { createPlayerRuntime } from './player-runtime'
 import { registerPreferencesIpc, registerHistoryIpc, registerLedgerIpc } from './data-ipc'
 import { traceStartup } from './startup'
@@ -201,7 +201,7 @@ app.whenReady().then(() => {
 
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),
-    createWindow: (bounds) => createOverlayWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => loadRenderer(win, 'overlay') }),
+    createWindow: (bounds) => createOverlayWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => { markIpcPage(win.webContents, 'overlay'); loadRenderer(win, 'overlay') } }),
     displays: () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea }),
     shortcuts: {
       // Another app may own the accelerator; the overlay still works through its own buttons.
@@ -223,14 +223,14 @@ app.whenReady().then(() => {
   })
   const popout = new PopoutService({
     file: join(app.getPath('userData'), 'popout.json'),
-    createWindow: (bounds) => createPopoutWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => loadRenderer(win, 'popout') }),
+    createWindow: (bounds) => createPopoutWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => { markIpcPage(win.webContents, 'popout'); loadRenderer(win, 'popout') } }),
     displays: () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea }),
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.popoutChanged, state) },
   })
   void popout.load()
   // Pictures in the page (option B): the main page declares it once per load; see player-dom.ts.
   const domPlayers = createDomPlayerHost({ window: () => mainWindow, playerView, playback, popout, overlay })
-  ipcMain.handle(IPC.playerHost, async (event, inDom: unknown) => {
+  handleWithEvent(IPC.playerHost, async (event, inDom: unknown) => {
     try {
       await sessionReady
       return { ok: true, data: domPlayers.declare(event.sender, inDom) }
@@ -513,14 +513,14 @@ app.whenReady().then(() => {
   handle(IPC.repliesChargeEmotes, (up: unknown, refresh?: unknown) => interactions.chargeEmotes(up, refresh))
   const discoveryScope = (scope: unknown, intent: unknown): scope is string =>
     typeof scope === 'string' && /^[\da-f-]{36}$/i.test(scope) && typeof intent === 'number' && Number.isSafeInteger(intent) && intent > 0
-  ipcMain.handle(IPC.communityDiscover, async (event, scope: unknown, intent: number, input: unknown) => {
+  handleWithEvent(IPC.communityDiscover, async (event, scope: unknown, intent: number, input: unknown) => {
     try {
       if (event.sender !== mainWindow?.webContents || !discoveryScope(scope, intent)) throw new Error('无效的直播查询')
       await sessionReady
       return { ok: true, data: await discovery.read(scope, intent, input) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.communityCancelDiscovery, (event, scope: unknown, intent: number) => {
+  handleWithEvent(IPC.communityCancelDiscovery, (event, scope: unknown, intent: number) => {
     if (event.sender === mainWindow?.webContents && discoveryScope(scope, intent)) discovery.cancel(scope, intent)
     return { ok: true, data: undefined }
   })

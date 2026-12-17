@@ -312,6 +312,8 @@ export class PlayerViewService {
       s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
       s.view.webContents.setAudioMuted(!s.value.listening)
       s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      // Its page identity (markIpcPage) belongs to the webContents: no other document may take it over, a dropped file included.
+      s.view.webContents.on('will-navigate', event => event.preventDefault())
       // The picture never needs the keyboard: every control is in the page above it. A view that takes focus (a new one
       // starting, for instance) hands it straight back, or Alt+W and the other shortcuts would go to the picture.
       s.view.webContents.on('focus', () => {

@@ -2,6 +2,7 @@ import { app, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { createLayeredWindow, type UiWindow } from './layered-window'
 import type { DomPlayerHost } from './player-dom'
+import { markIpcPage } from './ipc-handler'
 import { prepareStartup, traceStartup } from './startup'
 import { samePage } from './reconnect'
 import { readWindowState, restoredBounds, trackWindowState } from './window-state'
@@ -48,6 +49,8 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
   // would otherwise replace the page (ending reservations and 独轮车) and hand that document the preload's API.
   win.webContents.on('will-navigate', (event, url) => { if (!samePage(win.webContents.getURL(), url)) event.preventDefault() })
 
+  // The one page that may call every IPC channel (ipc-handler.ts).
+  markIpcPage(win.webContents, 'main')
   loadRenderer(win)
   return win
 }

@@ -20,7 +20,8 @@
 ```
 
 - 同一份渲染层代码按地址 hash 分成四种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再按 hash 加载 `App`、`PlayerHostApp`、`OverlayApp` 或 `PopoutApp`。播放器宿主（`#player`）和小窗页面（`#popout`）只在旧版画面下使用；新版画面里小窗由主界面直接画。
-- 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。它的类型 `BiliApi` 和各进程共用的数据类型（房间、消息事件、设置、付款等）都在 [shared/types.ts](../src/shared/types.ts)。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先等登录数据读完，再返回 `{ ok, data }` 或 `{ ok: false, error }`。
+- 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。它的类型 `BiliApi` 和各进程共用的数据类型（房间、消息事件、设置、付款等）都在 [shared/types.ts](../src/shared/types.ts)。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先看是哪个页面调用的，再等登录数据读完，返回 `{ ok, data }` 或 `{ ok: false, error }`。
+- **只有主界面能调用全部接口**（2026-12-17）。置顶窗、小窗和播放器宿主各自能用的接口列在 [shared/ipcAccess.ts](../src/shared/ipcAccess.ts)：preload 只交给它们这一份，主进程按创建窗口时登记的页面（`markIpcPage`）拒绝清单外的通道，没登记的页面和子框架什么都调不了。给这三个页面加功能时要把新用到的接口加进清单，`tests/ipc-handler.test.ts` 会从页面代码里找出漏掉的。需要读调用者的处理函数用 `handleWithEvent`，不直接用 `ipcMain.handle`。
 - **视频默认就在主界面里**（2026-11-27 起，方案 B）。每个打开画面的房间是主界面里的一个 `<video>`，在栏、聚焦、监控室之间移动的是同一个元素；小窗和置顶窗显示它的镜像。旧版画面（方案 A）作为回退保留一个版本周期：设置 → 直播画面 → 使用旧版画面后，每个房间又是一个独立的 `WebContentsView`（播放器宿主页面），叠在主界面视图的下面，主界面挖洞让画面透出来。两种方式都只通过 `PlayerSurface` 使用，详见第四节。
 
 ## 二、主进程分区

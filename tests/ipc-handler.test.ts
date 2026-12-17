@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:test'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { WebContents } from 'electron'
+import type { BiliApi } from '../src/shared/types'
 import { LedgerService } from '../src/main/ledger'
 import { IPC } from '../src/shared/ipc'
 import { SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
@@ -11,11 +12,26 @@ import { PAYMENTS_LOCKED } from '../src/shared/payments'
 type Listener = (event: unknown, ...args: unknown[]) => Promise<unknown>
 const listeners = new Map<string, Listener>()
 const showSaveDialog = mock(async () => ({ canceled: true, filePath: '' }))
-// The same stand-ins as player-dom.test.ts, plus an in-memory IPC registry and save dialog.
+// What the preload hands the page, and the channel each call and subscription goes through.
+let exposed: BiliApi | undefined
+const calls: string[] = []
+// The same stand-ins as player-dom.test.ts, plus an in-memory IPC registry, save dialog and the preload's side.
 mock.module('electron', () => ({ safeStorage: {}, app: { getPath: tmpdir }, dialog: { showSaveDialog }, Menu: {}, BaseWindow: { getAllWindows: () => (globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ?? [] }, BrowserWindow: class {}, WebContentsView: class {},
-  ipcMain: { handle: (channel: string, fn: Listener) => { listeners.set(channel, fn) } } }))
+  ipcMain: { handle: (channel: string, fn: Listener) => { listeners.set(channel, fn) } },
+  contextBridge: { exposeInMainWorld: (_key: string, value: BiliApi) => { exposed = value } },
+  ipcRenderer: { invoke: async (channel: string) => { calls.push(channel); return { ok: true, data: undefined } }, on: (channel: string) => { calls.push(channel) }, removeListener() {}, send() {} } }))
 let createIpcHandler: typeof import('../src/main/ipc-handler').createIpcHandler
-beforeAll(async () => { ({ createIpcHandler } = await import('../src/main/ipc-handler')) })
+let markIpcPage: typeof import('../src/main/ipc-handler').markIpcPage
+let handleWithEvent: typeof import('../src/main/ipc-handler').handleWithEvent
+/** A page each window's contents can be; the main window's is marked in beforeAll, as app-window.ts does. */
+const contents = () => { const frame = {}; return { mainFrame: frame, isDestroyed: () => false } }
+const main = contents()
+const from = (sender: { mainFrame: object }) => ({ sender, senderFrame: sender.mainFrame })
+const fromMain = from(main)
+beforeAll(async () => {
+  ({ createIpcHandler, markIpcPage, handleWithEvent } = await import('../src/main/ipc-handler'))
+  markIpcPage(main as unknown as WebContents, 'main')
+})
 afterEach(() => { listeners.clear() })
 
 test('a room that has not opened SC is answered as a refusal but not printed; every other failure still is', async () => {
@@ -27,9 +43,9 @@ test('a room that has not opened SC is answered as a refusal but not printed; ev
       Object.assign(new Error('网络连接失败'), { logged: true })]
     failures.forEach((failure, index) => handle(`test:${index}`, () => { throw failure }))
     handle('test:ok', () => 1)
-    const results = await Promise.all(failures.map((_, index) => listeners.get(`test:${index}`)!({})))
+    const results = await Promise.all(failures.map((_, index) => listeners.get(`test:${index}`)!(fromMain)))
     expect(results).toEqual(failures.map((failure) => ({ ok: false, error: failure instanceof Error ? failure.message : failure })))
-    expect(await listeners.get('test:ok')!({})).toEqual({ ok: true, data: 1 })
+    expect(await listeners.get('test:ok')!(fromMain)).toEqual({ ok: true, data: 1 })
     // Only the plain answer itself and an error already printed where it happened are left out: the same words with
     // anything more, the payment lock and real failures print.
     expect(printed.mock.calls.map((call) => call[0])).toEqual(['[ipc test:1]', '[ipc test:2]', '[ipc test:3]', '[ipc test:4]'])
@@ -42,6 +58,8 @@ test('restricted handlers accept only the active main window and its main frame 
     let destroyed = false
     const sender = { mainFrame: {}, isDestroyed: () => destroyed }
     const other = { mainFrame: {}, isDestroyed: () => false }
+    // Both are main-window pages as far as the page check goes; only one is the window that is open now.
+    for (const page of [sender, other]) markIpcPage(page as unknown as WebContents, 'main')
     const mainWindow = { webContents: sender as unknown as WebContents }
     const handle = createIpcHandler(() => Promise.resolve(), () => mainWindow.webContents)
     const action = mock(() => 42)
@@ -57,6 +75,116 @@ test('restricted handlers accept only the active main window and its main frame 
     expect(await pending).toEqual(denied)
     expect(action).toHaveBeenCalledTimes(1)
   } finally { printed.mockRestore() }
+})
+
+test('the overlay, the picture window and the legacy picture page reach only what they use; unknown pages and frames nothing', async () => {
+  const printed = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const { viewChannels } = await import('../src/shared/ipcAccess')
+    const handle = createIpcHandler(async () => {})
+    const action = mock(() => 'done')
+    // A few the views use, and the ones that speak for the user, delete or change what is kept.
+    const open = [IPC.overlayState, IPC.overlayUpdate, IPC.popoutOpen, IPC.playbackMode, IPC.recorderGet, IPC.clipboardCopy, IPC.authStatus]
+    const closed = [IPC.historyClear, IPC.roomSendDanmaku, IPC.roomSendEmoticon, IPC.autoSendStart, IPC.settingsUpdate, IPC.preferencesImport,
+      IPC.storageChooseRecords, IPC.appRelaunch, IPC.appDownloadUpdate, IPC.clipboardRead, IPC.roomLeave, IPC.authStartQr, IPC.ledgerClear, IPC.revenuePrepare]
+    for (const channel of [...open, ...closed]) handle(channel, action)
+    const raw = mock(() => ({ ok: true as const, data: 'raw' }))
+    handleWithEvent(IPC.playerClaim, raw)
+    const pages = { overlay: contents(), popout: contents(), player: contents() }
+    for (const [page, sender] of Object.entries(pages)) markIpcPage(sender as unknown as WebContents, page as keyof typeof pages)
+    const denied = { ok: false, error: '此操作只能在主窗口进行' }
+    for (const [page, sender] of Object.entries(pages)) {
+      const allowed = viewChannels(page as keyof typeof pages)
+      for (const channel of [...open, ...closed]) {
+        expect(await listeners.get(channel)!(from(sender))).toEqual(allowed.has(channel) ? { ok: true, data: 'done' } : denied)
+      }
+      expect(await listeners.get(IPC.playerClaim)!(from(sender))).toEqual(allowed.has(IPC.playerClaim) ? { ok: true, data: 'raw' } : denied)
+    }
+    for (const channel of closed) expect([...Object.keys(pages)].some(page => viewChannels(page as keyof typeof pages).has(channel))).toBe(false)
+    expect([...viewChannels('overlay')]).toContain(IPC.overlayLock)
+    expect([...viewChannels('popout')]).not.toContain(IPC.overlayLock)
+    expect([...viewChannels('player')]).toContain(IPC.playerClaim)
+    expect([...viewChannels('overlay')]).not.toContain(IPC.playerClaim)
+    // The main window's page reaches everything; a page no window marked, a frame inside a page and a page that is gone
+    // reach nothing.
+    for (const channel of [...open, ...closed]) expect(await listeners.get(channel)!(fromMain)).toEqual({ ok: true, data: 'done' })
+    expect(await listeners.get(IPC.playerClaim)!(fromMain)).toEqual({ ok: true, data: 'raw' })
+    const stranger = contents()
+    for (const event of [{}, from(stranger), { sender: main, senderFrame: {} }, { sender: main, senderFrame: null },
+      { sender: { ...pages.overlay, isDestroyed: () => true }, senderFrame: pages.overlay.mainFrame }]) {
+      expect(await listeners.get(IPC.overlayState)!(event)).toEqual(denied)
+      expect(await listeners.get(IPC.playerClaim)!(event)).toEqual(denied)
+    }
+    // Each refusal is in the log once per page and channel, however often the page asks.
+    printed.mockClear()
+    const twice = contents()
+    markIpcPage(twice as unknown as WebContents, 'overlay')
+    for (let i = 0; i < 3; i++) { await listeners.get(IPC.historyClear)!(from(twice)); await listeners.get(IPC.appRelaunch)!(from(twice)) }
+    expect(printed.mock.calls.map(call => call[0])).toEqual([`[ipc ${IPC.historyClear}] 已拒绝：overlay 页面不能调用`, `[ipc ${IPC.appRelaunch}] 已拒绝：overlay 页面不能调用`])
+  } finally { printed.mockRestore() }
+})
+
+test('each view page is handed exactly what its code uses, through the channel the main process opens for it', async () => {
+  const { VIEW_API, VIEW_CALL_CHANNELS, VIEW_PAGES, pickViewApi } = await import('../src/shared/ipcAccess')
+  // Every module a page can load (static and lazy imports), and every `window.api.<group>.<method>` in them.
+  const transpiler = new Bun.Transpiler({ loader: 'tsx' })
+  const root = join(import.meta.dir, '..')
+  const target = (from: string, spec: string): string | undefined => {
+    const base = spec.startsWith('.') ? join(dirname(from), spec) : spec.startsWith('@shared/') ? join(root, 'src/shared', spec.slice(8)) : undefined
+    return base && ['.ts', '.tsx', '/index.ts', ''].map(ext => base + ext).find(file => /\.tsx?$/.test(file) && existsSync(file))
+  }
+  const used = (entry: string): Set<string> => {
+    const seen = new Set<string>(), paths = new Set<string>(), stack = [join(root, entry)]
+    while (stack.length) {
+      const file = stack.pop()!
+      if (seen.has(file)) continue
+      seen.add(file)
+      const source = readFileSync(file, 'utf8')
+      for (const { path } of transpiler.scan(source).imports) { const next = target(file, path); if (next) stack.push(next) }
+      for (const match of source.matchAll(/window\.api\b(\s*\??\.\s*(\w+)\s*\??\.\s*(\w+))?/g)) {
+        // Anything but a direct call (an alias, a whole group passed on) would hide what the page uses.
+        expect(match[1] ? '' : `${file}: ${source.slice(match.index, match.index + 60)}`).toBe('')
+        paths.add(`${match[2]}.${match[3]}`)
+      }
+    }
+    return paths
+  }
+  const entries = { player: 'src/renderer/src/PlayerHostApp.tsx', overlay: 'src/renderer/src/OverlayApp.tsx', popout: 'src/renderer/src/PopoutApp.tsx' }
+  for (const page of VIEW_PAGES) expect([...VIEW_API[page]].sort()).toEqual([...used(entries[page])].sort())
+
+  // The real preload, as the main window gets it, then cut down for each page.
+  const { isMainFrame } = process as { isMainFrame?: boolean }
+  Object.assign(process, { isMainFrame: true }); process.argv.push('--kaleido-main-ui')
+  try { await import('../src/preload/index') } finally { Object.assign(process, { isMainFrame }); process.argv.pop() }
+  const api = exposed!
+  const listed = new Set(VIEW_PAGES.flatMap(page => VIEW_API[page]))
+  expect(Object.keys(VIEW_CALL_CHANNELS).filter(path => !listed.has(path as never))).toEqual([])
+  for (const page of VIEW_PAGES) {
+    const picked = pickViewApi(api, page)
+    expect(Object.entries(picked).flatMap(([group, methods]) => Object.keys(methods).map(method => `${group}.${method}`)).sort()).toEqual([...VIEW_API[page]].sort())
+    for (const path of VIEW_API[page]) {
+      const [group, method] = path.split('.')
+      calls.length = 0
+      ;(picked[group][method] as (...args: unknown[]) => unknown)(() => {})
+      // A subscription listens on its own channel; a call goes through the one listed for it.
+      if (/^on[A-Z]/.test(method)) expect(VIEW_CALL_CHANNELS[path]).toBeUndefined()
+      else expect(calls).toEqual([VIEW_CALL_CHANNELS[path]!])
+    }
+  }
+  expect(pickViewApi(api, undefined)).toEqual({})
+})
+
+test('every invoke handler in the main process goes through the page check', () => {
+  const root = join(import.meta.dir, '../src/main')
+  const direct = [...new Bun.Glob('**/*.ts').scanSync(root)].filter(file => file !== 'ipc-handler.ts' &&
+    /ipcMain\s*\.\s*handle(Once)?\s*\(/.test(readFileSync(join(root, file), 'utf8')))
+  expect(direct).toEqual([])
+})
+
+test('the page refuses <base>, <object> and form submissions in its security policy', () => {
+  const html = readFileSync(join(import.meta.dir, '../src/renderer/index.html'), 'utf8')
+  const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(html)?.[1].split(';').map(part => part.trim())
+  for (const directive of ["object-src 'none'", "base-uri 'none'", "form-action 'none'"]) expect(policy).toContain(directive)
 })
 
 test('CSV exports only the active UID and rechecks it after the file picker closes', async () => {
@@ -80,7 +208,7 @@ test('CSV exports only the active UID and rechecks it after the file picker clos
     })
     registerLedgerIpc(createIpcHandler(async () => {}), () => null, ledger, getUid)
     const invoke = listeners.get(IPC.ledgerExport)!
-    for (const filter of [{}, { uid: 2 }, { uid: '1' }]) expect(await invoke({}, filter)).toMatchObject({ ok: false })
+    for (const filter of [{}, { uid: 2 }, { uid: '1' }]) expect(await invoke(fromMain, filter)).toMatchObject({ ok: false })
     expect(showSaveDialog).not.toHaveBeenCalled()
     let pickerBlocksClicks = false
     showSaveDialog.mockImplementationOnce(async () => {
@@ -88,12 +216,12 @@ test('CSV exports only the active UID and rechecks it after the file picker clos
       uid = 2
       return { canceled: false, filePath }
     })
-    expect(await invoke({}, { uid: 1 })).toMatchObject({ ok: false })
+    expect(await invoke(fromMain, { uid: 1 })).toMatchObject({ ok: false })
     expect(pickerBlocksClicks).toBe(true)
     expect(nativeDialogOpen()).toBe(false)
     expect(existsSync(filePath)).toBe(false)
     showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath })
-    expect(await invoke({}, { uid: 2 })).toEqual({ ok: true, data: filePath })
+    expect(await invoke(fromMain, { uid: 2 })).toEqual({ ok: true, data: filePath })
     const csv = readFileSync(filePath, 'utf8')
     expect(csv).toContain('账号2的留言')
     expect(csv).not.toContain('账号1的留言')
@@ -111,7 +239,7 @@ test('only rooms on the fallback disk are marked temporary', async () => {
     const room = { roomId: 42, name: '直播', lastTs: 1, count: 1, contentBytes: 1 }
     registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary,
       archive: { rooms: async () => [room] } as any, archiveClient: {} as any, flushRooms: () => {} })
-    expect(await listeners.get(IPC.historyRooms)!({})).toEqual({ ok: true, data: [temporary ? { ...room, temporary } : room] })
+    expect(await listeners.get(IPC.historyRooms)!(fromMain)).toEqual({ ok: true, data: [temporary ? { ...room, temporary } : room] })
   }
 })
 

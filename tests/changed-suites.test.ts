@@ -65,6 +65,9 @@ test('the main entry, preload, compiled main modules and renderer logic each run
   expect(forChanges(['src/main/auto-send.ts'])).toEqual(['chat'])
   expect(forChanges(['src/main/risk-worker.ts'])).toEqual(['storage', 'chat'])
   expect(forChanges(['src/main/overlay-window.ts'])).toEqual(['rooms', 'player', 'overlay'])
+  // The list of what each view page gets: the real entry, and every scenario that opens a view page with the real preload.
+  expect(forChanges(['src/shared/ipcAccess.ts'])).toEqual(['startup', 'rooms', 'player', 'hoverplayer', 'overlay', 'shift'])
+  expect(forChanges(['src/preload/index.ts'])).toEqual(['startup', 'rooms', 'player', 'hoverplayer', 'overlay', 'shift'])
   expect(forChanges(['src/main/popout.ts'])).toEqual(['player'])
   expect(forChanges(['src/renderer/src/useRoomTimeline.ts'])).toEqual(['history'])
   expect(forChanges(['src/renderer/src/useRooms.ts'])).toEqual(['rooms'])

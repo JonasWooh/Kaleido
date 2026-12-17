@@ -43,7 +43,10 @@ const source = [
   // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
   [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow)\.ts$/, ['overlay']],
   // Only the startup scenario runs the real main entry and preload; every other one is wired by tests/support/app.cjs.
-  [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files)\.ts$|^preload\/|^shared\/ipc\.ts$|^renderer\/index\.html$/, ['startup']],
+  [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files)\.ts$|^preload\/|^shared\/ipc(Access)?\.ts$|^renderer\/index\.html$/, ['startup']],
+  // What the overlay, the picture window and the legacy picture page are handed by the real preload, in every scenario
+  // that opens one of them.
+  [/^shared\/ipcAccess\.ts$|^preload\//, ['rooms', 'player', 'hoverplayer', 'overlay', 'shift']],
   // The modules the integration build compiles (INTEGRATION_MODULES) run in the scenarios that load them.
   [/^main\/(archive|archive-client|archive-worker|archive-errors|buffered-archive|ledger|ledger-db|risk-planner|risk-worker|bili\/cookies)\.ts$/, ['storage']],
   [/^main\/(ledger|ledger-db)\.ts$|^shared\/ledger\.ts$|^renderer\/src\/(useLedger|revenueCatalog|scReservations)\.ts$/, ['payment']],

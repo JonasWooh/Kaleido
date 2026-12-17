@@ -1,4 +1,4 @@
-import { ipcMain, protocol, webContents } from 'electron'
+import { protocol, webContents } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { STREAM_SCHEME, type PlaybackMode, type PlayerShortcut, type PlayerSurfaceSpec, type PlayerCommand, type PlayerUiState, type StreamAttemptOptions } from '../shared/player'
@@ -10,7 +10,7 @@ import { StreamProxy } from './stream-proxy'
 import { getPlayInfo } from './bili/stream'
 import { USER_AGENT } from './bili/http'
 import type { SettingsStore } from './settings'
-import type { IpcHandler } from './ipc-handler'
+import { handleWithEvent, markIpcPage, type IpcHandler } from './ipc-handler'
 import { parseShiftUrl, shiftFrame, type ShiftSource } from './recorder/shift'
 import type { LiveTap } from './live-tap'
 import { ShiftPlayback } from './shift-playback'
@@ -35,6 +35,7 @@ interface Options {
 export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow, shift, timelines, broadcast, liveTap }: Options) {
   const playerView = new PlayerViewService({ preload: join(__dirname, '../preload/index.js'), room,
     load: view => {
+      markIpcPage(view.webContents, 'player')
       if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(`${process.env.ELECTRON_RENDERER_URL}#player`)
       else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'player' })
     },
@@ -42,16 +43,16 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
   })
   const switchInFlight = new Map<number, string>()
-  ipcMain.handle(IPC.playerKey, (event, key: PlayerShortcut) => {
+  handleWithEvent(IPC.playerKey, (event, key: PlayerShortcut) => {
     const shortcut = playerView.shortcut(event.sender, key)
     if (shortcut) mainWindow()?.webContents.send(IPC.playerShortcut, shortcut)
     return { ok: true, data: undefined }
   })
-  ipcMain.handle(IPC.playerViewState, (event, roomId?: number) => ({ ok: true, data: playerView.state(playerView.roomFor(event.sender) ?? roomId) }))
-  ipcMain.handle(IPC.playerUiReport, (event, state: PlayerUiState) => {
+  handleWithEvent(IPC.playerViewState, (event, roomId?: number) => ({ ok: true, data: playerView.state(playerView.roomFor(event.sender) ?? roomId) }))
+  handleWithEvent(IPC.playerUiReport, (event, state: PlayerUiState) => {
     playerView.report(event.sender, state); return { ok: true, data: undefined }
   })
-  ipcMain.handle(IPC.playerCommand, (event, command: PlayerCommand) => {
+  handleWithEvent(IPC.playerCommand, (event, command: PlayerCommand) => {
     try {
       if (command?.action === 'switch-line' || command?.action === 'codec') {
         const { roomId, source } = command
@@ -74,7 +75,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
+  handleWithEvent(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
   handle(IPC.playbackMuteAll, () => playerView.muteAll())
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
@@ -87,7 +88,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     await settings.update({ playbackLimit: limit })
     return playerView.setLimit(limit)
   })
-  ipcMain.handle(IPC.playerAttach, async (event, specs: PlayerSurfaceSpec[]) => {
+  handleWithEvent(IPC.playerAttach, async (event, specs: PlayerSurfaceSpec[]) => {
     try {
       await sessionReady
       const win = uiWindow(event.sender)
@@ -95,12 +96,12 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: playerView.attach(win, specs) }
     } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
   })
-  ipcMain.handle(IPC.playerStill, async (event, roomId: number) => {
+  handleWithEvent(IPC.playerStill, async (event, roomId: number) => {
     // A missing frame only makes a transition plainer, so a failed capture is not an error to report.
     try { return { ok: true, data: uiWindow(event.sender) ? await playerView.still(roomId) : undefined } }
     catch { return { ok: true, data: undefined } }
   })
-  ipcMain.handle(IPC.playerDetach, (event, id: string) => {
+  handleWithEvent(IPC.playerDetach, (event, id: string) => {
     const win = uiWindow(event.sender)
     if (win) playerView.detach(win, id)
     return { ok: true, data: undefined }
@@ -113,7 +114,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(IPC.playerChanged, owners)
   })
   const playbackClients = new Set<number>()
-  ipcMain.handle(IPC.playerClaim, async (event, owner: string, roomId: number) => {
+  handleWithEvent(IPC.playerClaim, async (event, owner: string, roomId: number) => {
     try {
       await sessionReady
       if (!playerView.hosts(event.sender, roomId) || !playerView.canStream(roomId)) throw new Error('播放已停止')
@@ -129,9 +130,9 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
+  handleWithEvent(IPC.playerRelease, (event, owner: string) => { playback.release(owner, event.sender.id); return { ok: true, data: undefined } })
   const streams = new StreamProxy({ requirePrepared: true, canPlay: (roomId, owner) => playerView.canStream(roomId) && playback.canPlay(roomId, owner), maxStreams: () => playerView.streamLimit, playInfo: (roomId, qn, decoders) => getPlayInfo(roomId, qn, undefined, decoders).then(source => { broadcast?.(roomId, source.liveTime); return source }), fetch: (url, init) => fetch(url, init), userAgent: USER_AGENT, liveTap })
-  ipcMain.handle(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
+  handleWithEvent(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
     try {
       await sessionReady
       if (!playerView.hosts(event.sender, roomId) || !options || !playback.canPlay(roomId, options.owner) ||
@@ -141,10 +142,10 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: await streams.info(roomId, qn, decoders, options) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.playerDiagnostics, (event, roomId: number, knownRevision?: number) => ({
+  handleWithEvent(IPC.playerDiagnostics, (event, roomId: number, knownRevision?: number) => ({
     ok: true, data: uiWindow(event.sender) ? streams.diagnostics(roomId, knownRevision) : undefined,
   }))
-  ipcMain.handle(IPC.playerSignal, (event, roomId: number, owner: string, kind: 'first-frame' | 'media-error') => {
+  handleWithEvent(IPC.playerSignal, (event, roomId: number, owner: string, kind: 'first-frame' | 'media-error') => {
     if (playerView.hosts(event.sender, roomId) && playback.canPlay(roomId, owner) && (kind === 'first-frame' || kind === 'media-error'))
       streams.signal(roomId, owner, kind)
     return { ok: true, data: undefined }
@@ -153,17 +154,17 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     source: shift, active: (id, owner) => playerView.canStream(id) && playback.canPlay(id, owner),
     state: id => playerView.uiState(id)?.shift,
   })
-  ipcMain.handle(IPC.playerTimelines, event => {
+  handleWithEvent(IPC.playerTimelines, event => {
     const roomId = playerView.roomFor(event.sender)
     return { ok: true, data: uiWindow(event.sender) ? timelines() : timelines().filter(item => item.roomId === roomId) }
   })
-  ipcMain.handle(IPC.playerShift, (event, roomId: number, owner: string, at: number, tape: string) => {
+  handleWithEvent(IPC.playerShift, (event, roomId: number, owner: string, at: number, tape: string) => {
     try {
       if (!playerView.hosts(event.sender, roomId)) throw new Error('播放已停止')
       return { ok: true, data: recordings.prepare(roomId, owner, at, tape) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  ipcMain.handle(IPC.playerShiftNext, (event, roomId: number, owner: string, tape: string, startMs: number) => {
+  handleWithEvent(IPC.playerShiftNext, (event, roomId: number, owner: string, tape: string, startMs: number) => {
     try {
       if (!playerView.hosts(event.sender, roomId)) throw new Error('播放已停止')
       return { ok: true, data: recordings.next(roomId, owner, tape, startMs) }
@@ -171,7 +172,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   })
   // 回看: one picture of a place on the bar, for the small picture shown over the pointer. Read from the user's own
   // recording; a window of the app, or the room's own player, may ask.
-  ipcMain.handle(IPC.playerShiftFrame, async (event, roomId: number, at: number, tape: string) => {
+  handleWithEvent(IPC.playerShiftFrame, async (event, roomId: number, at: number, tape: string) => {
     try {
       const source = (uiWindow(event.sender) || playerView.roomFor(event.sender) === roomId) && Number.isFinite(at) && typeof tape === 'string' && tape ? shift(roomId, tape) : undefined
       return { ok: true, data: source && source.tape === tape ? await shiftFrame(source, Math.max(0, at)) : undefined }

@@ -1,5 +1,6 @@
 import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
+import { pickViewApi, viewPage } from '../shared/ipcAccess'
 import type { AuthStatus, BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
@@ -242,10 +243,11 @@ const api: BiliApi = {
   },
 }
 
-// Picture, overlay and player views share this bundle, but never need payment or ledger access.
+// The overlay, the picture window and the legacy picture page share this bundle but get only what they use
+// (shared/ipcAccess.ts); the main process refuses them the rest too (ipc-handler.ts).
 if (process.isMainFrame && process.argv.includes('--kaleido-main-ui')) {
   contextBridge.exposeInMainWorld('api', api)
 } else {
-  const { revenue, payments, ledger, scReservations, ...viewApi } = api
-  contextBridge.exposeInMainWorld('api', viewApi)
+  const page = viewPage((globalThis as { location?: { hash: string } }).location?.hash ?? '')
+  contextBridge.exposeInMainWorld('api', pickViewApi(api, page))
 }
