@@ -55,6 +55,7 @@ interface Options {
   reveal: (path: string, file: boolean) => Promise<void>
   playInfo: RecorderDeps['playInfo']
   rooms: RecorderDeps['rooms']
+  roomsPausedUntil?: RecorderDeps['roomsPausedUntil']
   userAgent: string
   ready: Promise<unknown>
   /** 回到最新: a picture of the room is open (see `RecorderDeps.pictured`). */
@@ -69,12 +70,16 @@ interface Options {
 /** A room on the automatic list the status read did not answer for is looked up again no sooner than this. */
 const RELIST_RETRY_MS = 10 * 60_000
 
-export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, userAgent, ready, pictured, canonical }: Options) {
+export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, roomsPausedUntil, userAgent, ready, pictured, canonical }: Options) {
   const store = new RecorderStore(file)
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
   const folder = (): string => store.get().folder ?? defaultFolder
-  const snapshot = (): RecorderSnapshot => ({ ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: recorder.shifts() })
+  const snapshot = (): RecorderSnapshot => {
+    const liveCheck = recorder.liveCheck()
+    return { ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: recorder.shifts(),
+      watched: recorder.watched(), ...(liveCheck ? { liveCheck } : {}) }
+  }
   // The rooms waiting for their next broadcast are written behind the recorder, which knows them first; a request that
   // changed them answers once they are in the file.
   let kept: Promise<void> = Promise.resolve()
@@ -113,7 +118,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()),
-    waitingChanged: saveWaiting, pictured, unanswered })
+    waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
   // The waits kept from the last run are there before the first request is answered.
   void loaded.then(() => recorder.restore(store.get().waiting ?? []))

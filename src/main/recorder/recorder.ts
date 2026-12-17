@@ -1,7 +1,7 @@
 import { join } from 'node:path'
-import type { StreamSource } from '../bili/stream'
+import { StreamOfflineError, type StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
-import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording } from '../../shared/recorder'
+import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type LiveCheckFailure, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording, type WatchedRoom } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
 import { LiveTap } from '../live-tap'
 import { PICTURELESS_MS } from '../stream-readiness'
@@ -32,6 +32,8 @@ const KEEP_FINISHED = 20
 const NOTIFY_MS = 1000
 /** 回看: what was saved of a broadcast that ended is kept this long for a picture still looking back into it. */
 const SHIFT_KEEP_MS = 2 * 60 * 60_000
+/** A streamer's name read this recently names a recording's folder without another status read. */
+const NAME_FRESH_MS = 60_000
 
 export interface RecorderDeps {
   /** The room's stream at this quality, with every codec allowed: nothing is decoded here. */
@@ -54,6 +56,8 @@ export interface RecorderDeps {
   pictured?: (roomId: number) => boolean
   /** Rooms of the automatic list a status read that succeeded said nothing of: a short number, or a room gone. */
   unanswered?: (roomIds: readonly number[]) => void
+  /** Until when `rooms` refuses without asking (the site refused it, and other features share it); nothing when it asks. */
+  roomsPausedUntil?: () => number | undefined
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
@@ -122,7 +126,20 @@ export class Recorder {
   private readonly sessions = new Map<number, Session>()
   /** How a room's last recording failed; shown until it is started again or dismissed. */
   private readonly errors = new Map<number, RecordingState>()
-  private readonly suppressed = new Set<number>()
+  /**
+   * Listed rooms the list leaves alone until they are seen offline, and why: `stopped`, its recording of this broadcast
+   * was stopped by hand or by an error; `next`, it joined the list during this broadcast (see `leaveBroadcast`).
+   */
+  private readonly suppressed = new Map<number, 'stopped' | 'next'>()
+  /**
+   * What status reads and pushes last said of rooms on the list or waiting, and when: names the rows of rooms not
+   * recorded, and the folder of a recording without another read. Rooms neither listed nor waiting are dropped.
+   */
+  private readonly seen = new Map<number, { name: string; namedAt: number; live?: number; look: number }>()
+  /** Looks at the automatic list begun so far: what was seen is dated by it, the clock can stand still between two. */
+  private looks = 0
+  /** The last look at the automatic list failed (refused, or no network): since which look, and until when it is refused. */
+  private lookFailed?: { since: number; resumeAt?: number }
   private readonly cooldown = new Map<number, number>()
   private readonly issued = new Set<string>()
   /** Listed rooms seen live while every place was taken: said in the settings, started when a place frees. */
@@ -165,7 +182,10 @@ export class Recorder {
   /** The timer runs only while there is something for it to do: a recording, or a room on the automatic list. */
   private schedule(): void {
     if (this.closing) return
-    const needed = this.sessions.size > 0 || this.waiting.size > 0 || this.deps.settings().autoRooms.length > 0
+    const looked = this.waiting.size > 0 || this.deps.settings().autoRooms.length > 0
+    // Nothing left to look at: a failure of the last looks is not said of the rooms added later, before their first look.
+    if (!looked) this.lookFailed = undefined
+    const needed = this.sessions.size > 0 || looked
     if (needed && !this.timer) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref?.() }
     else if (!needed && this.timer) { clearInterval(this.timer); this.timer = undefined }
   }
@@ -190,6 +210,37 @@ export class Recorder {
     if (!added) return
     this.schedule()
     this.notify(true)
+  }
+  /**
+   * Listed rooms not being recorded, as far as the rows of the list are concerned: the streamer's name once a read gave
+   * it, and why nothing is recorded where that is known. `offline` is said only of what was seen since the looks last
+   * began to fail (see `liveCheck`): older, it may no longer hold.
+   */
+  watched(): WatchedRoom[] {
+    const out: WatchedRoom[] = [], failingSince = this.lookFailed?.since ?? -Infinity, now = this.now()
+    for (const roomId of this.deps.settings().autoRooms) {
+      if (this.sessions.has(roomId)) continue
+      const seen = this.seen.get(roomId), held = this.suppressed.get(roomId)
+      // Seen live with nothing held and no recording: a broadcast that just ended (`COOLDOWN_MS`), the read lagging.
+      const offline = !!seen && seen.live !== undefined && seen.look >= failingSince && (seen.live !== 1 || (this.cooldown.get(roomId) ?? 0) > now)
+      const state = held ?? (offline ? 'offline' : undefined)
+      if (seen?.name || state) out.push({ roomId, ...(seen?.name ? { name: seen.name } : {}), ...(state ? { state } : {}) })
+    }
+    return out
+  }
+  /** The looks at rooms that are not open failed the last time, while there are rooms to look at; nothing otherwise. */
+  liveCheck(): LiveCheckFailure | undefined {
+    if (!this.lookFailed || (!this.waiting.size && !this.deps.settings().autoRooms.length)) return undefined
+    return this.lookFailed.resumeAt !== undefined ? { resumeAt: this.lookFailed.resumeAt } : {}
+  }
+  /** Notes what a read or a push said of a room; true when a row would read differently. */
+  private saw(roomId: number, name: string | undefined, live: number | undefined): boolean {
+    const before = this.seen.get(roomId), now = this.now(), look = this.looks
+    if (!before) { this.seen.set(roomId, { name: name ?? '', namedAt: name ? now : 0, ...(live !== undefined ? { live } : {}), look }); return !!name || live !== undefined }
+    const changed = (!!name && name !== before.name) || (live !== undefined && ((live === 1) !== (before.live === 1) || before.live === undefined || before.look < (this.lookFailed?.since ?? -Infinity)))
+    if (name) { before.name = name; before.namedAt = now }
+    if (live !== undefined) { before.live = live; before.look = look }
+    return changed
   }
   recording(roomId: number): boolean { return this.sessions.has(roomId) }
   /** Rooms, listed or waiting for their broadcast, that are live but not recorded because as many as allowed are being recorded. */
@@ -263,7 +314,7 @@ export class Recorder {
       return
     }
     // Stopped during a broadcast: the automatic list does not start it again until the room has been offline.
-    if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+    if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.set(roomId, 'stopped')
     session.abort.abort()
     await session.done
   }
@@ -295,7 +346,8 @@ export class Recorder {
     for (const roomId of this.errors.keys()) this.suppressed.delete(roomId)
     this.errors.clear()
     const listed = new Set(this.deps.settings().autoRooms)
-    for (const roomId of this.suppressed) if (!listed.has(roomId)) this.suppressed.delete(roomId)
+    for (const roomId of this.suppressed.keys()) if (!listed.has(roomId)) this.suppressed.delete(roomId)
+    for (const roomId of this.seen.keys()) if (!listed.has(roomId) && !this.waiting.has(roomId) && !this.sessions.has(roomId)) this.seen.delete(roomId)
     for (const roomId of this.crowded) if (!listed.has(roomId) && !this.waiting.has(roomId)) this.crowded.delete(roomId)
     // Perhaps another save location: its room is looked at now, so the recordings' next files can go there.
     if (this.sessions.size) this.roomFor(this.deps.folder())
@@ -307,25 +359,29 @@ export class Recorder {
   observe(roomId: number, liveStatus: number | undefined): void {
     if (this.closing || liveStatus === undefined) return
     this.checking.delete(roomId)
-    if (liveStatus !== 1) { this.offline(roomId); return }
-    this.consider(roomId, true)
+    // Pushes come for every open room: only those the list or a wait looks out for are remembered.
+    const shown = (this.seen.has(roomId) || this.waiting.has(roomId) || this.deps.settings().autoRooms.includes(roomId)) && this.saw(roomId, undefined, liveStatus)
+    // One snapshot for what the push changed, however many things it changed.
+    const changed = liveStatus !== 1 ? this.offline(roomId) : (this.consider(roomId, true), false)
+    if (shown || changed) this.notify(true)
   }
 
-  private offline(roomId: number): void {
-    this.suppressed.delete(roomId)
+  /** The room is seen offline. True when the pages are to be told; the caller tells them. */
+  private offline(roomId: number): boolean {
+    const freed = this.suppressed.delete(roomId)
     // 回看: what was saved of the broadcast before its recording was stopped has seen it end. (One still recorded
     // finds that out for itself.)
     const tape = this.tapes.get(roomId), ended = !!tape && !tape.growing && tape.overAt === undefined
     if (tape) tape.offline = true
     if (ended) tape!.overAt = this.now()
-    if (this.crowded.delete(roomId) || ended) this.notify(true)
+    return this.crowded.delete(roomId) || ended || freed
   }
 
   /**
    * Switched on in the room's own panel while it is live: the list takes the room from its next broadcast. The one that
    * is on is the panel's own button's to start, and must not begin by itself while a quality is being chosen there.
    */
-  leaveBroadcast(roomId: number): void { this.checking.delete(roomId); if (!this.sessions.has(roomId)) this.suppressed.add(roomId) }
+  leaveBroadcast(roomId: number): void { this.checking.delete(roomId); if (!this.sessions.has(roomId)) this.suppressed.set(roomId, 'next') }
 
   /**
    * A room is live. One that waited for this is started with what it was asked to use: by hand, so not the list's, and
@@ -369,7 +425,7 @@ export class Recorder {
     if (session.failure !== undefined) {
       this.errors.set(roomId, { ...session.state, phase: 'error', message: session.failure })
       // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
-      if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.add(roomId)
+      if (this.deps.settings().autoRooms.includes(roomId)) this.suppressed.set(roomId, 'stopped')
     } else if (session.abort.signal.aborted ? this.closing && session.since !== undefined && session.state.ms === 0 : session.waits) {
       // Nothing to record yet: the room waits, with what this start asked for. No pause before its next look: the
       // broadcast that begins a moment from now is the one this was asked to record. The same for a wait whose
@@ -392,13 +448,27 @@ export class Recorder {
 
   private async run(session: Session): Promise<void> {
     const { state } = session, { roomId } = state, signal = session.abort.signal
-    try { state.name = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId)?.anchorName ?? '' } catch { /* the folder is named by the room number alone */ }
+    // The look that found the room live read its name a moment ago: one more read of the shared status endpoint (which
+    // the site refuses for everyone when it is asked too often) would only say the same.
+    // `exists`: whether the site knows the room, as far as a read here said; undefined when none answered.
+    const cached = this.seen.get(roomId)
+    let exists: boolean | undefined
+    if (cached?.name && this.now() - cached.namedAt < NAME_FRESH_MS) { state.name = cached.name; exists = true }
+    else {
+      try {
+        const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId)
+        state.name = base?.anchorName ?? ''
+        exists = !!base
+        if (base && cached) this.saw(roomId, base.anchorName, base.liveStatus)
+      } catch { state.name = cached?.name ?? '' /* else the folder is named by the room number alone */ }
+    }
     let attempt = 0, saved = false
     for (;;) {
       if (signal.aborted || session.failure !== undefined) return
-      let source: StreamSource | undefined, problem = ''
+      let source: StreamSource | undefined, problem = '', offline = false
       const asked = session.options.qn ?? this.deps.settings().qn
-      try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal) } catch (error) { problem = text(error) }
+      // `offline`: the stream read itself said the room has no broadcast, which is the room's own answer (see below).
+      try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal) } catch (error) { problem = text(error); offline = error instanceof StreamOfflineError }
       if (signal.aborted || session.failure !== undefined) return
       if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
         // The folder whose room was looked at is the one the files go to (see `nextPath`), not whatever the settings say
@@ -429,9 +499,19 @@ export class Recorder {
         if (result.ms >= GOOD_MS) attempt = 0
         problem = result.error ?? (result.end === 'stalled' ? '直播流中断' : '')
       } else {
-        // No stream to save. Whether the broadcast is over is asked of the room itself, not guessed from the failure.
-        let live: boolean | undefined = source ? false : undefined, known = !!source
-        if (!source) { try { const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId); live = base?.liveStatus === 1; known = !!base } catch { /* unknown: tried again */ } }
+        // No stream to save. Whether the broadcast is over is asked of the room itself, not guessed from the failure. The
+        // stream read's own "no broadcast" is that answer (2026-12-17): the shared status read is asked only when the
+        // stream read failed otherwise, so a refusal of that read (up to 10 minutes, shared with other features) or a
+        // network failure no longer keeps an ended recording reconnecting, nor an early start from turning into a wait.
+        // A start by hand with nothing saved still needs to know the room exists: the site says "no broadcast" of a
+        // room number it does not know too. The read at the start answered that; asked again only if it did not, and
+        // a refused or failed read leaves it known (the room waits, as before).
+        let live: boolean | undefined = source || offline ? false : undefined, known = !!source || offline
+        if (live === undefined) { try { const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId); live = base?.liveStatus === 1; known = exists = !!base } catch { /* unknown: tried again */ } }
+        else if (offline && !saved && !state.auto) {
+          if (exists === undefined) { try { exists = !!(await unlessStopped(this.deps.rooms([roomId]), signal))?.has(roomId) } catch { /* not known not to exist */ } }
+          known = exists !== false
+        }
         if (signal.aborted) return
         if (live === false && this.now() >= session.liveHintUntil) {
           // Over, or not begun. An automatic start that found nothing just ends. One by hand is not refused for being
@@ -567,28 +647,47 @@ export class Recorder {
   }
 
   private async checkAuto(): Promise<void> {
-    const waiting = [...new Set([...this.deps.settings().autoRooms, ...this.waiting.keys()])].filter(roomId => !this.sessions.has(roomId))
+    const watching = new Set([...this.deps.settings().autoRooms, ...this.waiting.keys()])
+    for (const roomId of this.seen.keys()) if (!watching.has(roomId) && !this.sessions.has(roomId)) this.seen.delete(roomId)
+    const waiting = [...watching].filter(roomId => !this.sessions.has(roomId))
+    const look = ++this.looks
+    let failed = false, shown = false
     for (let at = 0; !this.closing && at < waiting.length; at += BATCH) {
       const batch = waiting.slice(at, at + BATCH)
       let found: Map<number, RoomBase>
       this.checking = new Set(batch)
-      try { found = await this.deps.rooms(batch) } catch { this.checking.clear(); continue }
+      try { found = await this.deps.rooms(batch) } catch { this.checking.clear(); failed = true; continue }
       if (this.closing) return
       const listed = this.deps.settings().autoRooms
       const unanswered = batch.filter(roomId => !found.has(roomId) && listed.includes(roomId))
       if (unanswered.length) this.deps.unanswered?.(unanswered)
       for (const roomId of batch) {
-        if (!this.checking.delete(roomId)) continue
+        const base = found.get(roomId), current = this.checking.delete(roomId)
+        // The name is remembered whatever happened meanwhile: the rows of the list are named by it. The live state only
+        // if nothing newer came first: a push since the read was sent says more than the read.
+        if (base && (listed.includes(roomId) || this.waiting.has(roomId)) && this.saw(roomId, base.anchorName, current ? base.liveStatus : undefined)) shown = true
+        if (!current) continue
         // A wait kept from the last run has no name yet: the look that serves it brings one.
-        const waited = this.waiting.get(roomId), name = found.get(roomId)?.anchorName
-        if (waited && !waited.name && name) { waited.name = name; this.notify(true) }
-        const live = found.get(roomId)?.liveStatus
+        const waited = this.waiting.get(roomId), name = base?.anchorName
+        if (waited && !waited.name && name) { waited.name = name; shown = true }
+        const live = base?.liveStatus
         if (live === undefined) continue
-        if (live !== 1) { this.offline(roomId); continue }
+        if (live !== 1) { if (this.offline(roomId)) shown = true; continue }
         // Asked again now: the list, a click or a stop may have changed things while the read was on its way.
         this.consider(roomId, false)
       }
+      // One snapshot for what a batch changed, sent before the next batch's read.
+      if (shown) { this.notify(true); shown = false }
     }
+    if (this.closing) return
+    // Said once when the looks begin to fail, again when the refusal's end moves, and once when they work again. An
+    // empty list says nothing either way. Each failure is not said: they repeat every ten seconds.
+    const before = this.lookFailed
+    if (failed) {
+      const resumeAt = this.deps.roomsPausedUntil?.()
+      if (!before || before.resumeAt !== resumeAt) { this.lookFailed = { since: before?.since ?? look, ...(resumeAt !== undefined ? { resumeAt } : {}) }; shown = true }
+    } else if (before) { this.lookFailed = undefined; shown = true }
+    if (shown) this.notify(true)
   }
 
   /** At once for a change of state; growing numbers at most once a second. */

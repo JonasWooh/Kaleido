@@ -13,7 +13,7 @@ import { RecorderStore, createRecorderService } from '../src/main/recorder/servi
 import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
 import { savedQuality, splitLabel, validRecordOptions, validWaitingRooms, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings, type WaitingRecording } from '../src/shared/recorder'
-import type { StreamSource } from '../src/main/bili/stream'
+import { StreamOfflineError, type StreamSource } from '../src/main/bili/stream'
 import { tagBytes, type FlvTag } from '../src/main/flv-tags'
 import { LiveTap } from '../src/main/live-tap'
 import { stitchLive } from '../src/main/live-stitch'
@@ -1178,6 +1178,9 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     expect(first).toMatchObject({ settings: { qn: 400, splitMinutes: 30, autoRooms: [42] }, folder: join(dir, 'Videos', 'Kaleido'), defaultFolder: join(dir, 'Videos', 'Kaleido'), recordings: [] })
     // The listed room was asked about without waiting for the first timer.
     await until(() => roomReads === 1, 'looked at the automatic list at start')
+    // What that look found is in the answer: offline (the read gave no name), and the looks work.
+    const looked = await call(IPC.recorderGet)
+    expect([looked.watched, looked.liveCheck]).toEqual([[{ roomId: 42, state: 'offline' }], undefined])
     for (const [channel, args] of [[IPC.recorderStart, [0]], [IPC.recorderStart, ['5']], [IPC.recorderStop, [1.5]], [IPC.recorderAuto, [5, 'yes']], [IPC.recorderAuto, [5, true, 'later']], [IPC.recorderConfigure, [{ qn: 123 }]], [IPC.recorderConfigure, [{ splitMinutes: -1 }]], [IPC.recorderConfigure, [null]], [IPC.recorderStart, [5, { qn: 123 }]], [IPC.recorderStart, [5, { splitMinutes: -1 }]], [IPC.recorderStart, [5, { folder: 'C:/x' }]], [IPC.recorderStart, [5, 'best']], [IPC.recorderStart, [5, null]]] as const)
       await expect(call(channel, ...args)).rejects.toThrow()
     expect((await call(IPC.recorderConfigure, { qn: 10000 })).settings).toMatchObject({ qn: 10000, splitMinutes: 30 })
@@ -1850,5 +1853,141 @@ test('an FLV of sound alone leaves no tap behind when HLS stands in for it; save
     expect(tap).toMatchObject({ host: 'cdn.example', flags: 4, picture: false, ended: false })
     await recorder.stopAll()
     expect([recorder.liveTap(5), tap.ended]).toEqual([undefined, true])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the stream read\'s own "no broadcast" is believed: an ended recording ends and an early start waits while the status read is refused', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-offline-'))
+  try {
+    const w = world(dir)
+    // The stream read says "no broadcast" as the site does (a type of its own); the shared status read is refused, as for
+    // up to 10 minutes after the site refused it for any feature.
+    const read = w.deps.playInfo, status = w.deps.rooms
+    let refused = true
+    w.deps.playInfo = async (roomId, qn) => { try { return await read(roomId, qn) } catch (error) { throw (error as Error).message === '主播未开播' ? new StreamOfflineError() : error } }
+    w.deps.rooms = async ids => { if (refused) throw new Error('-352'); return status(ids) }
+    // Started by hand with no broadcast: the room waits, instead of connecting until the refusal ends.
+    w.recorder.start(1)
+    await until(() => w.state(1)?.phase === 'waiting', 'an early start waits without the status read')
+    expect(w.state(1)?.message).toBeUndefined()
+    // A room number the site does not know gets the same "no broadcast" from the stream read. A status read that answers
+    // without it is still believed: the one at the start (no read more), or, refused then, the one asked again.
+    const unknown = async (ids: readonly number[]) => { const found = await status(ids); found.delete(78); return found }
+    w.deps.rooms = unknown
+    const reads = w.asked.rooms
+    w.recorder.start(78)
+    await until(() => w.state(78)?.phase === 'error', 'an unknown room is said')
+    expect([w.state(78)?.message, w.asked.rooms]).toEqual(['没有找到这个直播间', reads + 1])
+    await w.recorder.stop(78)
+    let refuseOnce = true
+    w.deps.rooms = async ids => { if (refuseOnce) { refuseOnce = false; throw new Error('-352') } return unknown(ids) }
+    w.recorder.start(78)
+    await until(() => w.state(78)?.phase === 'error', 'an unknown room is said by the read asked again')
+    expect(w.state(78)?.message).toBe('没有找到这个直播间')
+    await w.recorder.stop(78)
+    w.deps.rooms = async ids => { if (refused) throw new Error('-352'); return status(ids) }
+    // Recording when the broadcast ends: over at once, not reconnecting until the refusal ends.
+    w.live.set(2, 1)
+    w.recorder.start(2)
+    let stream = await w.feedOf(2)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(2)?.phase === 'recording', 'recording')
+    w.live.set(2, 0); stream.end()
+    await until(() => !w.state(2), 'over without the status read')
+    expect(w.recorder.finished().map(item => item.roomId)).toEqual([2])
+    // A stream read that fails otherwise (no network) says nothing of the broadcast: it is asked of the status read, and
+    // with that refused too the recording goes on trying.
+    w.live.set(3, 1)
+    w.recorder.start(3)
+    stream = await w.feedOf(3)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(3)?.phase === 'recording', 'recording 3')
+    w.playInfoFails = 1000; w.live.set(3, 0); stream.end()
+    await until(() => w.state(3)?.phase === 'reconnecting', 'reconnecting')
+    await pause(40)
+    expect(w.state(3)?.phase).toBe('reconnecting')
+    // Once the status read answers, it is believed.
+    refused = false
+    await until(() => !w.state(3), 'over once the status read says so')
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the automatic list says who each room is and why it is not recorded, and when its looks fail', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-watched-'))
+  try {
+    const w = world(dir, { autoRooms: [5, 6, 7] })
+    const status = w.deps.rooms
+    let pausedUntil: number | undefined, unreachable = false
+    w.deps.rooms = async ids => { if (pausedUntil !== undefined || unreachable) throw new Error('refused'); return status(ids) }
+    w.deps.roomsPausedUntil = () => pausedUntil
+    // Before the first look nothing is known, and nothing failed.
+    expect([w.recorder.watched(), w.recorder.liveCheck()]).toEqual([[], undefined])
+    await w.recorder.tick()
+    expect(w.recorder.watched()).toEqual([5, 6, 7].map(roomId => ({ roomId, name: `主播${roomId}`, state: 'offline' })))
+    // Found live: recorded, and named from that look without another status read.
+    w.live.set(5, 1)
+    const reads = w.asked.rooms
+    await w.recorder.tick()
+    await until(() => !!w.state(5), 'started')
+    const stream = await w.feedOf(5)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => w.state(5)?.phase === 'recording', 'recording')
+    expect([w.state(5)?.name, w.asked.rooms]).toEqual(['主播5', reads + 1])
+    expect(w.recorder.watched().map(item => item.roomId)).toEqual([6, 7])
+    // Stopped by hand during the broadcast: said so until the room is seen offline. Put on the list from the panel during
+    // a broadcast: from the next one.
+    await w.recorder.stop(5)
+    w.live.set(6, 1); w.recorder.leaveBroadcast(6)
+    await w.recorder.tick()
+    expect(w.recorder.watched()).toEqual([{ roomId: 5, name: '主播5', state: 'stopped' }, { roomId: 6, name: '主播6', state: 'next' }, { roomId: 7, name: '主播7', state: 'offline' }])
+    // The looks are refused: said once, with when they resume. What was seen offline before is no longer claimed.
+    pausedUntil = Date.now() + 600_000
+    const said = w.changes
+    await w.recorder.tick()
+    expect(w.recorder.liveCheck()).toEqual({ resumeAt: pausedUntil })
+    expect(w.recorder.watched()[2]).toEqual({ roomId: 7, name: '主播7' })
+    await w.recorder.tick(); await w.recorder.tick()
+    expect(w.changes).toBe(said + 1)
+    // An open room's push still tells.
+    w.recorder.observe(7, 0)
+    expect(w.recorder.watched()[2]).toEqual({ roomId: 7, name: '主播7', state: 'offline' })
+    expect(w.changes).toBe(said + 2)
+    // One that also frees a stopped room: one snapshot for both.
+    w.recorder.observe(5, 0)
+    expect([w.recorder.watched()[0], w.changes]).toEqual([{ roomId: 5, name: '主播5', state: 'offline' }, said + 3])
+    // No network: no time to say.
+    pausedUntil = undefined; unreachable = true
+    await w.recorder.tick()
+    expect(w.recorder.liveCheck()).toEqual({})
+    // Working again: nothing to say; the rooms that ended their broadcast meanwhile are free for the next one.
+    unreachable = false; w.live.set(5, 0); w.live.set(6, 0)
+    await w.recorder.tick()
+    expect(w.recorder.liveCheck()).toBeUndefined()
+    expect(w.recorder.watched()).toEqual([5, 6, 7].map(roomId => ({ roomId, name: `主播${roomId}`, state: 'offline' })))
+    // A push that comes while a look's read is on its way says more than that read.
+    const refusing = w.deps.rooms
+    let answer: (() => void) | undefined
+    w.deps.rooms = async ids => { await new Promise<void>(resolve => { answer = resolve }); return status(ids) }
+    w.live.set(7, 1)
+    const looking = w.recorder.tick()
+    await until(() => !!answer, 'reading')
+    w.recorder.observe(7, 0)
+    answer!(); await looking
+    expect([w.recorder.watched()[2], w.state(7)]).toEqual([{ roomId: 7, name: '主播7', state: 'offline' }, undefined])
+    w.live.set(7, 0); w.deps.rooms = refusing
+    // With nothing to look out for, failing looks are not said, and nothing is kept of the rooms. Rooms put on the list
+    // again are not said to fail before their first look.
+    unreachable = true
+    await w.recorder.tick()
+    expect(w.recorder.liveCheck()).toEqual({})
+    w.current.autoRooms = []; w.recorder.settingsChanged()
+    expect([w.recorder.watched(), w.recorder.liveCheck()]).toEqual([[], undefined])
+    w.current.autoRooms = [9]; w.recorder.settingsChanged()
+    expect(w.recorder.liveCheck()).toBeUndefined()
+    await w.recorder.tick()
+    expect(w.recorder.liveCheck()).toEqual({})
+    w.current.autoRooms = []; w.recorder.settingsChanged()
+    await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

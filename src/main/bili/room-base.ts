@@ -7,6 +7,8 @@ export const ROOM_PAUSE_MS = 10 * 60_000
 // Live status, recording and favorite identity lookups all read this endpoint. One refusal applies to all of them.
 let resumeAt = 0
 let refusal: BiliApiError | undefined
+/** Until when every read is refused without asking, after the site refused one; nothing when reads go out. */
+export const roomBatchPausedUntil = (): number | undefined => refusal && Date.now() < resumeAt ? resumeAt : undefined
 export async function readRoomBatch<T>(roomIds: readonly number[], parse: (raw: unknown, ids: readonly number[]) => Map<number, T>,
   options: { timeoutMs?: number } = {}): Promise<Map<number, T>> {
   const ids = roomIds.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, ROOM_BATCH)

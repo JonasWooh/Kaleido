@@ -51,9 +51,6 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const liveStatus = preview && preview !== 'reading' ? preview.liveStatus : undefined
   // No broadcast to record now: what the button does is wait for the next one, and it says so.
   const early = liveStatus === 0 || liveStatus === 2
-  // The room was put on the automatic list here while it was live and not being recorded: this broadcast is left to
-  // the button below (the main process keeps the list off it), which the line under the switch has to say.
-  const [joinedLive, setJoinedLive] = useState(false)
   const place = useCallback((): void => {
     const box = panel.current, anchor = trigger.current
     if (!box?.matches(':popover-open') || !anchor) return
@@ -71,7 +68,11 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     window.addEventListener('resize', place); window.addEventListener('scroll', place, { capture: true, passive: true })
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
   }, [open, place])
-  useLayoutEffect(() => { if (open) place() }, [open, engaged, state?.phase, preview, listed, joinedLive, crowded, place])
+  // Why the list leaves this broadcast alone, as the main process keeps it: also after the panel was closed and opened.
+  // `next`: put on the list here while live and not recorded, so this broadcast is the button's (the main process
+  // decides that by its own read; when that read is refused the list takes this broadcast, and the line says so).
+  const held = recorder?.watched?.find(item => item.roomId === roomId)?.state
+  useLayoutEffect(() => { if (open) place() }, [open, engaged, state?.phase, preview, listed, crowded, held, place])
   const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
   // What came of a start is said when it is known, not when the request was taken: "开始录像" once picture is being
   // saved (the first picture or sound is in a file), "等开播" once the room was found to have no broadcast. A full disk
@@ -114,10 +115,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   }
   const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
   // The automatic list, on or off at once: nothing else in the panel is changed by it, and it waits for no other button.
-  const setAuto = async (on: boolean): Promise<void> => {
-    const live = on && !engaged && liveStatus === 1
-    if (await run(() => window.api.recorder.auto(roomId, on, true))) setJoinedLive(live)
-  }
+  const setAuto = async (on: boolean): Promise<void> => { await run(() => window.api.recorder.auto(roomId, on, true)) }
   const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
     : state.phase === 'waiting' ? '等待开播录像，点击查看或取消'
     : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}，点击管理` : state.phase === 'reconnecting' ? '录像断流重连中，点击管理' : `正在连接直播流${state.message ? `（${state.message}）` : ''}，点击管理`
@@ -136,8 +134,9 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     <label className="record-panel-check menu-switch"><span>开播自动录像</span>
       <input type="checkbox" role="switch" aria-describedby={autoHint} checked={listed} disabled={busy || !recorder} onChange={event => void setAuto(event.target.checked)}/></label>
     <p className="hint" id={autoHint}>{!listed ? '应用运行期间，开播自动录制、下播自动结束。'
-      : joinedLive && !engaged ? '从下一场生效；录制本场请点「开始录像」。'
+      : held === 'next' && !engaged ?'从下一场生效；录制本场请点「开始录像」。'
       : active ? '已开启，现在关闭不影响正在录制的这一场。'
+      : held === 'stopped' && !engaged ? '本场已停止，下一场自动录制。'
       : '按默认画质和分段自动录制，下播自动结束。'}</p>
   </div>
   return <>
@@ -152,7 +151,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         // is what that one was asked to use, also once its note is gone (dismissed, or cleared by a change of the
         // settings), until the room is recorded again: trying again is one click.
         const again = engaged ? undefined : retryOptions(roomId)
-        if (!panel.current?.matches(':popover-open')) { setQn(again?.qn ?? recorder?.settings.qn ?? RECORD_QUALITIES[0].qn); setSplitMinutes(again?.splitMinutes ?? recorder?.settings.splitMinutes ?? 0); setKept(!!again); setJoinedLive(false) }
+        if (!panel.current?.matches(':popover-open')) { setQn(again?.qn ?? recorder?.settings.qn ?? RECORD_QUALITIES[0].qn); setSplitMinutes(again?.splitMinutes ?? recorder?.settings.splitMinutes ?? 0); setKept(!!again) }
         panel.current?.togglePopover()
       }}>
       {active ? <span className="video-record-dot" aria-hidden/> : waiting ? <Timer size={12} aria-hidden/> : state?.phase === 'error' ? <CircleAlert size={12} aria-hidden/> : <Video size={12} aria-hidden/>}

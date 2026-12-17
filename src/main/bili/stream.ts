@@ -43,6 +43,15 @@ export class EmptyLiveStreamError extends Error {
   }
 }
 
+/**
+ * The site answered the stream read with `live_status: 0`: the room has no broadcast. Told apart from other failures by
+ * its type, so a recording can take it as the room's own answer instead of asking the shared status read again.
+ */
+export class StreamOfflineError extends Error {
+  readonly liveStatus = 0 as const
+  constructor() { super('主播未开播') }
+}
+
 /** Stream info plus the CDN addresses to try in order. */
 interface StreamVariant {
   codec: StreamCodec
@@ -108,6 +117,8 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
     // A room can be live before the server lists its streams. Never accelerate a restricted or refused request.
     if (liveStatus === 1 && !data.is_locked && !data.is_hidden && !data.encrypted && !data.risk_with_delay &&
       (playurl?.stream == null || Array.isArray(playurl.stream))) throw new EmptyLiveStreamError(data.playurl_info)
+    // Only a stated 0 is an answer: a reply without the field says nothing about the broadcast.
+    if (data.live_status === 0) throw new StreamOfflineError()
     throw new Error(liveStatus === 0 ? '主播未开播' : '没有取到直播流，请稍后重试')
   }
   const offered: { kind: Kind; order: number; codec: PlayCodec; urls: string[] }[] = []

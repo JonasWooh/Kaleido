@@ -508,6 +508,21 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.recorder-add button')
   await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播"')
   assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="要自动录像的房间号"]\').value'), '')
+  // A listed room not being recorded: named by the looks, and why it is not recorded; failing looks are said once, above.
+  const listedRow = '(() => { const row = document.querySelector(\'[data-recorder-room="7777"]\'); return [row.querySelector("strong").textContent, row.querySelector("small").textContent] })()'
+  const liveCheck = 'document.querySelector("[data-recorder-live-check]")?.textContent ?? null'
+  assert.equal(await ui.evaluate(liveCheck), null)
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'offline' }]; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 未开播"')
+  assert.deepEqual(await ui.evaluate(listedRow), ['新主播', '房间 7777 · 未开播'])
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'stopped' }]; data.recorder.liveCheck = { resumeAt: Date.now() + 8 * 60_000 }; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 本场已停止，下一场自动录"')
+  assert.match(await ui.evaluate(liveCheck), /^开播检测暂停至 \d{2}:\d{2}（仅未打开的直播间）$/)
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'next' }]; data.recorder.liveCheck = {}; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 从下一场开始录"')
+  assert.equal(await ui.evaluate(liveCheck), '开播检测失败，重试中（仅未打开的直播间）')
+  delete data.recorder.watched; delete data.recorder.liveCheck; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播" && !document.querySelector("[data-recorder-live-check]")')
   await ui.click('[aria-label="不再自动录像 7777"]')
   await ui.wait('!document.querySelector(\'[data-recorder-room="7777"]\')')
   await ui.click('[aria-label="取消等待 998"]')

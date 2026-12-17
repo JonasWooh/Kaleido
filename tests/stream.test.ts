@@ -8,7 +8,7 @@ test('overlapping playlists retain their discontinuity timeline after trimming',
     expect(rewritePlaylist(older, x => x, { floor: 4 }).text).toBe(rewritePlaylist(newer, x => x).text)
   }
 })
-import { EmptyLiveStreamError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import { EmptyLiveStreamError, StreamOfflineError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
 import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
@@ -91,6 +91,14 @@ describe('parsePlayInfo', () => {
 
   test('explains offline rooms and unknown streams instead of guessing', () => {
     expect(() => parsePlayInfo(5, { live_status: 0, playurl_info: null })).toThrow('主播未开播')
+    // A stated 0 is told apart by its type (a recording takes it as the room's answer); a reply without the field is not.
+    expect(() => parsePlayInfo(5, { live_status: 0, playurl_info: null })).toThrow(StreamOfflineError)
+    expect(() => parsePlayInfo(5, data([], 0))).toThrow(StreamOfflineError)
+    const thrown = (read: () => unknown): unknown => { try { read() } catch (error) { return error } }
+    for (const reply of [{ playurl_info: null }, data([], 2)]) {
+      expect(thrown(() => parsePlayInfo(5, reply))).toBeInstanceOf(Error)
+      expect(thrown(() => parsePlayInfo(5, reply))).not.toBeInstanceOf(StreamOfflineError)
+    }
     expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'ts', codec: [codec('hevc')] }] }]), allDecoders))
       .toThrow('暂不支持该直播间的流格式（HLS/ts/H.265）')
     expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))

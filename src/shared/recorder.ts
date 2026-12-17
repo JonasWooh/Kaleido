@@ -121,6 +121,19 @@ export interface RecordPreview {
   /** Bytes free where the files would go. */
   freeBytes?: number
 }
+/**
+ * A room on the automatic list that is not being recorded, as its row says it. `name`: the streamer, once a status
+ * read gave it. `state`: `offline`, seen with no broadcast (said only of what was seen while the looks worked);
+ * `stopped`, live, and this broadcast's recording was stopped by hand or by an error, so the next one is recorded;
+ * `next`, put on the list during this broadcast, which is left to the panel's button. Absent: not known.
+ */
+export interface WatchedRoom { roomId: number; name?: string; state?: 'offline' | 'stopped' | 'next' }
+/**
+ * The looks that find rooms which are not open going live failed the last time. `resumeAt`: the status read is refused
+ * until then (the site refused it; other features share it). Absent: it failed otherwise (no network), and is tried
+ * every ten seconds.
+ */
+export interface LiveCheckFailure { resumeAt?: number }
 /** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
 export const MIN_RECORD_FREE_BYTES = 1 << 30
 export interface RecorderSnapshot {
@@ -136,6 +149,10 @@ export interface RecorderSnapshot {
   finished?: FinishedRecording[]
   /** 回看: the broadcasts that can be looked back into, whether or not they are still being recorded. */
   shifts?: ShiftTimeline[]
+  /** Rooms of the automatic list not being recorded, with what is known of them (see `WatchedRoom`). */
+  watched?: WatchedRoom[]
+  /** Present while the looks at rooms that are not open fail: their broadcasts are not found meanwhile. */
+  liveCheck?: LiveCheckFailure
 }
 /** The name of a quality as the recorder offers it; a number it does not offer is shown as it is. */
 export const recordQualityName = (qn: number): string => RECORD_QUALITIES.find(quality => quality.qn === qn)?.name ?? String(qn)

@@ -33,6 +33,7 @@ import { CommunityService, communityGateway } from './bili/community'
 import { BiliApiError, USER_AGENT, initHttp } from './bili/http'
 import { RISK_CODES } from './reconnect'
 import { getPlayInfo } from './bili/stream'
+import { roomBatchPausedUntil } from './bili/room-base'
 import { createRecorderService } from './recorder/service'
 import { getRoomLotteries } from './bili/lottery'
 import { getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
@@ -237,7 +238,7 @@ app.whenReady().then(() => {
       return picked.canceled ? undefined : picked.filePaths[0]
     },
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
-    playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, userAgent: USER_AGENT,
+    playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, roomsPausedUntil: roomBatchPausedUntil, userAgent: USER_AGENT,
     pictured: roomId => playerView.showsRoom(roomId),
     canonical: roomId => resolveRoom(String(roomId)).then(info => info.roomId, error => {
       // B 站 answered and there is no such room; anything else (offline, refused) cannot tell.

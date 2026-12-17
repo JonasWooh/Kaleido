@@ -19,13 +19,21 @@ export function RecorderSettings() {
   const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
   const lastOf = (id: number) => recorder.finished?.find(item => item.roomId === id)
   const crowded = (id: number): string | undefined => recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，空闲后自动开始` : undefined
-  const describe = (state: RecordingState | undefined, id: number): string => !state ? (crowded(id) ?? `等待开播${lastOf(id) ? ` · 上一场已保存 ${clock(lastOf(id)!.ms)} · ${megabytes(lastOf(id)!.bytes)}` : ''}`) :
+  // What the looks found of a listed room not being recorded (main process): its name, and why nothing is recorded.
+  const watchedOf = (id: number) => recorder.watched?.find(item => item.roomId === id)
+  const idle = (id: number): string => {
+    const seen = watchedOf(id)?.state, last = lastOf(id), size = last ? `${clock(last.ms)} · ${megabytes(last.bytes)}` : ''
+    return seen === 'stopped' ? `本场已停止，下一场自动录${last ? ` · 已保存 ${size}` : ''}`
+      : seen === 'next' ? '从下一场开始录'
+      : `${seen === 'offline' ? '未开播' : '等待开播'}${last ? ` · 上一场已保存 ${size}` : ''}`
+  }
+  const describe = (state: RecordingState | undefined, id: number): string => !state ? (crowded(id) ?? idle(id)) :
     // Started by hand before the broadcast: its next one is recorded once, at what that start chose.
     state.phase === 'waiting' ? (crowded(id) ?? `等待开播（仅录下一场）· ${recordQualityName(state.qn ?? settings.qn)} · ${splitLabel(state.splitMinutes ?? settings.splitMinutes)}`) :
     state.phase !== 'recording' && state.phase !== 'error' && state.message ? `${PHASE[state.phase]}：${state.message}` : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}${state.actualQn ? ` · ${savedQuality(state, settings.qn)}` : ''}${state.soundOnly ? ' · 仅音频' : ''}` : state.phase === 'error' ? `已停止：${state.message ?? ''}` : PHASE[state.phase]
   const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
   const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
-    <div><strong>{state?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>
+    <div><strong>{state?.name || watchedOf(id)?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>
     {state?.phase === 'waiting' && <button type="button" disabled={busy} aria-label={`取消等待 ${id}`} title={listed ? '取消本次预约，不影响自动录像' : '不再等这个直播间开播'} onClick={() => void act(() => window.api.recorder.stop(id))}>取消等待</button>}
     {state && takesPlace(state) && <button type="button" disabled={busy} aria-label={`停止录像 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}><Square size={12} aria-hidden/>停止</button>}
     {state?.phase === 'error' && <button type="button" disabled={busy} aria-label={`关闭提示 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}>知道了</button>}
@@ -54,6 +62,10 @@ export function RecorderSettings() {
     </div>
     <p className="hint">无所选画质时自动降档；磁盘剩余不足 1 GB 时不录。</p>
     <h4>开播自动录像</h4>
+    {/* Open rooms are still found live by their own connection; only the rooms that are not open go unwatched. */}
+    {recorder.liveCheck && <p className="hint" role="status" data-recorder-live-check="">{recorder.liveCheck.resumeAt !== undefined
+      ? `开播检测暂停至 ${new Date(recorder.liveCheck.resumeAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}（仅未打开的直播间）`
+      : '开播检测失败，重试中（仅未打开的直播间）'}</p>}
     <form className="recorder-add" onSubmit={event => { event.preventDefault(); void add() }}>
       <input aria-label="要自动录像的房间号" placeholder="房间号或直播间链接" value={room} disabled={busy} onChange={event => setRoom(event.target.value)}/>
       <button type="submit" disabled={busy || !roomId || settings.autoRooms.length >= MAX_AUTO_RECORD_ROOMS}><Plus size={14} aria-hidden/>添加</button>
