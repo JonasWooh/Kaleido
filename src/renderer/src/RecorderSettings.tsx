@@ -34,7 +34,7 @@ export function RecorderSettings() {
   const manual = recordings.filter(item => !settings.autoRooms.includes(item.roomId))
   const row = (id: number, state: RecordingState | undefined, listed: boolean) => <li key={id} className={`recorder-room${state ? ` is-${state.phase}` : ''}`} data-recorder-room={id}>
     <div><strong>{state?.name || watchedOf(id)?.name || `直播间 ${id}`}</strong><small>房间 {id} · {describe(state, id)}</small></div>
-    {state?.phase === 'waiting' && <button type="button" disabled={busy} aria-label={`取消等待 ${id}`} title={listed ? '取消本次预约，不影响自动录像' : '不再等这个直播间开播'} onClick={() => void act(() => window.api.recorder.stop(id))}>取消等待</button>}
+    {state?.phase === 'waiting' && <button type="button" disabled={busy} aria-label={`取消等待 ${id}`} title={listed ? '取消本次预约，不影响自动录像' : '不再等该直播间开播'} onClick={() => void act(() => window.api.recorder.stop(id))}>取消等待</button>}
     {state && takesPlace(state) && <button type="button" disabled={busy} aria-label={`停止录像 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}><Square size={12} aria-hidden/>停止</button>}
     {state?.phase === 'error' && <button type="button" disabled={busy} aria-label={`关闭提示 ${id}`} onClick={() => void act(() => window.api.recorder.stop(id))}>知道了</button>}
     {(state?.file ?? (!state && lastOf(id)?.file)) && <button type="button" className="icon-btn" aria-label={`在文件夹中显示 ${id} 的录像`} title="在文件夹中显示" onClick={() => void act(() => window.api.recorder.reveal(id))}><FolderOpen size={14}/></button>}

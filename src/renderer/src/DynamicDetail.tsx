@@ -364,7 +364,7 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
             {listing.pinned.map(renderReply)}
             {listing.items.map(renderReply)}
           </ul>}
-          {listing && shown === 0 && !loading && !error && <p className="reply-empty"><MessageCircle size={20} aria-hidden/>还没有评论{uid ? '，来说第一句吧' : ''}</p>}
+          {listing && shown === 0 && !loading && !error && <p className="reply-empty"><MessageCircle size={20} aria-hidden/>暂无评论{uid ? '，来说第一句吧' : ''}</p>}
           {error && <div className="community-error" role="alert"><p>{error}</p><button type="button" disabled={loading} onClick={() => void load(target, sort, listing ? listing.page + 1 : 1)}>重试</button></div>}
           {listing?.hasMore && <div ref={end} className="reply-end" aria-hidden/>}
           {listing && loading && <p className="reply-loading" role="status"><LoaderCircle className="spin" size={14}/>加载中…</p>}

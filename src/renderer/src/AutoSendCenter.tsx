@@ -69,7 +69,7 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
           const note = paused ? state.error ?? state.reason : undefined
           const asking = paused && state.error !== undefined && confirming?.roomId === state.roomId && confirming.error === state.error
           return <li key={state.roomId} className={`auto-send-task phase-${state.phase}`}>
-            <button type="button" className="auto-send-task-name" title="转到这个直播间" onClick={() => { setOpen(false); onGoTo(state.roomId) }}>
+            <button type="button" className="auto-send-task-name" title="转到该直播间" onClick={() => { setOpen(false); onGoTo(state.roomId) }}>
               <b>{names(state.roomId)}</b>
               <small>{paused ? '已暂停' : '发送中'} · 已发 {state.sentCount}{state.totalCount ? ` / ${state.totalCount}` : ''} 条</small>
             </button>

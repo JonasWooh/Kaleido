@@ -10,3 +10,5 @@
 - **成功、警告、危险分两档**：`--ok`、`--warn`、`--danger` 用于圆点、竖条、描边和淡底（`--warn-soft`、`--danger-soft`）；文字和图标写 `--ok-text`、`--warn-text`、`--danger-text`，浅色配色下取更深的一档，在页面、两档底色和自己的淡底上都不低于 4.5:1。白字压的实心危险底用 `--danger-fill`。画面这类在所有主题下都是黑底的地方不跟主题取色，错误字固定用浅红 `#ff8f99`。`tests/palette.test.ts` 检查对比度，也不许文字直接写 `color: var(--warn)` 这类填充档。
 - **压在 `--brand` 实心底上的字**用 `--accent-fg`（浅色配色是深字），不写白色：未读数、房间小圆标都是。
 - **悬停**：自己写 `:hover` 时底色和文字颜色一起写；压在画面上的控件写死白色，不用跟配色走的变量。
+- **悬停提示气泡**用 `--tooltip-bg`、`--tooltip-fg`、`--tooltip-line`：深色主题下和菜单同一档（`--surface-3`、`--text`、`--border-strong` 描边，加 `--shadow-sm` 和对话框、菜单分开），浅色配色下是不带色相的深色气泡。画面进度条上的时间提示压在画面上，固定用中性深色。
+- **Windows 对比度主题**（`forced-colors`）会把所有底色换成系统色，只靠底色画出来的状态会消失。开关、分段控件的选中块和按下的切换按钮在 `accessibility.css` 里用系统色（`Highlight`、`CanvasText`）重画，新写的只靠底色表示状态的控件也加进去；`tests/style-surface.test.ts` 检查这几类都在。

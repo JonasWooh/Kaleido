@@ -164,7 +164,7 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     expect(await reopened.check(REPO)).toEqual(offline)
     expect(requests).toHaveLength(before + 1)
     // Asked for by the user: always a request, and the failure is said.
-    await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：还没有发布的版本')
+    await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：暂无发布的版本')
     expect(requests).toHaveLength(before + 2)
     answer = () => Response.json({ tag_name: 'v1.0.0' })
     expect(await again.check(REPO, true)).toEqual({ current: '1.0.0', checkedAt: now })

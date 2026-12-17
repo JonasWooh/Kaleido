@@ -1035,7 +1035,7 @@ test('a start by hand with no broadcast waits for the next one, records it once 
     w.deps.rooms = async () => new Map()
     w.recorder.start(77)
     await until(() => w.state(77)?.phase === 'error', 'unknown room')
-    expect(w.state(77)?.message).toBe('没有找到这个直播间')
+    expect(w.state(77)?.message).toBe('未找到该直播间')
     await w.recorder.stop(77)
     w.deps.rooms = rooms
     // Put on the list from its own panel while live: this broadcast is left alone, the next one is the list's.
@@ -1195,7 +1195,7 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     // A place that cannot hold a folder is refused, and the old one stays.
     writeFileSync(join(dir, 'plain-file'), 'x')
     picked = join(dir, 'plain-file', 'inside')
-    await expect(call(IPC.recorderChooseFolder)).rejects.toThrow('这个文件夹无法写入')
+    await expect(call(IPC.recorderChooseFolder)).rejects.toThrow('该文件夹无法写入')
     expect((await call(IPC.recorderGet)).folder).toBe(join(dir, 'elsewhere', 'deep'))
     await call(IPC.recorderReveal)
     expect(revealed.at(-1)).toEqual([join(dir, 'elsewhere', 'deep'), false])
@@ -1877,13 +1877,13 @@ test('the stream read\'s own "no broadcast" is believed: an ended recording ends
     const reads = w.asked.rooms
     w.recorder.start(78)
     await until(() => w.state(78)?.phase === 'error', 'an unknown room is said')
-    expect([w.state(78)?.message, w.asked.rooms]).toEqual(['没有找到这个直播间', reads + 1])
+    expect([w.state(78)?.message, w.asked.rooms]).toEqual(['未找到该直播间', reads + 1])
     await w.recorder.stop(78)
     let refuseOnce = true
     w.deps.rooms = async ids => { if (refuseOnce) { refuseOnce = false; throw new Error('-352') } return unknown(ids) }
     w.recorder.start(78)
     await until(() => w.state(78)?.phase === 'error', 'an unknown room is said by the read asked again')
-    expect(w.state(78)?.message).toBe('没有找到这个直播间')
+    expect(w.state(78)?.message).toBe('未找到该直播间')
     await w.recorder.stop(78)
     w.deps.rooms = async ids => { if (refused) throw new Error('-352'); return status(ids) }
     // Recording when the broadcast ends: over at once, not reconnecting until the refusal ends.

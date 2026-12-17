@@ -699,7 +699,7 @@ export class DynamicsMonitor {
     const session = await this.session()
     if (!session) throw new Error('请先开启动态提醒并登录')
     if (this.full()) return { added: 0, hasMore: false, full: true }
-    if (!this.data.baseline) throw new Error('还在第一次读取，请稍后再试')
+    if (!this.data.baseline) throw new Error('还在第一次读取，请稍后重试')
     const { check } = session
     let added = 0
     try {
@@ -726,7 +726,7 @@ export class DynamicsMonitor {
   async author(uid: unknown, manual = false): Promise<void> {
     if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
     const favorite = this.authorList().find(a => a.uid === uid)
-    if (!favorite) throw new Error('这个账号不在收藏里')
+    if (!favorite) throw new Error('该账号不在收藏里')
     const session = await this.session()
     if (!session || !session.check() || !this.favorites.some(a => a.token === favorite.token)) return
     const pending = this.authorPending.get(uid)

@@ -210,7 +210,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     if (!picked) return null
     if (!validFolder(picked)) throw new Error('无效的文件夹')
     // Said now rather than when a broadcast starts with nobody watching.
-    try { await writableFolder(picked) } catch { throw new Error('这个文件夹无法写入，请换一个位置') }
+    try { await writableFolder(picked) } catch { throw new Error('该文件夹无法写入，请换一个位置') }
     await store.change(current => ({ ...current, folder: picked }))
     return changed()
   })

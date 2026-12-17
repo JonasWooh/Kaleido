@@ -76,9 +76,9 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
     </label>
     {render(busy)}
     <ul className="sc-reserve-rules">
-      <li>触发复核后直接发送（无倒计时），只发一次，失败不重试。</li>
-      <li>与手动发弹幕共用发送间隔。</li>
-      <li>需保持应用运行；退出、刷新或切换账号都会取消预约。</li>
+      <li>触发复核后直接发送（无倒计时），只发一次，失败不重试</li>
+      <li>与手动发弹幕共用发送间隔</li>
+      <li>需保持应用运行；退出、刷新或切换账号都会取消预约</li>
     </ul>
     {problem && text.trim() && <p className="hint sc-reserve-problem">{problem}</p>}
     {!problem && length > soft && <p className="hint">超过独轮车「每条字数」（{soft} 字），可能被 B 站拒绝</p>}

@@ -273,7 +273,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </div>}
               {customBubble && !validBubbleColor(bubbleColor) && <p className="error">请输入六位十六进制颜色，如 #264a60</p>}
               {customBubble && validBubbleColor(bubbleColor) && <div className="self-bubble-preview" style={{background:bubbleColor,color:bubbleTextColor(bubbleColor)}}>我：气泡颜色预览</div>}
-              <p className="hint">只改变你自己发的消息，文字颜色会自动适配。</p>
+              <p className="hint">仅用于自己发的消息，文字颜色自动适配。</p>
             </section>
           </>}
 

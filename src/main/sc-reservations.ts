@@ -259,7 +259,7 @@ export class ScReservationService {
       if (!this.deps.danmakuConfig || !this.deps.sendDanmaku) throw new Error('暂不支持预约弹幕')
       const [config, info] = await Promise.all([this.deps.danmakuConfig(request.roomId), this.deps.roomInfo(request.roomId)])
       if (this.disposed || generation !== this.generation || this.deps.uid() !== uid) throw new Error('登录状态已变化，未设置预约')
-      if (!config.canSend) throw new Error(config.reason ?? '当前账号不能在这个直播间发送弹幕')
+      if (!config.canSend) throw new Error(config.reason ?? '当前账号不能在该直播间发送弹幕')
       const length = [...request.text].length
       if (length > config.maxLength) throw new Error(`弹幕太长了（${length}/${config.maxLength}）`)
       room = { shortId: 0, anchorName: '', ...info, title: info.title ?? '', titleUnavailable: knownTitle(info) === undefined }

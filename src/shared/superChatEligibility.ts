@@ -25,7 +25,7 @@ export function superChatEligibilityLabel(tier: SuperChatTier): string {
  * What the SC page says, and what a payment or a reservation is refused with, in a room that has not opened 醒目留言.
  * A plain answer about the room: the page shows it without red, and IPC does not print it as a failed request.
  */
-export const SUPER_CHAT_CLOSED = '这个直播间没有开通醒目留言 SC'
+export const SUPER_CHAT_CLOSED = '该直播间未开通醒目留言 SC'
 /** The official SC page's own ceiling for an amount typed in by hand: 1,000,000 电池 (¥100,000). */
 export const SC_CUSTOM_MAX_BATTERIES = 1_000_000
 

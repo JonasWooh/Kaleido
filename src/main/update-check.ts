@@ -89,7 +89,7 @@ export class UpdateChecker {
       headers: { Accept: 'application/vnd.github+json', ...UPDATE_HEADERS }, signal: signal ?? AbortSignal.timeout(10_000), credentials: 'omit' })
     if (!response.ok) {
       void response.body?.cancel().catch(() => {})
-      throw new Error(response.status === 404 ? '还没有发布的版本' : `GitHub 返回 ${response.status}`)
+      throw new Error(response.status === 404 ? '暂无发布的版本' : `GitHub 返回 ${response.status}`)
     }
     const release = await response.json() as { tag_name?: unknown; html_url?: unknown; assets?: unknown }
     const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : ''

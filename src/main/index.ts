@@ -102,7 +102,7 @@ const log = installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido $
 const watchPage = pageDiagnostics((level, parts) => console[level](...parts))
 app.on('web-contents-created', (_event, contents) => watchPage(contents))
 // Said once, at the start that went back (the state keeps it for 设置 → 关于 until that version is tried again).
-if (boot?.failed && Date.now() - boot.failed.at < 60_000) console.warn(`[update] ${boot.failed.version} 没能启动，已回到 ${appVersion()}`)
+if (boot?.failed && Date.now() - boot.failed.at < 60_000) console.warn(`[update] ${boot.failed.version} 启动失败，已回到 ${appVersion()}`)
 /** Set once the window's lifecycle is installed (app-lifecycle.ts). */
 let reopenAfterQuit: (() => boolean) | undefined
 app.on('second-instance', () => {
@@ -838,7 +838,7 @@ app.whenReady().then(() => {
   handle(IPC.popoutState, () => popout.state())
   handle(IPC.popoutOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
-    if (!info) throw new Error('请先在主窗口打开这个直播间')
+    if (!info) throw new Error('请先在主窗口打开该直播间')
     // One picture per room: the overlay on the same room gives its picture up, for this opening only.
     overlay.yieldPicture(info.roomId)
     return popout.open({ roomId: info.roomId, title: info.anchorName || `直播间 ${info.roomId}`, subtitle: info.title, liveStatus: info.liveStatus })
@@ -847,7 +847,7 @@ app.whenReady().then(() => {
   handle(IPC.overlayState, () => overlay.state())
   handle(IPC.overlayOpen, (roomId: unknown) => {
     const info = typeof roomId === 'number' ? rooms.info(roomId) : undefined
-    if (!info) throw new Error('请先在主窗口打开这个直播间')
+    if (!info) throw new Error('请先在主窗口打开该直播间')
     const state = overlay.open(info.roomId, info.anchorName || `直播间 ${info.roomId}`, info.liveStatus, connectionStates.get(info.roomId))
     if (state.preferences.showVideo) popout.roomClosed(info.roomId)
     return state

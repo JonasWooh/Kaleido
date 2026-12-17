@@ -160,7 +160,7 @@ export class LedgerService implements PaymentRecorder {
     const entry = typeof id === 'string' ? this.entries.get(id) : undefined
     if (!entry?.uid || entry.uid !== this.uid) throw new Error('找不到这条记录')
     if (verdict !== undefined && verdict !== null && verdict !== 'charged' && verdict !== 'not-charged') throw new Error('无效的核实结果')
-    if (verdict !== undefined && entry.state !== 'unknown') throw new Error('只有待核实的记录可以标记核实结果')
+    if (verdict !== undefined && entry.state !== 'unknown') throw new Error('仅待核实的记录可标记核实结果')
     if (note !== undefined && (typeof note !== 'string' || note.length > MAX_LEDGER_NOTE)) throw new Error(`备注最多 ${MAX_LEDGER_NOTE} 字`)
     const next = { ...entry }
     if (verdict === null) delete next.verdict

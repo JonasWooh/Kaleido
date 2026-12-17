@@ -62,7 +62,7 @@ export function createDomPlayerHost(deps: Deps) {
     /** The main page says, once per load and before it plays anything, where pictures live this round. */
     declare(sender: WebContents, inDom: unknown): PlayerHostState {
       const win = deps.window()
-      if (!win || win.isDestroyed() || win.webContents !== sender) throw new Error('只有主窗口可以选择画面模式')
+      if (!win || win.isDestroyed() || win.webContents !== sender) throw new Error('仅主窗口可选择画面模式')
       if (host) end(host)
       deps.overlay.setHosted(inDom === true)
       deps.popout.setHosted(inDom === true)

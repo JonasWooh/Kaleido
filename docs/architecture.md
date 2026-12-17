@@ -248,14 +248,14 @@ PlayerChrome  ──命令────────────────player
 
 | 文件 | 内容 |
 | --- | --- |
-| `tokens.css` | 颜色、圆角、阴影、时长和缓动曲线等变量；三套浅色配色。 |
+| `tokens.css` | 颜色、圆角、阴影、时长和缓动曲线等变量；三套浅色配色。启动页（`index.html`）在样式表加载前用自己的 `--shell-*`，取同样的页面和文字颜色（`tests/palette.test.ts` 对照），启动错误页的按钮用 `--shell-control`、`--shell-control-line`。 |
 | `base.css`、`app-shell.css` | 基础元素、顶栏、通知。 |
 | `rooms.css`、`messages.css`、`gifts-superchat.css`、`composer.css` | 房间栏、消息、礼物和 SC、输入区。 |
 | `player.css`、`wall.css`、`overlay.css`、`integrations.css` | 画面与聚焦、监控室（墙总是深色；进出过渡是 `html.wall-morphing`）、置顶窗、原生视频透明区域等末尾覆写。 |
 | `community.css`、`dynamics.css`、`revenue.css`、`ledger.css`、`dialogs.css`、`layouts.css`、`onboarding.css` | 各面板和对话框；`dynamics.css` 是直播列表抽屉的「动态」标签。 |
 | `viewer.css` | 动态和评论里的看大图层，任何主题下都是深色。 |
 | `motion-settings.css`、`activity.css` | 公共关键帧、设置页，以及较晚加入的动效（提示气泡、定位光圈、切换条等）。 |
-| `accessibility.css` | 窗口失焦时暂停循环动画（配合 [idleMotion.ts](../src/renderer/src/idleMotion.ts)）、减少动态效果。 |
+| `accessibility.css` | 窗口失焦时暂停循环动画（配合 [idleMotion.ts](../src/renderer/src/idleMotion.ts)）、减少动态效果、Windows 对比度主题（`forced-colors`）下开关和选中状态的画法。 |
 
 动效有五种写法，改动时要找对地方：
 

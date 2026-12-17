@@ -37,7 +37,7 @@ export function registerPreferencesIpc(handle: IpcHandler, getMainWindow: MainWi
   handle(IPC.preferencesBackup, (value: unknown) => writePreferences(preferenceBackup, value, appVersion()))
   handle(IPC.preferencesReadBackup, async () => {
     try { return await readPreferences(preferenceBackup) }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('还没有导入前的设置备份'); throw error }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('暂无导入前的设置备份'); throw error }
   })
 }
 

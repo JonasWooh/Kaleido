@@ -308,7 +308,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // Each line as it reads: what stands, then (on a line of its own) what to do about it.
   const facts = () => ui.evaluate(`[...document.querySelectorAll('${panelOpen} .record-panel-facts li')].map(li => [li.innerText, li.className])`)
   await ui.wait(`document.querySelectorAll('${panelOpen} .record-panel-facts li').length === 2`)
-  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
+  assert.deepEqual(await facts(), [['正在直播，可开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the whole panel is inside the window')
   if (shots) await shots(ui, 'record-video-panel')
   // 取消 closes it and nothing has happened.
@@ -321,7 +321,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const autoSwitch = `${panelOpen} .record-panel-check input`, switched = on => `document.querySelector('${autoSwitch}').checked === ${on} && !document.querySelector('${autoSwitch}').disabled && document.querySelector('${video}').classList.contains('has-auto') === ${on}`
   data.recorder.preview = { liveStatus: 0, freeBytes: 300 * 1048576 }
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n不足 1 GB，开播时仍不足则不录', 'is-warn']])
+  assert.deepEqual(await facts(), [['未开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n不足 1 GB，开播时仍不足则不录', 'is-warn']])
   assert.deepEqual(await ui.evaluate(`[!!${panelButton('开播后录像')}, !!${panelButton('开始录像')}]`), [true, false], 'the button says what it will do')
   // Too little room now does not stop a wait: the start of the broadcast decides (2026-12-17).
   assert.equal(await ui.evaluate(`${panelButton('开播后录像')}.disabled`), false, 'a wait can still be set up')
@@ -331,7 +331,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
   data.recorder.preview = { liveStatus: 1, freeBytes: 300 * 1048576 }
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
+  assert.deepEqual(await facts(), [['正在直播，可开始', 'is-ok'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
   assert.equal(await ui.evaluate(`${panelButton('开始录像')}.disabled`), true, 'a live start with too little room is not offered')
   // A read that fails says so and blocks nothing.
   await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
@@ -459,7 +459,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // main process starts that recording by itself, and the page says so when picture is being saved.
   data.recorder.preview = { liveStatus: 0, freeBytes: 256 * 1073741824 }
   await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
+  assert.deepEqual(await facts(), [['未开播\n已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value]`), ['10000', '0'], 'back to the settings once the room was recorded again')
   if (shots) await shots(ui, 'record-video-panel-early')
   const errors = () => ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：")).length'), errorsBefore = await errors()

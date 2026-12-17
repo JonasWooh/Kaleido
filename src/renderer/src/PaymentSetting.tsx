@@ -44,7 +44,7 @@ export function PaymentSetting({ disabled }: { disabled: boolean }) {
       else await lockNow()
     } finally { setBusy(false) }
   }
-  const status = !payments.uid ? '登录后可以为当前账号设置'
+  const status = !payments.uid ? '登录后可为当前账号设置'
     : payments.readFailed ? '付款状态未知，可能仍可付款'
     : !payments.known ? '正在读取…'
     : payments.enabledAt !== null ? `已于 ${when(payments.enabledAt)} 启用`

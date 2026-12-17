@@ -178,7 +178,7 @@ export class CommunityService {
     const roomId=parseRoomInput(input), session=await this.session(false)
     return this.cached(`room:${session.uid}:${roomId}`,30_000,refresh,async()=>{
       const room=await resolveRoom(String(roomId), background);session.check()
-      if(!id(room.roomId) || !id(room.anchorUid)) throw new Error('未找到这个直播间')
+      if(!id(room.roomId) || !id(room.anchorUid)) throw new Error('未找到该直播间')
       return room
     })
   }
@@ -273,7 +273,7 @@ export class CommunityService {
   }
   async wear(roomId: number, medalId: number | null): Promise<MedalPage> {
     if (medalId !== null && !id(medalId)) throw new Error('无效的粉丝牌')
-    if (this.busy) throw new Error('粉丝牌正在切换，请稍后再试')
+    if (this.busy) throw new Error('粉丝牌正在切换，请稍后重试')
     this.busy = true
     try {
       const session = await this.session(true), room = this.room(roomId)

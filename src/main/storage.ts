@@ -217,7 +217,7 @@ export function requestRecordsFolder(userData: string, folder: string | undefine
   const now = same(current.file, join(userData, OFFLINE_FILE)) ? location.applied ?? userData : dirname(current.file)
   if (folder !== undefined) {
     if (typeof folder !== 'string' || !isAbsolute(folder) || folder.length >= 1024) throw new Error('请选择一个文件夹')
-    if (!usable(folder, fs)) throw new Error('这个文件夹无法写入，请换一个')
+    if (!usable(folder, fs)) throw new Error('该文件夹无法写入，请换一个')
     if (!same(folder, now) && fs.existsSync(join(folder, RECORDS_FILE))) throw new Error(`该目录已有记录文件（${RECORDS_FILE}），请移走该文件或更换目录`)
   }
   const previous = location.directory ?? userData

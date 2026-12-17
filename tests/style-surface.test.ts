@@ -98,6 +98,16 @@ describe('quiet surfaces', () => {
     }
   })
 
+  test('switches, the chosen segment and pressed toggles keep their state in a Windows contrast theme', () => {
+    // Drawn only with fills, they vanished there: the system replaces every background with its own colour.
+    const css = readdirSync(DIR).filter(name => name.endsWith('.css')).map(name => readFileSync(join(DIR, name), 'utf8')).join('\n')
+    const forced = [...css.matchAll(/@media \(forced-colors: active\) \{([\s\S]*?)\r?\n\}/g)].map(match => match[1]).join('\n')
+    for (const state of ['.pop-menu-switch.is-on', ".settings-toggle input[type='checkbox']:checked", ".menu-switch input[type='checkbox']:checked",
+      ".entry-setting input[type='checkbox']:checked", '.segmented > i', "[aria-pressed='true']"]) expect(forced).toContain(state)
+    expect(forced).toMatch(/background: Highlight/)
+    expect(forced).toMatch(/outline: 2px solid Highlight/)
+  })
+
   test('plain buttons and chips are a fill without an outline', () => {
     const base = readFileSync(join(DIR, 'base.css'), 'utf8')
     for (const selector of ['button', '.chip']) {

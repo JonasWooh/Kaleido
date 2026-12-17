@@ -771,7 +771,7 @@ export default function App() {
                 <span className="bubble b2" />
                 <span className="bubble b3" />
               </div>
-              <h1>还没有打开直播间</h1>
+              <h1>暂无打开的直播间</h1>
               <p>在上方输入房间号或粘贴链接，支持同时打开多个。</p>
               <div className="empty-actions">
                 <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={16} aria-hidden/>打开直播列表</button>
@@ -837,7 +837,7 @@ export default function App() {
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
-          ...(focused === undefined ? [{ label: '转到这个直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
+          ...(focused === undefined ? [{ label: '转到该直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
             : focused !== roomMenu.roomId ? [{ label: '切换聚焦到这里', icon: <ArrowUpRight size={14}/>, run: () => switchFocus(roomMenu.roomId) }] : []),
           { label: '在浏览器打开', icon: <ExternalLink size={14}/>, run: () => { window.open(`https://live.bilibili.com/${roomMenu.roomId}`, '_blank', 'noreferrer') } },
           { label: '复制房间号', icon: <Copy size={14}/>, run: () => { window.api.clipboard.copy(String(roomMenu.roomId)).then(() => toast('已复制房间号', 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) } },

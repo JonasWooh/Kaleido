@@ -1004,7 +1004,7 @@ describe('an SC amount typed in by hand', () => {
     const f = fixture(); f.balance(10_000_000)
     f.tiers(Object.assign([...tiers], { customAmount: false }))
     expect((await f.service.catalog(456, 'superchat')).customAmount).toBe(false)
-    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('这个直播间不支持自定义 SC 金额')
+    await expect(f.service.prepare(custom(f, 450))).rejects.toThrow('该直播间不支持自定义 SC 金额')
     f.tiers(tiers)
     const quote = await f.service.prepare(custom(f, 450))
     // The ¥30 tier is gone when it is confirmed: the same amount would now be sent as another tier.

@@ -66,7 +66,14 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.layout-chip'); await ui.wait('document.querySelector(".layout-popover")')
       // An empty menu has nothing enabled in it: one saved layout gives it its row, its tools and the delete question.
       await ui.fill('.layout-save input', '悬停'); await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.wait('document.querySelector(".layout-item .layout-apply")')
+      // The save leaves a toast; focus inside holds it while its close button is measured, without a click outside the menu.
+      // Marks this save's toast, not an earlier one still on screen or leaving.
+      const savedToast = '[...document.querySelectorAll(".toast-ok:not(.is-leaving)")].find(toast => toast.textContent.includes("已保存「悬停」") && toast.querySelector(".icon-btn"))'
+      await ui.wait(savedToast); await ui.evaluate(`{const toast=${savedToast};toast.dataset.hoverToast="";toast.querySelector(".icon-btn").focus()};void 0`); await check('toast', '.toast-ok[data-hover-toast]')
+      await ui.evaluate('document.activeElement?.blur();void 0')
       await ui.fill('.layout-save input', '另一个'); await check('layout menu', '.layout-popover')
+      await ui.click('.layout-item .layout-tools .icon-btn[title="重命名"]'); await ui.wait('document.querySelector(".layout-rename input")'); await check('layout menu (rename)', '.layout-popover')
+      await ui.button('.layout-rename', '取消'); await ui.wait('document.querySelector(".layout-item .layout-tools")')
       await ui.click('.layout-item .layout-tools .icon-btn[title="删除"]'); await ui.wait('document.querySelector(".layout-tools .confirm-actions")'); await check('layout menu (delete)', '.layout-popover')
       await ui.button('.layout-tools', '确认删除'); await ui.wait('!document.querySelector(".layout-item")'); await ui.fill('.layout-save input', '')
       await ui.click('.layout-chip'); await ui.wait('!document.querySelector(".layout-popover")')

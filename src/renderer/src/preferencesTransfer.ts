@@ -113,7 +113,7 @@ export async function recoverPreferenceImport(store: LocalStore, api: SettingsAp
 const importsInProgress = new WeakSet<object>()
 export async function applyPreferenceImport(store: LocalStore, api: SettingsApi, incoming: PreferenceFile, selected: PreferenceGroup[], mode: ImportMode,
   backup: (file: PreferenceFile) => Promise<void>): Promise<AppSettings> {
-  if (importsInProgress.has(store)) throw new Error('设置导入正在进行，请稍后再试')
+  if (importsInProgress.has(store)) throw new Error('设置导入正在进行，请稍后重试')
   importsInProgress.add(store)
   try { return await performImport(store, api, incoming, selected, mode, backup) }
   finally { importsInProgress.delete(store) }

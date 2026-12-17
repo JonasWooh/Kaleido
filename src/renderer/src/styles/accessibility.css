@@ -11,3 +11,15 @@
   .new-divider { animation: none !important; }
 }
 
+/* Windows contrast themes replace every fill with a system colour: a switch lost its track, knob and state, and a chosen
+   segment or pressed toggle looked like the rest. These draw the states with the system's own colours. */
+@media (forced-colors: active) {
+  :is(.pop-menu-switch, .entry-setting input[type='checkbox'], .settings-toggle input[type='checkbox'], .menu-switch input[type='checkbox']) { forced-color-adjust: none; background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
+  :is(.pop-menu-switch, .entry-setting input[type='checkbox'], .settings-toggle input[type='checkbox'], .menu-switch input[type='checkbox'])::after { background: CanvasText; box-shadow: none; }
+  :is(.pop-menu-switch.is-on, .entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked, .menu-switch input[type='checkbox']:checked) { background: Highlight; box-shadow: none; }
+  :is(.pop-menu-switch.is-on, .entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked, .menu-switch input[type='checkbox']:checked)::after { background: HighlightText; }
+  .segmented > i { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  .segmented button[aria-pressed='true'] { forced-color-adjust: none; color: HighlightText; }
+  .segmented button[aria-pressed='true'] small { background: transparent; color: HighlightText; }
+  [aria-pressed='true']:not(.segmented button):not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+}

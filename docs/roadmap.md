@@ -81,7 +81,7 @@
   | 设置 →「压缩记录文件」 | 向内的两个箭头（`Minimize2`） | 压缩文件（`FileArchive`） | `Minimize2` 是「退出聚焦」 |
 
 - **看过、没有改的**：
-  - `ArrowUpRight`：打开直播间、转到这个直播间、切换聚焦、在弹幕栏查看。都是「去那里」，而且除了列表行尾的小箭头都带文字。
+  - `ArrowUpRight`：打开直播间、转到该直播间、切换聚焦、在弹幕栏查看。都是「去那里」，而且除了列表行尾的小箭头都带文字。
   - `RefreshCw`：刷新列表、重新连接、检查更新。都是「再来一次」。
   - `MonitorPlay`：现在只表示直播画面（房间栏的画面开关、置顶弹幕窗的「显示直播画面」、设置里的小标题），动态卡片上的「进入直播间」也用它，带文字。
   - `LayoutGrid`：顶栏「布局」和监控室「重新排列」、发现页「分区」。不在同一屏，都带文字。
@@ -2511,3 +2511,27 @@
 - **验证**：`tests/overlay.test.ts` 新增四例：让出画面后写盘仍是开、同房间重开保持让出、换房和重开还原、用户自己关掉会保存；连接状态只在变化时推送、开窗取当前值、换房和关窗清空；页面退出重载一次并清掉拖动预览、一分钟内再退出就关窗，旧版小窗同样、新版小窗不挂；小窗位置在 `dispose` 返回前写完、不留临时文件、第二次 `dispose` 不再写。`tests/overlay-page.test.ts`（新）：表情拆分（https、宽度、未知和非 https 的留作文字、`[toString]`）、限频（360 Hz 的移动约 60 次每秒发出、最后一步一定发出、`flush` 和 `cancel`）、主窗口摘要在预览和连接变化时保持同一个对象、样式逐项复制（插在中间、改文字和属性、删除，其余副本还是原来的对象，`data-main-only` 不复制）。这些在旧代码上都失败（函数不存在或行为不同）。`rooms` 场景补了：锁定后断线时左上角写「重连中」、不拦截点击、连上后消失，再解锁（复核意见：原先没有先锁定）。合并到 main 后 `rooms` 场景里背景不透明度 90% 的像素 alpha 每次读到 229（原断言 230，主分支上是 230）：0.9×255 正好是 229.5，合成器两边都可能取整，断言改为 229 或 230。收尾 `bun run test:changed` 通过（typecheck、逻辑测试 1124 个、storage、startup、egg、chat、history、fit、hover、rooms、dynamics、interaction、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls、seek）。
 - **未验证**：真实窗口里页面崩溃后的重载（场景里没有让页面崩溃的办法，单元测试用假窗口触发事件）；360 Hz 屏上拖动的实际流畅度；文字里的表情在置顶窗飞过模式下的排版没有截图核对；减少动态效果说明那一行在播放器「更多」菜单里的位置没有截图核对。
 - **主要代码**：`src/main/overlay.ts`（`yieldPicture`、`observe`、`reloadAfterCrash`）、`src/main/popout.ts`、`src/main/atomic-file.ts`（`replaceSmallFileSync`）、`src/main/index.ts`、`src/shared/overlay.ts`、`src/renderer/src/OverlayApp.tsx`、`useOverlayState.ts`（`useOverlaySummary`）、`OverlayControl.tsx`、`PlayerSurface.tsx`、`childWindow.ts`、`focusMorph.ts`、`wallMorph.ts`、`PictureDanmaku.tsx`、`danmakuParts.ts`（新）、`latestThrottle.ts`（新）、`connectionText.ts`（新）、`RoomColumn.tsx`、`styles/overlay.css`、`styles/player.css`、`scripts/ui-text-notes.json`、`tests/integration/rooms.cjs`、`tests/player-integration.cjs`。
+
+## 样式与文字：深色说明字过线、对比度主题看得见状态、控件高度回到刻度、文字规则补检查、旧豁免清掉一半、提示气泡跟主题、启动错误页跟主题 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）样式与文字的低危项。深色主题不在对比度测试里，`--text-3` 在对话框和菜单底色（`--surface-3`）上只有 4.43:1；Windows 对比度主题下开关、分段控件的选中块和按下的切换按钮看不出状态；通知的关闭按钮、「加载更早」和布局重命名的按钮高 24、24、28，不在刻度上，悬停巡回又走不到这几处；「列表项和提示不加句号」只写在文档里，已有 13 处违反，「稍后再试」和「稍后重试」混用；`ui-text-known.json` 的 93 条都是旧豁免，其中 50 条是一词替换，名单也没有防止新条目冒充旧条目；悬停提示气泡写死带绿调的深色；启动错误页（含设置导入恢复页）写死深色，启动脚本用字面量读主题键；`scripts/ui-text-notes.json` 有 220 条注释找不到对应文字。
+- **做法**：
+  - 深色 `--text-3` 从 `#888a93` 调到 `#8c8e97`（`--surface-3` 上 4.67:1，肉眼几乎看不出差别）。`tests/palette.test.ts` 的文字对比度检查加上深色，四套配色的背景都加上 `--surface-3`。
+  - `accessibility.css` 加 `@media (forced-colors: active)`：开关（菜单里的 `.pop-menu-switch` 和设置里的复选框开关）用 `forced-color-adjust: none` 自己画，关是 `Canvas` 底、`CanvasText` 描边和圆钮，开是 `Highlight` 底、`HighlightText` 圆钮；分段控件的滑块用 `Highlight`、选中字用 `HighlightText`；其他 `aria-pressed` 的按钮加 2 px `Highlight` 内描边（有焦点时让给焦点框）。放在最后加载的 `accessibility.css`，同等权重下压过各组件自己的写法。`tests/style-surface.test.ts` 检查这几类都在。
+  - 高度：通知关闭按钮 26、「加载更早」26、重命名的保存和取消 30（和旁边 30 高的输入框齐平）。`hover` 场景补两步：保存布局后的通知（按文字认出这次保存的、不在退场中的那条；让焦点停在关闭按钮上，提示条不会在测量中途消失，也不点到菜单外面）和布局重命名。
+  - 文字规则（`tests/ui-text-rules.test.ts`）：`<li>`、`toast()`、`setNotice()`、`setHint()`、悬停提示、`aria-label`、`placeholder`、按钮和标签的文字不以「。」结尾；「设置 → X」必须写在「」里，X 是设置对话框里真有的页名（从 `SettingsDialog.tsx` 的页签表读）；「稍后再试」统一成「稍后重试」。13 处句号和 6 处「稍后再试」一次改完，两句话的列表项改用分号连。新手引导里唯一没加「」的「设置 → 记录与缓存」补上。
+  - 旧豁免：用词类 50 条里改了 49 条（「这个」改「该」「本」或省略，「还没有」改「暂无」「未」，「可以」改「可」，「哔哩哔哩」改「B 站」，「回车」改「Enter」，「你」省略，「没能启动」改「启动失败」），对应的测试、场景和文档里的原文一起改。名单加一条计数：「2026-12-13 前已有」的条目只减不增（现为 44），新条目不能再自称旧条目。
+  - 悬停提示：`tokens.css` 加 `--tooltip-bg`、`--tooltip-fg`、`--tooltip-line`。深色主题和菜单同一档（`--surface-3`、`--text`，`--border-strong` 内描边），浅色配色是不带色相的深色气泡 `rgb(28 28 32 / 94%)`。描边用内阴影，气泡尺寸不变；再加 `--shadow-sm`，深色下停在对话框和菜单上时不和底色连成一片（复核意见）。画面进度条上的时间提示压在画面上，只去掉绿调。测试检查气泡用变量、四套配色下字和底至少 7:1。
+  - 启动页：`index.html` 的 `--shell-*` 颜色提到 `:root`，按 `data-theme` 和 `data-palette` 切换，错误页和它的按钮改用这些变量，浅色主题下恢复页也是浅色；新增 `--shell-strong`（按钮字，等于各配色的 `--text`）和 `--shell-control`、`--shell-control-line`（按钮底和描边：深色主题仍是原来的 `#1d1d22`、`#36363d`，免得按钮在深色页面上变淡；浅色配色取白底和各自的分隔线；复核意见）。`main.tsx` 改用 `STORAGE_KEYS.theme` 和 `STORAGE_KEYS.palette`（`storageKeys.ts` 只有常量，不拖慢首帧）。测试对照壳的颜色和 `tokens.css` 的 `--bg`、`--text-2`、`--text`，并检查错误页没有写死的颜色。`main.tsx` 和 `index.html` 都不在 `BOOT_SOURCES` 里。
+  - `scripts/ui-text-sheet.mjs` 加 `--notes`（列出缺注释的行和找不到文字的注释，按文件和行号，不写表格）和 `--prune`（同一文件同一位置的过期注释和缺注释的行一样多时，按顺序把注释挪到改写后的文字上，每次挪动都打印出来，其余过期的删除）。这次跑了一遍：37 条换键，删除 183 条。复核发现只认一对一时，同一位置一起改写的几条（预约 SC 和预约弹幕的说明列表、关于页的列表、房间栏的按钮名）和不少单条改写的注释被删了；按本次改写前后两份文字表逐处配对，从 bb42e80 的注释里找回 35 条，`--prune` 也改成按顺序配对。现在 0 条过期、417 行缺注释（本次改写前是 425 行）。生成表格时也报过期条数。
+  - 句号：`<p>` 说明和空状态说明不在检查范围，跟同一处的兄弟保持一致：「发现」搜索页的空状态说明和气泡颜色说明保留「。」（复核意见）。
+- **取舍**：
+  - **超长的 43 条旧豁免没改**：多数是快捷键、英文名或填进去的数字把字数撑长（如「聚焦（Alt+F / 双击标题栏）」「Lanczos 放大 + 锐化」），剩下的要逐条删减说明，属于整理界面文字的范围，适合和用户一起过审校表，不在低危修复里一次改写。计数检查保证它们只减不增。
+  - **「你看见」保留**：彩蛋卡片的问句「你看见枝堇Sumire了吗？」，去掉主语就不成句。
+  - **句号检查不管说明和报错**：`docs/ui-text-style.md` 的例子里报错就以「请重试。」结尾，`<p>` 说明里两句话常见；只查规则点名的列表项、提示和标签。
+  - **高度不做样式表静态检查**：按选择器读 `height`、`min-height` 会有大量误报（`min-height` 低于内边距加行高时不起作用，`.icon-btn` 的 `min-height` 会压过后写的 `height`），实际高度仍由悬停巡回量。
+  - **对比度主题没有实机验证**：系统色由 Windows 决定，按 Chromium 的 `forced-colors` 规则写；作者写的系统色关键字在强制颜色模式下照样生效。
+  - **注释文件仍提交**：审校表要靠它的位置和功能说明，按需生成会丢掉手写的内容；改成可清理、可报告。
+- **验证**：`tests/palette.test.ts`：深色 `--text-3` 在 `--surface-3` 上（旧值 4.43:1 失败）、悬停气泡用变量且可读（旧代码写死颜色失败）、启动壳颜色等于主题颜色、错误页没有写死颜色、启动脚本用 `STORAGE_KEYS`（旧代码都失败）。`tests/style-surface.test.ts`：对比度主题的几类状态（旧代码没有这段失败）。`tests/ui-text-rules.test.ts`：句号、「稍后再试」、旧条目计数（旧代码分别失败）、设置页名。`hover`、`egg`、`rooms`、`payment` 场景的步骤和原文已改，场景没有在本分支运行，收尾统一跑。
+- **未验证**：Windows 对比度主题下的实际样子；新 `--text-3` 和浅色配色下新提示气泡没有截图核对。
+- **主要代码**：`src/renderer/src/styles/tokens.css`、`accessibility.css`、`activity.css`、`player.css`、`app-shell.css`、`messages.css`、`layouts.css`，`src/renderer/index.html`、`src/renderer/src/main.tsx`，约 40 个文件的界面文字，`tests/ui-text-rules.test.ts`、`tests/ui-text-known.json`、`tests/palette.test.ts`、`tests/style-surface.test.ts`、`tests/integration/hover.cjs`，`scripts/ui-text-sheet.mjs`、`scripts/ui-text-notes.json`。

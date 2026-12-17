@@ -42,7 +42,8 @@
   --border-strong: rgb(255 255 255 / 10%);
   --text: #ececef;
   --text-2: #a9aab2;
-  --text-3: #888a93;
+  /* 4.67:1 on --surface-3, where dialogs and menus put their hints (tests/palette.test.ts). */
+  --text-3: #8c8e97;
   --accent: #ff6699;
   --accent-soft: rgb(255 102 153 / 14%);
   --accent-soft-strong: rgb(255 102 153 / 24%);
@@ -63,6 +64,10 @@
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
   --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
   --topbar-bg: rgb(14 14 17 / 72%);
+  /* Pointer tooltips: a menu-coloured bubble here, a neutral dark one in the light schemes. */
+  --tooltip-bg: var(--surface-3);
+  --tooltip-fg: var(--text);
+  --tooltip-line: var(--border-strong);
 
   /* Scales (docs/ui-scale.md, checked by tests/style-scale.test.ts). Corners: marks and tags 4-6, controls and rows 8,
      menus and inner cards 12, panels and room columns 16, dialogs 20, the side panel 24. */
@@ -134,6 +139,9 @@
   --shadow-md: 0 8px 24px rgb(70 100 30 / 9%), 0 1px 2px rgb(50 70 20 / 6%);
   --shadow-lg: 0 24px 60px rgb(50 70 20 / 20%);
   --topbar-bg: rgb(252 254 247 / 80%);
+  --tooltip-bg: rgb(28 28 32 / 94%);
+  --tooltip-fg: #f4f4f6;
+  --tooltip-line: transparent;
   color-scheme: light;
 }
 /* Pink and white. Small button labels use dark pink for contrast. */

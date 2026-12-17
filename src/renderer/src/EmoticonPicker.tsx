@@ -98,7 +98,7 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
       {error && (
         <div className="emoticon-status" role="alert"><p>{error}</p><button type="button" onClick={() => setRevision((n) => n + 1)}>重试</button></div>
       )}
-      {!catalog && loading ? <p className="emoticon-status" role="status">加载中…</p> : !catalog?.packs.length ? (!error && <p className="emoticon-status">这个直播间没有可用的表情。</p>) : <>
+      {!catalog && loading ? <p className="emoticon-status" role="status">加载中…</p> : !catalog?.packs.length ? (!error && <p className="emoticon-status">本直播间没有可用的表情。</p>) : <>
         <div ref={tabs} className="emoticon-tabs" role="tablist" aria-label="表情包分组" onKeyDown={(event) => {
           const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
           const at = items.indexOf(document.activeElement as HTMLButtonElement)

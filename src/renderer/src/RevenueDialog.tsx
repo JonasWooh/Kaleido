@@ -616,7 +616,7 @@ function SuperChatComposer({ tier, price = tier?.price, profile, uid, text, leng
       {tier && <span className="sc-composer-price"><Yen/>{price ?? tier.price}</span>}
     </div>
     <textarea aria-label="留言内容" value={text} disabled={disabled} rows={3}
-      placeholder={tier ? '输入留言内容，传递你的心意吧' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
+      placeholder={tier ? '输入留言内容' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
     <span className={`sc-composer-count${tier && length > tier.maxLength ? ' over' : ''}`}>{length}/{tier?.maxLength ?? '—'}</span>
   </div>
 }

@@ -166,7 +166,7 @@ export class DanmakuSender {
   private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void, customMaxLength?: number): Promise<SendDanmakuResult> {
     this.checkRoom(roomId)
     const override = customMaxLength === undefined ? undefined : customDanmakuLength(customMaxLength)
-    if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后再试')
+    if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后重试')
     const generation = this.generation
     const uid = this.auth.uid
     const csrf = this.jar.get('bili_jct')

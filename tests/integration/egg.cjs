@@ -76,7 +76,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
   const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
-  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过") && ${auto}.disabled===false`)
+  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("尚未检查") && ${auto}.disabled===false`)
   assert.equal(await ui.evaluate(`${auto}.checked`), true, 'the daily check is on by default')
   // (The development page mounts twice, so the read may be there twice.)
   await until(() => data.updateChecks?.length > 0, 'read the cached update result')

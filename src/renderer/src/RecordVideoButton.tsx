@@ -192,8 +192,8 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             <button type="button" onClick={() => void recorderAct(() => window.api.recorder.reveal(roomId))}><FolderOpen size={12} aria-hidden/>在文件夹中显示</button></p>}
           <ul className="record-panel-facts" aria-label="开始前">
             {preview === 'reading' || !preview ? <li className="is-reading"><LoaderCircle size={14} className="spin" aria-hidden/><span>正在读取直播状态和剩余空间…</span></li> : <>
-              <li className={liveStatus === 1 ? 'is-ok' : early ? 'is-early' : ''}><i className="record-panel-dot" aria-hidden/>{liveStatus === 1 ? <span>正在直播，可以开始</span> : !early ? <span>没有读到直播状态</span>
-                : <span><b>{liveStatus === 2 ? '正在轮播，没有直播' : '还没有开播'}</b><small>{listed ? '已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。' : '点「开播后录像」预约录制下一场'}</small></span>}</li>
+              <li className={liveStatus === 1 ? 'is-ok' : early ? 'is-early' : ''}><i className="record-panel-dot" aria-hidden/>{liveStatus === 1 ? <span>正在直播，可开始</span> : !early ? <span>没有读到直播状态</span>
+                : <span><b>{liveStatus === 2 ? '正在轮播，没有直播' : '未开播'}</b><small>{listed ? '已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。' : '点「开播后录像」预约录制下一场'}</small></span>}</li>
               {preview.freeBytes !== undefined && <li className={low ? 'is-warn' : ''}><HardDrive size={14} aria-hidden/>{low
                 ? <span><b>保存位置只剩 {megabytes(preview.freeBytes)}</b><small>{liveStatus === 1 ? '剩余空间不足 1 GB，无法录像，请更换位置' : '不足 1 GB，开播时仍不足则不录'}</small></span>
                 : <span>保存位置剩余 <b>{megabytes(preview.freeBytes)}</b></span>}</li>}
@@ -213,7 +213,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             <p className="hint">仅本次生效，默认值在「设置 → 直播画面 → 录像」修改</p>
             <div className="record-panel-folder">
               <span>保存到</span><code title={folder}><span dir="ltr">{folder ?? '…'}</span></code>
-              <button type="button" disabled={busy} aria-label="更改录像保存位置" title="所有录像共用这个位置" onClick={() => void run(() => window.api.recorder.chooseFolder())}>更改…</button>
+              <button type="button" disabled={busy} aria-label="更改录像保存位置" title="所有录像共用该位置" onClick={() => void run(() => window.api.recorder.chooseFolder())}>更改…</button>
             </div>
           </div>
           <div className="record-panel-actions">

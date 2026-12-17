@@ -226,7 +226,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
         <ul className="focus-navigation-rooms" aria-label="已打开的直播间">
           {shown.map(r => <RoomRow key={r.info.roomId} room={r} face={r.info.anchorFace || liveRooms[r.info.roomId]?.anchorFace} current={r.info.roomId === focused}
             selected={r.info.roomId === previewId} unseen={unseenOf(r.info.roomId)} onSelect={setSelected} onFocus={onFocus}/>)}
-          {!shown.length && <li className="focus-room-none">{typedRoom !== undefined ? `直播间 ${typedRoom} 还没有打开，按 Enter 打开` : '没有匹配的已打开直播间'}</li>}
+          {!shown.length && <li className="focus-room-none">{typedRoom !== undefined ? `直播间 ${typedRoom} 未打开，按 Enter 打开` : '没有匹配的已打开直播间'}</li>}
         </ul>
         {preview
           ? <RoomPreview key={preview.info.roomId} room={preview} face={preview.info.anchorFace || liveRooms[preview.info.roomId]?.anchorFace} selfUid={uid} preferences={preferences} onUserCard={onUserCard} onFocus={onFocus}/>

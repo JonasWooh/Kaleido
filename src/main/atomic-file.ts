@@ -39,7 +39,7 @@ export async function retryWhileHeld<T>(action: () => Promise<T>, wait: Deps['wa
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? ''
       if (!TRANSIENT.has(code)) throw error
-      if (attempt >= RENAME_RETRY_MS.length) throw new Error(`文件被其他程序占用或没有写入权限，请稍后再试（${code}）`)
+      if (attempt >= RENAME_RETRY_MS.length) throw new Error(`文件被其他程序占用或没有写入权限，请稍后重试（${code}）`)
       await wait(RENAME_RETRY_MS[attempt])
     }
   }

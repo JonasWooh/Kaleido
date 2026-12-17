@@ -233,7 +233,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     if(!input.trim())throw Error('请输入直播间号或链接')
     const info=await window.api.community.room(input)
     if(!alive.current)return
-    if(favorites.some(f=>f.roomId===info.roomId && f.roomId!==editing))throw Error('这个直播间已经收藏了')
+    if(favorites.some(f=>f.roomId===info.roomId && f.roomId!==editing))throw Error('该直播间已收藏')
     if(editing===null && favorites.length>=100)throw Error('最多收藏 100 个直播间')
     // Editing keeps the favorite's own 动态提醒 switch.
     const muted=favorites.find(f=>f.roomId===editing)?.dynamics===false
@@ -325,7 +325,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         const previewable=opened&&preview
         const isOpening=!opened&&opening.has(room.roomId)
         return <article key={room.roomId} className="directory-row"><button type="button" className={`following-card${closable||previewable?' is-opened':''}${landed.has(room.roomId)?' just-opened':''}`} data-live-status={room.liveStatus} disabled={busy||(opened&&!preview&&!closable)}
-          aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭这个直播间':undefined} aria-busy={isOpening||undefined}
+          aria-label={closable?`关闭直播间 ${room.name}`:undefined} title={closable?'点击关闭':undefined} aria-busy={isOpening||undefined}
           onContextMenu={opened?event=>openRoomMenu(room.roomId,event):undefined}
           onClick={event=>{
             if(closable){if(event.detail<2)onCloseRoom?.(room.roomId);return}
@@ -347,7 +347,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy}
           onClick={()=>saved?setRemoveId(room.roomId):addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
       })}</div>}
-      {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'还没有收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
+      {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'暂无收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
         {!query && mode==='following' && notLive>0 && !offline && <p>打开上面的「显示未开播」查看他们的直播间。</p>}</div>}
       {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={14} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
     </>}

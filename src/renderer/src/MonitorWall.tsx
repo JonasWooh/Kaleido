@@ -260,7 +260,7 @@ const WallTile = memo(function WallTile({
     <div className="wall-tile-actions">
       {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏（退出监控室后保留）"
         onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
-      <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭这个直播间' : '从监控室移除'}
+      <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭直播间' : '从监控室移除'}
         title={wallOnly ? '关闭直播间（只在监控室打开）' : '移出监控室（Delete），不影响房间栏'}
         onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
     </div>

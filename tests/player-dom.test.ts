@@ -71,7 +71,7 @@ function setup() {
 describe('pictures in the page: the main process side (player-dom.ts)', () => {
   test('only the main window may declare a mode, and declaring B sets up the round', () => {
     const { host, contents, log } = setup()
-    expect(() => host.declare(new Contents(8) as never, true)).toThrow('只有主窗口')
+    expect(() => host.declare(new Contents(8) as never, true)).toThrow('仅主窗口')
     expect(host.declare(contents as never, true)).toEqual({ inDom: true, hidden: false })
     expect(host.host as unknown).toBe(contents)
     expect(contents.throttling).toBe(false)

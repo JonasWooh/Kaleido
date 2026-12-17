@@ -80,7 +80,7 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
       : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。</>
       : staged ? <><b>{staged}</b> 已下载，重启后生效（当前 {current}）。</>
       : latest ? <>有新版本 <b>{latest}</b>（当前 {current}），需前往发布页重新安装。</>
-      : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '还没有检查过。'}</p>
+      : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '尚未检查。'}</p>
     {progress && <progress className="about-progress" aria-label="下载进度" max={progress.total} value={progress.received}/>}
     {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 启动失败，已回退到 {current}。请重试或到发布页下载安装包。</p>}
     {failure && <p className="error" role="alert">{failure}</p>}
@@ -116,7 +116,7 @@ export function SettingsAbout(props: UpdateSettings) {
       <img className="about-mark" src={logo} alt="" draggable={false}/>
       <div>
         <h3>Kaleido</h3>
-        <p>本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}</p>
+        <p>本地运行的 B 站直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}</p>
       </div>
     </header>
     {error && <p className="error" role="alert">{error}</p>}
@@ -136,10 +136,10 @@ export function SettingsAbout(props: UpdateSettings) {
     <section>
       <h3>说明</h3>
       <ul className="about-notes">
-        <li>非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效。</li>
-        <li>登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。</li>
-        <li>运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上。</li>
-        <li>更新需手动确认后才会下载。安装包未签名，Windows 可能提示未知发布者。</li>
+        <li>非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效</li>
+        <li>登录信息、弹幕记录和消费账本只保存在本机；消费和订单以 B 站为准</li>
+        <li>运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上</li>
+        <li>更新需手动确认后才会下载；安装包未签名，Windows 可能提示未知发布者</li>
       </ul>
     </section>
     <section>

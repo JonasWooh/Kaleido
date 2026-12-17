@@ -150,8 +150,8 @@ exports.run = async context => {
   assert.deepEqual(await ui.evaluate(`(() => { const modal = document.querySelector('.revenue-modal'); return { text: document.querySelector('.revenue-closed strong').textContent,
     error: !!modal.querySelector('.error,[role=alert]'), fields: modal.querySelectorAll('textarea,input,.sc-tier-grid,.sc-wallet').length,
     actions: [...modal.querySelectorAll('.modal-actions button')].map(b => b.textContent).join(',') } })()`),
-    { text: '这个直播间没有开通醒目留言 SC', error: false, fields: 0, actions: '取消' })
-  await assert.rejects(revenue.prepare({ source: 'superchat', roomId: room.roomId, tierId: 30, text: '不该发出' }), /没有开通醒目留言/, 'and the main process refuses an order for it')
+    { text: '该直播间未开通醒目留言 SC', error: false, fields: 0, actions: '取消' })
+  await assert.rejects(revenue.prepare({ source: 'superchat', roomId: room.roomId, tierId: 30, text: '不该发出' }), /未开通醒目留言/, 'and the main process refuses an order for it')
   assert.equal(data.postCount, 1)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-closed')
   // The other pages of the same panel are as usual, and SC is back once the room has it.

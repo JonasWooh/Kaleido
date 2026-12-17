@@ -248,7 +248,7 @@ describe('LedgerService', () => {
     db.rows.set('ok', entry({ id: 'ok' }))
     db.rows.set('u', entry({ id: 'u', state: 'unknown' }))
     const { ledger } = service(db)
-    expect(() => ledger.mark('ok', 'charged', undefined)).toThrow('只有待核实')
+    expect(() => ledger.mark('ok', 'charged', undefined)).toThrow('仅待核实')
     ledger.mark('u', 'not-charged', '  查过了  ')
     expect(db.rows.get('u')).toMatchObject({ verdict: 'not-charged', note: '查过了' })
     ledger.mark('u', null, '')

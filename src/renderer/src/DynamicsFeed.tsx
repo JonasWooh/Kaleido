@@ -234,7 +234,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   }
   const more = () => run('more', async () => {
     const result = await window.api.dynamics.more()
-    if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可以再试一次' : '没有更早的动态了')
+    if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可再试一次' : '没有更早的动态了')
   })
   const openRoom = useCallback((roomId: number) => {
     onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) setError(`打开直播间失败：${errorMessage(e)}`) })
@@ -319,7 +319,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
       })}
       {!reached && <div ref={end} className="dynamic-end" aria-hidden/>}
     </div>
-      : !authors.length && !state.resolving ? <Empty title="还没有收藏的主播" detail="在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。"/>
+      : !authors.length && !state.resolving ? <Empty title="暂无收藏的主播" detail="在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。"/>
       : !state.checkedAt && failedAt !== undefined ? <Empty title="读取动态失败"/>
       : !state.checkedAt || reading !== undefined ? <Skeleton/>
       : followedNone && author === undefined ? <Empty title="收藏的主播都未关注" detail="在 B 站关注对应主播后才能看到动态。"/>

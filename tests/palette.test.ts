@@ -41,6 +41,62 @@ test('gift price colors remain readable in dark mode and every light palette', (
   }
 })
 
+// Dialogs, menus, toasts and floating panels sit on --surface-3; their 12 px hints are --text-3.
+const readable = (t: Record<string, string>): string[] => ['--text', '--text-2', '--text-3', '--accent']
+  .flatMap(text => ['--bg', '--surface-1', '--surface-2', '--surface-3'].filter(surface => contrast(t[text], t[surface]) < 4.5).map(surface => `${text} on ${surface}: ${contrast(t[text], t[surface]).toFixed(2)}`))
+
+test('dark: all reading text stays readable on the page, the raised surfaces and dialogs', () => {
+  // --text-3 was 4.43:1 on the dialog surface before 2026-12-17.
+  expect(readable(block(':root'))).toEqual([])
+})
+
+test('the pointer tooltip takes its colours from the theme and reads in each', () => {
+  // It was a fixed green-tinted dark bubble with green-tinted white words in every scheme (docs/ui-surface.md: one hue).
+  const rule = readFileSync(new URL('../src/renderer/src/styles/activity.css', import.meta.url), 'utf8').match(/\.app-tooltip \{[^}]*\}/)![0]
+  expect(rule).toContain('background: var(--tooltip-bg)')
+  expect(rule).toContain('color: var(--tooltip-fg)')
+  const resolve = (t: Record<string, string>, value: string): string => {
+    const ref = value.match(/^var\((--[\w-]+)\)$/)
+    if (ref) return resolve(t, t[ref[1]])
+    const rgb = value.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)%\)$/)
+    if (!rgb) return value
+    const back = t['--bg'], alpha = Number(rgb[4]) / 100
+    return '#' + [1, 2, 3].map((at, i) => Math.round(Number(rgb[at]) * alpha + parseInt(back.slice(1 + i * 2, 3 + i * 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+  }
+  for (const t of [block(':root'), ...Object.values(tokens).map(light => ({ ...block(':root'), ...light }))]) {
+    expect(contrast(resolve(t, t['--tooltip-fg']), resolve(t, t['--tooltip-bg']))).toBeGreaterThanOrEqual(7)
+  }
+})
+
+describe('the start-up page, painted before the stylesheets load', () => {
+  const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8')
+  const shell = (selector: string): Record<string, string> => {
+    const body = html.match(new RegExp(`${selector.replace(/[[\]]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? ''
+    return Object.fromEntries([...body.matchAll(/(--shell-[\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2].trim()]))
+  }
+  const dark = shell(':root'), green = { ...dark, ...shell(':root[data-theme="light"]') }
+  const schemes: [string, Record<string, string>, Record<string, string>][] = [
+    ['dark', dark, block(':root')],
+    ['green', green, tokens.green],
+    ['pink', { ...green, ...shell(':root[data-theme="light"][data-palette="pink"]') }, tokens.pink],
+    ['purple', { ...green, ...shell(':root[data-theme="light"][data-palette="purple"]') }, tokens.purple],
+  ]
+
+  for (const [id, own, app] of schemes) test(`${id}: the shell and its error page take the theme's page and text colours`, () => {
+    expect([own['--shell-bg'], own['--shell-text'], own['--shell-strong']]).toEqual([app['--bg'], app['--text-2'], app['--text']])
+  })
+
+  test('the error page has no colour of its own, and the theme is read under the keys the app writes', () => {
+    // It was fixed dark: a light-theme user met a black window exactly when asked to recover their settings.
+    const error = [...html.matchAll(/\.startup-error[^{]*\{([^}]*)\}/g)].map(match => match[1]).join('')
+    expect(error).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(/i)
+    const entry = readFileSync(new URL('../src/renderer/src/main.tsx', import.meta.url), 'utf8')
+    expect(entry).toContain('STORAGE_KEYS.theme')
+    expect(entry).toContain('STORAGE_KEYS.palette')
+    expect(entry).not.toMatch(/getItem\('/)
+  })
+})
+
 describe('light palettes', () => {
   test('every scheme has a token block and the default is pink', () => {
     expect(DEFAULT_PALETTE).toBe('pink')
@@ -51,12 +107,8 @@ describe('light palettes', () => {
 
   for (const palette of PALETTES) {
     const t = tokens[palette.id]
-    test(`${palette.id}: all reading text stays readable on the page and raised surfaces`, () => {
-      for (const text of ['--text', '--text-2', '--text-3', '--accent']) {
-        for (const surface of ['--surface-1', '--surface-2', '--bg']) {
-          expect(contrast(t[text], t[surface])).toBeGreaterThanOrEqual(4.5)
-        }
-      }
+    test(`${palette.id}: all reading text stays readable on the page, the raised surfaces and dialogs`, () => {
+      expect(readable(t)).toEqual([])
     })
     test(`${palette.id}: the swatches shown in settings are the scheme's real colors`, () => {
       expect(palette.swatches).toEqual([t['--surface-2'], t['--brand-tint'], t['--brand'], t['--accent']] as never)

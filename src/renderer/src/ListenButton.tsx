@@ -9,7 +9,7 @@ export function ListenButton({ roomId, labeled = false }: { roomId: number; labe
   const room = usePlayback().rooms.find(r => r.roomId === roomId)
   if (!room) return null
   return <button type="button" className={`icon-btn listen-toggle${labeled ? ' is-labeled' : ''}`} aria-label={room.listening ? '静音直播间' : '收听直播间'} aria-pressed={room.listening} disabled={!room.playing}
-    title={room.listening ? '正在收听，点击静音' : '收听这个房间'} onClick={() => playerCommand(roomId, 'mute')}>
+    title={room.listening ? '正在收听，点击静音' : '收听本房间'} onClick={() => playerCommand(roomId, 'mute')}>
     <Headphones size={16}/>{labeled && <span className="listen-label">{room.listening ? '收听中' : '收听'}</span>}<span className="listen-dot"/>
   </button>
 }

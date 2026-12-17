@@ -115,7 +115,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
               {medals.items.map(m => <button type="button" className="medal-row" key={m.id} aria-pressed={m.wearing} disabled={busy || m.wearing} onClick={()=>void wear(m)}>
                 <MedalBadge medal={m} /><span className="medal-anchor">{m.anchorName}</span><span className="medal-action">{m.wearing ? <><Check size={14} />佩戴中</> : '佩戴'}</span>
               </button>)}
-            </div> : !error && <Empty icon={Medal} title="还没有粉丝牌" />}
+            </div> : !error && <Empty icon={Medal} title="暂无粉丝牌" />}
             {medals?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={()=>void more()}>{busy ? '加载中…' : '加载更多'}</button>}
             <p className="community-caption">点击即佩戴，会同步到 B 站账号。</p>
           </>}

@@ -91,10 +91,10 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
       {active.length > 0 && <><dt>其他 SC 预约</dt><dd>{active.length} 个，共 ¥{yuan(otherGold)}</dd></>}
     </dl>
     <ul className="sc-reserve-rules">
-      <li>倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后核对档位和余额，付款前可取消。</li>
-      <li>窗口最小化时不倒计时，约 5 分钟内未看到完整倒计时则不付款。</li>
-      <li>只发送一次，失败或结果不确定都不会重试。</li>
-      <li>退出、刷新或切换账号会取消预约，重启不补发。</li>
+      <li>倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后核对档位和余额，付款前可取消</li>
+      <li>窗口最小化时不倒计时，约 5 分钟内未看到完整倒计时则不付款</li>
+      <li>只发送一次，失败或结果不确定都不会重试</li>
+      <li>退出、刷新或切换账号会取消预约，重启不补发</li>
     </ul>
     <label className="revenue-field">输入金额 {yuan(totalGold)} 以确认预约
       <input value={amount} inputMode="decimal" autoComplete="off" aria-label="输入金额以确认预约" placeholder="请手动输入金额" disabled={busy} onChange={(e) => setAmount(e.target.value)}/>

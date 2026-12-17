@@ -130,7 +130,7 @@ export class RevenueService {
   }
 
   private async quote(input: RevenueRequest, reservation: boolean): Promise<RevenueQuote> {
-    if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
+    if (this.busy) throw new Error('有一笔赠送正在处理，请稍后重试')
     const generation = this.generation, leaves = this.leaves
     const confirmationGeneration = this.confirmationGeneration
     const session = await this.session()
@@ -297,7 +297,7 @@ export class RevenueService {
       if ('customBatteries' in request) {
         // The amount comes from the page, so everything about it is decided again here: the room's own switch, the
         // lowest and the highest amount, the multiple of ten and the tier it is sent as.
-        if (catalog.customAmount === false) throw new Error('这个直播间不支持自定义 SC 金额')
+        if (catalog.customAmount === false) throw new Error('该直播间不支持自定义 SC 金额')
         const custom = customSuperChat(catalog.tiers, request.customBatteries)
         if ('error' in custom) throw new Error(custom.error)
         tier = custom.tier

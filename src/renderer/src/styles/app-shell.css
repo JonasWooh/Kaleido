@@ -105,7 +105,7 @@
 }
 .toast > svg { flex-shrink: 0; margin-top: 2px; }
 .toast > span { flex: 1; min-width: 0; padding-top: 1px; }
-.toast .icon-btn { width: 24px; height: 24px; min-height: 24px; }
+.toast .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 .toast-error { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .toast-error > svg { color: var(--danger-text); }
 .toast-ok > svg { color: var(--ok-text); }

@@ -166,7 +166,7 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
     <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
     {error && <p className="error" role="alert">{error}</p>}
     {!sessions && !error && <p className="hint" role="status"><LoaderCircle size={14} className="spin"/> 正在统计，请稍候…</p>}
-    {sessions && !sessions.length && <p className="hint">这个直播间没有可统计的记录。</p>}
+    {sessions && !sessions.length && <p className="hint">该直播间没有可统计的记录。</p>}
     {sessions && sessions.length > 0 && <label className="revenue-field">场次<select aria-label="选择场次" value={index} onChange={event => setIndex(Number(event.target.value))}>
       {sessions.map((item, i) => <option key={item.startedAt} value={i}>{dayTime(item.startedAt)} · {duration(item.endedAt - item.startedAt)}</option>)}
     </select></label>}
@@ -236,7 +236,7 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
   async function clear(roomId: number): Promise<void> {
     setAsking(undefined)
     setBusy(roomId)
-    try { await window.api.history.clear(roomId); toast(rooms.some(room => room.temporary) ? '仅清空了临时记录' : '已清空这个房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
+    try { await window.api.history.clear(roomId); toast(rooms.some(room => room.temporary) ? '仅清空了临时记录' : '已清空该房间的本地记录', 'ok', { duration: 2400 }); onChanged() }
     catch (err) { toast(`清空失败：${errorMessage(err)}`) }
     finally { setBusy(undefined) }
   }
