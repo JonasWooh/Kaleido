@@ -61,6 +61,23 @@ export class StreamOfflineError extends StreamUnplayableError {
   constructor() { super('offline', '主播未开播') }
 }
 
+/**
+ * The room is live, but none of the streams it offers is one this app can take: a format not known here or codecs this
+ * computer cannot decode. The player stops on it (`unsupported`); a recording gives up after a minute of such answers
+ * instead of asking again every 15 seconds for as long as the broadcast lasts (2026-12-17).
+ */
+export class UnsupportedStreamError extends StreamUnplayableError {
+  constructor(message: string) { super('unsupported', message) }
+}
+
+/**
+ * The room is live and its streams are ones this app can take, but none has an address it may use. The player retries
+ * it like any failure; a recording counts it with `UnsupportedStreamError` (2026-12-17).
+ */
+export class NoStreamAddressError extends Error {
+  constructor() { super('没有可用的直播流地址') }
+}
+
 /** Stream info plus the CDN addresses to try in order. */
 interface StreamVariant {
   codec: StreamCodec
@@ -144,11 +161,11 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   const playable = offered.filter(o => o.kind.codec === 'avc' || decoders[o.kind.codec])
   if (!playable.length) {
     const needs = [...new Set(offered.map(o => CODEC_NAMES[o.kind.codec]))].join(' / ')
-    throw new StreamUnplayableError('unsupported', needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
+    throw new UnsupportedStreamError(needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
       : `暂不支持该直播间的流格式（${[...new Set(unknown)].join('、') || '未知格式'}）`)
   }
   const reachable = playable.filter(o => o.urls.length)
-  if (!reachable.length) throw new Error('没有可用的直播流地址')
+  if (!reachable.length) throw new NoStreamAddressError()
   const qnOf = (o: { codec: PlayCodec }) => Number.isSafeInteger(o.codec.current_qn) ? o.codec.current_qn! : 0
   const band = (qn: number) => qn === wanted ? 0 : qn < wanted ? 1 : 2
   reachable.sort((a, b) => {

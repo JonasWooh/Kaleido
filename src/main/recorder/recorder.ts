@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { StreamOfflineError, type StreamSource } from '../bili/stream'
+import { NoStreamAddressError, StreamOfflineError, UnsupportedStreamError, type StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
 import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type LiveCheckFailure, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording, type WatchedRoom } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
@@ -34,6 +34,13 @@ const NOTIFY_MS = 1000
 const SHIFT_KEEP_MS = 2 * 60 * 60_000
 /** A streamer's name read this recently names a recording's folder without another status read. */
 const NAME_FRESH_MS = 60_000
+/**
+ * A live room whose stream reads keep answering with nothing this can save (`UnsupportedStreamError`,
+ * `NoStreamAddressError`) is given up after this many answers in a row spread over at least `UNSUPPORTED_MS`: an odd
+ * answer at the start of a broadcast is not the end, a broadcast-long retry every 15 seconds helps no one.
+ */
+const UNSUPPORTED_TRIES = 3
+const UNSUPPORTED_MS = 60_000
 
 export interface RecorderDeps {
   /** The room's stream at this quality, with every codec allowed: nothing is decoded here. */
@@ -58,6 +65,12 @@ export interface RecorderDeps {
   unanswered?: (roomIds: readonly number[]) => void
   /** Until when `rooms` refuses without asking (the site refused it, and other features share it); nothing when it asks. */
   roomsPausedUntil?: () => number | undefined
+  /**
+   * An open room's streamer and live state as its own connection last said, without a request; nothing for a room that
+   * is not open. Names a recording's folder when no status read answers, and tells whether anything still hears of a
+   * room (see `kept`).
+   */
+  openRoom?: (roomId: number) => { anchorName: string; liveStatus?: number } | undefined
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
@@ -256,11 +269,22 @@ export class Recorder {
   private expired(tape: ShiftTape): boolean {
     return tape.overAt !== undefined && this.now() - tape.overAt > SHIFT_KEEP_MS
   }
+  /**
+   * A room's current tape is no longer kept. Ended, it is kept `SHIFT_KEEP_MS` from the end. Stopped by hand while the
+   * broadcast went on, only a push or a look can say it ended, and a room that is neither open, listed nor waiting gets
+   * neither: such a tape is kept `SHIFT_KEEP_MS` from the stop instead (2026-12-17; before, for the rest of the run).
+   * One whose room is still heard of waits for the end as before, so a picture open on it is not cut short.
+   */
+  private stale(roomId: number, tape: ShiftTape): boolean {
+    if (this.expired(tape)) return true
+    if (tape.growing || tape.overAt !== undefined || tape.stoppedAt === undefined || this.now() - tape.stoppedAt <= SHIFT_KEEP_MS) return false
+    return !!this.deps.openRoom && !this.deps.openRoom(roomId) && !this.waiting.has(roomId) && !this.deps.settings().autoRooms.includes(roomId)
+  }
 
   /** An old request can still finish its own broadcast. Never fall back to the room's newer recording. */
   shift(roomId: number, id?: string): ShiftSource | undefined {
     const tape = this.tapes.get(roomId)
-    if (id === undefined || tape?.id === id) return tape && !this.expired(tape) ? tape.source() : undefined
+    if (id === undefined || tape?.id === id) return tape && !this.stale(roomId, tape) ? tape.source() : undefined
     const old = this.previous.get(id)
     if (!old || old.roomId !== roomId) return undefined
     if (this.expired(old.tape)) { this.previous.delete(id); return undefined }
@@ -271,7 +295,7 @@ export class Recorder {
     const out: ShiftTimeline[] = []
     for (const [id, { tape }] of this.previous) if (this.expired(tape)) this.previous.delete(id)
     for (const [roomId, tape] of this.tapes) {
-      if (this.expired(tape)) { this.tapes.delete(roomId); continue }
+      if (this.stale(roomId, tape)) { this.tapes.delete(roomId); continue }
       const pieces = tape.pieces()
       if (pieces.length) out.push({ roomId, tape: tape.id, pieces, growing: tape.growing, ...(tape.overAt !== undefined ? { over: true } : {}) })
     }
@@ -299,6 +323,25 @@ export class Recorder {
     if (this.sessions.size >= MAX_RECORDINGS) throw new Error(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
     this.suppressed.delete(roomId); this.cooldown.delete(roomId)
     this.begin(roomId, false, false, options)
+  }
+  /** As many recordings as allowed are being made: `start` refuses. */
+  full(): boolean { return this.sessions.size >= MAX_RECORDINGS }
+  /**
+   * By hand, for a room known to have no broadcast now while every place is taken (2026-12-17; before, refused like a
+   * start): it waits for its next broadcast, as a start that found nothing leaves it. A wait takes no place, and a room
+   * that waits goes live with every place taken is started once one frees (see `consider`).
+   */
+  book(roomId: number, options: RecordOptions = {}): void {
+    if (this.closing) throw new Error('正在退出')
+    this.checking.delete(roomId)
+    if (this.sessions.has(roomId)) return
+    this.suppressed.delete(roomId); this.cooldown.delete(roomId)
+    this.errors.delete(roomId); this.crowded.delete(roomId); this.ended.delete(roomId)
+    const name = this.waiting.get(roomId)?.name || this.seen.get(roomId)?.name || this.deps.openRoom?.(roomId)?.anchorName || ''
+    this.waiting.set(roomId, { options, since: this.now(), name })
+    this.saveWaiting()
+    this.schedule()
+    this.notify(true)
   }
 
   /** Stops a recording, or dismisses the note about a failed one. Resolves when its file is closed. */
@@ -421,7 +464,7 @@ export class Recorder {
     if (!this.sessions.size) this.issued.clear()
     // 回看: nothing adds to it now. Stopped by hand or by an error the broadcast goes on, and so may the recording;
     // ended by itself, the room was seen offline.
-    if (session.tape) { session.tape.growing = false; if (session.tape.offline || (session.failure === undefined && !session.abort.signal.aborted)) session.tape.overAt = this.now() }
+    if (session.tape) { session.tape.growing = false; session.tape.stoppedAt = this.now(); if (session.tape.offline || (session.failure === undefined && !session.abort.signal.aborted)) session.tape.overAt = this.now() }
     if (session.failure !== undefined) {
       this.errors.set(roomId, { ...session.state, phase: 'error', message: session.failure })
       // Not tried again by itself until the room has been offline: the same failure every 20 seconds helps no one.
@@ -451,9 +494,12 @@ export class Recorder {
     // The look that found the room live read its name a moment ago: one more read of the shared status endpoint (which
     // the site refuses for everyone when it is asked too often) would only say the same.
     // `exists`: whether the site knows the room, as far as a read here said; undefined when none answered.
-    const cached = this.seen.get(roomId)
+    // An open room's connection has the name too (2026-12-17): no read, and no folder named by the number alone while
+    // the shared status read is refused.
+    const cached = this.seen.get(roomId), open = this.deps.openRoom?.(roomId)
     let exists: boolean | undefined
     if (cached?.name && this.now() - cached.namedAt < NAME_FRESH_MS) { state.name = cached.name; exists = true }
+    else if (open?.anchorName) { state.name = open.anchorName; exists = true }
     else {
       try {
         const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId)
@@ -462,14 +508,25 @@ export class Recorder {
         if (base && cached) this.saw(roomId, base.anchorName, base.liveStatus)
       } catch { state.name = cached?.name ?? '' /* else the folder is named by the room number alone */ }
     }
-    let attempt = 0, saved = false
+    // `unsupported`: stream reads in a row that found the room live with nothing this can save, the first at
+    // `unsupportedSince` (`UNSUPPORTED_TRIES`, `UNSUPPORTED_MS`).
+    let attempt = 0, saved = false, unsupported = 0, unsupportedSince = 0
     for (;;) {
       if (signal.aborted || session.failure !== undefined) return
       let source: StreamSource | undefined, problem = '', offline = false
       const asked = session.options.qn ?? this.deps.settings().qn
       // `offline`: the stream read itself said the room has no broadcast, which is the room's own answer (see below).
-      try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal) } catch (error) { problem = text(error); offline = error instanceof StreamOfflineError }
+      try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal); unsupported = 0 } catch (error) {
+        problem = text(error); offline = error instanceof StreamOfflineError
+        if (!(error instanceof UnsupportedStreamError || error instanceof NoStreamAddressError)) unsupported = 0
+        else if (unsupported++ === 0) unsupportedSince = this.now()
+      }
       if (signal.aborted || session.failure !== undefined) return
+      // The read found the room live (an ended broadcast lists no streams at all), so the status read has nothing to add.
+      if (unsupported >= UNSUPPORTED_TRIES && this.now() - unsupportedSince >= UNSUPPORTED_MS) {
+        session.failure = saved ? `${problem}，录像已停止` : problem
+        return
+      }
       if (source?.liveStatus === 1 && source.format !== 'mp4' && source.urls.length) {
         // The folder whose room was looked at is the one the files go to (see `nextPath`), not whatever the settings say
         // a moment later. Moved since the last connection to a disk without room: it goes on where it was, if that has room.
@@ -507,7 +564,7 @@ export class Recorder {
         // room number it does not know too. The read at the start answered that; asked again only if it did not, and
         // a refused or failed read leaves it known (the room waits, as before).
         let live: boolean | undefined = source || offline ? false : undefined, known = !!source || offline
-        if (live === undefined) { try { const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId); live = base?.liveStatus === 1; known = exists = !!base } catch { /* unknown: tried again */ } }
+        if (live === undefined && !unsupported) { try { const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId); live = base?.liveStatus === 1; known = exists = !!base } catch { /* unknown: tried again */ } }
         else if (offline && !saved && !state.auto) {
           if (exists === undefined) { try { exists = !!(await unlessStopped(this.deps.rooms([roomId]), signal))?.has(roomId) } catch { /* not known not to exist */ } }
           known = exists !== false
@@ -539,13 +596,13 @@ export class Recorder {
     // 回看: this connection's files go behind what was already saved of the same broadcast, by this recording or by
     // one stopped earlier. Another broadcast starts a tape of its own.
     let tape = this.tapes.get(state.roomId)
-    if (!tape?.holds(source.liveTime) || this.expired(tape)) {
+    if (!tape?.holds(source.liveTime) || this.stale(state.roomId, tape)) {
       if (tape) this.retire(state.roomId, tape)
       tape = new ShiftTape(source.liveTime)
       this.tapes.set(state.roomId, tape)
     }
     tape.liveTime ??= source.liveTime
-    tape.overAt = undefined; tape.offline = false; tape.growing = true
+    tape.overAt = undefined; tape.stoppedAt = undefined; tape.offline = false; tape.growing = true
     session.tape = tape
     const deps: CaptureDeps = {
       shift: tape.join(state.actualName),

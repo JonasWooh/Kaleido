@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type RecordingState, type ShiftTimeline } from '@shared/recorder'
+import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ShiftTimeline } from '@shared/recorder'
+import { RecorderRoomViews, type RecorderRoomView } from './recorderRoom'
 import { errorMessage, toast } from './toasts'
 
 /**
@@ -88,7 +89,9 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
-export function useRecording(roomId: number): RecordingState | undefined { return useRecorder()?.recordings.find(item => item.roomId === roomId) }
+const roomViews = new RecorderRoomViews()
+/** One room's part of the state, drawn again only when that part changed (see `RecorderRoomViews`). */
+export function useRecorderRoom(roomId: number): RecorderRoomView { return useSyncExternalStore(subscribe, () => roomViews.get(snapshot, roomId)) }
 /**
  * 回看: what of the room's broadcast a picture can look back into; nothing while there is none. Taken by room and
  * compared by what it holds (every push from the main process is a new object), so that the pictures of other rooms

@@ -312,10 +312,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const autoSwitch = `${panelOpen} .record-panel-check input`, switched = on => `document.querySelector('${autoSwitch}').checked === ${on} && !document.querySelector('${autoSwitch}').disabled && document.querySelector('${video}').classList.contains('has-auto') === ${on}`
   data.recorder.preview = { liveStatus: 0, freeBytes: 300 * 1048576 }
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
+  assert.deepEqual(await facts(), [['还没有开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n不足 1 GB，开播时仍不足则不录', 'is-warn']])
   assert.deepEqual(await ui.evaluate(`[!!${panelButton('开播后录像')}, !!${panelButton('开始录像')}]`), [true, false], 'the button says what it will do')
+  // Too little room now does not stop a wait: the start of the broadcast decides (2026-12-17).
+  assert.equal(await ui.evaluate(`${panelButton('开播后录像')}.disabled`), false, 'a wait can still be set up')
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with its warnings')
   if (shots) await shots(ui, 'record-video-panel-warnings')
+  // Live with too little room: the start would only come back refused, so it cannot be pressed (2026-12-17).
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  data.recorder.preview = { liveStatus: 1, freeBytes: 300 * 1048576 }
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
+  assert.equal(await ui.evaluate(`${panelButton('开始录像')}.disabled`), true, 'a live start with too little room is not offered')
   // A read that fails says so and blocks nothing.
   await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
   data.recorder.preview = 'fail'

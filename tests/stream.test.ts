@@ -8,7 +8,7 @@ test('overlapping playlists retain their discontinuity timeline after trimming',
     expect(rewritePlaylist(older, x => x, { floor: 4 }).text).toBe(rewritePlaylist(newer, x => x).text)
   }
 })
-import { EmptyLiveStreamError, StreamOfflineError, StreamUnplayableError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import { EmptyLiveStreamError, NoStreamAddressError, StreamOfflineError, StreamUnplayableError, UnsupportedStreamError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
 import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
@@ -110,6 +110,15 @@ describe('parsePlayInfo', () => {
     expect(reason(() => parsePlayInfo(5, data([flvStream(codec('hevc'))])))).toBe('unsupported')
     expect(reason(() => parsePlayInfo(5, data([{}])))).toBe('unsupported')
     expect(reason(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))).toBe('retried')
+    // Nothing that can be taken, told apart by its type (a recording gives up instead of asking all broadcast long); a
+    // broadcast that is not there yet, or a refusal, is not that. No address is retried by the player but counted there.
+    expect(() => parsePlayInfo(5, data([{ protocol_name: 'http_hls', format: [{ format_name: 'ts', codec: [codec('hevc')] }] }]), allDecoders)).toThrow(UnsupportedStreamError)
+    expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))]))).toThrow(NoStreamAddressError)
+    expect(() => parsePlayInfo(5, data([flvStream(codec('hevc'))]))).toThrow(UnsupportedStreamError)
+    for (const reply of [{ live_status: 1, playurl_info: null }, { ...data([]), is_locked: true }, data([], 0)]) {
+      expect(thrown(() => parsePlayInfo(5, reply))).not.toBeInstanceOf(UnsupportedStreamError)
+      expect(thrown(() => parsePlayInfo(5, reply))).not.toBeInstanceOf(NoStreamAddressError)
+    }
   })
 })
 

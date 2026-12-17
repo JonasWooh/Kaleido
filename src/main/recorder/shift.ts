@@ -106,6 +106,8 @@ export class ShiftTape {
   growing = false
   /** When the broadcast ended. Already issued players can still use this tape during its retention period. */
   overAt?: number
+  /** When a recording last stopped adding to it; cleared while one adds to it again. */
+  stoppedAt?: number
   offline = false
   /** `liveTime`: when the broadcast began, as the site says it; what tells one broadcast of a room from its next. */
   constructor(public liveTime?: number) {}

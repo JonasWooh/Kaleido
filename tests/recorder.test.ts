@@ -9,11 +9,11 @@ import { PartFile } from '../src/main/recorder/part'
 import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
 import { locateShift, shiftPiece, shiftPlaylist, type ShiftPart } from '../src/main/recorder/shift'
 import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorder/recorder'
-import { RecorderStore, createRecorderService } from '../src/main/recorder/service'
+import { RecorderStore, createRecorderService, writableFolder, type FolderIo } from '../src/main/recorder/service'
 import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
 import { savedQuality, splitLabel, validRecordOptions, validWaitingRooms, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings, type WaitingRecording } from '../src/shared/recorder'
-import { StreamOfflineError, type StreamSource } from '../src/main/bili/stream'
+import { NoStreamAddressError, StreamOfflineError, UnsupportedStreamError, type StreamSource } from '../src/main/bili/stream'
 import { tagBytes, type FlvTag } from '../src/main/flv-tags'
 import { LiveTap } from '../src/main/live-tap'
 import { stitchLive } from '../src/main/live-stitch'
@@ -1989,5 +1989,203 @@ test('the automatic list says who each room is and why it is not recorded, and w
     expect(w.recorder.liveCheck()).toEqual({})
     w.current.autoRooms = []; w.recorder.settingsChanged()
     await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a stream of sound alone is split as set, at any sound tag; one with picture still only at keyframes', () => {
+  const stream = soundOnlyFlv(10)
+  const out = collector(ms => ms >= 3000), remux = new FlvRemuxer(out.sink)
+  for (let at = 0; at < stream.length; at += 333) remux.push(stream.subarray(at, at + 333))
+  const files = out.files().map(inspectFlv)
+  // Before 2026-12-17 one file however long: sound has no keyframes, and only keyframes were asked about.
+  expect(files.length).toBe(4)
+  for (const file of files) expect(file).toMatchObject({ complete: true, firstMs: 0, hasAudioConfig: true, backwards: 0 })
+  expect(files.reduce((sum, file) => sum + file.media, 0)).toBe(500)
+  // A stream with picture, its sound starting a second ahead of it: cut at keyframes alone once the picture came.
+  const pictured = concat(liveFlv(0, 0), ...Array.from({ length: 50 }, (_, index) => sound(index * 20)), liveFlv(1000, 9).subarray(liveFlv(0, 0).length))
+  const mixed = collector(ms => ms >= 3000), remuxed = new FlvRemuxer(mixed.sink)
+  remuxed.push(pictured)
+  const parts = mixed.files().map(inspectFlv)
+  expect(parts.length).toBe(3)
+  expect([parts.reduce((sum, part) => sum + part.media, 0), parts.reduce((sum, part) => sum + part.keyframes, 0)]).toEqual([500, 9])
+  for (const part of parts) expect(part).toMatchObject({ complete: true, firstMs: 0, hasVideoConfig: true })
+})
+
+test('a live room whose streams cannot be saved is given up after a minute of such answers, not retried all broadcast', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-unsupported-'))
+  try {
+    const w = world(dir, { autoRooms: [2] }), read = w.deps.playInfo
+    const odd = new Map<number, number>([[1, Infinity], [2, Infinity], [3, 4], [4, Infinity]]), reads = new Map<number, number>()
+    w.deps.playInfo = async (roomId, qn) => {
+      reads.set(roomId, (reads.get(roomId) ?? 0) + 1)
+      const left = odd.get(roomId) ?? 0
+      if (left > 0) {
+        odd.set(roomId, left - 1)
+        throw roomId === 4 ? new NoStreamAddressError() : new UnsupportedStreamError('暂不支持该直播间的流格式（FLV/flv/AV1）')
+      }
+      return read(roomId, qn)
+    }
+    // Each wait moves this clock on by the time it was asked to wait: 1, 2, 4, 8, 15, 15, 15 seconds.
+    let clock = 1_000_000_000_000
+    const recorder = new Recorder({ ...w.deps, now: () => clock, wait: async (ms, signal) => { clock += ms; if (!signal.aborted) await pause(5) } })
+    const state = (roomId: number) => recorder.list().find(item => item.roomId === roomId)
+    // By hand: said as the failure it is once a minute has passed, at the eighth read, with no status read beyond the
+    // one that named the folder. Three answers in three seconds were the end before (2026-12-17).
+    w.live.set(1, 1)
+    recorder.start(1)
+    await until(() => state(1)?.phase === 'error', 'given up')
+    expect([state(1)?.message, reads.get(1), w.asked.rooms]).toEqual(['暂不支持该直播间的流格式（FLV/flv/AV1）', 8, 1])
+    // From the automatic list: the same, and not started again during this broadcast.
+    w.live.set(2, 1)
+    await recorder.tick()
+    await until(() => state(2)?.phase === 'error', 'the listed room is given up')
+    await recorder.tick(); await pause(30)
+    expect([state(2)?.phase, reads.get(2)]).toEqual(['error', 8])
+    // A room whose streams have no address it may use is counted the same way.
+    w.live.set(4, 1)
+    recorder.start(4)
+    await until(() => state(4)?.phase === 'error', 'no address given up')
+    expect([state(4)?.message, reads.get(4)]).toEqual(['没有可用的直播流地址', 8])
+    // Odd answers for the first 15 seconds of a broadcast are not the end.
+    w.live.set(3, 1)
+    recorder.start(3)
+    const stream = await w.feedOf(3)
+    stream.push(liveFlv(0, 2, BIG))
+    await until(() => state(3)?.phase === 'recording', 'recorded after four odd answers')
+    expect(reads.get(3)).toBe(5)
+    await recorder.stopAll(); await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('an open room names its recording\'s folder without a status read, also while that read is refused', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-open-name-'))
+  try {
+    const w = world(dir)
+    w.deps.rooms = async () => { w.asked.rooms++; throw new Error('-352') }
+    w.deps.openRoom = roomId => roomId === 1 ? { anchorName: '开着的主播', liveStatus: 1 } : undefined
+    w.live.set(1, 1); w.live.set(2, 1)
+    w.recorder.start(1); w.recorder.start(2)
+    for (const roomId of [1, 2]) { const stream = await w.feedOf(roomId); stream.push(liveFlv(0, 2, BIG)) }
+    await until(() => w.state(1)?.phase === 'recording' && w.state(2)?.phase === 'recording', 'recording')
+    // Before 2026-12-17 the folder was 房间_1 whenever the read was refused.
+    expect(w.state(1)?.name).toBe('开着的主播')
+    expect(readdirSync(join(dir, '开着的主播_1')).length).toBe(1)
+    // A room that is not open still asks, and with the read refused is named by its number as before.
+    expect(existsSync(join(dir, '房间_2'))).toBe(true)
+    expect(w.asked.rooms).toBe(1)
+    await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('what was saved of a broadcast whose recording was stopped is let go two hours on once nothing hears of the room', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-stale-tape-'))
+  try {
+    const w = world(dir), open = new Set([1, 2])
+    let clock = 1_000_000_000_000
+    const recorder = new Recorder({ ...w.deps, now: () => clock, openRoom: roomId => open.has(roomId) ? { anchorName: `主播${roomId}`, liveStatus: 1 } : undefined })
+    for (const roomId of [1, 2]) {
+      w.live.set(roomId, 1)
+      recorder.start(roomId)
+      const stream = await w.feedOf(roomId)
+      stream.push(liveFlv(0, 3, BIG))
+      await until(() => recorder.list().find(item => item.roomId === roomId)?.phase === 'recording', `recording ${roomId}`)
+      await pause(20)
+      await recorder.stop(roomId)
+    }
+    expect(recorder.shifts().map(item => [item.roomId, item.over])).toEqual([[1, undefined], [2, undefined]])
+    // Room 1 is closed: no push or look will say its broadcast ended. Room 2 stays open and is still heard of.
+    open.delete(1)
+    clock += 2 * 60 * 60_000
+    expect(recorder.shifts().map(item => item.roomId)).toEqual([1, 2])
+    clock += 1
+    // Before 2026-12-17 room 1's stayed for the rest of the run and went out with every snapshot.
+    expect(recorder.shifts().map(item => item.roomId)).toEqual([2])
+    expect([recorder.shift(1), !!recorder.shift(2)]).toEqual([undefined, true])
+    await recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('with every place taken a room with no broadcast can still wait for its next one; a live or unknown one is refused', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-book-'))
+  try {
+    const handlers = new Map<string, (...args: any[]) => unknown>(), status = new Map<number, number>(), opened = new Map<number, number>()
+    let reads = 0, refused = false
+    const service = createRecorderService({ handle: (channel, fn) => { handlers.set(channel, fn) }, file: join(dir, 'recorder.json'), videos: join(dir, 'Videos'), ready: Promise.resolve(),
+      send: () => {}, chooseFolder: async () => undefined, reveal: async () => {}, userAgent: 'test',
+      // Live rooms never give a stream here: their recordings stay connecting and hold their places.
+      playInfo: roomId => status.get(roomId) === 1 ? new Promise(() => {}) : Promise.reject(new StreamOfflineError()),
+      rooms: async ids => { reads++; if (refused) throw new Error('-352'); return new Map(ids.flatMap(id => status.has(id) ? [[id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: status.get(id) as 0 | 1 | 2 }]] : [])) },
+      openRoom: roomId => opened.has(roomId) ? { anchorName: `主播${roomId}`, liveStatus: opened.get(roomId) } : undefined })
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args) as Promise<RecorderSnapshot>
+    for (let roomId = 10; roomId < 10 + MAX_RECORDINGS; roomId++) { status.set(roomId, 1); await call(IPC.recorderStart, roomId) }
+    status.set(99, 0); status.set(98, 1); status.set(96, 2)
+    // Before 2026-12-17 refused like any start.
+    const booked = await call(IPC.recorderStart, 99, { qn: 250 })
+    expect(booked.recordings.find(item => item.roomId === 99)).toMatchObject({ phase: 'waiting', qn: 250, auto: false })
+    expect(booked.recordings.filter(item => item.phase === 'connecting').length).toBe(MAX_RECORDINGS)
+    expect((await call(IPC.recorderStart, 96)).recordings.find(item => item.roomId === 96)?.phase).toBe('waiting')
+    await expect(call(IPC.recorderStart, 98)).rejects.toThrow(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
+    await expect(call(IPC.recorderStart, 97)).rejects.toThrow('没有找到直播间')
+    // An open room's own state answers without a read, also while the read is refused; with neither it is refused.
+    refused = true; opened.set(95, 0)
+    const before = reads
+    expect((await call(IPC.recorderStart, 95)).recordings.find(item => item.roomId === 95)?.phase).toBe('waiting')
+    expect(reads).toBe(before)
+    await expect(call(IPC.recorderStart, 94)).rejects.toThrow(`最多同时录 ${MAX_RECORDINGS} 个直播间`)
+    // Read between two writes the file may be in the middle of being replaced.
+    const kept = (): number => { try { return (JSON.parse(readFileSync(join(dir, 'recorder.json'), 'utf8')).waiting ?? []).length } catch { return -1 } }
+    await until(() => kept() === 3, 'the waits are kept')
+    await service.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('the room panel\'s automatic switch takes an open room\'s own live state: no request, and right while the status read is refused', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-auto-open-'))
+  try {
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    let reads = 0
+    const service = createRecorderService({ handle: (channel, fn) => { handlers.set(channel, fn) }, file: join(dir, 'recorder.json'), videos: join(dir, 'Videos'), ready: Promise.resolve(),
+      send: () => {}, chooseFolder: async () => undefined, reveal: async () => {}, userAgent: 'test', playInfo: () => new Promise(() => {}),
+      rooms: async () => { reads++; throw new Error('-352') },
+      openRoom: roomId => roomId === 43 ? { anchorName: '主播43', liveStatus: 1 } : roomId === 44 ? { anchorName: '主播44', liveStatus: 0 } : undefined })
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args) as Promise<RecorderSnapshot>
+    await call(IPC.recorderGet)
+    const before = reads
+    // Live: from the next broadcast. Before 2026-12-17 the refused read counted as offline, and the list took this one.
+    expect((await call(IPC.recorderAuto, 43, true, true)).watched).toContainEqual({ roomId: 43, state: 'next' })
+    expect((await call(IPC.recorderAuto, 44, true, true)).watched?.some(item => item.roomId === 44 && item.state === 'next')).toBe(false)
+    expect(reads).toBe(before)
+    // The panel's preview reads the same state.
+    expect(await (handlers.get(IPC.recorderPreview)!(43) as Promise<{ liveStatus?: number }>)).toMatchObject({ liveStatus: 1 })
+    expect(reads).toBe(before)
+    await service.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a save location is taken only once a file could really be made there, and the test file is gone again', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-writable-'))
+  try {
+    // Where access() says yes and making a file says no (a Windows folder whose permissions forbid writing).
+    const made: string[] = []
+    const refusing: FolderIo = { mkdir: async () => undefined, open: async path => { made.push(path); throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) }, unlink: async () => {} }
+    await expect(writableFolder(join(dir, 'protected'), refusing)).rejects.toThrow('EPERM')
+    expect(made.length).toBe(1)
+    // A file that cannot be written to is closed and removed all the same.
+    const closed: string[] = [], removed: string[] = []
+    const full: FolderIo = { mkdir: async () => undefined, open: async path => ({ write: async () => { throw new Error('ENOSPC') }, close: async () => { closed.push(path) } }), unlink: async path => { removed.push(path) } }
+    await expect(writableFolder(join(dir, 'full'), full)).rejects.toThrow('ENOSPC')
+    expect([closed.length, removed]).toEqual([1, closed])
+    // A real folder: made, and left as it was found.
+    const real = join(dir, 'a', 'b')
+    await writableFolder(real)
+    expect(readdirSync(real)).toEqual([])
+    if (process.platform === 'win32') {
+      // A real folder whose permissions forbid making files in it, as in Program Files.
+      const locked = join(dir, 'locked')
+      await writableFolder(locked)
+      const icacls = (...args: string[]) => Bun.spawnSync(['icacls', locked, ...args], { windowsHide: true } as Parameters<typeof Bun.spawnSync>[1])
+      expect(icacls('/deny', '*S-1-1-0:(W)').exitCode).toBe(0)
+      try { await expect(writableFolder(locked)).rejects.toThrow() } finally { icacls('/remove:d', '*S-1-1-0') }
+    }
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

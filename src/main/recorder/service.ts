@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { access, constants, mkdir, readFile, statfs } from 'node:fs/promises'
+import { mkdir, open, readFile, statfs, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
@@ -37,6 +38,26 @@ export class RecorderStore {
   }
 }
 
+export interface FolderIo {
+  mkdir: (path: string, options: { recursive: true }) => Promise<unknown>
+  open: (path: string, flags: 'wx') => Promise<{ write: (bytes: Uint8Array) => Promise<unknown>; close: () => Promise<void> }>
+  unlink: (path: string) => Promise<void>
+}
+/**
+ * Throws unless a file can be made in `folder` (made first if missing): one is written there and removed. On Windows
+ * `access` reads the read-only flag alone, not who may write (ACLs), so a protected folder passed it and the first
+ * recording failed hours later with nobody watching (2026-12-17).
+ */
+export async function writableFolder(folder: string, io: FolderIo = { mkdir, open, unlink }): Promise<void> {
+  await io.mkdir(folder, { recursive: true })
+  const probe = join(folder, `.kaleido-write-test-${randomUUID()}`)
+  const file = await io.open(probe, 'wx')
+  try { await file.write(Uint8Array.of(0)) } finally {
+    await file.close().catch(() => {})
+    await io.unlink(probe).catch(() => {})
+  }
+}
+
 /** Free bytes where `folder` is or will be: asked of the nearest folder that exists. */
 async function freeBytes(folder: string): Promise<number | undefined> {
   let at = folder
@@ -65,12 +86,14 @@ interface Options {
    * (offline, refused); throws when there is no such room.
    */
   canonical?: (roomId: number) => Promise<number | undefined>
+  /** An open room's streamer and live state as its connection last said (see `RecorderDeps.openRoom`). */
+  openRoom?: RecorderDeps['openRoom']
 }
 
 /** A room on the automatic list the status read did not answer for is looked up again no sooner than this. */
 const RELIST_RETRY_MS = 10 * 60_000
 
-export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, roomsPausedUntil, userAgent, ready, pictured, canonical }: Options) {
+export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, roomsPausedUntil, userAgent, ready, pictured, canonical, openRoom }: Options) {
   const store = new RecorderStore(file)
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
@@ -118,7 +141,16 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()),
-    waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil })
+    waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil, openRoom })
+  /**
+   * The room's live state: its own connection's when it is open (no request, and right while the shared status read is
+   * refused), else one status read. `null`: the site does not know the room; nothing: it could not be told.
+   */
+  const liveStateOf = async (roomId: number): Promise<number | null | undefined> => {
+    const known = openRoom?.(roomId)?.liveStatus
+    if (known !== undefined) return known
+    return rooms([roomId]).then(found => found.get(roomId)?.liveStatus ?? null, () => undefined)
+  }
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
   // The waits kept from the last run are there before the first request is answered.
   void loaded.then(() => recorder.restore(store.get().waiting ?? []))
@@ -130,6 +162,13 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
     if (!validRecordOptions(options)) throw new Error('无效的录像设置')
     await loaded
+    // Every place taken: a room with no broadcast now can still wait for its next one, which takes no place. Live, or
+    // not known to be offline, it is refused as before.
+    if (recorder.full() && !recorder.recording(roomId)) {
+      const live = await liveStateOf(roomId)
+      if (live === null) throw new Error('没有找到直播间')
+      if ((live === 0 || live === 2) && recorder.full()) { recorder.book(roomId, options); return snapshot() }
+    }
     recorder.start(roomId, options)
     return snapshot()
   })
@@ -148,7 +187,9 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     // Typed in the settings, it may be a short number; the room's own panel already has the real one. Not told now: kept
     // as typed, and `unanswered` corrects it once the list is read.
     const roomId: number = on && !fromNext && canonical ? (await canonical(asked)) ?? asked : asked
-    if (on && fromNext && !store.get().autoRooms.includes(roomId) && await rooms([roomId]).then(found => found.get(roomId)?.liveStatus === 1, () => false)) recorder.leaveBroadcast(roomId)
+    // Live or not, as the room's own connection says (2026-12-17): the switch waits for no request, and a refused status
+    // read no longer lets the list take a broadcast that was meant for the panel's button.
+    if (on && fromNext && !store.get().autoRooms.includes(roomId) && await liveStateOf(roomId) === 1) recorder.leaveBroadcast(roomId)
     await store.change(current => {
       const without = current.autoRooms.filter(id => id !== roomId)
       if (on && without.length >= MAX_AUTO_RECORD_ROOMS) throw new Error(`自动录像最多 ${MAX_AUTO_RECORD_ROOMS} 个直播间`)
@@ -169,7 +210,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     if (!picked) return null
     if (!validFolder(picked)) throw new Error('无效的文件夹')
     // Said now rather than when a broadcast starts with nobody watching.
-    try { await mkdir(picked, { recursive: true }); await access(picked, constants.W_OK) } catch { throw new Error('这个文件夹无法写入，请换一个位置') }
+    try { await writableFolder(picked) } catch { throw new Error('这个文件夹无法写入，请换一个位置') }
     await store.change(current => ({ ...current, folder: picked }))
     return changed()
   })
@@ -182,10 +223,8 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   handle(IPC.recorderPreview, async (roomId: unknown): Promise<RecordPreview> => {
     if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
     await loaded
-    const [liveStatus, free] = await Promise.all([
-      rooms([roomId]).then(found => found.get(roomId)?.liveStatus, () => undefined),
-      freeBytes(folder()).catch(() => undefined)])
-    return { ...(liveStatus !== undefined ? { liveStatus } : {}), ...(free !== undefined ? { freeBytes: free } : {}) }
+    const [live, free] = await Promise.all([liveStateOf(roomId), freeBytes(folder()).catch(() => undefined)])
+    return { ...(live !== undefined && live !== null ? { liveStatus: live } : {}), ...(free !== undefined ? { freeBytes: free } : {}) }
   })
   handle(IPC.recorderReveal,async (roomId: unknown) => {
     // The file being written, or the last one of a recording that is over.
