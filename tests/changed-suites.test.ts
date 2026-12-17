@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { background, explicitSuites, forChanges, integrationBudget, INTEGRATION_MODULES, limitFor, options } from './support/suites.cjs'
 import { fingerprint, onlyVersion, planFor, reusable } from './support/changes.cjs'
-import { ranges } from './pre-push.cjs'
+import { baseFor, ranges } from './pre-push.cjs'
 
 test('documentation, unit tests and version bumps have separate fast paths', () => {
   for (const files of [[], ['README.md', 'docs/images/wall.jpg', 'docs/说明.md', 'AGENTS.md']]) {
@@ -151,4 +151,12 @@ test('only recent successful checks on identical inputs can be reused', () => {
     writeFileSync(join(dir, 'a.ts'), 'two')
     expect(fingerprint(dir, plan, {})).not.toBe(key)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a remote commit this clone has not fetched falls back to origin/main instead of failing the push with a stack', () => {
+  const root = join(import.meta.dir, '..'), head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+  expect(baseFor(root, { tip: head, old: head })).toBe(head)
+  const missing = 'f'.repeat(40), base = baseFor(root, { tip: head, old: missing })
+  expect(base).not.toBe(missing)
+  expect(base).toMatch(/^[0-9a-f]{40}$/)
 })

@@ -24,8 +24,18 @@ function check(cwd, base, env) {
   if (run.status !== 0) throw Error('Pre-push checks failed')
 }
 
+// The remote's old commit is the base, unless this clone has never fetched it (pushed from another device or worktree,
+// or a force-push over it): then where the branch left origin/main, as for a new branch, instead of a `bad object` stack.
+function baseFor(cwd, { tip, old }) {
+  if (old) {
+    try { git(cwd, 'cat-file', '-e', old + '^{commit}'); return old }
+    catch { console.log(`The remote has ${old.slice(0, 8)}, which this clone has not fetched; checking against origin/main instead.`) }
+  }
+  return mergeBase(cwd, tip) || git(cwd, 'hash-object', '-t', 'tree', '--stdin')
+}
+
 function push({ tip, old }) {
-  const base = old || mergeBase(root, tip) || git(root, 'hash-object', '-t', 'tree', '--stdin')
+  const base = baseFor(root, { tip, old })
   if (documentationOnly(changedPaths(root, base, tip))) {
     console.log('No code changes in this push.')
     return
@@ -53,4 +63,4 @@ function push({ tip, old }) {
 }
 
 if (require.main === module) for (const range of ranges(readFileSync(0, 'utf8'))) push(range)
-module.exports = { ranges }
+module.exports = { ranges, baseFor }

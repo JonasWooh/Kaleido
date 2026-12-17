@@ -1,7 +1,8 @@
 // Quick checks, selected changes, full regression and explicit integration/desktop runs.
 const { spawn } = require('node:child_process')
 const { join, resolve, dirname, basename } = require('node:path')
-const { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, openSync, writeSync, closeSync } = require('node:fs')
+const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, openSync, writeSync, closeSync } = require('node:fs')
+const { removeNow } = require('./support/temp-dir.cjs')
 const { tmpdir } = require('node:os')
 const assert = require('node:assert/strict')
 const root = resolve(__dirname, '..'), mode = process.argv[2] || 'quick'
@@ -103,8 +104,9 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
         { ...process.env, KALEIDO_TEST_DIR: dir, KALEIDO_TEST_OPTIONS: JSON.stringify(options), KALEIDO_TEST_REPORT: join(output, 'integration.json') },
         integrationBudget(options))
     } finally {
-      report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8'))
-      rmSync(dir, { recursive: true, force: true })
+      // A report cut off mid-write or a profile Electron still holds must not replace the error of the run itself.
+      try { report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8')) } catch { /* the stage error says why */ }
+      removeNow(dir)
     }
     // Pictures in the page are the default (option B): its child windows, overlay picture, reload and crash clean-up and
     // the way back to the native views, in visible windows (E6 of plan-video-in-dom; results in test-results/video-in-dom/e6).

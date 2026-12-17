@@ -31,7 +31,7 @@ bun run dev          # 开发模式手动体验
 
 每个场景在集成进程里有自己的时限（`suites.cjs` 的 `limitFor`：设计巡检 240 秒，`player` 和回看各场景 90 秒，其他 45 秒）。`run-tests.cjs` 给整个集成进程的时限是各场景时限之和乘重复次数，再加 30 秒启动；超时时连同子进程一起结束，并写明停在哪个场景。
 
-`bun install` 会启用 [推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。推送已有分支时只比较远端原提交与本次推送的提交。新分支从与 `origin/main` 的共同祖先算起。工作区与推送内容不同时，钩子用临时目录检查提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
+`bun install` 会启用 [推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。推送已有分支时只比较远端原提交与本次推送的提交。新分支从与 `origin/main` 的共同祖先算起；远端原提交本机没有（在别的设备或工作区推过、强制推送前没有 fetch）时，钩子提示一行，也改从 `origin/main` 的共同祖先算起，不再打出 `bad object` 堆栈。工作区与推送内容不同时，钩子用临时目录检查提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
 
 手动运行始终重新检查。推送时，若最近一份 `test-results/checks/latest.json` 是 30 分钟内通过的 `test:changed`，且比较基线、文件内容、检查计划、运行时和依赖清单一致，钩子可复用结果。设置了 `KALEIDO_*` 参数时不复用。
 
@@ -107,7 +107,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 「画面在界面里」的实验 E1–E9 用同一个入口：`bun tests/research/video-in-dom.cjs <e1…e9>`。它在隔离的临时配置里打开**可见**窗口、开启硬件加速，测试构建带探针（`window.__playerProbe`），结果写入 `test-results/video-in-dom/<实验>/`；开跑前固定的阈值在 [thresholds.json](../tests/research/video-in-dom/thresholds.json)。
 
-`tests/research/` 下在 Electron 里跑的脚本都把配置放进 `%TEMP%` 里的临时目录（`kaleido-<脚本名>-…`）。Chromium 在进程结束前一直占着配置里的文件，脚本在进程内删不掉自己的目录（2026-12-02 发现 `%TEMP%` 里积了 350 多个、4.4 GB）。现在统一由 [temp-dir.cjs](../tests/support/temp-dir.cjs) 的 `removeAfterExit` 处理：它另起一个不显示窗口的小进程，等脚本的进程结束后再删目录，超时、崩溃或被强制结束的运行同样会被清理。新写的研究脚本建临时目录时也用它包一层。
+`tests/research/` 下在 Electron 里跑的脚本都把配置放进 `%TEMP%` 里的临时目录（`kaleido-<脚本名>-…`）。Chromium 在进程结束前一直占着配置里的文件，脚本在进程内删不掉自己的目录（2026-12-02 发现 `%TEMP%` 里积了 350 多个、4.4 GB）。现在统一由 [temp-dir.cjs](../tests/support/temp-dir.cjs) 的 `removeAfterExit` 处理：它另起一个不显示窗口的小进程，等脚本的进程结束后再删目录，超时、崩溃或被强制结束的运行同样会被清理。新写的研究脚本建临时目录时也用它包一层。`bun run test:changed` 等后台集成的临时目录在结束时由同文件的 `removeNow` 删除：先重试几次，仍被占用就交给 `removeAfterExit`，不会用清理失败的报错盖掉超时等原本的失败原因；集成报告写了一半读不出来时同样不影响清理（2026-12-17）。逻辑测试建的临时目录在各自文件结束时删除（`text-plan.test.ts` 曾每跑一次留下两个 `kaleido-dictionary-*`）。
 
 - 本地流、全自动：`e1`（连续性，20 轮，每轮经过栏、聚焦、监控室、小窗和置顶窗画面）、`e2`（镜像延迟，采样 2 分钟；默认测小窗，`--target=overlay` 测置顶窗画面）、`e5`（流程覆盖；加 `--file` 改用 `file://` 加载的生产构建）、`e8`（画质增强）、`e9`（界面崩溃后的清理与恢复，自动跑「恢复播放器」开和关两次；崩溃时小窗和置顶窗画面都开着）。`--name=…` 给结果文件换名，免得覆盖之前的结果。
 - 本地流、A-B-B-A 对比：`e7`（动画期间的界面帧间隔，并在 B 下保存过渡截图）。

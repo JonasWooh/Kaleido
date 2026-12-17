@@ -1675,7 +1675,7 @@
   - **回退**：新代码包第一次启动时记为「试用」，主界面就绪（页面报告 `ready`）后才转正。没转正就结束的，下次启动自动回到上一个代码包或安装包自带的代码，关于页写明「X 没能启动，已自动回到 Y」，可以重新下载再试。连加载都失败的，当场用安装包自带的代码重启一次。
   - **底层指纹**（`scripts/runtime-id.mts`）：由 Electron 版本、启动入口的四个源文件、`package.json` 里的打包设置、exe 图标算出，构建时写进启动入口。不靠人维护：这些东西一变，指纹就变，那次发布自动成为「需要重新下载安装」。
   - **签名**：Ed25519。公钥在 `main/update-key.ts`，私钥由 `bun run update:key` 生成在仓库之外（默认 `%USERPROFILE%\.kaleido\update-signing-key.pem`），发布脚本用它签清单，并先核对它和代码里的公钥是一对。
-  - **发布流程**：`bun run package` 照旧生成 ZIP 和 Setup，并从同一次构建生成代码包和清单；只改了应用代码的版本可以只跑 `bun run package:code`。把这两个文件和（如果有）完整包一起传到 GitHub 的 `v<版本>` 发布里。完整步骤写在 `AGENTS.md` 的「发布」里。
+  - **发布流程**：`bun run package` 照旧生成 ZIP 和 Setup，并从同一次构建生成代码包和清单；只改了应用代码的版本可以只跑 `bun run package:code`（2026-12-17 起不再这样：每个版本都跑 `bun run package`，`package:code` 只写到 `dist/local-test/` 供本地测试，见文末「工具链」）。把这两个文件和（如果有）完整包一起传到 GitHub 的 `v<版本>` 发布里。完整步骤写在 `AGENTS.md` 的「发布」里。
   - **发布时机（2026-12-09 使用者决定）**：推送到 `main` 不等于发布。推送一个完成的功能之后，要写明「已推送，尚未发布」并问使用者要不要发版，同意后才发布。起因：`4825f1a`（开播前开始的录像等待开播）推送后没有发布也没人问，使用者以为已经更新出去了。没有选「推送后自动发布」，公开发布由使用者把关。
 - **取舍**：
   - **这是让应用执行从网上下载的代码**，应用里有登录信息和付款功能。所以没有签名或签名不对的东西一律不运行，下载地址由应用自己按「本仓库 / releases / download / 版本 / 固定文件名」拼出来，不采用接口返回的地址。安装包没有 Authenticode 签名不影响这一层。私钥泄露是这套机制真正的风险；私钥丢失的代价是换一对密钥，那次发布用户要手动安装一次。
@@ -2560,3 +2560,28 @@
 - **验证**：`tests/palette.test.ts`：深色 `--text-3` 在 `--surface-3` 上（旧值 4.43:1 失败）、悬停气泡用变量且可读（旧代码写死颜色失败）、启动壳颜色等于主题颜色、错误页没有写死颜色、启动脚本用 `STORAGE_KEYS`（旧代码都失败）。`tests/style-surface.test.ts`：对比度主题的几类状态（旧代码没有这段失败）。`tests/ui-text-rules.test.ts`：句号、「稍后再试」、旧条目计数（旧代码分别失败）、设置页名。`hover`、`egg`、`rooms`、`payment` 场景的步骤和原文已改，场景没有在本分支运行，收尾统一跑。
 - **未验证**：Windows 对比度主题下的实际样子；新 `--text-3` 和浅色配色下新提示气泡没有截图核对。
 - **主要代码**：`src/renderer/src/styles/tokens.css`、`accessibility.css`、`activity.css`、`player.css`、`app-shell.css`、`messages.css`、`layouts.css`，`src/renderer/index.html`、`src/renderer/src/main.tsx`，约 40 个文件的界面文字，`tests/ui-text-rules.test.ts`、`tests/ui-text-known.json`、`tests/palette.test.ts`、`tests/style-surface.test.ts`、`tests/integration/hover.cjs`，`scripts/ui-text-sheet.mjs`、`scripts/ui-text-notes.json`。
+
+## 工具链：发布产物同源核对、打包冒烟、读不到上一版清单不算指纹变化、集成临时目录清理、Electron 二进制核对、脚本类型检查、源码映射、推送钩子缺远端提交 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）工具链的八条低危项。一是 `release sums` 只核对清单签名、指纹和代码包，不管四个文件是不是同一次打包、打包时有没有未提交的改动；`package:code` 用正式私钥按正式版本名写进 `dist/`，打包后再跑它试应用内更新，发出去的安装包和应用内更新就不是同一份代码，标签对应的源码也对不上（GPL 要求每个安装包都能找到源码）。二是生产构建（压缩、`file://` 下的 CSP、asar 里的 Worker、`boot.js`）没有任何自动检查，发行记录反复写「未启动打包后的程序」。三是 `release check` 把 gh 下载失败、清单验不过都当成「上一版没有代码包」，提示「所有安装都要重装」。四是集成检查结束时 `rmSync` 不重试，Chromium 还占着文件时抛 EBUSY 盖掉原来的超时原因；集成报告写了一半时 `JSON.parse` 抛错还跳过清理；`text-plan.test.ts` 每跑一次留两个临时目录（`%TEMP%` 里已积 770 个）。五是底层指纹的 Electron 版本取 `node_modules/electron/package.json`，打包用的却是 `node_modules/electron/dist` 里另行下载的二进制，升级后下载没成功时指纹和实际 exe 对不上。六是 `scripts/*.mts` 不在类型检查范围，`release.mts` 直接调主进程的 `UpdateChecker`、`UpdateInstaller`、`chooseBundle`，签名改了要到发布后 `release verify` 才发现。七是主进程压缩且没有源码映射，使用者发来的 `main.log` 堆栈对不回源码。八是推送钩子遇到本机没有的远端旧提交时打一段 `bad object` 堆栈并拦下推送。
+- **做法**：
+  - 同源核对：`bun run package` 末尾的 `release-code.mjs --whole` 写 `dist/Kaleido-<版本>-build.json`：打包时的 HEAD、工作区是否干净、`app.asar` 和四个文件的 SHA-256。`release sums` 读回核对（`release-assets.mts` 的 `buildProblems`）：打包时干净、就是当前 HEAD、现在也干净、四个文件没变、清单的 `asarSha256` 等于打包时的 `app.asar`，并用 Windows 自带的 `tar`（bsdtar，Git 带的 GNU tar 读不了 ZIP）从 ZIP 取出 `resources/app.asar` 和清单比对。`package:code` 改为写到 `dist/local-test/`，不再覆盖同版本的发布文件。
+  - 打包冒烟：新增 `bun run release smoke`（`tests/packaged-smoke.cjs`）：用同版本的 Electron 启动 `dist/win-unpacked/resources/app.asar` 里的 `out/main/boot.js`，临时数据目录，窗口的显示、聚焦、置顶全部打桩，主进程 `fetch` 和页面的网络请求全部拦下（主进程自己开的 Node 连接没拦，新数据目录的启动过程里没有）。核对主窗口页面是 asar 里的 `file://` 页面、版本号对、归档 Worker（记录列表）和风险词 Worker（拆句预览）都能用、没有 CSP 报错或未捕获错误、关窗走真实退出并写下设置和窗口位置。`win-unpacked` 不是这次发布文件的那次构建时直接停下。`release sums` 打印时提醒跑它。
+  - `release check`：先用 `gh release view --json assets` 列出上一版的文件；没有 `*-update.json` 才是「没有代码包」；下载失败带上 gh 的报错停下，清单验不过也停下（`releasedRuntime`）。`gh release` 的调用都带上 `--repo`。
+  - 临时目录：`temp-dir.cjs` 加 `removeNow`：重试 3 次（Node 每次多等 250 ms，最多约 1.5 秒），仍删不掉就交给已有的 `removeAfterExit`，不抛错。`run-tests.cjs` 的 `finally` 用它，读集成报告放进 `try`。`text-plan.test.ts` 记下建过的目录，`afterAll` 删除。
+  - Electron 二进制：`runtime-id.mts` 新增 `electronVersion`，读 `node_modules/electron/dist/version`，和 `package.json` 的版本不同或缺失时报错并提示运行 `install.js`。两者一致时取值不变，指纹仍是 `1fbf3672e33a8194`（`tests/runtime-id.test.ts` 钉住）。
+  - 类型检查：新增 `tsconfig.tools.json` 覆盖 `scripts/**/*.mts`，加进 `bun run typecheck`（约 0.3 秒，现有代码零错误）。Bun 的类型没装，`scripts/bun-globals.d.ts` 只声明脚本用到的 `Bun.spawnSync` 和 `import.meta.dirname`。
+  - 源码映射：`electron.vite.config.ts` 的主进程和预加载在 `build` 时设 `sourcemap: 'hidden'`（输出的 JS 不带引用注释，和原来一样；`dev` 不生成，免得每次重编多写一份没人读的映射），`build.files` 加 `!out/**/*.map` 不打进包，`release-code.mjs` 再核对 asar 里没有 `.map`；`bun run package` 把映射存到 `dist/Kaleido-<版本>-sourcemaps/`，不上传。内部测试版不生成（它查仓库名时会在映射附带的源码里找到）。
+  - 推送钩子：`pre-push.cjs` 的 `baseFor` 先 `git cat-file -e` 远端旧提交，本机没有时打一行说明，改从与 `origin/main` 的共同祖先算起，和新分支一样。
+- **取舍**：
+  - **同源核对靠打包时写下的记录，不拆安装版**：Setup 里是 NSIS 压缩包，没有 7z 拆不开；ZIP 能用系统自带的 `tar` 直接取出 `app.asar` 比对，Setup 只核对它和打包时记下的哈希一致。没有改清单格式，已安装的应用不受影响。
+  - **sums 不要求 HEAD 已推送**：发布命令用 `--target <HEAD>`，没推送时 `gh release create` 自己会失败；`release check` 仍要求已推送。
+  - **冒烟单独一条命令，不并进 sums 或 `test:changed`**：它要先打包（日常开发不打包），也没有在真实打包产物上跑过，判定条件先放宽：只有 CSP、未捕获错误和模块加载失败算失败，其他控制台错误列出来不判失败。用开发用的 Electron 二进制启动 asar，`app.isPackaged` 为假，所以不覆盖 `boot.js` 选用已下载代码包的那段（`release verify` 已用同一份代码核对过选择），也不覆盖安装器本身。
+  - **`ui.cjs` 的开发服务器配置照旧手抄**：审查提到它比 `electron.vite.config.ts` 少一个 `react-dom` 预构建，只影响测试用开发服务器的预构建，不影响正确性；改成导入配置要动所有集成场景，这批不跑场景，留着。
+  - **测试文件不进类型检查**：`bun:test` 的类型要装 `@types/bun`，这批不改依赖；先把直接调用主进程接口的发布脚本纳入。装上后删掉 `bun-globals.d.ts`、把 `tests/**/*.ts` 加进 `tsconfig.tools.json` 即可。
+  - **映射只做主进程和预加载**：审查指的是主进程的堆栈；页面的映射体积大、构建更慢，需要时再加。
+  - **指纹算法不改**：只加核对，不把二进制的哈希算进指纹，否则指纹会变、所有安装都要重装。
+  - **性能**：应用运行时没有任何变化（映射不进包，JS 输出不变）；`typecheck` 多约 0.3 秒；`sums` 多读一次 ZIP（约 3 秒）。
+- **验证**：`tests/release-assets.test.ts`：四个文件同源、干净、同一提交时通过；没有打包记录、打包后代码包被替换、ZIP 里的 `app.asar` 不同、打包时或现在有未提交改动、HEAD 变了、某个文件被改、记录是别的版本时各自报出；上一版清单验证通过时取其指纹，没有清单时为空，签名不对或下载失败时抛错而不是当成「没有代码包」。`tests/runtime-id.test.ts`：二进制缺失或版本不同时报错，`v` 前缀和换行不影响，本机取值和指纹不变。`tests/test-support.test.ts`：`removeNow` 删得掉时直接删，EBUSY 时不抛错并交给 `removeAfterExit`。`tests/changed-suites.test.ts`：远端提交本机有时用它，没有时退回共同祖先、不抛错。`tests/text-plan.test.ts` 跑完 `%TEMP%` 里不再多出 `kaleido-dictionary-*`。`bun run typecheck` 含新工程通过；故意写错一处时报错。`bun run build` 后 `out/main` 和 `out/preload` 各有 `.map`，JS 里没有 `sourceMappingURL`。
+- **未验证**：`bun run release smoke` 和 `release-code.mjs --whole` 没有实际跑过（日常开发不打包），要在下次发布 `bun run package` 之后第一次跑时核对；`%TEMP%` 里已有的 770 个旧 `kaleido-dictionary-*` 没有删。
+- **主要代码**：`scripts/release.mts`、`scripts/release-assets.mts`、`scripts/release-code.mjs`、`scripts/runtime-id.mts`、`scripts/bun-globals.d.ts`（新）、`tsconfig.tools.json`（新）、`tsconfig.json`、`package.json`、`electron.vite.config.ts`、`tests/packaged-smoke.cjs`（新）、`tests/support/temp-dir.cjs`、`tests/run-tests.cjs`、`tests/pre-push.cjs`、`tests/text-plan.test.ts`。
