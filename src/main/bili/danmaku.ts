@@ -204,6 +204,8 @@ export class DanmakuSender {
         // Failed sends don't count towards the local cooldown.
         this.lastSent.delete(roomId)
         if (catalog) this.invalidateEmoticons(catalog)
+        // Not logged in: the session may have expired elsewhere. A fresh check tells every window and service at once.
+        if (res.code === -101) this.auth.recheck?.()
         throw new Error(`${res.message || '发送失败'} [${res.code}]`)
       }
       // An accepted sticker is echoed with dm_type 1 (seen 2026-12-01). 0 means it went out as its token text.

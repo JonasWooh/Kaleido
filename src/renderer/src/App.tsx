@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -38,6 +38,8 @@ import { dismissAll, dismissTop } from './dismissStack'
 import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { PopMenu } from './PopMenu'
+import { ConfirmActions } from './ConfirmActions'
+import { readLogoutImpact, sameAuth } from './account'
 import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
 import { spotlightRoom } from './spotlight'
@@ -91,6 +93,12 @@ export default function App() {
   const storageWarning = useLingering(storageStatus?.message)
   useEffect(() => window.api.auth.onStorageChanged(setStorageStatus), [])
   const [auth, setAuth] = useState<AuthStatus>()
+  /** A push that changes nothing keeps the same state, so the whole window does not render again. */
+  const applyAuth = useCallback((next: AuthStatus) => setAuth(current => sameAuth(current, next) ? current : next), [])
+  // The main process tells every window when the login changes or is confirmed without being asked: a session that
+  // expired, a stored login checked again after the start-up check failed.
+  const authPushed = useRef(false)
+  useEffect(() => window.api.auth.onChanged(status => { authPushed.current = true; applyAuth(status) }), [applyAuth])
   const selfName = auth?.loggedIn ? auth.user.uname : ''
   useEffect(() => { setSelfName(selfName) }, [selfName])
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
@@ -375,14 +383,35 @@ export default function App() {
   }), [closeRoomById])
 
   useEffect(() => {
+    // A failed check answers `unconfirmed` (shown in the top bar with 重试); a push that came first is newer.
     window.api.auth
       .status()
-      .then(status => { setAuth(status); if (status.storage) setStorageStatus(status.storage) })
+      .then(status => { if (!authPushed.current) applyAuth(status); if (status.storage) setStorageStatus(status.storage) })
       .catch((err) => {
-        setAuth({ loggedIn: false })
+        if (!authPushed.current) applyAuth({ loggedIn: false })
         toast(`检查登录状态失败：${errorMessage(err)}`)
       })
-  }, [])
+  }, [applyAuth])
+  const unconfirmed = auth?.loggedIn === false && auth.unconfirmed === true
+  const [rechecking, setRechecking] = useState(false)
+  const recheckLogin = useCallback(() => {
+    setRechecking(true)
+    window.api.auth.status()
+      .then(status => {
+        applyAuth(status)
+        // `problem` already names the check (获取登录状态失败：…).
+        if (!status.loggedIn && status.unconfirmed) toast(status.problem ?? '获取登录状态失败')
+      })
+      .catch(err => toast(`获取登录状态失败：${errorMessage(err)}`))
+      .finally(() => setRechecking(false))
+  }, [applyAuth])
+  // Back online: check at once instead of waiting for the main process's next try. Its answer arrives as a push.
+  useEffect(() => {
+    if (!unconfirmed) return
+    const online = (): void => { window.api.auth.status().catch(() => {}) }
+    window.addEventListener('online', online)
+    return () => window.removeEventListener('online', online)
+  }, [unconfirmed])
 
   // The records could not be put, or found, where the user chose: said once, when the window opens.
   useEffect(() => { window.api.appWindow.storageProblem().then(problem => { if (problem) toast(problem, 'info', { duration: 15000 }) }).catch(() => {}) }, [])
@@ -527,18 +556,36 @@ export default function App() {
     try {
       const warning = await window.api.auth.logout()
       if (warning) toast(warning, 'error', { duration: 10000 })
-      setAuth({ loggedIn: false })
+      applyAuth({ loggedIn: false })
       setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
     } catch (err) {
       toast(`退出登录失败：${errorMessage(err)}`)
     }
   }
+  // Logging out stops what runs for the account. With anything running, the button asks in place first.
+  const [logoutNote, setLogoutNote] = useState<string>()
+  const [logoutBusy, setLogoutBusy] = useState(false)
+  const accountUid = useRef(0)
+  accountUid.current = selfUid
+  useEffect(() => setLogoutNote(undefined), [selfUid])
+  const requestLogout = async () => {
+    if (logoutBusy) return
+    const uid = selfUid
+    setLogoutBusy(true)
+    try {
+      const note = await readLogoutImpact()
+      // The account changed while the lists were read: the question would be about another one.
+      if (accountUid.current !== uid || !uid) return
+      if (note) setLogoutNote(note)
+      else await onLogout()
+    } finally { setLogoutBusy(false) }
+  }
 
   const onLoginSuccess = useCallback((user: UserInfo) => {
-    setAuth({ loggedIn: true, user })
+    applyAuth({ loggedIn: true, user })
     setLoginId(undefined)
     setCommunityTab(undefined);setCard(undefined);setCardOpen(false)
-  }, [])
+  }, [applyAuth])
 
   const ThemeIcon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun
   // The all-rooms switch says how the open rooms actually stand, since each room can be set on its own.
@@ -600,7 +647,7 @@ export default function App() {
           </div>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>
 
-          <div className="account">
+          <div className={logoutNote && auth?.loggedIn ? 'account is-confirming' : 'account'}>
             <PlaybackMenu/>
             <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
               onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>
@@ -629,11 +676,28 @@ export default function App() {
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
                   : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
-                <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
-                <button type="button" className="icon-btn" onClick={() => void onLogout()} title="退出登录" aria-label="退出登录">
-                  <LogOut size={16} />
-                </button>
+                {logoutNote ? <>
+                  <span className="account-confirm" title={logoutNote}>{logoutNote}</span>
+                  <ConfirmActions label={logoutNote} action="退出登录" onCancel={() => setLogoutNote(undefined)}
+                    onConfirm={() => { setLogoutNote(undefined); void onLogout() }}/>
+                </> : <>
+                  <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
+                  <button type="button" className="icon-btn" disabled={logoutBusy} onClick={() => void requestLogout()} title="退出登录" aria-label="退出登录">
+                    <LogOut size={16} />
+                  </button>
+                </>}
               </div>
+            ) : unconfirmed ? (
+              <>
+                <span className="account-hint">登录状态未确认</span>
+                <button type="button" className="account-retry" disabled={rechecking} onClick={recheckLogin} title="重新检查登录状态" aria-label="重试">
+                  <RefreshCw size={16} aria-hidden /><span>重试</span>
+                </button>
+                {/* The check may keep failing for a reason other than the network: logging in again replaces the stored login. */}
+                <button type="button" className="icon-btn" onClick={showLogin} title="扫码登录" aria-label="扫码登录">
+                  <QrCode size={16} />
+                </button>
+              </>
             ) : (
               <>
                 <span className="account-hint">未登录时部分用户名会打码</span>
@@ -662,7 +726,7 @@ export default function App() {
               <p>在上方输入房间号或粘贴链接，支持同时打开多个。</p>
               <div className="empty-actions">
                 <button type="button" className="primary" onClick={() => { setCommunitySide('left'); setCommunityTab('following') }}><Heart size={16} aria-hidden/>打开直播列表</button>
-                {auth && !auth.loggedIn && <button type="button" onClick={showLogin}><QrCode size={16} aria-hidden/>扫码登录</button>}
+                {auth && !auth.loggedIn && !unconfirmed && <button type="button" onClick={showLogin}><QrCode size={16} aria-hidden/>扫码登录</button>}
               </div>
               <ul className="empty-tips">
                 <li><kbd>Ctrl+L</kbd> 定位到房间号输入框</li>

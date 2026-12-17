@@ -596,6 +596,12 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   overlay.forward([{ roomId: 456, events: [said('mark-word', 3, '今天上舰了'), said('mark-name', 4, '测试账号 你好'), said('mark-none', 5, '路过')] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===4')
   assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好'])
+  // The account's name follows the login pushed by the main process (expired, another account), not only the first read.
+  picture().webContents.send('auth:changed', { loggedIn: true, user: { uid: 124, uname: '另一个账号', face: '' } })
+  overlay.forward([{ roomId: 456, events: [said('mark-new', 4, '另一个账号 你好'), said('mark-old', 5, '测试账号 再见')] }])
+  await view.wait('document.querySelectorAll(".overlay-line").length===6')
+  assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好', '另一个账号 你好'])
+  picture().webContents.send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }, { uid: 3, name: '' }, { uid: 4, name: '' }, { uid: 5, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] })
   const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")

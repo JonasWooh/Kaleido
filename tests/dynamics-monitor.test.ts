@@ -43,11 +43,11 @@ const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON,
   batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined,
   detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined } = {}) {
-  const clock = { now: 1_000_000 }, account = { uid: 10 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
+  const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
-    publish: state => states.push(state), notify: notice => notices.push(notice),
+    publish: state => states.push(state), notify: notice => notices.push(notice), loginRejected: () => { account.rejections++ },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
   monitor.configure(settings)
   monitor.setFavorites(favorites)
@@ -369,9 +369,12 @@ test('an expired login stops polling until the account changes', async () => {
   f.gateway.error = new BiliApiError(-101, '账号未登录')
   await f.monitor.poll()
   expect(f.monitor.state().status).toBe('login-required')
+  // The login itself is checked again once, so the top bar and every service hear of the expiry too.
+  expect(f.account.rejections).toBe(1)
   f.gateway.error = undefined; f.gateway.calls = []
   await f.monitor.poll(); await f.monitor.refresh()
   expect(f.gateway.calls).toEqual([])
+  expect(f.account.rejections).toBe(1)
   f.monitor.accountChanged()
   f.gateway.pages[''] = page([item(100, 1001)], { baseline: '100' })
   await f.monitor.poll()

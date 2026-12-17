@@ -23,7 +23,8 @@ import { SettingsStore } from './settings'
 import { PaymentConsentStore } from './payment-consent'
 import { CountdownVisibility } from './countdown-visibility'
 import { StyleAssetsService } from './bili/assets'
-import { AuthService } from './bili/auth'
+import { AuthService, loginProblem } from './bili/auth'
+import { accountReset } from './account-scope'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
@@ -431,6 +432,7 @@ app.whenReady().then(() => {
     gateway: dynamicsGateway,
     uid: () => auth.uid,
     ensureChecked: () => auth.ensureChecked(),
+    loginRejected: () => auth.recheck(),
     resolveUid: async (roomId) => rooms.info(roomId)?.anchorUid || (await community.roomInfo(String(roomId), false, true)).anchorUid,
     // Open rooms already know their streamer; the rest are asked for together.
     resolveUids: async (roomIds) => {
@@ -621,43 +623,30 @@ app.whenReady().then(() => {
     clipboard.writeText(text)
   })
   handle(IPC.clipboardRead, () => clipboard.readText())
-  handle(IPC.authStatus, async () => ({ ...await auth.status(), storage: jar.storageStatus() }))
+  // Every change of account (QR login, logout, a session that expired, a stored login confirmed late) resets the same
+  // list, in the same turn as the switch, and every window hears the new state.
+  const resetAccount = accountReset({ lottery, playerView, playback, streams, autoSend, reservations, revenue, community,
+    discovery, dynamics, interactions, sender, rooms })
+  auth.listen((status, accountChanged, requested) => {
+    // Reconnects open rooms too, so danmaku arrive with real (unmasked) user names. Pictures belong to no account: only
+    // a QR login or a logout the user asked for stops them, not a login confirmed late or a session found expired.
+    if (accountChanged) resetAccount({ keepPictures: !requested })
+    for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.authChanged, status)
+  })
+  const paymentBusy = (): boolean => revenue.isAnyPaying() || reservations.submittedCount() > 0
+  // A check that fails answers what is known (a stored login is `unconfirmed`), so the window never shows 未登录 for it.
+  handle(IPC.authStatus, async () => ({ ...await auth.status().catch((error: unknown) =>
+    ({ ...auth.current(), problem: loginProblem(error) })), storage: jar.storageStatus() }))
   const handleLogin = createIpcHandler(() => sessionReady, () => mainWindow?.webContents)
   handleLogin(IPC.authCancelQr, (key: string) => auth.cancelQr(key))
   handleLogin(IPC.authStartQr, () => auth.startQr())
-  handleLogin(IPC.authPollQr, async (key: string) => {
-    const result = await auth.pollQr(key)
-    // Reconnect open rooms so danmaku arrive with real (unmasked) user names.
-    if (result.state === 'success') {
-      lottery.sessionChanged()
-      playerView.reset(); playback.reset(); streams.reset()
-      autoSend.reset()
-      reservations.reset()
-      revenue.reset()
-      community.reset()
-      discovery.reset()
-      dynamics.accountChanged()
-      interactions.accountChanged()
-      sender.reset()
-      rooms.restartAll()
-    }
-    return result
-  })
-  handleLogin(IPC.authLogout, async () => {
-    if (revenue.isAnyPaying() || reservations.submittedCount()) throw new Error('付款正在处理，请等待结果后再退出登录')
-    playerView.reset(); playback.reset(); streams.reset()
-    autoSend.reset()
-    community.reset()
-    discovery.reset()
-    revenue.reset()
-    const logout = auth.logout() // drops the in-memory identity before waiting on the server
-    reservations.reset()
-    dynamics.accountChanged()
-    interactions.accountChanged()
-    lottery.sessionChanged()
-    sender.reset()
-    rooms.restartAll()
-    return logout
+  handleLogin(IPC.authPollQr, (key: string) => auth.pollQr(key, () => {
+    if (paymentBusy()) throw new Error('付款正在处理，请等待结果后再扫码登录')
+  }))
+  handleLogin(IPC.authLogout, () => {
+    if (paymentBusy()) throw new Error('付款正在处理，请等待结果后再退出登录')
+    // Drops the in-memory identity (and resets the account's services) before waiting on the server.
+    return auth.logout()
   })
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
     const info = await resolveRoom(input)
@@ -784,7 +773,7 @@ app.whenReady().then(() => {
     if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
   })
   mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
-  ;({ relaunch } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
+  ;({ relaunch } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },

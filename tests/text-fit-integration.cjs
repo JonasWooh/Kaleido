@@ -96,7 +96,19 @@ module.exports = async ({ ui, win, data, join, send }) => {
       // The top bar, and the 布局 menu that hangs from it, down to the narrowest window the app allows (720) at this zoom.
       // Narrower than that the bar itself has more buttons than room; menus that place themselves are still checked.
       const barFits = width >= 720
-      if (barFits) await check('.topbar', `${at} top bar`)
+      if (barFits) {
+        await check('.topbar', `${at} top bar`)
+        // Logging out with a picture playing asks in place of the account name; a stored login not confirmed yet shows
+        // 重试 and the QR icon there instead (audit 2026-12-17, P01).
+        data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+        await ui.click('[aria-label="退出登录"]'); await ui.wait('document.querySelector(".account-confirm")')
+        await check('.topbar', `${at} top bar (logout confirm)`)
+        await ui.button('.account-chip .confirm-actions', '取消'); await ui.wait('!document.querySelector(".account-confirm")')
+        data.playback = undefined
+        send('auth:changed', { loggedIn: false, unconfirmed: true }); await ui.wait('document.querySelector(".account [aria-label=扫码登录]")')
+        await check('.topbar', `${at} top bar (login unconfirmed)`)
+        send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }); await ui.wait('document.querySelector(".account-chip")')
+      }
       await ui.click('.account .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")')
       await check('.playback-panel:popover-open', `${at} playback menu`)
       await ui.evaluate('document.querySelector(".playback-panel:popover-open").hidePopover();void 0')
@@ -178,7 +190,17 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await check('.community-backdrop:not([hidden]) .community-panel', `${at} remove favourite`)
       await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
     }
+    // The longest logout question, with the 独轮车 and reservation chips it names, in a wide window too.
+    win.setContentSize(1300, 820); view.setBounds({ x: 0, y: 0, width: 1300, height: 820 }); win.webContents.setZoomFactor(zoom)
+    await ui.wait(`Math.abs(innerWidth-${1300 / zoom})<16`); await ui.frames()
+    data.autoSendList = [{ phase: 'running' }]; data.reservationList = [{ phase: 'waiting' }]
+    data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+    try {
+      await ui.click('[aria-label="退出登录"]'); await ui.wait('/预约、停止 1 路画面$/.test(document.querySelector(".account-confirm")?.title ?? "")')
+      await check('.topbar', `1300px window (${await ui.evaluate('innerWidth')} css px) @125% top bar (longest logout question)`)
+      await ui.button('.account-chip .confirm-actions', '取消'); await ui.wait('!document.querySelector(".account-confirm")')
+    } finally { data.autoSendList = undefined; data.reservationList = undefined; data.playback = undefined }
   } finally { win.webContents.setZoomFactor(1); win.setBounds(bounds); view.setBounds(viewBounds) }
   if (found.length) throw Error(`Menus and panels do not fit (${found.length}):\n  ${found.join('\n  ')}`)
-  console.log('PASS: the tools menu, every records tab, the top bar and its menus, the ledger, settings and a room\'s menus and panels fit at 125 % in 1050, 720 and 480 px windows; no switch covers its label.')
+  console.log('PASS: the tools menu, every records tab, the top bar (with the logout question and an unconfirmed login) and its menus, the ledger, settings and a room\'s menus and panels fit at 125 % in 1050, 720 and 480 px windows; no switch covers its label.')
 }

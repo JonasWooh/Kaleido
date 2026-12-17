@@ -88,6 +88,7 @@ export const IPC = {
   clipboardRead: 'clipboard:read',
   authStatus: 'auth:status',
   authStorageChanged: 'auth:storage-changed',
+  authChanged: 'auth:changed',
   authStartQr: 'auth:start-qr',
   authPollQr: 'auth:poll-qr',
   authCancelQr: 'auth:cancel-qr',

@@ -23,6 +23,31 @@ const LOGIN_REFERER = 'https://www.bilibili.com/'
 
 const httpsUrl = (url = ''): string => url.replace(/^http:/, 'https:')
 
+/** Waits before checking a stored login again after a check failed (offline, timeout, an odd answer); the last repeats. */
+export const AUTH_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000]
+
+/** A "not logged in" answer seen elsewhere asks nav again at most this often while the last answer stands. */
+export const AUTH_RECHECK_MS = 30_000
+
+/**
+ * `status` is what the windows show. `accountChanged`: the account the services act for is another one (or none) now,
+ * so whatever belongs to the previous one has to be reset. The first answer of a run is not a change. `requested`: the
+ * user did it (a QR login or a logout); otherwise a check found it (a login confirmed late, a session that expired).
+ */
+export type AuthListener = (status: AuthStatus, accountChanged: boolean, requested: boolean) => void
+
+/** Why a login check failed, said once: nav's own refusal already names the check; a network error is put in words. */
+export function loginProblem(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  if (message.startsWith('获取登录状态失败')) return message
+  const offline = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || message === 'fetch failed')
+  return `获取登录状态失败：${offline ? '网络不通或超时' : message}`
+}
+
+export interface AuthOptions {
+  retryMs?: readonly number[]
+}
+
 export class AuthService {
   private user: UserInfo | undefined
   private userCookie: string | undefined
@@ -32,8 +57,21 @@ export class AuthService {
   private checking?: { cookie: string; promise: Promise<AuthStatus> }
   private recent?: { cookie: string; at: number; status: AuthStatus }
   private initialCheck: Promise<void> | undefined
+  /** The account the services last acted for; undefined until the first check of the run has an outcome. */
+  private actedUid: number | undefined
+  private shownKey: string | undefined
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private retries = 0
+  private disposed = false
+  private readonly retryMs: readonly number[]
+  private onChanged?: AuthListener
 
-  constructor(private readonly jar: CookieJar) {}
+  constructor(private readonly jar: CookieJar, options: AuthOptions = {}) {
+    this.retryMs = options.retryMs?.length ? options.retryMs : AUTH_RETRY_MS
+  }
+
+  /** One listener; set once everything it resets exists. Nothing asks for the login state before that. */
+  listen(listener: AuthListener): void { this.onChanged = listener }
 
   /** Logged-in uid, or 0 when anonymous. */
   get uid(): number {
@@ -41,8 +79,19 @@ export class AuthService {
   }
 
   /**
+   * What is known now, without asking: a stored login whose check has not succeeded yet is `unconfirmed`, not logged
+   * out. The services treat it as anonymous until a check succeeds.
+   */
+  current(): AuthStatus {
+    const uid = this.uid
+    if (uid && this.user) return { loggedIn: true, user: this.user }
+    return this.jar.get('SESSDATA') ? { loggedIn: false, unconfirmed: true } : { loggedIn: false }
+  }
+
+  /**
    * Resolve the login state once before the first danmaku connection: the danmaku token is issued for the
-   * session's cookies, so authenticating with uid 0 before `status()` ran would mismatch it.
+   * session's cookies, so authenticating with uid 0 before `status()` ran would mismatch it. A failed check still
+   * resolves (the rooms connect anonymously) and is retried in the background; a later success is announced.
    */
   ensureChecked(): Promise<void> {
     this.initialCheck ??= this.status().then(
@@ -50,6 +99,46 @@ export class AuthService {
       (err) => console.warn('[auth] initial login check failed, connecting anonymously', err),
     )
     return this.initialCheck
+  }
+
+  /** The app is quitting: no more background checks, and the services being shut down hear of no change. */
+  dispose(): void { this.disposed = true; this.stopRetry(); this.onChanged = undefined }
+
+  /**
+   * Tells the listener when what the windows should show changed. A uid that differs from the one the services acted
+   * for is an account change; `force` makes it one anyway (a QR login or a logout, even to the same account).
+   */
+  private announce(force = false): void {
+    const status = this.current()
+    if (!('unconfirmed' in status && status.unconfirmed)) this.stopRetry()
+    const key = JSON.stringify(status)
+    const uid = status.loggedIn ? status.user.uid : 0
+    const previous = this.actedUid
+    if (!force && key === this.shownKey && previous === uid) return
+    this.shownKey = key
+    this.actedUid = uid
+    const accountChanged = force || (previous !== undefined && previous !== uid)
+    try { this.onChanged?.(status, accountChanged, force) } catch (error) { console.error('[auth] change listener failed', error) }
+  }
+
+  private stopRetry(): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    this.retries = 0
+  }
+
+  /** One timer at a time; every failure while still unconfirmed waits the next step. */
+  private scheduleRetry(): void {
+    if (this.retryTimer || this.disposed) return
+    const delay = this.retryMs[Math.min(this.retries, this.retryMs.length - 1)]
+    this.retries++
+    const generation = this.generation
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      if (generation !== this.generation) return
+      this.status(true).catch(() => {})
+    }, delay)
+    this.retryTimer.unref?.()
   }
 
   /** buvid3 is required by the danmaku server for risk control, logged in or not. */
@@ -78,17 +167,38 @@ export class AuthService {
     if (this.checking?.cookie === cookie) return this.checking.promise
     if (!fresh && this.recent?.cookie === cookie && Date.now() - this.recent.at < 1000) return Promise.resolve(this.recent.status)
     const generation = this.generation
+    const still = (): boolean => generation === this.generation && cookie === (this.jar.get('SESSDATA') || '')
     const promise = this.readStatus(generation, cookie).then(status => {
-      if (generation === this.generation && cookie === (this.jar.get('SESSDATA') || '')) this.recent = { cookie, at: Date.now(), status }
+      if (still()) this.recent = { cookie, at: Date.now(), status }
       return status
+    }, error => {
+      // A stored login that could not be checked stays unconfirmed (not logged out) and is checked again later.
+      if (still()) {
+        this.announce()
+        if (!this.uid && this.jar.get('SESSDATA')) this.scheduleRetry()
+      }
+      throw error
     }).finally(() => { if (this.checking?.promise === promise) this.checking = undefined })
     this.checking = { cookie, promise }
     return promise
   }
 
+  /**
+   * Something was refused as "not logged in" (-101): the session may have expired elsewhere, so nav is asked again and
+   * its answer reaches every window and service. Once per {@link AUTH_RECHECK_MS} while the last answer stands, so a
+   * fast 独轮车 refused on every send does not add a nav request per send.
+   */
+  recheck(): void {
+    const cookie = this.jar.get('SESSDATA') || ''
+    if (this.disposed || !cookie) return
+    if (this.recent?.cookie === cookie && Date.now() - this.recent.at < AUTH_RECHECK_MS) return
+    this.status(true).catch(() => {})
+  }
+
   private async readStatus(generation: number, cookie: string): Promise<AuthStatus> {
     if (!this.jar.get('SESSDATA')) {
       this.user = undefined
+      this.announce()
       return { loggedIn: false }
     }
     const res = await biliRequest<NavData>('https://api.bilibili.com/x/web-interface/nav', { referer: LOGIN_REFERER })
@@ -96,12 +206,15 @@ export class AuthService {
     if (res.code === 0 && res.data.isLogin && res.data.mid) {
       this.user = { uid: res.data.mid, uname: res.data.uname ?? '', face: httpsUrl(res.data.face) }
       this.userCookie = cookie
+      this.announce()
       return { loggedIn: true, user: this.user }
     }
     if (res.code === -101) {
-      // Session expired or revoked elsewhere.
+      // Session expired or revoked elsewhere. The cookies leave memory at once; the services hear of it in the same turn.
       this.user = undefined
-      await this.jar.clearLogin()
+      const cleared = this.jar.clearLogin()
+      this.announce()
+      await cleared
       return { loggedIn: false }
     }
     throw new Error(`获取登录状态失败：${res.message} [${res.code}]`)
@@ -125,7 +238,11 @@ export class AuthService {
     return { url: data.url, key: attempt.id }
   }
 
-  async pollQr(id: string): Promise<QrPollResult> {
+  /**
+   * `beforeCommit` runs in the same turn as the switch, after the last read; throwing there keeps the current account
+   * and ends this attempt.
+   */
+  async pollQr(id: string, beforeCommit?: () => void): Promise<QrPollResult> {
     const attempt = this.qr
     if (!attempt?.key || attempt.id !== id || attempt.polling) throw new Error('登录请求已取消')
     attempt.polling = true
@@ -156,14 +273,17 @@ export class AuthService {
       abort.signal.throwIfAborted()
       if (!nav.isLogin || !nav.mid || session.get('SESSDATA') !== cookie || !session.get('bili_jct') ||
         (session.get('DedeUserID') && Number(session.get('DedeUserID')) !== nav.mid)) throw new Error('登录信息不一致，请重新扫码')
+      beforeCommit?.()
       // Commit in a single turn after the last cancellable read. The write queue is drained on quit.
       this.qr = undefined
-      this.generation++; this.checking = undefined; this.recent = undefined; this.initialCheck = undefined
+      // The identity was just read: the rooms reconnect without a second check.
+      this.generation++; this.checking = undefined; this.recent = undefined; this.initialCheck = Promise.resolve()
       session.refreshToken = data.refresh_token
       this.jar.acceptLogin(session)
       this.userCookie = cookie
       this.user = { uid: nav.mid, uname: nav.uname ?? '', face: httpsUrl(nav.face) }
       invalidateWbiKey()
+      this.announce(true)
       return { state: 'success', user: this.user }
     } catch (error) {
       this.cancelQr(id)
@@ -179,6 +299,8 @@ export class AuthService {
       .then(result => result.code === 0 || result.code === -101, () => false) : Promise.resolve(!this.jar.get('SESSDATA'))
     const local = this.jar.clearLogin()
     invalidateWbiKey()
+    // The cookies left memory above: the services reset now and restart anonymously.
+    this.announce(true)
     try { await local } catch { return '本机旧登录未能移除，重启后可能恢复' }
     return await revoke ? undefined : '本机已退出，未能确认服务器已退出'
   }

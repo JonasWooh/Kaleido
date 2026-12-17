@@ -1,6 +1,6 @@
 import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
-import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
+import type { AuthStatus, BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
 import type { AutoSendState } from '@shared/autoSend'
@@ -117,6 +117,7 @@ const api: BiliApi = {
   clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text), read: () => invoke(IPC.clipboardRead) },
   auth: {
     onStorageChanged: listener => subscribe<SessionStorageStatus>(IPC.authStorageChanged, listener),
+    onChanged: listener => subscribe<AuthStatus>(IPC.authChanged, listener),
     status: () => invoke(IPC.authStatus),
     startQr: () => invoke(IPC.authStartQr),
     pollQr: (key) => invoke(IPC.authPollQr, key),

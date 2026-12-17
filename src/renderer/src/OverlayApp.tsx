@@ -2,7 +2,7 @@ import { DEFAULT_DISPLAY, displayFilter, highlightMatcher } from '@shared/displa
 import { Yen } from './Yen'
 import './styles.css'
 import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type OverlayMode, type OverlayPreferences, type OverlayState, type OverlayVideoPosition } from '@shared/overlay'
-import type { ChatEvent } from '@shared/types'
+import type { AuthStatus, ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PlayerSurface } from './PlayerSurface'
@@ -79,8 +79,11 @@ export function OverlayApp() {
       marks = next
       highlights.current = highlightMatcher(display, selfName).event
     }
-    // This window has no account of its own to ask about; the name only changes when the user signs in or out.
-    void window.api.auth.status().then(status => { if (alive && status.loggedIn) { selfName = status.user.uname; mark() } }).catch(() => {})
+    // This window has no account of its own; the main process pushes every change of login (in, out, expired).
+    const applyAuth = (status: AuthStatus): void => { selfName = status.loggedIn ? status.user.uname : ''; mark() }
+    let authPushed = false
+    const offAuth = window.api.auth.onChanged(status => { authPushed = true; applyAuth(status) })
+    void window.api.auth.status().then(status => { if (alive && !authPushed) applyAuth(status) }).catch(() => {})
     const receiveState = (next: OverlayState): void => {
       if (locked.current === false && next.locked) {
         setHint(next.shortcutRegistered ? `已锁定，鼠标穿透。${OVERLAY_SHORTCUT_LABEL} 解锁` : '已锁定，鼠标穿透。在主窗口点「置顶弹幕窗」解锁')
@@ -132,7 +135,7 @@ export function OverlayApp() {
     }
     motion.addEventListener('change', changeMotion)
     void window.api.overlay.state().then(next => { if (alive && !changed) receiveState(next) }).catch(() => {})
-    return () => { alive = false; offChanged(); offReset(); offEvents(); motion.removeEventListener('change', changeMotion) }
+    return () => { alive = false; offAuth(); offChanged(); offReset(); offEvents(); motion.removeEventListener('change', changeMotion) }
   }, [motion])
 
   const flying = state?.preferences.mode === 'scroll' && !reduced

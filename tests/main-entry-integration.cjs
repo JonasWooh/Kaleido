@@ -234,6 +234,9 @@ app.whenReady().then(async () => {
   const payment = ui.evaluate(`window.api.revenue.confirm("${fresh.id}")`)
   await until(() => orders === 1, 'one simulated payment submitted')
   assert.match(await ui.evaluate('window.api.auth.logout().then(()=>"unexpected",e=>e.message)'), /付款正在处理/)
+  // Scanning in an account is refused the same way, at the moment it would switch; the account stays.
+  assert.match(await ui.evaluate('window.api.auth.startQr().then(ticket=>window.api.auth.pollQr(ticket.key)).then(()=>"unexpected",e=>e.message)'), /付款正在处理/)
+  assert.equal(await ui.evaluate('window.api.payments.get(123).then(()=>true)'), true)
   let prompt
   dialog.showMessageBox = async (_win, options) => { prompt = options.detail; return { response: 1 } }
   win.close()

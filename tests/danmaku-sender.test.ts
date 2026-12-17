@@ -219,3 +219,14 @@ test('a 307 or 308 never forwards a form or JSON write to the redirect target', 
     expect(redirected).toBe(0)
   } finally { server.stop(true) }
 })
+
+test('a send refused as not logged in asks for a login check, so an expired session reaches the whole app', async () => {
+  const s = setup(), checks: boolean[] = []
+  Object.assign(s.auth, { recheck: () => { checks.push(true) } })
+  s.onSubmit(async () => ({ code: -101, message: '账号未登录' }))
+  await expect(s.sender.send(101, 'expired')).rejects.toThrow('-101')
+  expect(checks).toEqual([true])
+  s.onSubmit(async () => ({ code: 10030, message: '发送太快' }))
+  await expect(s.sender.send(102, 'other refusal')).rejects.toThrow('10030')
+  expect(checks).toEqual([true])
+})

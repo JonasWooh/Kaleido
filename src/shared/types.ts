@@ -46,7 +46,11 @@ export interface UserInfo {
 }
 
 export interface SessionStorageStatus { mode: 'unknown' | 'encrypted' | 'memory' | 'error'; message?: string }
-export type AuthStatus = ({ loggedIn: false } | { loggedIn: true; user: UserInfo }) & { storage?: SessionStorageStatus }
+/**
+ * `unconfirmed`: a login is stored but its check has not succeeded yet (offline, timeout); the app runs anonymously
+ * and checks again on its own. `problem`: why the check asked for just now failed (only on `auth.status()`).
+ */
+export type AuthStatus = ({ loggedIn: false; unconfirmed?: boolean } | { loggedIn: true; user: UserInfo }) & { storage?: SessionStorageStatus; problem?: string }
 
 export interface QrCodeTicket {
   /** Content to encode into the QR code (opened by the Bilibili mobile app). */
@@ -593,6 +597,9 @@ export interface BiliApi {
   clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }
   auth: {
     onStorageChanged(listener: (status: SessionStorageStatus) => void): () => void
+    /** The login changed or was confirmed without this window asking (expired, a background check, another window). */
+    onChanged(listener: (status: AuthStatus) => void): () => void
+    /** Never rejects for a failed check: answers `unconfirmed` with `problem` instead. */
     status(): Promise<AuthStatus>
     startQr(): Promise<QrCodeTicket>
     pollQr(key: string): Promise<QrPollResult>

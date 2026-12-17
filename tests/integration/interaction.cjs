@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
 const { LIVE_RENDER_LIMIT } = require('../support/limits.cjs')
+const { until } = require('../support/ui.cjs')
 
 exports.run = async ({ ui, win, send, data, join }) => {
   const slot = id => `.room-slot[data-room-id="${id}"]`
@@ -391,4 +392,38 @@ exports.run = async ({ ui, win, send, data, join }) => {
     handle('player:attach', () => [])
     void channels
   }
+
+  // The account (audit 2026-12-17, P01). A stored login whose check failed is not shown as logged out; 重试 asks again.
+  const accountButton = text => `[...document.querySelectorAll(".account > button")].find(b=>b.textContent.trim()===${JSON.stringify(text)})`
+  send('auth:changed', { loggedIn: false, unconfirmed: true })
+  await ui.wait('document.querySelector(".account-hint")?.textContent==="登录状态未确认" && !document.querySelector(".account-name")')
+  assert.equal(await ui.evaluate(`!${accountButton('扫码登录')}`), true, 'no 扫码登录 pill for a login that is only unconfirmed')
+  assert.equal(await ui.evaluate('!!document.querySelector(".account > .icon-btn[aria-label=扫码登录]")'), true, 'logging in again stays one click away')
+  await ui.button('.account', '重试')
+  await ui.wait('document.querySelector(".account-name")?.textContent==="测试账号"')
+  // With a picture playing, logging out asks in place first; 取消 keeps the account.
+  data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+  await ui.click('[aria-label="退出登录"]')
+  await ui.wait('/停止 1 路画面$/.test(document.querySelector(".account-confirm")?.textContent ?? "")')
+  assert.equal(data.logouts ?? 0, 0)
+  await ui.button('.account-chip .confirm-actions', '取消')
+  await ui.wait('document.querySelector(".account-name") && !document.querySelector(".account-confirm")')
+  assert.equal(data.logouts ?? 0, 0)
+  await ui.click('[aria-label="退出登录"]')
+  await ui.button('.account-chip .confirm-actions', '退出登录')
+  await until(() => data.logouts === 1, 'confirmed logout reached the main process')
+  await ui.wait(`!!${accountButton('扫码登录')}`)
+  // A push from the main process (a login confirmed late, another window) shows the account again.
+  data.playback = undefined
+  send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
+  await ui.wait('document.querySelector(".account-name")?.textContent==="测试账号"')
+  // Nothing running (whatever earlier steps left in the scheduler): no question.
+  data.autoSendList = []; data.reservationList = []
+  try {
+    await ui.click('[aria-label="退出登录"]')
+    await until(() => data.logouts === 2, 'logout without a question')
+    assert.equal(await ui.evaluate('!!document.querySelector(".account-confirm")'), false)
+  } finally { data.autoSendList = undefined; data.reservationList = undefined }
+  send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
+  await ui.wait('document.querySelector(".account-name")')
 }

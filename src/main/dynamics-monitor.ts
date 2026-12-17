@@ -44,6 +44,8 @@ export interface DynamicsMonitorDeps {
   uid: () => number
   /** Resolves once the login state at startup is known. */
   ensureChecked?: () => Promise<void>
+  /** Bilibili answered "not logged in" (-101): the session may have expired, so the login is checked again. */
+  loginRejected?: () => void
   /** Favorite room → streamer uid, one room at a time: for whatever the batch lookup did not answer. */
   resolveUid: (roomId: number) => Promise<number>
   /** Many favorite rooms → uids in one request (at most 20 rooms); rooms it leaves out go to `resolveUid`. */
@@ -370,6 +372,7 @@ export class DynamicsMonitor {
     } else if (code === -101) {
       this.loginRequired = true
       this.log('登录已失效，暂停动态查询')
+      this.deps.loginRejected?.()
     } else this.log(`查询失败，下一轮重试：${error instanceof Error ? error.message : String(error)}`)
     this.publish()
     if (this.paused() || this.loginRequired) this.schedule()

@@ -87,7 +87,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     return legacy
   }
   for (const [channel, fn] of Object.entries({
-    'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
+    // `data.auth`: what the next check answers; logging out is counted and answered as the main process does.
+    'auth:status': () => data.auth ?? ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
+    'auth:logout': () => { data.logouts = (data.logouts ?? 0) + 1 },
     'settings:get': () => settingsView(settingsStore.get()),
     'settings:update': async value => {
       if (data.legacySettings && Object.hasOwn(value, 'blockLotteryDanmaku')) throw Error('旧版主进程拒绝未知设置')
@@ -135,7 +137,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
     // These suites stub the players; the page runs the native mode they were written for (player-dom.ts is not here).
     'player:host': () => ({ inDom: false, hidden: false }),
-    'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
+    'player:playback-state': () => data.playback ?? ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'display:update': value => overlay.setDisplay(value),
     // `data.joinGate(id)`: a scenario holds a join open (and decides how it ends) to act while the room is still opening.
@@ -144,7 +146,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'room:send-config': async id => { await data.configGate; await data.readConfig?.(id); return { canSend: true, maxLength: 20 } },
     'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
     'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },
-    'auto-send:list': () => scheduler.list(), 'auto-send:state': id => scheduler.state(id),
+    // `data.autoSendList` / `data.reservationList`: what the lists answer instead, for a step that needs them empty.
+    'auto-send:list': () => data.autoSendList ?? scheduler.list(), 'auto-send:state': id => scheduler.state(id),
     'auto-send:start': value => scheduler.start(value), 'auto-send:control': (id, action) => scheduler.control(id, action),
     'risk-dictionary:get': () => data.dictionary, 'risk-dictionary:preview': (text, limit, mode) => planner.preview(text, limit, data.dictionary, mode),
     'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
@@ -156,7 +159,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
         .catch(error => ({ state: 'failed', message: `未发送：${error.message}` }))
     },
     'revenue:cancel': id => revenue.cancel(id),
-    'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
+    'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => data.reservationList ?? reservations.list(),
     'sc-reservation:visible': ids => { data.visibleCountdowns = ids },
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'payments:get': uid => paymentConsent.enabledAt(uid),
