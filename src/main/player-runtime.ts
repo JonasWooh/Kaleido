@@ -14,6 +14,7 @@ import { handleWithEvent, markIpcPage, type IpcHandler } from './ipc-handler'
 import { parseShiftUrl, shiftFrame, type ShiftSource } from './recorder/shift'
 import type { LiveTap } from './live-tap'
 import { ShiftPlayback } from './shift-playback'
+import { dropSwitches, gateSwitch, validAttempt, watchPlayerPage } from './player-gates'
 import type { ShiftTimeline } from '../shared/recorder'
 
 interface Options {
@@ -54,24 +55,10 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   })
   handleWithEvent(IPC.playerCommand, (event, command: PlayerCommand) => {
     try {
-      if (command?.action === 'switch-line' || command?.action === 'codec') {
-        const { roomId, source } = command
-        const diagnostic = streams.diagnostics(roomId)
-        if (!uiWindow(event.sender) || !diagnostic?.firstFrame || diagnostic.source !== source ||
-          !playback.canPlay(roomId, source) || !playerView.canStream(roomId) || switchInFlight.get(roomId) === source)
-          throw new Error('播放状态已变化，请刷新诊断后再试')
-        if (command.action === 'switch-line') {
-          const host = streams.switchHost(roomId, source)
-          if (!host) throw new Error('当前没有可切换的备用线路')
-          command = { ...command, host }
-        } else if (diagnostic.codec === command.value) {
-          return { ok: true, data: undefined }
-        } else if (command.value !== 'auto' && !diagnostic.codecs.includes(command.value)) {
-          throw new Error('当前清晰度没有该编码')
-        }
-        switchInFlight.set(roomId, source)
-      }
-      playerView.command(event.sender, command)
+      const next = gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: roomId => streams.diagnostics(roomId),
+        canPlay: (roomId, source) => playback.canPlay(roomId, source) && playerView.canStream(roomId),
+        switchHost: (roomId, source) => streams.switchHost(roomId, source), inFlight: switchInFlight })
+      if (next) playerView.command(event.sender, next)
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
@@ -110,7 +97,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     const owners = leases.map(lease => lease.owner)
     streams.retainOwners(owners)
     recordings.retain()
-    for (const [roomId, source] of switchInFlight) if (!owners.includes(source)) switchInFlight.delete(roomId)
+    dropSwitches(switchInFlight, owners)
     for (const contents of webContents.getAllWebContents()) if (!contents.isDestroyed()) contents.send(IPC.playerChanged, owners)
   })
   const playbackClients = new Set<number>()
@@ -118,14 +105,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     try {
       await sessionReady
       if (!playerView.hosts(event.sender, roomId) || !playerView.canStream(roomId)) throw new Error('播放已停止')
-      if (!playbackClients.has(event.sender.id)) {
-        playbackClients.add(event.sender.id)
-        const id = event.sender.id
-        event.sender.once('destroyed', () => { playback.releaseClient(id); playbackClients.delete(id) })
-        event.sender.on('did-start-loading', () => playback.releaseClient(id))
-        // A crashed page neither loads nor is destroyed; its leases would outlive every player it had.
-        event.sender.on('render-process-gone', () => playback.releaseClient(id))
-      }
+      watchPlayerPage(playbackClients, event.sender, id => playback.releaseClient(id))
       playback.claim(owner, roomId, event.sender.id)
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
@@ -135,9 +115,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
   handleWithEvent(IPC.playerInfo, async (event, roomId: number, qn: unknown, decoders: unknown, options?: StreamAttemptOptions) => {
     try {
       await sessionReady
-      if (!playerView.hosts(event.sender, roomId) || !options || !playback.canPlay(roomId, options.owner) ||
-        options.codec !== undefined && !['auto', 'avc', 'hevc', 'av1'].includes(options.codec) ||
-        options.avoidHost !== undefined && (typeof options.avoidHost !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(options.avoidHost)))
+      if (!playerView.hosts(event.sender, roomId) || !validAttempt(options) || !playback.canPlay(roomId, options!.owner))
         throw new Error('播放已停止或选流参数无效')
       return { ok: true, data: await streams.info(roomId, qn, decoders, options) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }

@@ -1,4 +1,4 @@
-import { DEFAULT_QN, NO_EXTRA_DECODERS, type StreamCodec, type StreamInfo, type StreamQuality, type VideoDecoders } from '../../shared/player'
+import { DEFAULT_QN, NO_EXTRA_DECODERS, type StreamCodec, type StreamInfo, type StreamQuality, type StreamStopReason, type VideoDecoders } from '../../shared/player'
 import type { LiveStatus } from '@shared/types'
 import { biliData } from './http'
 
@@ -44,12 +44,21 @@ export class EmptyLiveStreamError extends Error {
 }
 
 /**
+ * The room has nothing this app can play, and asking again soon will not change that: no broadcast, a stream this
+ * computer cannot decode, or a room closed to viewers. The player says so and stops retrying (`StreamStop`). Told apart
+ * by its type and `reason`, never by its wording.
+ */
+export class StreamUnplayableError extends Error {
+  constructor(readonly reason: StreamStopReason, message: string) { super(message) }
+}
+
+/**
  * The site answered the stream read with `live_status: 0`: the room has no broadcast. Told apart from other failures by
  * its type, so a recording can take it as the room's own answer instead of asking the shared status read again.
  */
-export class StreamOfflineError extends Error {
+export class StreamOfflineError extends StreamUnplayableError {
   readonly liveStatus = 0 as const
-  constructor() { super('主播未开播') }
+  constructor() { super('offline', '主播未开播') }
 }
 
 /** Stream info plus the CDN addresses to try in order. */
@@ -119,7 +128,11 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
       (playurl?.stream == null || Array.isArray(playurl.stream))) throw new EmptyLiveStreamError(data.playurl_info)
     // Only a stated 0 is an answer: a reply without the field says nothing about the broadcast.
     if (data.live_status === 0) throw new StreamOfflineError()
-    throw new Error(liveStatus === 0 ? '主播未开播' : '没有取到直播流，请稍后重试')
+    if (liveStatus === 0) throw new StreamUnplayableError('offline', '主播未开播')
+    // A room with a password or closed by the site gives no stream however often it is asked.
+    if (liveStatus === 1 && data.encrypted) throw new StreamUnplayableError('restricted', '直播间已加密')
+    if (liveStatus === 1 && data.is_locked) throw new StreamUnplayableError('restricted', '直播间已锁定')
+    throw new Error('没有取到直播流，请稍后重试')
   }
   const offered: { kind: Kind; order: number; codec: PlayCodec; urls: string[] }[] = []
   const unknown: string[] = []
@@ -131,7 +144,7 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   const playable = offered.filter(o => o.kind.codec === 'avc' || decoders[o.kind.codec])
   if (!playable.length) {
     const needs = [...new Set(offered.map(o => CODEC_NAMES[o.kind.codec]))].join(' / ')
-    throw new Error(needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
+    throw new StreamUnplayableError('unsupported', needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
       : `暂不支持该直播间的流格式（${[...new Set(unknown)].join('、') || '未知格式'}）`)
   }
   const reachable = playable.filter(o => o.urls.length)

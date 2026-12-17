@@ -46,6 +46,8 @@ export interface ConnectionOptions {
   backlogMs?: number
   /** Stretches of broadcast time this host leaves out; its clock closes up over each (later tags come earlier by its length). */
   drops?: { fromMs: number; toMs: number }[]
+  /** From broadcast time `atMs` on, its tag times leap ahead by `byMs` (an encoder restarted). */
+  jumps?: { atMs: number; byMs: number }[]
   /** Tag time of the first picture (default 2). */
   firstTs?: number
   /** Header flags (default 5: picture and sound). */
@@ -148,6 +150,7 @@ export class Connection {
   timeOf(ms: number): number {
     let dropped = 0
     for (const drop of this.options.drops ?? []) if (ms >= drop.toMs) dropped += drop.toMs - drop.fromMs
+    for (const jump of this.options.jumps ?? []) if (ms >= jump.atMs) dropped -= jump.byMs
     return Math.round(ms - this.base - dropped + (this.options.firstTs ?? 2))
   }
 

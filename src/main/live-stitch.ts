@@ -63,6 +63,14 @@ const TAP_KEYS = 16
 /** Bytes the player may leave unread before it counts as gone. */
 const BACKLOG_BYTES = 64 << 20
 /**
+ * Over the recording's connection nothing holds the stream back for a player that does not read (the recording must
+ * go on reading): this much of the stream left unread, by its bitrate so far and never under `TAP_BACKLOG_MIN_BYTES`,
+ * counts as gone (2026-12-17; 64 MB before, a minute at 8 Mb/s). Longer than the player's own 8 s watch for a stalled
+ * picture, so a player that only falls behind reconnects by itself first; only one that stopped altogether meets it.
+ */
+const TAP_BACKLOG_MS = 12_000
+const TAP_BACKLOG_MIN_BYTES = 8 << 20
+/**
  * More of own's pieces than this in one turn (its backlog at the switch) go to the player as one chunk: the player
  * parses each chunk on its own, and seconds of stream in hundreds of pieces come up slower. Fewer, in the steady flow
  * after the switch, go as they are, about as the host sent them, as the plain pass-through gives them.
@@ -95,6 +103,8 @@ export interface StitchOptions {
   holdMs?: number
   alignMs?: number
   closeUpMs?: number
+  /** The longest wait after the recording's connection ended (default `CLOSE_UP_MAX_MS`). */
+  closeUpMaxMs?: number
   /** The recording's connection bringing nothing for this long counts as ended (default `TAP_FRESH_MS`). */
   quietMs?: number
 }
@@ -192,10 +202,15 @@ class Stitch {
   private wake?: () => void
   private readonly now: () => number
   private readonly holdMs: number
+  private readonly closeUpMaxMs: number
+  /** The recording's bytes sent and the stretch of stream they cover, from its first picture or sound: its bitrate. */
+  private tapSent = 0
+  private tapFirst = -1
 
   constructor(private readonly o: StitchOptions) {
     this.now = o.now ?? Date.now
     this.holdMs = o.holdMs ?? HOLD_MS
+    this.closeUpMaxMs = o.closeUpMaxMs ?? CLOSE_UP_MAX_MS
   }
 
   open(): ReadableStream<Uint8Array> | undefined {
@@ -281,7 +296,18 @@ class Stitch {
         this.out.enqueue(out)
       } else for (const part of pending) this.out.enqueue(part)
     } catch { this.end(); return }
-    if ((this.out.desiredSize ?? 0) < -BACKLOG_BYTES) this.fail(new Error('播放器没有读取直播流'))
+    if ((this.out.desiredSize ?? 0) < -(this.phase === 'own' ? BACKLOG_BYTES : this.tapBacklog())) this.fail(new Error('播放器没有读取直播流'))
+  }
+
+  /**
+   * Unread bytes allowed before the switch: `TAP_BACKLOG_MS` of the recording's stream at its bitrate so far. The stretch
+   * is never taken as longer than the time since the start plus what the start held: tag times that leap ahead (an
+   * encoder restarted) would otherwise make the bitrate look low and the allowance small.
+   */
+  private tapBacklog(): number {
+    const elapsed = this.startedAt ? this.startLead + this.now() - this.startedAt : Infinity
+    const span = Math.max(1000, Math.min(this.tapNewest - this.tapFirst, elapsed))
+    return Math.min(BACKLOG_BYTES, Math.max(TAP_BACKLOG_MIN_BYTES, this.tapSent / span * TAP_BACKLOG_MS))
   }
 
   private noteConfig(bytes: Uint8Array): void {
@@ -296,7 +322,11 @@ class Stitch {
     if (tag.config) this.noteConfig(tagBytes(tag))
     else if (tag.type === TAG_VIDEO) { this.lastVideo = tag.ts; this.lastTapPicture = tag; if (tag.key) this.noteTapKey(tag) }
     else if (tag.type === TAG_AUDIO) this.lastAudio = tag.ts
-    if (isMedia(tag) && tag.ts > this.tapNewest) this.tapNewest = tag.ts
+    if (isMedia(tag)) {
+      if (tag.ts > this.tapNewest) this.tapNewest = tag.ts
+      if (this.tapFirst < 0) this.tapFirst = tag.ts
+    }
+    this.tapSent += tag.size
     for (const part of tag.parts) this.send(part, true)
   }
 
@@ -442,13 +472,19 @@ class Stitch {
   private afterTapEnd(): void {
     if (this.phase !== 'tap') return
     if (this.ownState === 'gone') { this.fail(new Error('录像连接已断开')); return }
-    if (this.ownState === 'connecting') return
-    const live = this.ownLive(), last = this.lastTapPicture, closeUpMs = this.o.closeUpMs ?? CLOSE_UP_MS
     const waited = this.now() - this.tapEndedAt
+    if (this.ownState === 'connecting') {
+      // Own not there yet (its hosts may take up to the connect timeout): the longest wait holds all the same. When
+      // own answers sooner, `openOwn` looks again at once.
+      if (waited >= this.closeUpMaxMs) this.fail(new Error('录像连接已断开'))
+      else this.setTimer(() => this.afterTapEnd(), this.closeUpMaxMs - waited)
+      return
+    }
+    const live = this.ownLive(), last = this.lastTapPicture, closeUpMs = this.o.closeUpMs ?? CLOSE_UP_MS
     // Waited on only if a keyframe agrees with it (one taken from keyframes does by itself), and not past the longest
     // wait, in case it was wrong after all.
     const agreed = this.trusted() && (this.alignFp !== undefined || this.placedKeys(this.align!))
-    const align = agreed && waited < CLOSE_UP_MAX_MS ? this.align : undefined
+    const align = agreed && waited < this.closeUpMaxMs ? this.align : undefined
     if (align !== undefined) {
       // Exactly where the player is: own's copy of the last picture sent, then what follows it. The pictures after it
       // need the ones before it, which the player has had from the recording: the same bytes.
@@ -477,7 +513,7 @@ class Stitch {
       this.switchAt(this.ownTags.indexOf(first), this.lastVideo + STEP_MS - first.ts)
       return
     }
-    if (waited < CLOSE_UP_MAX_MS) { this.lookAgain(waited, closeUpMs); return }
+    if (waited < this.closeUpMaxMs) { this.lookAgain(waited, closeUpMs); return }
     // Past the longest wait. Lined up and past the last picture sent (its host dropped it): on at own's first keyframe
     // after it, once own brings one. Anything else could show seconds again, or never come: the player reconnects
     // instead, as after any dropped stream.
@@ -492,7 +528,7 @@ class Stitch {
 
   /** Looked at again in a while; past the longest wait, only when own brings a keyframe. */
   private lookAgain(waited: number, closeUpMs: number): void {
-    if (this.timer === undefined && waited < CLOSE_UP_MAX_MS) this.setTimer(() => this.afterTapEnd(), Math.min(250, closeUpMs))
+    if (this.timer === undefined && waited < this.closeUpMaxMs) this.setTimer(() => this.afterTapEnd(), Math.min(250, closeUpMs))
   }
 
   /** Own's copy of a frame the recording sent, by its bytes alone: only where no other of own's kept tags has them. */
@@ -535,7 +571,8 @@ class Stitch {
     const tags = new FlvTagReader(tag => this.fromOwn(tag), this.now)
     // Not one keyframe the same on both, or not lined up at all: own is another encode of the room, or out of reach.
     this.alignTimer = setTimeout(() => { if (this.phase !== 'own' && (this.align === undefined || !this.keysMet) && !this.tapEnded) this.ownGone('no keyframe in common') }, this.o.alignMs ?? ALIGN_MS)
-    if (this.tapEnded) this.afterTapEnd()
+    // The recording ended while own was connecting: the only timer is the longest wait's (`afterTapEnd`), looked at now.
+    if (this.tapEnded && this.phase === 'tap') { this.clearTimer(); this.afterTapEnd() }
     try {
       for (;;) {
         // On its own connection, read only as fast as the player reads, as the plain pass-through does: a player that

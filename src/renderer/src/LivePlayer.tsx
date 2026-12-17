@@ -487,6 +487,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           fail('暂未收到直播流', info)
           return
         }
+        // Offline, a stream this computer cannot decode, or a room closed to viewers: said, not retried. A codec
+        // picked by hand goes back to 自动 first (`fail`), as after any failed start.
+        if ('stop' in info) {
+          if (codec !== 'auto') { fail(info.message); return }
+          setPhase(info.stop === 'offline' ? 'offline' : 'error'); setMessage(info.message)
+          return
+        }
         setQualities(info.qualities)
         setCurrent(info.qn)
         setRound(info.format === 'mp4')
@@ -578,10 +585,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         startup.abort()
         nativeCleanup?.(); nativeCleanup = undefined
         stopPlayers()
-        // The main process explains offline rooms and unsupported streams; those are not retried.
-        const text = errorMessage(err)
-        if (codec === 'auto' && /未开播|不支持/.test(text)) { if (!disposed) { setPhase(text.includes('未开播') ? 'offline' : 'error'); setMessage(text) } }
-        else fail(text)
+        // Offline rooms and unplayable streams come back from `info` as a `StreamStop`; every error here is retried.
+        fail(errorMessage(err))
       }
     })()
     return () => {

@@ -156,8 +156,18 @@ export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
 
-/** A live room without a stream list is retryable. Keep this distinct across IPC, independent of error wording. */
-export type StreamInfoResult = StreamInfo | 'empty-live'
+/**
+ * Why a room has nothing to play that retrying will not fix: no broadcast, a stream this computer cannot decode, or a
+ * room with a password or closed by the site.
+ */
+export type StreamStopReason = 'offline' | 'unsupported' | 'restricted'
+/** The player shows `message` and does not retry; a status change of the room, 刷新 or 重试 starts it again. */
+export interface StreamStop { stop: StreamStopReason; message: string }
+/**
+ * A live room without a stream list is retryable (`empty-live`); a `StreamStop` is not. Both are kept distinct across
+ * IPC, independent of error wording: any other failure comes back as an error and is retried.
+ */
+export type StreamInfoResult = StreamInfo | 'empty-live' | StreamStop
 
 /** What the player UI needs; CDN URLs stay in the main process. */
 export interface StreamInfo {

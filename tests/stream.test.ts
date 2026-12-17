@@ -8,7 +8,7 @@ test('overlapping playlists retain their discontinuity timeline after trimming',
     expect(rewritePlaylist(older, x => x, { floor: 4 }).text).toBe(rewritePlaylist(newer, x => x).text)
   }
 })
-import { EmptyLiveStreamError, StreamOfflineError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
+import { EmptyLiveStreamError, StreamOfflineError, StreamUnplayableError, getPlayInfo, parsePlayInfo, type StreamSource } from '../src/main/bili/stream'
 import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
@@ -103,15 +103,46 @@ describe('parsePlayInfo', () => {
       .toThrow('暂不支持该直播间的流格式（HLS/ts/H.265）')
     expect(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))
       .toThrow('没有可用的直播流地址')
+    // Whether the player retries goes by the kind, not the words (2026-12-17; it matched 「未开播|不支持」 before).
+    const reason = (read: () => unknown): unknown => { const error = thrown(read); return error instanceof StreamUnplayableError ? error.reason : 'retried' }
+    expect(reason(() => parsePlayInfo(5, { live_status: 0, playurl_info: null }))).toBe('offline')
+    expect(reason(() => parsePlayInfo(5, { playurl_info: null }))).toBe('offline')
+    expect(reason(() => parsePlayInfo(5, data([flvStream(codec('hevc'))])))).toBe('unsupported')
+    expect(reason(() => parsePlayInfo(5, data([{}])))).toBe('unsupported')
+    expect(reason(() => parsePlayInfo(5, data([flvStream(codec('avc', { url_info: [] }))])))).toBe('retried')
   })
+})
+
+test('info hands back a room with nothing to play as a stop the player does not retry; any other failure stays an error', async () => {
+  let reply: unknown = data([flvStream(codec('hevc'))])
+  const proxy = new StreamProxy({ userAgent: 'test', requirePrepared: true, fetch,
+    playInfo: (id, qn, decoders) => getPlayInfo(id, qn, (async () => reply) as typeof biliData, decoders) })
+  const info = () => proxy.info(5, 10000, { hevc: false, av1: false }, { owner: 'player' })
+  try {
+    expect(await info()).toEqual({ stop: 'unsupported', message: '直播间仅提供 H.265 画面，当前显卡不支持解码' })
+    reply = { ...data([]), encrypted: true }
+    expect(await info()).toEqual({ stop: 'restricted', message: '直播间已加密' })
+    reply = { live_status: 0, playurl_info: null }
+    expect(await info()).toEqual({ stop: 'offline', message: '主播未开播' })
+    expect(proxy.diagnostics(5)?.events.map(event => event.kind)).toEqual(['selecting', 'unavailable', 'selecting', 'unavailable', 'selecting', 'unavailable'])
+    reply = { ...data([]), is_hidden: true }
+    await expect(info()).rejects.toThrow('没有取到直播流')
+  } finally { proxy.dispose() }
 })
 
 test('only an unrestricted live room with a missing or empty list gets the short wait', () => {
   for (const playurl_info of [null, undefined, {}, { playurl: null }, { playurl: {} }, { playurl: { stream: [] } }]) {
     expect(() => parsePlayInfo(5, { live_status: 1, playurl_info })).toThrow(EmptyLiveStreamError)
   }
-  for (const flags of [{ is_locked: true }, { is_hidden: true }, { encrypted: true }, { risk_with_delay: 1 }]) {
+  for (const flags of [{ is_hidden: true }, { risk_with_delay: 1 }]) {
     expect(() => parsePlayInfo(5, { ...data([]), ...flags })).toThrow('没有取到直播流')
+    expect(() => parsePlayInfo(5, { ...data([]), ...flags })).not.toThrow(StreamUnplayableError)
+  }
+  // A room with a password or closed by the site: said, and not retried (2026-12-17; before, 「请稍后重试」 and retried).
+  for (const [flags, message] of [[{ encrypted: true }, '直播间已加密'], [{ is_locked: true }, '直播间已锁定']] as const) {
+    const error = (() => { try { parsePlayInfo(5, { ...data([]), ...flags }) } catch (caught) { return caught } })()
+    expect(error).toBeInstanceOf(StreamUnplayableError)
+    expect(error).toMatchObject({ reason: 'restricted', message })
   }
   expect(() => parsePlayInfo(5, data([], 0))).toThrow('主播未开播')
   expect(() => parsePlayInfo(5, data([], 2))).toThrow('没有取到直播流')
@@ -682,14 +713,126 @@ describe('StreamProxy HLS', () => {
     p.service.dispose()
   })
 
-  test('hosts that fail or send something other than a playlist give 502, and the next attempt asks Bilibili again', async () => {
+  test('hosts that fail or send something other than a playlist give 502 after one new address, and the next attempt asks Bilibili again', async () => {
     const p = hlsProxy({ [A]: () => new Response('<html>error</html>', { headers: { 'Content-Type': 'text/html' } }), [B]: () => new Response('denied', { status: 403 }) })
     const res = await p.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))
     expect(res.status).toBe(502)
     expect(await res.text()).toContain('所有线路')
-    await p.service.info(5, 250)
+    // The session asked for a new address once (the same here) before giving up.
+    expect(p.urls()).toEqual([A, B, A, B])
     expect(p.lookups()).toBe(2)
+    await p.service.info(5, 250)
+    expect(p.lookups()).toBe(3)
     p.service.dispose()
+  })
+
+  test('a signed address that runs out during the session is looked up again within it: the ids stay, hls.js sees no failure', async () => {
+    let now = 0, lookups = 0, refusedUpTo = 0
+    const addresses = (lookup: number) => [`https://a.test/live/x/index.m3u8?sig=${lookup}`, `https://b.test/live/x/index.m3u8?sig=${lookup}`]
+    const fetched: string[] = []
+    const service = new StreamProxy({ userAgent: 'UA', staggerMs: 200, now: () => now,
+      playInfo: async (roomId, qn) => { lookups++; return { roomId, qn, liveStatus: 1, qualities: [], urls: addresses(lookups), format: 'hls', container: 'fmp4', codec: 'avc' } },
+      fetch: async url => {
+        const address = new URL(url)
+        fetched.push(`${address.hostname}${address.search}`)
+        if (!address.pathname.endsWith('.m3u8')) return m4s()
+        return Number(address.searchParams.get('sig')) <= refusedUpTo ? new Response('expired', { status: 403 }) : m3u8(playlist(100))()
+      } })
+    const reload = (nonce: number) => service.handle(new Request(streamUrl(5, 250, nonce, 'o1')))
+    try {
+      const first = await (await reload(1)).text()
+      // The signature runs out: both hosts refuse, a new address is looked up, and the same reload is answered from it.
+      refusedUpTo = 1
+      now = 5000
+      const second = await reload(2)
+      expect(second.status).toBe(200)
+      expect(await second.text()).toBe(first)
+      expect(lookups).toBe(2)
+      expect(fetched).toEqual(['a.test?sig=1', 'a.test?sig=1', 'b.test?sig=1', 'a.test?sig=2'])
+      expect(service.diagnostics(5)).toBeUndefined() // no owner went through info: nothing recorded, nothing failed
+      expect((await service.handle(media(1))).status).toBe(200)
+      // Hosts that stay down: at most one new address every 30 s, then 502 as before (hls.js and the player retry).
+      refusedUpTo = 99
+      now = 34_999
+      expect((await reload(3)).status).toBe(502)
+      expect(lookups).toBe(2)
+      now = 35_000
+      expect((await reload(4)).status).toBe(502)
+      expect(lookups).toBe(3)
+      expect(service.streams).toBe(1)
+    } finally { service.dispose() }
+  })
+
+  test('a session stopped while its new address is looked up gives up without starting anything', async () => {
+    let lookups = 0, open!: () => void
+    const held = new Promise<void>(resolve => { open = resolve })
+    const fetched: string[] = []
+    const service = new StreamProxy({ userAgent: 'UA', staggerMs: 200,
+      playInfo: async (roomId, qn) => { if (++lookups > 1) await held; return { roomId, qn, liveStatus: 1, qualities: [], urls: [`https://a.test/live/x/index.m3u8?sig=${lookups}`], format: 'hls', container: 'fmp4', codec: 'avc' } },
+      fetch: async url => { fetched.push(url); return fetched.length === 1 ? m3u8(playlist(100))() : new Response('expired', { status: 403 }) } })
+    try {
+      await (await service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+      const pending = service.handle(new Request(streamUrl(5, 250, 2, 'o1')))
+      await Bun.sleep(5)
+      expect(lookups).toBe(2)
+      service.stop(5)
+      open()
+      expect((await pending).status).toBe(502)
+      expect(fetched).toHaveLength(2)
+      expect(service.streams).toBe(0)
+    } finally { service.dispose() }
+  })
+
+  // A new address for a session, by what it was started with (review of 2026-12-17).
+  function refreshing(answer: (lookup: number) => Partial<StreamSource>) {
+    let lookups = 0, refusedUpTo = 0
+    const fetched: string[] = []
+    const service = new StreamProxy({ userAgent: 'UA', staggerMs: 200,
+      playInfo: async (roomId, qn) => { lookups++; return { roomId, qn, liveStatus: 1, qualities: [], format: 'hls', container: 'fmp4', codec: 'avc', urls: [], ...answer(lookups) } as StreamSource },
+      fetch: async url => {
+        const address = new URL(url)
+        fetched.push(`${address.hostname}${address.pathname.includes('/hevc/') ? '/hevc' : ''}${address.search}`)
+        return Number(address.searchParams.get('sig')) <= refusedUpTo ? new Response('expired', { status: 403 }) : m3u8(playlist(100))()
+      } })
+    return { service, fetched, lookups: () => lookups, refuse: (sig: number) => { refusedUpTo = sig } }
+  }
+  const signed = (lookup: number, path = 'x') => ['a', 'b'].map(host => `https://${host}.test/live/${path}/index.m3u8?sig=${lookup}`)
+
+  test('a new address of another quality is another rendition: the session gives up (502) instead of swapping it in', async () => {
+    const r = refreshing(lookup => ({ urls: signed(lookup), ...(lookup > 1 ? { qn: 150 } : {}) }))
+    try {
+      await (await r.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+      r.refuse(1)
+      expect((await r.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))).status).toBe(502)
+      expect(r.lookups()).toBe(2)
+      expect(r.fetched).toEqual(['a.test?sig=1', 'a.test?sig=1', 'b.test?sig=1'])
+    } finally { r.service.dispose() }
+  })
+
+  test('a codec picked by hand is found again among the new address\'s alternatives', async () => {
+    const r = refreshing(lookup => ({ urls: signed(lookup), alternatives: [
+      { codec: 'avc', format: 'hls', container: 'fmp4', urls: signed(lookup) },
+      { codec: 'hevc', format: 'hls', container: 'fmp4', urls: signed(lookup, 'hevc') }] }))
+    try {
+      expect(await r.service.info(5, 250, undefined, { owner: 'o1', codec: 'hevc' })).toMatchObject({ codec: 'hevc' })
+      const first = await (await r.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))).text()
+      r.refuse(1)
+      const second = await r.service.handle(new Request(streamUrl(5, 250, 2, 'o1')))
+      expect(second.status).toBe(200)
+      expect(await second.text()).toBe(first)
+      expect(r.fetched).toEqual(['a.test/hevc?sig=1', 'a.test/hevc?sig=1', 'b.test/hevc?sig=1', 'a.test/hevc?sig=2'])
+    } finally { r.service.dispose() }
+  })
+
+  test('before its first playlist, a session started by 换线路 keeps off that host in the new address too', async () => {
+    const r = refreshing(lookup => ({ urls: signed(lookup) }))
+    try {
+      await r.service.info(5, 250, undefined, { owner: 'o1', avoidHost: 'a.test' })
+      r.refuse(1)
+      const res = await r.service.handle(new Request(streamUrl(5, 250, 1, 'o1')))
+      expect(res.status).toBe(200)
+      expect(r.fetched).toEqual(['b.test?sig=1', 'a.test?sig=1', 'b.test?sig=2'])
+    } finally { r.service.dispose() }
   })
 
   test('malformed media addresses and ids of another room, owner or none at all are refused', async () => {
@@ -1209,6 +1352,94 @@ describe('a live start while the room is recorded (回到最新: live-tap.ts, li
         expect(await answered(info)).toBe(true)
       } finally { room.service.dispose() }
     }
+  })
+
+  /** Addresses signed until `until` (seconds, as Bilibili's `expires`), so an old one may be used again while well inside it. */
+  const signedUntil = (until: (lookup: number) => number) => (id: number, qn: number, decoders: VideoDecoders, lookup: number) =>
+    parsePlayInfo(id, { ...data([flvStream(codec('avc', { current_qn: qn,
+      url_info: [A, B].map(host => ({ host: `https://${host}`, extra: `?lookup=${lookup}&expires=${until(lookup)}` })) }))]), room_id: id }, decoders, qn)
+  /** The room's clock starts at 1000 s: an hour on, and a minute on (inside the two minutes kept clear of the end). */
+  const HOUR_ON = () => 1000 + 3600, MINUTE_ON = () => 1000 + 60
+
+  test('with no recording, a live address well inside its signature is answered at once past the cache time; the stream takes the one looked up behind it', async () => {
+    const room = recordedRoom({ source: signedUntil(HOUR_ON) })
+    room.offer(undefined)
+    room.route(A, () => new Response(room.cdn()))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(60_001)
+      const release = room.holdLookups()
+      const info = room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      expect(await answered(info)).toBe(true)
+      expect(room.lookups()).toBe(2)
+      release(); await settle()
+      const res = await start(room)
+      expect(res.status).toBe(200)
+      await res.arrayBuffer()
+      expect(room.asked()).toEqual([`${A}#2`])
+      expect(room.lookups()).toBe(2)
+    } finally { room.service.dispose() }
+  })
+
+  test('an address near the end of its signature, without one, or for a codec picked by hand is waited for as before', async () => {
+    const cases: [(lookup: number) => number, StreamAttemptOptions][] = [
+      [MINUTE_ON, { owner: 'viewer' }], [() => Number.NaN, { owner: 'viewer' }], [HOUR_ON, { owner: 'viewer', codec: 'avc' }],
+    ]
+    for (const [until, options] of cases) {
+      const room = recordedRoom({ source: signedUntil(until) })
+      room.offer(undefined)
+      try {
+        await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+        room.later(60_001)
+        const release = room.holdLookups()
+        const info = room.service.info(5, 10000, allDecoders, options)
+        expect({ options, answered: await answered(info) }).toEqual({ options, answered: false })
+        release()
+        expect(await answered(info)).toBe(true)
+      } finally { room.service.dispose() }
+    }
+  })
+
+  test('an address used again that every host refuses (run out early, or tied to a network left behind) is asked for again within the same request', async () => {
+    const room = recordedRoom({ source: signedUntil(HOUR_ON) })
+    room.offer(undefined)
+    for (const host of [A, B]) room.route(host, url => url.includes('lookup=1') ? new Response('denied', { status: 403 }) : new Response(room.cdn()))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(60_001)
+      const release = room.holdLookups()
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      const pending = start(room)
+      await settle()
+      // Both hosts refused the old address; the lookup info started behind it is waited for, not a second one.
+      expect(room.asked()).toEqual([`${A}#1`, `${B}#1`])
+      release()
+      const res = await pending
+      expect(res.status).toBe(200)
+      await res.arrayBuffer()
+      expect(room.asked()).toEqual([`${A}#1`, `${B}#1`, `${A}#2`])
+      expect(room.lookups()).toBe(2)
+      // No failure on the way: the player never saw one.
+      expect(room.events()).toEqual(['selecting', 'selecting', 'connected'])
+    } finally { room.service.dispose() }
+  })
+
+  test('the recording gone quiet between info and the stream request: the start takes the address looked up behind the old one', async () => {
+    // info answered from an old address because the recording could start the picture; by the request it cannot.
+    const room = recordedRoom()
+    room.route(A, () => new Response(room.cdn()))
+    try {
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      room.later(60_001)
+      room.record(12_200)
+      await room.service.info(5, 10000, allDecoders, { owner: 'viewer' })
+      await settle()
+      room.later(TAP_FRESH_MS)
+      const res = await start(room)
+      expect(res.status).toBe(200)
+      await res.arrayBuffer()
+      expect(room.asked()).toEqual([`${A}#2`])
+    } finally { room.service.dispose() }
   })
 
   test('an address that ran out is asked for once more: the lookup info started behind it is the one waited for', async () => {

@@ -39,7 +39,9 @@ const source = [
   [/^main\/(recorder\/fmp4|hls-playlist)\.ts$/, ['shifthls']],
   [/^main\/recorder\/shift\.ts$|^shared\/shift-scale\.ts$/, ['seek']],
   [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts)$/, ['seek']],
-  [/^main\/player-runtime\.ts$/, ['startup']],
+  [/^main\/player-(runtime|gates)\.ts$/, ['startup']],
+  // The player IPC's checks, which the player scenarios load in place of player-runtime.ts.
+  [/^main\/player-gates\.ts$/, ['player', 'hls']],
   // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
   [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow)\.ts$/, ['overlay']],
   // Only the startup scenario runs the real main entry and preload; every other one is wired by tests/support/app.cjs.
@@ -93,7 +95,7 @@ exports.explicitSuites = file => suitesFor(file, false)
 exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
   'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout',
-  'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap']
+  'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
 /**
  * How long one run of a scenario may take inside the integration process. The design review photographs some sixty
  * surfaces; everything else is a check and gets 45 s. The player suite takes about 40 s on a quiet machine, so on a

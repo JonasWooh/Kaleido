@@ -88,8 +88,8 @@ class Scene {
   released = 0
   player?: Player
 
-  constructor(readonly plan: OwnPlan = {}, readonly broadcast = new Broadcast()) {
-    this.recording = broadcast.connection(0, RECORDING)
+  constructor(readonly plan: OwnPlan = {}, readonly broadcast = new Broadcast(), recording: ConnectionOptions = RECORDING) {
+    this.recording = broadcast.connection(0, recording)
   }
 
   /** The broadcast goes on to `toMs`: each step reaches the tap, then the player's own connection. */
@@ -473,6 +473,38 @@ test('no own connection to be had: the picture stays on the recording, and the r
   }
 })
 
+test('the recording ends while its own connection is still connecting: the longest wait holds, the response fails for the player to reconnect', async () => {
+  // Own's hosts may take up to the connect timeout (10 s), and then a new address: the player is not left on a stopped picture.
+  const scene = new Scene({ connect: 'later' })
+  await scene.run(START_MS)
+  scene.start({ closeUpMs: 30, closeUpMaxMs: 300 })
+  await scene.run(9_600)
+  scene.endTap()
+  await Bun.sleep(150)
+  expect(scene.player!.over).toBe(false)
+  scene.clock += 300
+  await Bun.sleep(300)
+  expect(scene.player!.message).toBe('录像连接已断开')
+  expect(scene.connectSignal!.aborted).toBe(true)
+  expect(scene.switched).toEqual([])
+  await scene.finish()
+})
+
+test('the recording ends while own is connecting, and own answers inside the longest wait: it goes on from own as before', async () => {
+  const scene = new Scene({ connect: 'later' })
+  await scene.run(START_MS)
+  scene.start({ closeUpMs: 30, closeUpMaxMs: 60_000 })
+  await scene.run(11_100)
+  scene.endTap()
+  await scene.run(11_300)
+  scene.connectNow()
+  await scene.run(13_000)
+  expect(scene.switched).toMatchObject([{ host: HOST, at: 11_350 }])
+  expect(scene.player!.over).toBe(false)
+  expectPlayable(scene, received(scene), { lastFrame: 325 })
+  await scene.finish()
+})
+
 test('a hold starts only in the player\'s first 7 s: own 0.3 s behind, lined up later, stays on the recording and goes on from own\'s copy of the last picture sent', async () => {
   const scene = new Scene({ skew: -300, connect: 'later' })
   await scene.run(START_MS)
@@ -699,3 +731,35 @@ test('a player that stops reading: the response fails once more than 64 MB waits
   await expect(stream.getReader().read()).rejects.toThrow('播放器没有读取直播流')
   await scene.finish()
 })
+
+test('before the switch, a player that stops reading counts as gone after about 12 s of the stream unread, not at 64 MB', async () => {
+  for (const jumps of [undefined, [{ atMs: 10_000, byMs: 600_000 }]]) await goneAfterTwelveSeconds(jumps)
+})
+
+/**
+ * 2 MB a second (16 Mb/s): 12 s of it is 24 MB, well under 64 MB. With `jumps`, the recording's tag times leap ten
+ * minutes ahead soon after the start (an encoder restarted): the bitrate is still told by the time gone by, not
+ * taken as 24 MB over ten minutes (which would let 8 MB, 4 s of it, count as gone).
+ */
+async function goneAfterTwelveSeconds(jumps: ConnectionOptions['jumps']): Promise<void> {
+  const scene = new Scene({ connect: 'none' }, new Broadcast({ gop: 50, keyBytes: 80_000, frameBytes: 80_000, audioMs: 0 }), { ...RECORDING, jumps })
+  await scene.run(START_MS)
+  const probe = scene.tap.subscribe({ tag: () => {}, end: () => {} })!
+  probe.close()
+  const start = 13 + sum(probe.opening.map(bytes => bytes.length)) + sum(probe.tags.map(tag => tag.size))
+  const pushed = scene.tapBytes
+  const stream = scene.start({}, false)!
+  await settle()
+  const perSecond = 25 * (80_000 + 15)
+  let waiting = 0
+  while (!scene.released) {
+    await scene.run(scene.t + STEP_MS)
+    waiting = start + scene.tapBytes - pushed
+    expect(waiting).toBeLessThan(UNREAD_LIMIT)
+  }
+  // Gone once 12 s of the stream (and the 1 MB the response holds) waits, not before.
+  expect(waiting / perSecond).toBeGreaterThan(12)
+  expect(waiting / perSecond).toBeLessThan(13.6)
+  await expect(stream.getReader().read()).rejects.toThrow('播放器没有读取直播流')
+  await scene.finish()
+}

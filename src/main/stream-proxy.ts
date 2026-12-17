@@ -1,16 +1,28 @@
 import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfoResult, VideoDecoders } from '../shared/player'
 import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
-import { EmptyLiveStreamError, type StreamSource } from './bili/stream'
+import { EmptyLiveStreamError, StreamUnplayableError, type StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
 import { stitchLive } from './live-stitch'
 import type { LiveTap } from './live-tap'
 import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
 
-/** A playInfo provider can report a live room that has no stream list yet. */
-export { EmptyLiveStreamError }
+/**
+ * A playInfo provider can report a live room that has no stream list yet, or one with nothing to play (exported for
+ * test fixtures, which load this module bundled on its own).
+ */
+export { EmptyLiveStreamError, StreamUnplayableError }
+export { StreamOfflineError } from './bili/stream'
 
 /** Signed CDN addresses stay valid much longer; a short cache only avoids a second lookup right after `info`. */
 const CACHE_MS = 60_000
+/**
+ * Past `CACHE_MS`, a live address still this far from the time it is signed until (`expires`) is answered at once and
+ * looked up anew behind it (2026-12-17): the start does not wait for the lookup (0.28–0.52 s measured). The new one is
+ * then what the stream request uses, and an address that fails is asked for again within the same request.
+ */
+const SIGNED_MARGIN_MS = 120_000
+/** An HLS session whose hosts all fail asks for a new address at most this often; between, hls.js and the player retry. */
+const HLS_REFRESH_MS = 30_000
 /** Default only; user-selected limits apply to new rooms without evicting an existing stream. */
 export const MAX_STREAMS = DEFAULT_PLAYING_LIMIT
 const CONNECT_TIMEOUT_MS = 10_000
@@ -34,6 +46,10 @@ interface Deps {
   fetch: (url: string, init: RequestInit) => Promise<Response>
   canPlay?: (roomId: number, owner: string) => boolean
   maxStreams?: () => number | null
+  /**
+   * Production sets this: a stream request is served only after `info(owner)` prepared it. Unit tests leave it off to
+   * request a stream on its own, which is then looked up with no extra decoders.
+   */
   requirePrepared?: boolean
   userAgent: string
   now?: () => number
@@ -70,9 +86,21 @@ interface Prepared {
   profile: VideoDecoders
   /** 换线路 asked to keep off this host: a connection of the player's own is wanted, not the recording's. */
   avoidHost?: string
+  /**
+   * `source` is an address older than the cache keeps, answered at once while a new one is looked up (`source`'s
+   * `staleOk`): the stream request takes the new one if it has come, and asks again once if the old one fails.
+   */
+  reused?: boolean
 }
 interface Diagnostic extends StreamDiagnostics { requestedHost?: string; avoidHost?: string; previousHost?: string }
 const hostname = (value: string): string => new URL(value).hostname
+/** 换线路: `urls` with the host to keep off moved last (one address of it), or undefined when there is no other host first. */
+function deferHost(urls: readonly string[], avoid: string | undefined): string[] | undefined {
+  if (!avoid) return undefined
+  const hosts = new Set(urls.map(hostname))
+  if (hosts.size < 2 || !hosts.has(avoid)) return undefined
+  return [...urls.filter(url => hostname(url) !== avoid), ...urls.filter(url => hostname(url) === avoid).slice(0, 1)]
+}
 const EVENT_LIMIT = 24
 const ALTERNATE_LEAD_MS = 1500
 
@@ -87,6 +115,17 @@ interface HlsSession {
   entry: Active
   /** Cache key of the address it came from, dropped when every host fails (the address may have expired). */
   key: string
+  /** What a new address is looked up with, and which of its streams is this one, when every host fails (`refreshHls`). */
+  qn: number
+  profile: VideoDecoders
+  /** The quality the site gave (it may differ from `qn`): a new address of another quality is another rendition. */
+  delivered: number
+  codec?: StreamSource['codec']
+  container?: StreamSource['container']
+  /** The host 换线路 keeps off, put last again in a new address before the first playlist. */
+  avoidHost?: string
+  /** When this session last asked for a new address. */
+  refreshedAt?: number
   /** The playlist on each CDN host; the host that answered last goes first. */
   bases: string[]
   /** Media sequence the player started at (see `rewritePlaylist`); unset until a playlist has been served. */
@@ -127,7 +166,6 @@ export class StreamProxy {
   private readonly prepared = new Map<string, Prepared>()
   private readonly diagnosticsByRoom = new Map<number, Diagnostic>()
   private diagnosticRevision = 0
-  private readonly unboundDecoders = new Map<number, VideoDecoders>()
   private readonly lookups = new Map<string, { epoch: object; promise: Promise<StreamSource> }>()
   private readonly emptyReports = new Map<number, { at: number; summary: string }>()
   /** FLV streams found to hold sound alone (`flvHasPicture`), by room, quality asked for and codec, with when. */
@@ -142,8 +180,7 @@ export class StreamProxy {
 
   async info(roomId: unknown, qn: unknown, decoders?: unknown, options?: StreamAttemptOptions): Promise<StreamInfoResult> {
     const room = checkRoom(roomId), quality = checkQn(qn)
-    const profile = decoders === undefined ? this.unboundDecoders.get(room) ?? NO_EXTRA_DECODERS : validDecoders(decoders)
-    if (decoders !== undefined && !options) this.unboundDecoders.set(room, profile)
+    const profile = decoders === undefined ? NO_EXTRA_DECODERS : validDecoders(decoders)
     const key = this.key(room, quality, profile)
     const owner = options?.owner
     const codec = options?.codec ?? 'auto'
@@ -157,10 +194,11 @@ export class StreamProxy {
     const epoch = this.sourceEpochs.get(room) ?? {}
     this.sourceEpochs.set(room, epoch)
     try {
-      // 回到最新 from the recording's connection needs no address to start: one older than the cache keeps stands in
-      // while a new one is looked up behind it.
-      const staleOk = owner && codec === 'auto' && !options?.avoidHost ? (stale: StreamSource) => this.tapFor(room, stale, undefined) !== undefined : undefined
-      const base = await this.source(room, quality, true, profile, staleOk)
+      // An address older than the cache keeps stands in while a new one is looked up behind it: for 回到最新 from the
+      // recording's connection, which needs no address to start, and for a live address still well inside its signature.
+      const staleOk = owner && codec === 'auto' && !options?.avoidHost
+        ? (stale: StreamSource) => this.tapFor(room, stale, undefined) !== undefined || this.signedAhead(stale) : undefined
+      const { source: base, reused } = await this.pick(room, quality, true, profile, staleOk)
       let source = base
       if (codec !== 'auto' && base.codec !== codec && base.liveStatus === 1) {
         const candidate = base.alternatives?.find(item => item.codec === codec)
@@ -181,9 +219,11 @@ export class StreamProxy {
           this.deps.canPlay && !this.deps.canPlay(room, owner)) throw new Error('直播流已刷新或停止')
         const hosts = new Set(source.urls.map(hostname))
         const avoid = options?.avoidHost
-        const deferLast = source.liveStatus === 1 && hosts.size > 1 && !!avoid && hosts.has(avoid)
-        if (deferLast) source = { ...source, urls: [...source.urls.filter(url => hostname(url) !== avoid), ...source.urls.filter(url => hostname(url) === avoid).slice(0, 1)] }
-        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey, profile, ...(avoid ? { avoidHost: avoid } : {}) })
+        const deferred = source.liveStatus === 1 ? deferHost(source.urls, avoid) : undefined
+        const deferLast = deferred !== undefined
+        if (deferred) source = { ...source, urls: deferred }
+        this.prepared.set(owner, { roomId: room, qn: quality, key, source, cacheSource: base, deferLast, picture: !options?.audioOnly, soundOnly, pictureKey, profile,
+          ...(avoid ? { avoidHost: avoid } : {}), ...(reused && source === base ? { reused: true } : {}) })
         const state = this.diagnosticsByRoom.get(room)!
         state.codecs = base.alternatives?.map(item => item.codec) ?? (base.codec ? [base.codec] : [])
         state.canSwitchLine = base.liveStatus === 1 && hosts.size > 1
@@ -198,6 +238,8 @@ export class StreamProxy {
         return 'empty-live'
       }
       if (owner) this.record(room, owner, 'unavailable')
+      // Not retried by the player: told by its type, not its words.
+      if (error instanceof StreamUnplayableError) return { stop: error.reason, message: error.message }
       throw error
     }
   }
@@ -264,6 +306,25 @@ export class StreamProxy {
     if (this.cache.get(key)?.source === source) this.cache.delete(key)
   }
 
+  /** A live address every host of which is signed until well past now (see `SIGNED_MARGIN_MS`). */
+  private signedAhead(source: StreamSource): boolean {
+    if (source.liveStatus !== 1 || source.format === 'mp4' || !source.urls.length) return false
+    let until = Infinity
+    for (const url of source.urls) {
+      let expires: number
+      try { expires = Number(new URL(url).searchParams.get('expires')) } catch { return false }
+      if (!Number.isSafeInteger(expires) || expires <= 0) return false
+      until = Math.min(until, expires * 1000)
+    }
+    return this.now() < until - SIGNED_MARGIN_MS
+  }
+
+  /** `other` when it is the same live stream as `source` (format, quality and codec), with addresses to try. */
+  private sameStream(source: StreamSource, other: StreamSource | undefined): StreamSource | undefined {
+    return other && other.liveStatus === 1 && other.format === source.format && other.container === source.container &&
+      other.qn === source.qn && other.codec === source.codec && other.urls.length ? other : undefined
+  }
+
   /** 回到最新: the room's recording connection, when it carries the stream this player was given and has something to start from. */
   private tapFor(roomId: number, source: StreamSource, prepared: Prepared | undefined): LiveTap | undefined {
     // A live FLV only: an address kept from the room's round-play (or its HLS) is another stream whatever its quality.
@@ -285,8 +346,7 @@ export class StreamProxy {
     const ready: Ready = (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky)
     // The recording's host first: it is at the same place in the stream, so the switch needs no wait.
     const order = (urls: readonly string[]): string[] => [...urls.filter(url => hostname(url) === tap.host), ...urls.filter(url => hostname(url) !== tap.host)]
-    const sameStream = (other: StreamSource | undefined): StreamSource | undefined =>
-      other && other.liveStatus === 1 && other.format === undefined && other.qn === source.qn && other.codec === source.codec && other.urls.length ? other : undefined
+    const sameStream = (other: StreamSource | undefined): StreamSource | undefined => this.sameStream(source, other)
     let won: Won | undefined
     const onRequestAbort = (): void => entry.abort.abort()
     const body = stitchLive({
@@ -352,13 +412,17 @@ export class StreamProxy {
 
     const prepared = this.prepared.get(owner)
     if (prepared ? prepared.roomId !== roomId || prepared.qn !== qn : this.deps.requirePrepared) return failure(409, '直播流已刷新或停止')
-    const profile = prepared?.profile ?? this.unboundDecoders.get(roomId) ?? NO_EXTRA_DECODERS
+    const profile = prepared?.profile ?? NO_EXTRA_DECODERS
     const key = prepared?.key ?? this.key(roomId, qn, profile)
     const epoch = this.sourceEpochs.get(roomId) ?? {}
     this.sourceEpochs.set(roomId, epoch)
     let source: StreamSource
     try { source = prepared?.source ?? this.roundSources.get(owner) ?? await this.source(roomId, qn, false, profile) }
     catch (err) { return failure(502, err instanceof Error ? err.message : String(err)) }
+    let cacheSource = prepared?.cacheSource ?? source
+    // `info` answered with an address older than the cache keeps: one looked up behind it since then goes first.
+    const newer = prepared?.reused ? this.sameStream(source, this.cache.get(key)?.source) : undefined
+    if (newer) source = cacheSource = newer
 
     if (request.signal.aborted) return failure(502, '直播流已停止')
     if (this.sourceEpochs.get(roomId) !== epoch) return failure(409, '直播流已刷新或停止')
@@ -373,7 +437,7 @@ export class StreamProxy {
     for (const previous of this.active.filter(e => e.roomId === roomId && (!shared || e.owner !== owner))) previous.abort.abort()
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
-    if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, prepared?.cacheSource ?? source, prepared?.deferLast ?? false))
+    if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, cacheSource, prepared?.deferLast ?? false, qn, profile, prepared?.avoidHost))
     // 回到最新 (and any live start while the room is recorded): from the recording's connection, at once. Not when the
     // player asked to keep off a host (换线路): that asks for a connection of its own.
     const tap = prepared?.avoidHost ? undefined : this.tapFor(roomId, source, prepared)
@@ -394,7 +458,17 @@ export class StreamProxy {
     // to be sound alone start as ever.
     const picky = source.format === undefined && source.liveStatus === 1 && prepared?.picture && !prepared.soundOnly ? prepared : undefined
     const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky !== undefined)
-    const won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs, prepared?.deferLast)
+    let won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs, prepared?.deferLast)
+    if (!won && prepared?.reused && source.format === undefined && !entry.abort.signal.aborted) {
+      // The address answered at once may have run out, or be tied to a network this computer has left: asked for
+      // again, once, within this request.
+      this.forgetSource(key, cacheSource)
+      const fresh = this.sameStream(source, await this.source(roomId, qn, false, profile).catch(() => undefined))
+      if (fresh && fresh !== source && !entry.abort.signal.aborted && this.sourceEpochs.get(roomId) === epoch) {
+        source = cacheSource = fresh
+        won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs)
+      }
+    }
     const res = won?.response
     if (res?.body && picky && flvHasPicture(res) === false) {
       // Sound alone, where a picture belongs. A player that waits for a picture would wait for good: it is refused with
@@ -417,14 +491,15 @@ export class StreamProxy {
     release()
     // Every host failed: the address may have expired, so the next attempt asks Bilibili again.
     if (!entry.abort.signal.aborted) {
-      this.forgetSource(key, prepared?.cacheSource ?? source)
+      this.forgetSource(key, cacheSource)
       this.record(roomId, owner, 'failed')
     }
     return failure(502, entry.abort.signal.aborted ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
   }
 
-  private openHls(entry: Active, source: StreamSource, key: string, cacheSource: StreamSource, deferLast: boolean): HlsSession {
-    const session: HlsSession = { entry, key, cacheSource, deferLast, bases: [...source.urls], media: new Map(), ids: new Map(), next: 0 }
+  private openHls(entry: Active, source: StreamSource, key: string, cacheSource: StreamSource, deferLast: boolean, qn: number, profile: VideoDecoders, avoidHost: string | undefined): HlsSession {
+    const session: HlsSession = { entry, key, cacheSource, deferLast, qn, profile, delivered: source.qn, codec: source.codec, container: source.container,
+      ...(deferLast && avoidHost ? { avoidHost } : {}), bases: [...source.urls], media: new Map(), ids: new Map(), next: 0 }
     this.hls.get(entry.owner)?.entry.abort.abort()
     this.hls.set(entry.owner, session)
     entry.abort.signal.addEventListener('abort', () => {
@@ -440,7 +515,13 @@ export class StreamProxy {
     const { abort, release } = linked(session.entry.abort.signal, request.signal)
     try {
       const initial = session.first === undefined
-      const won = await this.race(session.bases, abort.signal, playlistReady, null, initial ? this.staggerMs : this.hlsStaggerMs, initial && session.deferLast)
+      let won = await this.race(session.bases, abort.signal, playlistReady, null, initial ? this.staggerMs : this.hlsStaggerMs, initial && session.deferLast)
+      // Every host refused: the signed address may have run out during the session. A new one, asked for within the
+      // session, keeps the player going without a reconnect; segment ids go by path, so hls.js sees nothing change.
+      if (!won && !abort.signal.aborted) {
+        this.forgetSource(session.key, session.cacheSource)
+        if (await this.refreshHls(session, abort.signal)) won = await this.race(session.bases, abort.signal, playlistReady, null, this.staggerMs, initial && session.deferLast)
+      }
       if (!won) {
         const stopped = session.entry.abort.signal.aborted || request.signal.aborted
         if (!stopped) {
@@ -456,6 +537,33 @@ export class StreamProxy {
       session.first ??= rewritten.first
       return new Response(rewritten.text, { status: 200, headers: PLAYLIST_HEADERS })
     } finally { release() }
+  }
+
+  /**
+   * A new address for an HLS session whose hosts all failed: the same stream (codec and container) of a new lookup, also
+   * when it now stands in for an FLV one. At most once per `HLS_REFRESH_MS`, so a host that is down costs no lookup a
+   * second. False when there is none, or the session ended meanwhile.
+   */
+  private async refreshHls(session: HlsSession, signal: AbortSignal): Promise<boolean> {
+    const { roomId } = session.entry, at = this.now()
+    if (session.refreshedAt !== undefined && at - session.refreshedAt < HLS_REFRESH_MS) return false
+    session.refreshedAt = at
+    const epoch = this.sourceEpochs.get(roomId)
+    const fresh = await this.source(roomId, session.qn, false, session.profile).catch(() => undefined)
+    if (!fresh || signal.aborted || session.entry.abort.signal.aborted || this.sourceEpochs.get(roomId) !== epoch || fresh.liveStatus !== 1) return false
+    // Another quality is another rendition: its segment names and sequence differ, which hls.js cannot take in place.
+    if (fresh.qn !== session.delivered) return false
+    const same = (variant: { format?: string; codec?: string; container?: string }): boolean =>
+      variant.format === 'hls' && variant.codec === session.codec && variant.container === session.container
+    // A codec picked by hand is one of `alternatives`; an HLS stream standing in for FLV is one of `segmented`.
+    const variant = same(fresh) ? fresh : fresh.alternatives?.find(same) ?? fresh.segmented?.find(same)
+    if (!variant?.urls.length) return false
+    // Before the first playlist, a session started by 换线路 still keeps off the host it was asked to.
+    const deferred = session.first === undefined && session.deferLast ? deferHost(variant.urls, session.avoidHost) : undefined
+    session.deferLast = deferred !== undefined
+    session.bases = deferred ?? [...variant.urls]
+    session.cacheSource = fresh
+    return true
   }
 
   /** A segment, the init segment (`#EXT-X-MAP`) or, behind a multivariant playlist, a media playlist. */
@@ -535,7 +643,6 @@ export class StreamProxy {
   stop(roomId: number, allowDetach = false): void {
     this.diagnosticsByRoom.delete(roomId)
     this.emptyReports.delete(roomId)
-    this.unboundDecoders.delete(roomId)
     for (const [owner, prepared] of this.prepared) if (prepared.roomId === roomId) this.prepared.delete(owner)
     for (const [owner, source] of this.roundSources) if (source.roomId === roomId) this.roundSources.delete(owner)
     for (const entry of this.active.filter((e) => e.roomId === roomId)) {
@@ -553,7 +660,6 @@ export class StreamProxy {
     this.emptyReports.clear()
     this.sourceEpochs.clear()
     this.prepared.clear()
-    this.unboundDecoders.clear()
     this.diagnosticsByRoom.clear()
     this.lookups.clear()
     this.pictureless.clear()
@@ -629,14 +735,19 @@ export class StreamProxy {
     })
   }
 
-  /** `staleOk`: an address older than the cache keeps is answered at once if this allows it, and looked up anew behind it. */
-  private async source(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders, staleOk?: (source: StreamSource) => boolean): Promise<StreamSource> {
+  /** `staleOk` (`pick`): an address older than the cache keeps is answered at once if this allows it, and looked up anew behind it. */
+  private async source(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders): Promise<StreamSource> {
+    return (await this.pick(roomId, qn, fresh, profile)).source
+  }
+
+  /** As `source`; `reused`: the address is older than the cache keeps, answered because `staleOk` allowed it. */
+  private async pick(roomId: number, qn: number, fresh: boolean, profile: VideoDecoders, staleOk?: (source: StreamSource) => boolean): Promise<{ source: StreamSource; reused: boolean }> {
     const key = this.key(roomId, qn, profile)
     const hit = this.cache.get(key)
     // Each round-play reconnect asks for the current item/position; subsequent range requests reuse that item.
-    if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return hit.source
-    if (hit && staleOk?.(hit.source)) { void this.lookup(roomId, qn, profile, key).catch(() => {}); return hit.source }
-    return this.lookup(roomId, qn, profile, key)
+    if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return { source: hit.source, reused: false }
+    if (hit && staleOk?.(hit.source)) { void this.lookup(roomId, qn, profile, key).catch(() => {}); return { source: hit.source, reused: true } }
+    return { source: await this.lookup(roomId, qn, profile, key), reused: false }
   }
 
   private lookup(roomId: number, qn: number, profile: VideoDecoders, key: string): Promise<StreamSource> {

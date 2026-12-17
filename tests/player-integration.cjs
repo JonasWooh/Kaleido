@@ -16,8 +16,10 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook, connectionClock = false }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
-  const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError } = load('stream-proxy')
+  const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError, StreamUnplayableError } = load('stream-proxy')
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
+  // The checks player-runtime.ts makes on the player IPC, the same code rather than a copy.
+  const gates = load('player-gates'), switchInFlight = new Map(), playbackClients = new Set()
   const { OverlayService } = load('overlay')
   const primaryRoomId = roomIds[0]
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
@@ -82,14 +84,18 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
   let domHost, popoutChild
-  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false, emptyLive: false }
+  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false, emptyLive: false, unplayable: undefined }
   // 回看: a scenario that records a room says what its recording holds (as the recorder service would) and where to read it.
   let shiftSource, recordings = [], shifts = []
   // 回到最新: the room's recording connection, held in memory, as recorder.liveTap gives it to player-runtime.ts.
   let tapSource
   const shiftAsked = [], shiftFrames = [], shiftLoads = []
   const recorderSnapshot = () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings, shifts })
-  const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); reads.retain(); broadcast('player:changed', owners) })
+  const playback = new PlaybackCoordinator(current => {
+    leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); reads.retain()
+    gates.dropSwitches(switchInFlight, owners)
+    broadcast('player:changed', owners)
+  })
   const reads = new (load('shift-playback').ShiftPlayback)({
     source: (id, tape) => shiftSource?.(id, tape), active: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
     state: id => views.uiState(id)?.shift,
@@ -108,7 +114,15 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     playInfo: async (roomId, qn, decoders) => {
       sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1)
       if (faults.emptyLive) throw new EmptyLiveStreamError({ playurl: { stream: [] } })
-      return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
+      // A room with nothing to play, as the site says it (a password, a closed room, a stream this computer cannot decode).
+      if (faults.unplayable) throw new StreamUnplayableError(faults.unplayable.reason, faults.unplayable.message)
+      if (sourceFactory) {
+        // A research run reads real rooms through bili/stream bundled on its own, with its own copy of the error classes:
+        // one with nothing to play is handed on as the proxy's type, so the player stops as it would in the app.
+        try { return await sourceFactory(roomId, qn, decoders) }
+        catch (error) { throw error && typeof error.reason === 'string' && !(error instanceof StreamUnplayableError) ? new StreamUnplayableError(error.reason, error.message) : error }
+      }
+      return soundOnlyFlv?.(roomId)
       ? { roomId, qn: 10000, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], codec: 'avc', urls: [`http://127.0.0.1:${port}/live/${roomId}`],
         ...(soundOnlyFlv(roomId) === 'hls' ? { segmented: [{ format: 'hls', container: 'fmp4', codec: 'avc', urls: [`http://127.0.0.1:${port}/hls/${roomId}/index.m3u8`] }] } : {}) } : hlsFixture
       ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
@@ -173,7 +187,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'payments:confirmations': () => ({ review: true, highValue: true }),
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
-    'player:info': (_event, id, qn, decoders, options) => proxy.info(id, qn, decoders, options),
+    'player:info': (_event, id, qn, decoders, options) => {
+      if (!gates.validAttempt(options) || !playback.canPlay(id, options.owner)) throw Error('播放已停止或选流参数无效')
+      return proxy.info(id, qn, decoders, options)
+    },
     'player:diagnostics': (_event, id, revision) => proxy.diagnostics(id, revision),
     'player:signal': (_event, id, owner, kind) => proxy.signal(id, owner, kind),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
@@ -181,6 +198,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:claim': (event, owner, id) => {
       // As player-runtime.ts: only the room's own player may claim, and only while the room is meant to play.
       if (inDom && (!views.hosts(event.sender, id) || !views.canStream(id))) throw Error('播放已停止')
+      gates.watchPlayerPage(playbackClients, event.sender, client => playback.releaseClient(client))
       return playback.claim(owner, id, event.sender.id)
     },
     'player:release': (event, owner) => playback.release(owner, event.sender.id),
@@ -189,7 +207,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
     'player:mute-all': () => views.muteAll(),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
-    'player:command': (event, command) => views.command(event.sender, command),
+    'player:command': (event, command) => {
+      const next = gates.gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: id => proxy.diagnostics(id),
+        canPlay: (id, source) => playback.canPlay(id, source) && views.canStream(id), switchHost: (id, source) => proxy.switchHost(id, source), inFlight: switchInFlight })
+      if (next) views.command(event.sender, next)
+    },
     // As player-runtime.ts: a window shortcut typed while a picture has the keyboard goes on to the main window.
     'player:key': (event, key) => { const shortcut = views.shortcut(event.sender, key); if (shortcut) win.webContents.send('player:shortcut', shortcut) },
     // As player-runtime.ts: one frame of a room's native picture for a transition. The native scenario below runs with

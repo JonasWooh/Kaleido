@@ -43,9 +43,11 @@ module.exports = async ({ harness, report, save, built, flag }) => {
   const QUALITIES = [{ qn: 10000, name: '原画' }, { qn: 400, name: '蓝光' }]
   // Live rooms are FLV; a room in round-play (liveStatus 2) is a finite MP4 the proxy serves with ranges.
   const status = new Map([[204, 0], [205, 2]]), roundStart = new Map()
+  // Told apart by its type, as the site's reply is (the proxy is bundled on its own, so its own copy of the class).
+  const { StreamOfflineError } = require(join(built, 'main/stream-proxy.js'))
   const source = (roomId, qn) => {
     const liveStatus = status.get(roomId) ?? 1
-    if (liveStatus === 0) throw new Error('主播未开播')
+    if (liveStatus === 0) throw new StreamOfflineError()
     if (liveStatus === 2) {
       const id = items.get(roomId) ?? 1
       return { roomId, qn: 64, liveStatus: 2, format: 'mp4', qualities: [], round: { id, position: roundStart.get(roomId) ?? 0.1, syncedAt: Date.now(), duration: 12 }, urls: [`http://127.0.0.1:${port}/round/${roomId}?item=${id}`] }
