@@ -35,6 +35,7 @@ import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
+import { ErrorBoundary } from './ErrorBoundary'
 import { morphPlayer } from './focusMorph'
 import { AudienceChip } from './AudienceChip'
 
@@ -269,8 +270,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''} ${focused ? 'is-focused' : ''}`} data-room-id={info.roomId}
       style={focused ? undefined : { flex: `0 0 ${width}px`, width }} inert={leaving}>
     {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
-    {focused && <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
-      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense>}
+    {/* A failure inside the stage leaves this room's chat on the right and the rest of the window as they are. */}
+    {focused && <ErrorBoundary where="focus-stage" fallback={<div className="focus-stage focus-stage-error" role="alert"><p>聚焦画面出错</p>
+      <button type="button" onClick={() => onFocusChange(roomId, false)}>返回</button></div>}>
+      <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
+      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense></ErrorBoundary>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')

@@ -13,7 +13,7 @@ import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { LiveDiscovery } from './LiveDiscovery'
 import { useOpeningRooms } from './useOpeningRooms'
-import { favoriteLookups, type DirectoryStatus } from './favoriteLookups'
+import { favoriteLookups, mergeDirectoryStatuses, type DirectoryStatus } from './favoriteLookups'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -139,15 +139,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         if (patch) fetchedAt.current[roomId] = at
         else failed.push(roomId)
       }
-      setStatuses(previous => {
-        const next = { ...previous }
-        // A failed read forgets the state, not the avatar: that does not go out of date, and is not asked for again soon.
-        for (const [roomId, { patch }] of batch) {
-          const face = previous[roomId]?.anchorFace
-          next[roomId] = patch ? { ...previous[roomId], ...patch } : face ? { anchorFace: face } : undefined
-        }
-        return next
-      })
+      // A failed read keeps what the card showed; the card says 状态获取失败 beside it.
+      setStatuses(previous => mergeDirectoryStatuses(previous, batch.map(([roomId, { patch }]) => [roomId, patch] as const)))
       if (failed.length) setFailures(previous => [...previous, ...failed])
     }
     const updateStatus = (roomId: number, patch?: DirectoryStatus, at = Date.now()) => {

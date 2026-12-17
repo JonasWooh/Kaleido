@@ -165,7 +165,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 | 部分 | 文件 | 工作方式 |
 | --- | --- | --- |
-| 进出 | `App.tsx` 的 `toggleWall`、`leaveWall`；`Alt+W` 在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) | 单画面播放模式下先确认并切到「多画面 · 单声音」；关掉弹出层、抽屉和直播导航后再切换。房间栏和墙之间走 `wallMorph`；墙和聚焦之间用 [crossFade.ts](../src/renderer/src/crossFade.ts) 整窗淡入淡出，在聚焦房间之间切换也用它。`Esc` 在 `closeTop` 的最后一步退出监控室。 |
+| 进出 | `App.tsx` 的 `toggleWall`、`leaveWall`；`Alt+W` 在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) | 单画面播放模式下先原位确认（顶栏按钮换成 `ConfirmActions`，聚焦模式下是带动作的提示条），确认后持久切到「多画面 · 单声音」；墙外包一层 `ErrorBoundary`，画出错时只换掉墙；关掉弹出层、抽屉和直播导航后再切换。房间栏和墙之间走 `wallMorph`；墙和聚焦之间用 [crossFade.ts](../src/renderer/src/crossFade.ts) 整窗淡入淡出，在聚焦房间之间切换也用它。`Esc` 在 `closeTop` 的最后一步退出监控室。 |
 | 代码加载 | [wallLoader.tsx](../src/renderer/src/wallLoader.tsx) | 墙的代码单独成块，鼠标移到「监控室」按钮上或按钮得到焦点时就开始取。已经加载过就直接渲染，不经过 `React.lazy` 的占位：进场过渡在状态切换后立即截取新布局，占位会让墙晚出现几百毫秒。 |
 | 墙和格子 | [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx) | 顶部细栏，加上每个房间一个 `WallTile`，格子里是 `PlayerSurface variant="wall"`（画面怎样移进格子见第四节）。按「同时播放上限」挑出能播的格子：进入前已在播的优先，其余按房间顺序补位。拖动换位、拖缝、键盘选择和换位都在这个文件里；拖缝时每帧直接写格子位置，并且写在 `playerLayout` 的同一帧里（`addLayoutMotion`），旧版画面的原生视图才能同帧跟上，松手才保存。名字和控件随鼠标出现，只改 `data-awake` 属性，不重新渲染格子。`WallTile` 的 `memo` 逐项比较属性，**给格子加属性时要一起加进比较函数**，否则这个属性变了格子也不重绘。 |
 | 自动布局 | [shared/wallLayout.ts](../src/shared/wallLayout.ts) | 「等分宫格」和「一大多小」：按格子数和墙的尺寸算出整数像素、互不重叠的 16:9 矩形。一大多小在主画面右侧放一列或两列、或在底部放一行或两行，取主画面最大的一种。拖动换位后墙有自己的顺序，`orderWallRooms` 把它和房间栏的顺序合并：记住的房间在前，新房间接在后面。 |

@@ -49,15 +49,55 @@
   "kind": "提示条",
   "what": "把仅监控室的直播间加入房间栏或聚焦它失败时弹出；后面是原因"
  },
- "src/renderer/src/App.tsx\u0001App › window.confirm()\u0001监控室需要多画面模式。切换为「多画面 · 单声音」并进入？\u00010": {
-  "where": "顶栏 → 监控室按钮",
-  "kind": "确认框",
-  "what": "播放模式是单画面时进监控室，先问是否改成多画面再进入"
+ "src/renderer/src/App.tsx\u0001App › <span>\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "确认文字",
+  "what": "播放模式是单画面时点「监控室」或按 Alt+W，按钮换成这句和「取消」「切换并进入」；确认后播放模式保持多画面"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 title\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "悬停提示",
+  "what": "上面那句确认文字被截断时的完整内容"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 label\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "读屏文字",
+  "what": "「取消」「切换并进入」这组按钮的读屏名称，读出确认后播放模式会变"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 action\u0001切换并进入\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "按钮",
+  "what": "把播放模式改成「多画面 · 单声音」并进入监控室"
+ },
+ "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室需切换为「多画面 · 单声音」\u00010": {
+  "where": "聚焦模式下按 Alt+W",
+  "kind": "提示条",
+  "what": "播放模式是单画面、顶栏被聚焦画面挡住时，代替顶栏里的确认；带「切换并进入」"
+ },
+ "src/renderer/src/App.tsx\u0001App › label\u0001切换并进入\u00010": {
+  "where": "聚焦模式下按 Alt+W 的提示条",
+  "kind": "按钮",
+  "what": "把播放模式改成「多画面 · 单声音」并进入监控室"
+ },
+ "src/renderer/src/App.tsx\u0001App › <p>\u0001监控室出错\u00010": {
+  "where": "监控室",
+  "kind": "报错",
+  "what": "监控室画出错时代替整面墙显示，房间栏和其他界面不受影响"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001返回\u00010": {
+  "where": "监控室出错时",
+  "kind": "按钮",
+  "what": "退出监控室，回到房间栏"
  },
  "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室失败：${errorMessage(err)}\u00010": {
   "where": "进入监控室时",
   "kind": "提示条",
   "what": "进入监控室出错时弹出；后面是出错原因"
+ },
+ "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室失败：${errorMessage(err)}\u00011": {
+  "where": "进入监控室时",
+  "kind": "提示条",
+  "what": "读取播放模式出错时弹出；后面是出错原因"
  },
  "src/renderer/src/App.tsx\u0001App › name\u0001直播间 ${r.info.roomId}\u00010": {
   "where": "直播列表、粉丝牌、独轮车列表",
@@ -6224,17 +6264,27 @@
   "kind": "状态文字",
   "what": "拖着画面还没到落点时给读屏软件读，界面上不显示；括号里是主播名"
  },
- "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <div>\u0001已打开的房间均未开播\u00010": {
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <p>\u0001已打开的房间均未开播\u00010": {
   "where": "监控室 → 画面区中间",
   "kind": "空状态",
   "what": "勾了「只看开播中」而没有直播间在开播时显示"
+ },
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001显示全部\u00010": {
+  "where": "监控室 → 只看开播中且没有开播房间时",
+  "kind": "按钮",
+  "what": "关掉「只看开播中」，显示全部房间"
+ },
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00010": {
+  "where": "监控室 → 只看开播中且没有开播房间时",
+  "kind": "按钮",
+  "what": "打开直播列表抽屉，添加或打开房间"
  },
  "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <p>\u0001监控室里没有画面\u00010": {
   "where": "监控室 → 画面区中间",
   "kind": "空状态",
   "what": "监控室里一个直播间都没有时显示（没勾「只看开播中」）"
  },
- "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00010": {
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00011": {
   "where": "监控室 → 画面区中间",
   "kind": "按钮文字",
   "what": "空监控室里的按钮：打开直播列表去添加直播间"
@@ -16074,5 +16124,15 @@
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "报错",
   "what": "付款确认设置格式无效"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › <p>\u0001聚焦画面出错\u00010": {
+  "where": "聚焦模式 → 画面区",
+  "kind": "报错",
+  "what": "聚焦画面画出错时代替画面区显示，右侧弹幕栏不受影响"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › <button>\u0001返回\u00010": {
+  "where": "聚焦画面出错时",
+  "kind": "按钮",
+  "what": "退出聚焦，回到房间栏"
  }
 }

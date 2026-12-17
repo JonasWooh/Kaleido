@@ -33,8 +33,10 @@ module.exports = async ({ ui, send, data, room, reservations }) => {
     await visible('focus')
     await ui.click('.focus-exit')
     await ui.wait('!document.querySelector(".app.is-focus")')
-    await ui.evaluate('window.confirm=()=>true;void 0')
     await ui.click('.wall-trigger')
+    // In 单画面 the button asks first, in its place.
+    await ui.wait('document.querySelector(".app.is-wall, .wall-confirm")')
+    if (await ui.evaluate('!!document.querySelector(".wall-confirm")')) await ui.button('.wall-confirm', '切换并进入')
     await ui.wait('document.querySelector(".app.is-wall")')
     await visible('monitor')
     await ui.click('.wall-exit')
@@ -50,6 +52,6 @@ module.exports = async ({ ui, send, data, room, reservations }) => {
   } finally {
     reservations.cancel = cancel
     send('sc-reservation:changed', [])
-    await ui.evaluate("delete document.hidden;delete window.confirm;void 0")
+    await ui.evaluate("delete document.hidden;void 0")
   }
 }

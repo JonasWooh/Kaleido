@@ -73,5 +73,17 @@ export function createFavoriteLookups() {
   }
 }
 
+/**
+ * A round of answers laid over what the cards show. Unset patch: the read failed, and the card keeps what it had (the
+ * list marks it 状态获取失败). Until 2026-12-17 a failure cleared the title and the state, so a short network drop or a
+ * risk-control refusal on the 60-second refresh turned every card into 「—」 with an empty title.
+ */
+export function mergeDirectoryStatuses(previous: Readonly<Record<number, DirectoryStatus | undefined>>,
+  answers: Iterable<readonly [number, DirectoryStatus | undefined]>): Record<number, DirectoryStatus | undefined> {
+  const next = { ...previous }
+  for (const [roomId, patch] of answers) if (patch) next[roomId] = { ...previous[roomId], ...patch }
+  return next
+}
+
 /** The one the page uses: shared by both copies of the list, and kept while it is closed. */
 export const favoriteLookups = createFavoriteLookups()

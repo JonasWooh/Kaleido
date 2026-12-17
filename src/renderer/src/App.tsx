@@ -50,6 +50,7 @@ import { FADE_EXIT_MS, POPOVER_EXIT_MS, useLingering, usePresence } from './useP
 import { crossFade } from './crossFade'
 import { morphFocus, warmFocusMorph } from './focusMorph'
 import { loadMonitorWall, MonitorWallView } from './wallLoader'
+import { ErrorBoundary } from './ErrorBoundary'
 import { morphWall, subscribeWallMorph, wallHeading, warmWallMorph } from './wallMorph'
 import { releaseWindowFullscreen } from './windowFullscreen'
 import { hideOnWall, keepOpenHidden, showOnWall, wallAddition, wallRemoval, wallTiles } from './wallList'
@@ -211,15 +212,25 @@ export default function App() {
   /** `viewNow` follows what is on screen; while a switch between the columns and the wall runs, `wallHeading()` says where it goes. */
   const showView = useCallback((next: 'columns' | 'wall') => { viewNow.current = next; setView(next) }, [])
   const leaveWall = useCallback(() => morphWall('columns', showView), [showView])
-  const toggleWall = useCallback(async () => {
-    if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
-    if (!anyRoom) return
+  const anyRoomNow = useRef(anyRoom)
+  anyRoomNow.current = anyRoom
+  /**
+   * In 单画面 the wall first asks to switch the playback mode, in place of its button in the top bar (or, from focus
+   * mode, where the top bar is hidden, as a notice with the action). The switch stays after the wall is left, as the
+   * question says. Until 2026-12-17 a `window.confirm`, which held the whole page while it was up.
+   */
+  const [wallAsk, setWallAsk] = useState(false)
+  /** 取消 or Esc puts focus back on the 监控室 button; focus moving elsewhere (which also answers 取消) stays there. */
+  const refocusWall = useRef(false)
+  const enterWall = useCallback(async (asked: boolean) => {
+    setWallAsk(false)
+    // Answered late (a notice stays up for a while): the wall may be up already, or every room closed.
+    if ((wallHeading() ?? viewNow.current) === 'wall' || !anyRoomNow.current) return
     try {
-      const playback = await window.api.player.playbackState()
-      const single = playback.mode === 'single'
-      if (single && !window.confirm('监控室需要多画面模式。切换为「多画面 · 单声音」并进入？')) return
+      // The mode may have been changed in the playback menu since the question was put.
+      const single = asked && (await window.api.player.playbackState()).mode === 'single'
       // Parked wall-only rooms start connecting as the switch begins, not once the wall is up; and only once it is
-      // certain to begin, so declining the question above connects nothing.
+      // certain to begin, so declining the question connects nothing.
       wakeWallRooms()
       if (single) await window.api.player.setMode('multi-single')
       // Clear pop-ups before replacing the room controls with the wall.
@@ -232,7 +243,19 @@ export default function App() {
     } catch (err) {
       toast(`进入监控室失败：${errorMessage(err)}`)
     }
-  }, [anyRoom, leaveWall, showView, wakeWallRooms])
+  }, [showView, wakeWallRooms])
+  const toggleWall = useCallback(async () => {
+    if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return }
+    if (!anyRoom) return
+    try {
+      if ((await window.api.player.playbackState()).mode !== 'single') { await enterWall(false); return }
+      // One question at a time in the top bar: Alt+W during the logout question puts this one in its place.
+      if (focusedNow.current === undefined) { setLogoutNote(undefined); setWallAsk(true) }
+      else toast('进入监控室需切换为「多画面 · 单声音」', 'info', { duration: 8000, action: { label: '切换并进入', run: () => void enterWall(true) } })
+    } catch (err) {
+      toast(`进入监控室失败：${errorMessage(err)}`)
+    }
+  }, [anyRoom, leaveWall, enterWall])
   const roomSignature = JSON.stringify(rooms.map(r => [r.info.roomId,r.info.anchorName,r.info.title,r.info.titleUnavailable,r.status.liveStatus??r.info.liveStatus]))
   const contexts = useMemo(() => rooms.map(r=>({roomId:r.info.roomId,name:r.info.anchorName||`直播间 ${r.info.roomId}`,title:r.info.title,titleUnavailable:r.info.titleUnavailable,liveStatus:r.status.liveStatus??r.info.liveStatus})), [roomSignature])
   // Over the wall, the drawer's 已打开 means "on the wall", and closing there takes a room off the wall.
@@ -463,6 +486,8 @@ export default function App() {
   useEffect(() => {
     if (view === 'wall' && !anyRoom) showView('columns')
   }, [view, anyRoom, showView])
+  // The question about the playback mode goes with the button it stands in for.
+  useEffect(() => { if (!anyRoom || focused !== undefined || view === 'wall') setWallAsk(false) }, [anyRoom, focused, view])
   // A closed column has no place on the wall to come back to.
   const columnKey = rooms.map(room => room.info.roomId).join()
   useEffect(() => {
@@ -583,6 +608,8 @@ export default function App() {
   const accountUid = useRef(0)
   accountUid.current = selfUid
   useEffect(() => setLogoutNote(undefined), [selfUid])
+  // A logout question that arrives late (its lists are read first) replaces the wall's question, which it would hide.
+  useEffect(() => { if (logoutNote) setWallAsk(false) }, [logoutNote])
   const requestLogout = async () => {
     if (logoutBusy) return
     const uid = selfUid
@@ -650,7 +677,7 @@ export default function App() {
         const roomId = Number(control?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
         if (control && roomId) warmFocusMorph(roomId)
         // Likewise the playing pictures' frames for the switch to the wall and back.
-        if ((event.target as Element).closest?.('.wall-trigger, .wall-exit')) warmWallMorph()
+        if ((event.target as Element).closest?.('.wall-trigger, .wall-confirm .primary, .wall-exit')) warmWallMorph()
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
           <div className="topbar-lists">
@@ -662,10 +689,17 @@ export default function App() {
           </div>
           <JoinForm inputRef={joinInput} onJoin={joinFromForm}/>
 
-          <div className={logoutNote && auth?.loggedIn ? 'account is-confirming' : 'account'}>
+          <div className={logoutNote && auth?.loggedIn ? 'account is-confirming' : wallAsk ? 'account is-asking' : 'account'}>
             <PlaybackMenu/>
-            <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
-              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>
+            {wallAsk ? <div className="wall-confirm">
+              <span className="account-confirm" title="将切换为「多画面 · 单声音」">将切换为「多画面 · 单声音」</span>
+              <ConfirmActions label="将切换为「多画面 · 单声音」" action="切换并进入" tone="primary" onConfirm={() => void enterWall(true)} onCancel={() => {
+                refocusWall.current = document.activeElement?.closest('.wall-confirm') != null
+                setWallAsk(false)
+              }}/>
+            </div> : <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
+              ref={button => { if (button && refocusWall.current) { refocusWall.current = false; button.focus() } }}
+              onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>}
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
               openRooms={rooms.map((room) => ({ roomId: room.info.roomId, label: room.info.anchorName || `直播间 ${room.info.roomId}` }))}/>
@@ -757,7 +791,10 @@ export default function App() {
             : renderRoom(column.room))}
         </main>
 
-        {view === 'wall' && <Suspense fallback={null}><MonitorWallView
+        {/* A failure inside the wall leaves the columns, their input and the rest of the window as they are. */}
+        {view === 'wall' && <ErrorBoundary where="monitor-wall" fallback={<section className="monitor-wall" aria-label="监控室" hidden={focused !== undefined}>
+          <div className="wall-empty" role="alert"><p>监控室出错</p><div className="wall-empty-actions"><button type="button" onClick={leaveWall}>返回</button></div></div>
+        </section>}><Suspense fallback={null}><MonitorWallView
           rooms={wallTiles(rooms, wallRooms, wallHidden, leaving)}
           wallOnly={wallOnlyIds}
           connecting={parkedRooms}
@@ -773,7 +810,7 @@ export default function App() {
           onReconnect={wakeWallRooms}
           onReset={resetWall}
           onOpenPanel={openWallPanel}
-        /></Suspense>}
+        /></Suspense></ErrorBoundary>}
 
         {focused !== undefined && <>
           <div className="focus-navigation-edge" hidden={navigationOpen} onPointerEnter={warmNavigation} onFocus={warmNavigation}>

@@ -1,4 +1,4 @@
-import { Columns3, Expand, Heart, LayoutGrid, MessageCircle, Newspaper, Pin, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
+import { Columns3, Expand, Eye, Heart, LayoutGrid, MessageCircle, Newspaper, Pin, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import { readingOrder, wallAdmission } from '@shared/wallAdmission'
@@ -537,13 +537,16 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     onRemove(roomId)
     root.current?.focus({ preventScroll: true })
   }, [onRemove])
+  // Reads the arrangement as it is now, like the gestures: with `visibleRooms` among its dependencies it was a new
+  // function after every playback push (a sound switched, a picture paused), and every tile rendered again for it.
   const promoteRoom = useCallback((roomId: number) => {
-    if (preferences.layout === 'spotlight' && visibleRooms[0]?.info.roomId !== roomId) {
+    const { preferences: prefs, visibleKey: shownKey } = latest.current
+    if (prefs.layout === 'spotlight' && shownKey && Number(shownKey.split(',')[0]) !== roomId) {
       arrange(() => updateWallPreferences({ main: roomId }))
       return
     }
     onFocus(roomId)
-  }, [preferences.layout, visibleRooms, onFocus, arrange])
+  }, [onFocus, arrange])
 
   /**
    * 等分宫格 and 一大多小: two rooms trade places in the wall's order. In 一大多小 whoever lands on the big tile becomes
@@ -963,19 +966,21 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     <div className={`wall-grid${free ? ' is-free' : ''}${movable ? ' is-movable' : ''}`} ref={grid}>
       {visibleRooms.map((room, index) => {
         const current = playback.rooms.find(item => item.roomId === room.info.roomId)
+        const admitted = selectedForPlayback.has(room.info.roomId)
         return <WallTile
           key={room.info.roomId}
           room={room}
           rect={rectangles[index] ?? ZERO}
           index={index}
           selected={selectedRoom === room.info.roomId || (selectedRoom === undefined && index === 0)}
-          admitted={selectedForPlayback.has(room.info.roomId)}
+          admitted={admitted}
           main={preferences.layout === 'spotlight' && index === 0}
           listening={current?.listening ?? false}
           playing={current?.playing ?? false}
           replaying={current?.replaying ?? false}
-          playingCount={playingCount}
-          limit={playback.limit}
+          // Only a tile left without a slot says how many play: a picture paused or played elsewhere renders it alone.
+          playingCount={admitted ? 0 : playingCount}
+          limit={admitted ? null : playback.limit}
           movable={movable}
           moving={moving?.room === room.info.roomId}
           wallOnly={wallOnly.has(room.info.roomId)}
@@ -1030,7 +1035,14 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         <span>{roomTitle(movingRoom)}</span>
       </div>
       {moving && <span className="wall-gesture-status" role="status">{moving.drop ? swapTarget ? `松开${swapLabel}` : '松开放到这里' : `正在移动「${roomTitle(movingRoom)}」，按 Esc 取消`}</span>}
-      {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty">已打开的房间均未开播</div>}
+      {/* 只看开播中 is kept between visits, and its switch is in the bar that hides itself: the way out is here too. */}
+      {preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty" role="status">
+        <p>已打开的房间均未开播</p>
+        <div className="wall-empty-actions">
+          <button type="button" onClick={() => arrange(() => updateWallPreferences({ liveOnly: false }))}><Eye size={16}/>显示全部</button>
+          <button type="button" onClick={() => onOpenPanel('following')}><Heart size={16}/>打开直播列表</button>
+        </div>
+      </div>}
       {!preferences.liveOnly && visibleRooms.length === 0 && <div className="wall-empty" role="status">
         <p>监控室里没有画面</p>
         <div className="wall-empty-actions">

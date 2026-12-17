@@ -18,7 +18,7 @@ const probe = `(() => {
   const truncatesWithTitle = (el, text = el.textContent) => {
     if (getComputedStyle(el).textOverflow !== 'ellipsis') return false
     const holder = el.closest('[title],[data-tip-title]')
-    const full = holder && (holder.getAttribute('title') ?? holder.getAttribute('data-tip-title') ?? '')
+    const full = holder && (holder.getAttribute('title') || holder.getAttribute('data-tip-title') || '')
     return !!full && full.includes(text.trim().slice(0, 8))
   }
   const font = el => { const s = getComputedStyle(el); return s.fontStyle + ' ' + s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily }

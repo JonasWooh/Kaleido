@@ -72,6 +72,9 @@
    no room for it beside the other controls (with an 独轮车 and a reservation running their chips are shown too, and a
    1300 px window at 125 % ran 160 px past its edge): they give way until it is answered. */
 .account.is-confirming > :not(.account-chip) { display: none; }
+/* 单画面 entering the wall asks about the playback mode in place of the 监控室 button, in the same way. */
+.account.is-asking > :not(.wall-confirm) { display: none; }
+.wall-confirm { display: flex; align-items: center; gap: 8px; }
 .account-confirm { max-width: 360px; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; animation: fade-in var(--dur) var(--ease-out); }
 @media (max-width: 980px) { .account-confirm { max-width: 200px; } }
 /* A stored login not confirmed yet keeps 重试 to its icon in the narrowest windows, beside the QR icon. */

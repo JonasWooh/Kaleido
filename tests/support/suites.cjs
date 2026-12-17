@@ -67,7 +67,7 @@ const source = [
   [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes|replyThreads|focusTrap)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
   [/^renderer\/src\/(wallMorph|wallList|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
   [/^renderer\/src\/roundPlayback\.ts$/, ['round']],
-  [/^renderer\/src\/(dismissStack|shortcuts|toastLimits|useTransient|usePresence|crossFade|useFlip|useSwapIn|panelPosition|idleMotion)\.ts$/, ['interaction']],
+  [/^renderer\/src\/(dismissStack|shortcuts|toastLimits|useTransient|usePresence|crossFade|useFlip|useSwapIn|panelPosition|idleMotion|titleHold)\.ts$|^renderer\/src\/TitleTooltip\.tsx$/, ['interaction']],
   [/^renderer\/src\/theme\.ts$|^shared\/palette\.ts$/, ['hover']],
 ]
 function suitesFor(file, fallback = true) {

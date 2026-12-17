@@ -50,10 +50,10 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // leaves: through a press, while the text changes, and when a scroll brings another row under a resting pointer.
   const at = selector => ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
   const move = point => win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
-  const nativeTitle = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest('[title]')?.getAttribute('title') ?? null`)
+  const nativeTitle = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest('[title]')?.getAttribute('title') || null`)
   const rest = { x: 4, y: 300 }, shownText = `document.querySelector('.app-tooltip:popover-open')?.textContent`
   // The short hint closest to the window's right edge stays on one line and is shifted inside the window.
-  await ui.evaluate(`(()=>{const edge=[...document.querySelectorAll('[title]')].filter(el=>el.title.length<=12&&!el.title.includes('\\n')&&el.getBoundingClientRect().width)
+  await ui.evaluate(`(()=>{const edge=[...document.querySelectorAll('[title]')].filter(el=>el.title&&el.title.length<=12&&!el.title.includes('\\n')&&el.getBoundingClientRect().width)
     .sort((a,b)=>b.getBoundingClientRect().right-a.getBoundingClientRect().right)[0];edge.id='edge-hint';window.edgeHint=edge.title})()`)
   move(rest); await ui.frames(); move(await at('#edge-hint')); await ui.wait(`${shownText}===window.edgeHint`)
   const bubble = await ui.evaluate(`(()=>{const r=document.querySelector('.app-tooltip').getBoundingClientRect();return {height:r.height,right:r.right,width:innerWidth}})()`)
@@ -87,6 +87,15 @@ exports.run = async ({ ui, win, send, data, join }) => {
   }
   await ui.wait(`${shownText}?.startsWith('查看')`, 'the row that came to rest under the pointer gets the styled bubble')
   move(rest); await ui.wait('!document.querySelector(".app-tooltip:popover-open") && !document.querySelector("[data-tip-title]")')
+  // A title the app takes away while it is held is not given back when the pointer leaves. Until 2026-12-17 it was:
+  // React's removal of a title we had already removed changed nothing, and 「回到顶部」 came back on 「我的收藏」.
+  await ui.evaluate(`(()=>{const b=document.createElement('button');b.id='tip-gone';b.type='button';b.title='回到顶部';b.textContent='我的收藏';b.style.cssText='position:fixed;left:240px;top:240px;z-index:99';document.body.append(b)})()`)
+  move(await at('#tip-gone')); await ui.wait(`${shownText}==='回到顶部'`)
+  await ui.evaluate(`document.querySelector('#tip-gone').removeAttribute('title');void 0`)
+  await ui.wait('!document.querySelector(".app-tooltip:popover-open")', 'a title taken away ends its bubble')
+  move(rest); await ui.wait('!document.querySelector("[data-tip-title]")')
+  assert.equal(await ui.evaluate(`document.querySelector('#tip-gone').hasAttribute('title')`), false, 'a title taken away while held stays away')
+  await ui.evaluate(`document.querySelector('#tip-gone').remove();void 0`)
 
   // Context menu: survives new messages in its own and other rooms; the user's wheel closes it.
   const menu = () => ui.evaluate('!!document.querySelector(".message-menu:popover-open")')

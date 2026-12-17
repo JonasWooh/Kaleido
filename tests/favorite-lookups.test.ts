@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { createFavoriteLookups, LOOKUP_RETRY_MS } from '../src/renderer/src/favoriteLookups'
+import { createFavoriteLookups, LOOKUP_RETRY_MS, mergeDirectoryStatuses } from '../src/renderer/src/favoriteLookups'
 
 // The favorites page's single-room lookups (LiveDirectory.tsx), kept outside the mounted list: closing and opening the
 // 直播列表 again, or opening its second copy in the focus navigation, must not ask for the same rooms again.
@@ -46,4 +46,15 @@ test('a room the batch did not answer shows its last answer until ten minutes ha
   expect(lookups.plan({ ids, read, failed, hasFace: () => true, forced: false, now: 2 * LOOKUP_RETRY_MS + 1 }).reuse)
     .toEqual([{ roomId: 2, status: undefined, at: 2 * LOOKUP_RETRY_MS }])
   expect(lookups.faces()).toEqual({ 2: { anchorFace: 'https://i0.hdslb.com/b.jpg' } })
+})
+
+test('a failed read keeps what the card showed: title, state and avatar', () => {
+  const shown = { 1: { liveStatus: 1 as const, title: '晚间杂谈', anchorFace: 'https://i0.hdslb.com/a.jpg' }, 2: { liveStatus: 0 as const, title: '' } }
+  // 1 failed (a network drop, -352), 2 answered, 3 failed on the first read: nothing to show for it yet.
+  const next = mergeDirectoryStatuses(shown, [[1, undefined], [2, { liveStatus: 1, title: '开了' }], [3, undefined]])
+  expect(next[1]).toEqual(shown[1])
+  expect(next[2]).toEqual({ liveStatus: 1, title: '开了' })
+  expect(next[3]).toBeUndefined()
+  // An answer without an avatar (the batch read) keeps the one known.
+  expect(mergeDirectoryStatuses(shown, [[1, { liveStatus: 0, title: '下播了' }]])[1]).toEqual({ liveStatus: 0, title: '下播了', anchorFace: 'https://i0.hdslb.com/a.jpg' })
 })
