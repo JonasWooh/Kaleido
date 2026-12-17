@@ -2585,3 +2585,11 @@
 - **验证**：`tests/release-assets.test.ts`：四个文件同源、干净、同一提交时通过；没有打包记录、打包后代码包被替换、ZIP 里的 `app.asar` 不同、打包时或现在有未提交改动、HEAD 变了、某个文件被改、记录是别的版本时各自报出；上一版清单验证通过时取其指纹，没有清单时为空，签名不对或下载失败时抛错而不是当成「没有代码包」。`tests/runtime-id.test.ts`：二进制缺失或版本不同时报错，`v` 前缀和换行不影响，本机取值和指纹不变。`tests/test-support.test.ts`：`removeNow` 删得掉时直接删，EBUSY 时不抛错并交给 `removeAfterExit`。`tests/changed-suites.test.ts`：远端提交本机有时用它，没有时退回共同祖先、不抛错。`tests/text-plan.test.ts` 跑完 `%TEMP%` 里不再多出 `kaleido-dictionary-*`。`bun run typecheck` 含新工程通过；故意写错一处时报错。`bun run build` 后 `out/main` 和 `out/preload` 各有 `.map`，JS 里没有 `sourceMappingURL`。
 - **未验证**：`bun run release smoke` 和 `release-code.mjs --whole` 没有实际跑过（日常开发不打包），要在下次发布 `bun run package` 之后第一次跑时核对；`%TEMP%` 里已有的 770 个旧 `kaleido-dictionary-*` 没有删。
 - **主要代码**：`scripts/release.mts`、`scripts/release-assets.mts`、`scripts/release-code.mjs`、`scripts/runtime-id.mts`、`scripts/bun-globals.d.ts`（新）、`tsconfig.tools.json`（新）、`tsconfig.json`、`package.json`、`electron.vite.config.ts`、`tests/packaged-smoke.cjs`（新）、`tests/support/temp-dir.cjs`、`tests/run-tests.cjs`、`tests/pre-push.cjs`、`tests/text-plan.test.ts`。
+## 弹幕行尾：时间只占自己的宽度，悬停按钮浮在时间左侧，表情包时间在右下 ✅（2026-12-17）
+
+- **问题**：用户截图里气泡高矮不一。每行行尾的浮动块包含时间和复制、+1 的空位（`.room-column .message-actions` 留 46 px，再加间距约 110 px），名字加正文放不下时整块掉到下一行，短弹幕的气泡多出一行只放时间；表情包弹幕的时间浮在表情顶部右侧。
+- **做法**：`.message-end` 只按时间的宽度排版；`.message-actions` 改为绝对定位，悬停或键盘聚焦时浮在时间左侧，带 `--surface-3` 底色和圆角，盖住行尾而不占位置，文字换行仍不因按钮出现而变。表情包弹幕加 `is-sticker`，这一行改用 flex，时间 `align-self: flex-end` 落在表情右下。聚焦模式弹幕预览原本就是悬停浮层，按钮在那里恢复为普通排列。
+- **取舍**：按钮出现时会盖住末行最后约 50 px 的文字（只在指着的那一行、只在悬停期间）；换来所有行不再为看不见的按钮留空。不用整行 flex，是因为文字行要保持行内换行，时间落在末行右侧。
+- **性能**：纯样式改动，没有新增渲染或监听。
+- **验证**：`tests/integration/chat.cjs`：短弹幕时间与正文同一行；悬停前后正文相对行的位置和行高都不变；按钮宽度不变；表情包行的时间在表情右下（底边相差不超过 8 px）。`KALEIDO_UI_SHOTS` 下新增浅色、深色各三张预览（不悬停、悬停长句、悬停短句），已逐张看过。
+- **主要代码**：`src/renderer/src/styles/messages.css`、`src/renderer/src/styles/player.css`、`src/renderer/src/ChatItem.tsx`、`tests/integration/chat.cjs`。

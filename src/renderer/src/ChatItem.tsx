@@ -150,7 +150,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
   const sticker = Boolean(event.emoteUrl)
   return (
     <li
-      className={`ev ev-danmaku ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${fresh && stagger !== undefined ? 'ev-cascade' : ''} ${highlighted ? 'ev-highlight' : ''}`}
+      className={`ev ev-danmaku ${sticker ? 'is-sticker' : ''} ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${fresh && stagger !== undefined ? 'ev-cascade' : ''} ${highlighted ? 'ev-highlight' : ''}`}
       style={fresh && stagger !== undefined ? { ...bubble.style, '--n': stagger } as CSSProperties : bubble.style}
       data-event-id={event.id}
     >

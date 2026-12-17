@@ -164,7 +164,30 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${feedback}.error')?.textContent==="本次发送失败"`)
     assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '失败的文字', 'restore a failed send to an untouched draft')
     send('room:events', [{ roomId: 456, events: [event('late-sticker', '房间表情', { emoteId: sticker.id, emoteUrl: image })] }])
-    await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker]')`)
+    await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker] img.emote')?.complete`)
+    // A sticker row is as tall as the sticker; its time sits at the row's bottom right, as on a text row's last line.
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} [data-event-id=late-sticker]'),img=row.querySelector('img.emote').getBoundingClientRect(),time=row.querySelector('.ev-time').getBoundingClientRect();return {tall:img.height>40,bottom:Math.abs(time.bottom-img.bottom)<=8,right:time.left>img.right}})()`),
+      { tall: true, bottom: true, right: true }, 'the sticker row\'s time is at its bottom right')
+    if (process.env.KALEIDO_UI_SHOTS) {
+      const bubble = { color: '#3d7eff' }
+      send('room:events', [{ roomId: 456, events: [
+        event('shot-short', '好', { uid: 31, uname: '短句', bubble }), event('shot-mid', '这一句不长也不短', { uid: 32, uname: '中句', bubble }),
+        event('shot-long', '这一句很长，长到在这个宽度下要换一行才能放下，看看时间落在哪里', { uid: 33, uname: '长句', bubble }),
+        event('shot-plain', '没有气泡的一句', { uid: 34, uname: '普通' })] }])
+      await ui.wait(`document.querySelector('${column} [data-event-id=shot-plain]')`)
+      const shot = require('../support/shots.cjs')
+      const theme = await ui.evaluate('document.documentElement.getAttribute("data-theme")')
+      const point = async id => win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate(`(()=>{const r=document.querySelector('${column} [data-event-id=${id}] .text').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`) })
+      for (const mode of ['light', 'dark']) {
+        await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(mode)}`)
+        await win.webContents.sendInputEvent({ type: 'mouseMove', x: 900, y: 600 }); await shot(ui, `chat-rows-${mode}`)
+        await point('shot-long'); await shot(ui, `chat-rows-${mode}-hover-long`)
+        await point('shot-short'); await shot(ui, `chat-rows-${mode}-hover-short`)
+      }
+      await win.webContents.sendInputEvent({ type: 'mouseMove', x: 900, y: 600 })
+      await ui.evaluate(`(()=>{const t=${JSON.stringify(theme)};t===null?document.documentElement.removeAttribute("data-theme"):document.documentElement.setAttribute("data-theme",t)})()`)
+      await ui.wait('!document.querySelector(".event-list .message-actions button")')
+    }
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次发送失败')
     await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
     await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
@@ -302,17 +325,21 @@ exports.run = async context => {
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
     // A row's copy and +1 buttons exist only while the pointer or the keyboard is on it; its text must not move for
-    // them, so the place they go into is as wide empty as filled, and holds nothing in the other rows.
+    // them, so they float over the line's end, as wide empty as filled, and the other rows hold nothing.
     await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
     const actionsWidth = () => ui.evaluate('document.querySelector("[data-event-id=repeat] .message-actions").getBoundingClientRect().width')
     const emptyWidth = await actionsWidth()
+    const repeatLine = () => ui.evaluate('(()=>{const row=document.querySelector("[data-event-id=repeat]"),r=row.getBoundingClientRect(),t=row.querySelector(".text").getBoundingClientRect(),time=row.querySelector(".ev-time").getBoundingClientRect();return {text:[t.x-r.x,t.y-r.y,t.width,t.height,r.height].map(Math.round),sameLine:Math.abs(time.y+time.height/2-(t.y+t.height/2))<4}})()')
+    const lineBefore = await repeatLine()
+    assert.equal(lineBefore.sameLine, true, 'a short message keeps its time on its own line')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .message-actions button").length'), 0, 'no row carries buttons until one is pointed at')
     // The real pointer, not a made-up event: moved over the row's text, the buttons come and can be seen and clicked.
     await ui.settled('.room-slot')
     const onRow = await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
     win.webContents.sendInputEvent({ type: 'mouseMove', ...onRow })
     await ui.wait('document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]")')
-    assert.equal(await actionsWidth(), emptyWidth, 'the buttons take exactly the room kept for them')
+    assert.equal(await actionsWidth(), emptyWidth, 'the buttons keep their width')
+    assert.deepEqual(await repeatLine(), lineBefore, 'the text does not move for the buttons')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
     assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')

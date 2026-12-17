@@ -280,6 +280,8 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
    of taking a line of their own. */
 .focus-chat-preview .ev-danmaku .message-end { display: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; }
+.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; background: none; transform: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
 .focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-3); text-align: center; }
