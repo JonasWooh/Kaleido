@@ -13,6 +13,21 @@ export function readWindowState(file: string): WindowState {
   } catch { return {} } // First run or an unreadable file: open at the default size.
 }
 
+/**
+ * Shows the window for the first time. On Windows a hidden window that is maximized comes up maximized at once (Electron
+ * shows it in that state); showing it first would draw one frame at the normal size and then jump. Elsewhere maximizing
+ * does not show a hidden window, so it is shown first.
+ */
+export function revealWindow(win: Pick<BaseWindow, 'show' | 'maximize' | 'isVisible'>, maximized: boolean, platform: NodeJS.Platform = process.platform): void {
+  if (maximized && platform === 'win32') {
+    win.maximize()
+    if (!win.isVisible()) win.show()
+    return
+  }
+  win.show()
+  if (maximized) win.maximize()
+}
+
 /** The saved place when it is still on a display (monitors change), otherwise nothing, so the window opens centered. */
 export function restoredBounds(state: WindowState, workAreas: Rectangle[], primary: Rectangle, min: { width: number; height: number }): Rectangle | undefined {
   const b = state.bounds

@@ -1,4 +1,4 @@
-import type { AppInfo, AppSettings, UpdateInfo, UpdateProgress, UpdateSource } from '@shared/types'
+import type { AppInfo, AppSettings, UpdateInfo, UpdateSource } from '@shared/types'
 import { Copy, ExternalLink, FolderOpen, RefreshCw } from '@icons'
 import { useEffect, useState } from 'react'
 import logo from './assets/logo.svg'
@@ -6,6 +6,10 @@ import { errorMessage, toast } from './toasts'
 import { useTransient } from './useTransient'
 import { INTERNAL, REPOSITORY } from './repository'
 import { markUpdateSeen, onAutomaticUpdate } from './automaticUpdates'
+import { createUpdateDownloads } from './updateDownload'
+
+/** Outlives the settings: a download started here finishes, and is told about, with them closed. */
+const downloads = createUpdateDownloads(() => window.api.appWindow, (text, tone, action) => toast(text, tone, { duration: 12_000, ...(action ? { action } : {}) }))
 
 const THIRD_PARTY: [string, string, string][] = [
   ['Electron', 'MIT', 'https://www.electronjs.org/'],
@@ -34,12 +38,12 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
   const [saving, setSaving] = useState(false)
   const [update, setUpdate] = useState<UpdateInfo>()
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string>()
-  const [progress, setProgress] = useState<UpdateProgress>()
+  const [checkFailure, setFailure] = useState<string>()
+  const [download, setDownload] = useState(downloads.state)
   useEffect(() => {
     let alive = true
-    // What is already known on this machine: the daily check's last answer if that is switched on, and a version that
-    // is downloaded or could not start. No request is made for opening this page.
+    // What is already known on this machine: the last check's answer (daily or by hand), and a version that is
+    // downloaded or could not start. No request is made for opening this page.
     void window.api.appWindow.checkUpdate(repository, 'cached').then(value => {
       if (alive) setUpdate(current => current ?? value)
     }).catch(() => {})
@@ -47,9 +51,16 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
     return () => { alive = false; off() }
   }, [repository])
   useEffect(() => { if (update?.latest) markUpdateSeen(update.latest) }, [update?.latest])
-  useEffect(() => window.api.appWindow.onUpdateProgress(setProgress), [])
+  useEffect(() => { setDownload(downloads.state()); return downloads.subscribe(setDownload) }, [])
+  const result = download.result
+  useEffect(() => {
+    if (!result) return
+    const { staged, failed } = result
+    setUpdate(current => current && { ...current, staged, failed })
+  }, [result])
+  const progress = download.progress, failure = checkFailure ?? download.failure
   const check = async (): Promise<void> => {
-    setBusy(true); setFailure(undefined)
+    setBusy(true); setFailure(undefined); downloads.clear()
     try { setUpdate(await window.api.appWindow.checkUpdate(repository, true)) } catch (err) { setFailure(errorMessage(err)) } finally { setBusy(false) }
   }
   const save = async (patch: Pick<AppSettings, 'checkUpdates' | 'updateSource'>): Promise<void> => {
@@ -58,20 +69,14 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
     catch (err) { toast(errorMessage(err)) }
     finally { setSaving(false) }
   }
-  const download = async (tag: string, total: number): Promise<void> => {
-    setFailure(undefined); setProgress({ received: 0, total })
-    try {
-      const { staged, failed } = await window.api.appWindow.downloadUpdate(repository, tag)
-      setUpdate(current => current && { ...current, staged, failed })
-    } catch (err) { if (errorMessage(err) !== '已取消下载') setFailure(errorMessage(err)) } finally { setProgress(undefined) }
-  }
+  const startDownload = (tag: string, total: number): void => { setFailure(undefined); void downloads.start(repository, tag, total) }
   const latest = update?.latest, staged = update?.staged, current = update?.current
   // A newer release than the one already waiting replaces it; the same one is just waiting.
   const offer = latest && latest !== staged ? update?.code : undefined
   return <section className="about-update">
     <h3>版本更新</h3>
-    <p role="status">{progress && latest
-      ? `正在下载 ${latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}`
+    <p role="status">{progress
+      ? `正在下载 ${download.version ?? latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}`
       : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。</>
       : staged ? <><b>{staged}</b> 已下载，重启后生效（当前 {current}）。</>
       : latest ? <>有新版本 <b>{latest}</b>（当前 {current}），需前往发布页重新安装。</>
@@ -81,7 +86,7 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
     {failure && <p className="error" role="alert">{failure}</p>}
     <div className="about-actions">
       {progress ? <button type="button" onClick={() => void window.api.appWindow.cancelUpdate().catch(() => {})}>取消下载</button>
-        : offer ? <button type="button" className="primary" disabled={busy || saving} onClick={() => void download(offer.tag, offer.size)}>下载并更新</button>
+        : offer ? <button type="button" className="primary" disabled={busy || saving} onClick={() => startDownload(offer.tag, offer.size)}>下载并更新</button>
         : staged ? <button type="button" className="primary" onClick={() => void window.api.appWindow.relaunch().catch(err => toast(`重启失败：${errorMessage(err)}`))}>立即重启</button> : null}
       <button type="button" disabled={busy || saving || progress !== undefined} onClick={() => void check()}><RefreshCw size={14} aria-hidden className={busy ? 'spin' : undefined}/>{busy ? '正在检查…' : '检查更新'}</button>
       {latest && update?.url && <a className="about-link" href={update.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>查看发布页</a>}

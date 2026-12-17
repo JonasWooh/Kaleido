@@ -64,7 +64,7 @@ import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
 import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
 import { createFullSpeed } from './full-speed'
-import { installDiagnostics } from './diagnostics'
+import { childGone, installDiagnostics, pageDiagnostics } from './diagnostics'
 import { UpdateChecker, type Origin } from './update-check'
 import { UpdateInstaller } from './update-install'
 import { bootInfo, plainFs } from './code-bundle'
@@ -97,9 +97,16 @@ app.commandLine.appendSwitch('disk-cache-size', String(DISK_CACHE_BYTES))
 if (!app.requestSingleInstanceLock()) app.exit(0)
 // From here on warnings and errors are also kept in <data folder>/logs, and an uncaught fault no longer ends the app.
 const log = installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${appVersion()}${boot && boot.baseVersion !== appVersion() ? `（安装包 ${boot.baseVersion}）` : ''} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
+// The pages' errors, hangs and crashes go into the same log (diagnostics.ts); every window's page, the overlay's included.
+const watchPage = pageDiagnostics((level, parts) => console[level](...parts))
+app.on('web-contents-created', (_event, contents) => watchPage(contents))
 // Said once, at the start that went back (the state keeps it for 设置 → 关于 until that version is tried again).
 if (boot?.failed && Date.now() - boot.failed.at < 60_000) console.warn(`[update] ${boot.failed.version} 没能启动，已回到 ${appVersion()}`)
+/** Set once the window's lifecycle is installed (app-lifecycle.ts). */
+let reopenAfterQuit: (() => boolean) | undefined
 app.on('second-instance', () => {
+  // Started again while this copy saves before quitting: it opens again when that is done.
+  if (reopenAfterQuit?.()) return
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show(); mainWindow.focus()
@@ -129,7 +136,12 @@ app.whenReady().then(() => {
   const dynamicsStore = new DynamicsStore(join(app.getPath('userData'), 'dynamics.json'))
   // The records may live in a folder the user chose (another drive); a move asked for last time happens here, before
   // anything opens the database.
+  // Synchronous on purpose (everything below opens the database it picks). A folder on a drive that is slow to answer
+  // (a sleeping disk, a network share that is gone) holds the start here; the log says for how long.
+  const recordsStarted = performance.now()
   let records = prepareRecords(app.getPath('userData'))
+  const recordsMs = Math.round(performance.now() - recordsStarted)
+  if (recordsMs >= 1000) console.warn(`[storage] the records folder took ${recordsMs} ms to check`)
   if (records.problem) console.warn('[storage]', records.problem)
   const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
   // At most one notice every 10 s, with the reason and the count of dropped messages (archive-errors.ts).
@@ -151,7 +163,11 @@ app.whenReady().then(() => {
   const fullSpeed = createFullSpeed({ pids: () => app.getAppMetrics().map(metric => metric.pid), log: message => console.warn(message) })
   const refreshFullSpeed = (): void => { setTimeout(() => fullSpeed.refresh(), 3000).unref() }
   app.on('web-contents-created', refreshFullSpeed)
-  app.on('child-process-gone', refreshFullSpeed)
+  app.on('child-process-gone', (_event, details) => {
+    const gone = childGone(details)
+    if (gone) console.warn(gone)
+    refreshFullSpeed()
+  })
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
     room: id => rooms.info(id), mainWindow: () => mainWindow, shift: (id, tape) => recorder.shift(id, tape),
@@ -527,7 +543,9 @@ app.whenReady().then(() => {
   })
   const storageProblem = async (): Promise<string | undefined> => {
     const warning = await archiveClient.mergeWarning().catch(() => '本地记录暂时无法读取')
-    return [records.problem, warning].filter(Boolean).join('\n') || undefined
+    // A damaged settings file turns 本地记录 off with everything else; it is said where the records are (after
+    // sessionReady, which `handle` waits for, so the file has been read).
+    return [records.problem, warning, settings.problem].filter(Boolean).join('\n') || undefined
   }
   const storageInfo = async (): Promise<StorageInfo> => ({ ...await storageUsage(app.getPath('userData'), records.file),
     recordsFolder: dirname(records.file), recordsCustom: dirname(records.file) !== app.getPath('userData'),
@@ -561,7 +579,8 @@ app.whenReady().then(() => {
   // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
   let relaunch: (() => Promise<boolean>) | undefined
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
-  // The daily check can be switched off. Opening About only reads local state, even if a check is overdue.
+  // The daily check can be switched off. Opening About only reads local state (the last answer on disk, whether from the
+  // daily check or one by hand), even if a check is overdue.
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
   const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
@@ -571,8 +590,9 @@ app.whenReady().then(() => {
   const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, mirror: mirror?.repository, dir: boot.updates, current: appVersion(), fs: plainFs(),
     onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
-    // What is already on this machine (downloaded, or failed to start) is said without asking anyone.
-    if (force !== true && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
+    // What is already on this machine (downloaded, or failed to start) is said without asking anyone. `cached` only
+    // reads the last answer from disk, so it is given with the daily check off too: a check by hand is not forgotten.
+    if (force !== true && force !== 'cached' && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
     const source = settings.get().updateSource ?? 'auto'
     let updates = checkers.get(source)
     if (!updates) {
@@ -792,7 +812,7 @@ app.whenReady().then(() => {
     if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
   })
   mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
-  ;({ relaunch } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
+  ;({ relaunch, reopenAfterQuit } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },

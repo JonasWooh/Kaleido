@@ -50,12 +50,17 @@ export interface FullSpeedDeps {
 /** Runs the script for these process ids and resolves with its lines: `<pid> ok`, `<pid> refused` or `<pid> closed`. */
 export const setFullSpeed = (pids: readonly number[]): Promise<string> => runPowerShell(SCRIPT, pids.join(','))
 
+/**
+ * The script goes in as readable text (`-Command`), not encoded and without `-ExecutionPolicy Bypass`: a command is not
+ * a script file, so the policy never applied to it, and a hidden, encoded, policy-bypassing PowerShell is what security
+ * software looks for. Its input stream stays free for the process ids.
+ */
+export const powerShellArgs = (script: string): string[] => ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', script]
+
 function runPowerShell(script: string, input: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const exe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    // The script is passed encoded, so its input stream is free for the process ids and nothing needs quoting.
-    const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawn(exe, powerShellArgs(script), { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
     let output = ''
     const timer = setTimeout(() => child.kill(), 30_000)
     child.stdout.on('data', chunk => { output += String(chunk) })

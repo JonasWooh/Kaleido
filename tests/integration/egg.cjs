@@ -124,6 +124,25 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(await ui.evaluate(buttons), '立即重启,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-staged')
   await ui.button('.about-update', '立即重启'); await until(() => data.relaunches === 1, 'restart is asked of the main process')
+  // Leaving 关于 does not lose a download: back on it, it is still going; ended while away, a notice says how.
+  const offered = data.update, toastSays = text => `[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes(${JSON.stringify(text)}))`
+  data.update = { current: '1.0.0', latest: '1.2.2', url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.2', checkedAt: Date.now(), code: { size: 2411724, tag: 'v1.2.2' } }
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.2")`)
+  let finishDownload; data.downloadGate = new Promise(resolve => { finishDownload = resolve })
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.2")`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  send('app:update-progress', { received: 2000000, total: 2411724 })
+  await ui.click('[data-settings-tab=about]')
+  await ui.wait(`${about} && ${status}.includes("正在下载 1.2.2：1.9 MB / 2.3 MB") && ${buttons}==='取消下载,检查更新'`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  finishDownload(); await ui.wait(`${toastSays('1.2.2 已下载，重启后生效')} && ${toastSays('立即重启')}`)
+  data.downloadGate = new Promise(resolve => { finishDownload = resolve })
+  await ui.click('[data-settings-tab=about]'); await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.2")`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  data.downloadFailure = '下载更新失败：长时间没有收到数据'; finishDownload()
+  await ui.wait(toastSays('长时间没有收到数据'))
+  await ui.click('[data-settings-tab=about]'); await ui.wait(`${about}?.querySelector("[role=alert]")?.textContent.includes("长时间没有收到数据")`)
+  data.downloadGate = undefined; data.downloadFailure = undefined; data.update = offered
   // An update that could not start: said here, with the version the app went back to, and it can be tried again.
   data.update = { ...data.update, failed: '1.2.1' }
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 启动失败，已回退到 1.0.0")`)

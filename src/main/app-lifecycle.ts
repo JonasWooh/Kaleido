@@ -54,7 +54,7 @@ interface Services {
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
 export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
-  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean> } {
+  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean>; reopenAfterQuit: () => boolean } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
@@ -64,6 +64,16 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
   const activeWork = () => describeActiveWork({ reservations: reservations.list(), paying: revenue.hasSubmitted(),
     checking: revenue.isAnyPaying(), recordings: recorder.active() })
   const resume = () => { revenue.resume(); reservations.resume() }
+  /**
+   * The question is owned by the window: from a minimized window (closed from the taskbar) it would stay out of sight,
+   * with reservations and payments paused until someone found it. Restoring and showing activate the window themselves;
+   * a window already on screen is left alone (the modal question comes to the front with it).
+   */
+  const bringForward = (): void => {
+    if (mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    if (!mainWindow.isVisible()) mainWindow.show()
+  }
   const confirmLeaving = async (action: string, proceed: string): Promise<boolean> => {
     if (asking || closing) return false
     const lines = activeWork()
@@ -73,6 +83,7 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     revenue.pause()
     let leave = false
     try {
+      bringForward()
       const result = await withNativeDialog(() => dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
         buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }))
       leave = result.response === 0
@@ -138,6 +149,13 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
   let closing = false
   /** Windows is shutting down or signing out: nobody is there to answer a dialog. */
   let sessionEnding = false
+  /** `app.relaunch` starts one more copy for each call; the restart button and a start during the final save share one. */
+  let relaunchQueued = false
+  const queueRelaunch = (): void => {
+    if (relaunchQueued) return
+    relaunchQueued = true
+    app.relaunch()
+  }
   installSessionEnd({ window: mainWindow, power: powerMonitor, closing: () => closing, flushRooms: () => rooms.flushForArchive(),
     archive, flushFiles: () => dynamicsStore.flush(),
     quit: () => { sessionEnding = true; exitConfirmed = true; app.quit() } })
@@ -207,8 +225,18 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     relaunch: async () => {
       if (!exitConfirmed && !await confirmLeaving('重启应用', '仍然重启')) return false
       exitConfirmed = true
-      app.relaunch()
+      queueRelaunch()
       app.quit()
+      return true
+    },
+    /**
+     * The app was started again while this copy is saving before it quits (up to 15 s, a recording closing its file):
+     * the new copy has already gone, since only one may run. This one opens again once it is done, so the click is not
+     * lost. `false`: not quitting, the caller brings the window forward as usual.
+     */
+    reopenAfterQuit: (): boolean => {
+      if (!closing || sessionEnding) return false
+      queueRelaunch()
       return true
     },
   }

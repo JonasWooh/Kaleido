@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { UiWindow } from './layered-window'
+import { revealWindow } from './window-state'
 
 /** Process-relative timings include the gap before the application entry executes. */
 export function traceStartup(stage: string): void {
@@ -9,7 +10,8 @@ export function traceStartup(stage: string): void {
 
 traceStartup('入口执行')
 
-export function prepareStartup(win: UiWindow): void {
+/** `maximized`: the window was maximized when it was last closed, and opens that way (window-state.ts). */
+export function prepareStartup(win: UiWindow, maximized = false): void {
   const stages = new Set<string>()
   let revealed = false
   const report = (event: Electron.IpcMainEvent, stage: unknown): void => {
@@ -23,7 +25,7 @@ export function prepareStartup(win: UiWindow): void {
   // BaseWindow has no BrowserWindow ready-to-show event. Show once the lightweight HTML is parsed,
   // without waiting for React, login, restored rooms or a throttled hidden-window animation frame.
   const reveal = (): void => {
-    if (!revealed && !win.isDestroyed()) { revealed = true; win.show(); traceStartup('窗口显示') }
+    if (!revealed && !win.isDestroyed()) { revealed = true; revealWindow(win, maximized); traceStartup('窗口显示') }
   }
   win.webContents.once('dom-ready', reveal)
   // An unavailable dev server must not leave an invisible process behind. Chromium owns the error page.

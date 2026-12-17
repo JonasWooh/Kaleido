@@ -32,8 +32,7 @@ export function createWindow(pictures?: Pick<DomPlayerHost, 'windowOpen' | 'adop
       sandbox: true,
     },
   }, traceStartup)
-  prepareStartup(win)
-  if (saved.maximized) win.once('show', () => win.maximize())
+  prepareStartup(win, saved.maximized === true)
   trackWindowState(win, stateFile)
 
   // Links (e.g. a streamer's space page) open in the system browser, never inside the app.
