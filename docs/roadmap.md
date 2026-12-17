@@ -2056,3 +2056,24 @@
 - **未验证**：真实断网启动、真实的登录过期（需要在别处注销）。
 - **没做**：启动时登录检查还没回来（最长 15 秒超时）的这段时间，账号区仍是空的；要做得让主进程在检查开始时就推一次当前状态，留到以后。
 - **主要代码**：`src/main/bili/auth.ts`（`current`、`listen`、`announce`、`recheck`、`loginProblem`、重试）、`src/main/account-scope.ts`、`src/main/index.ts`（`auth:status`、`auth:poll-qr`、`auth:logout`、`auth:changed`）、`src/main/dynamics-monitor.ts`（`loginRejected`）、`src/main/bili/danmaku.ts`、`src/renderer/src/App.tsx`、`src/renderer/src/account.ts`、`src/renderer/src/OverlayApp.tsx`、`src/renderer/src/styles/app-shell.css`。
+
+## 房间连接：复用连接不再带回旧信息、备用查房补齐资料、网络错误写成中文 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）的三条。一是房间有预约时关掉它的栏、之后再打开，连接还是预约那一条，`join` 把连接里的旧信息盖回新读到的信息：置顶 SC 是第一次打开时的，`historyBefore` 也是旧边界，往上翻会跳过第一次打开期间存下的记录（库里原来是空的，这一栏就没有「加载更早」）。二是签名查房被拒（`-352`）或失败时退回 `room_init`，这一栏没有主播名、没有标题，也没有打开时已置顶的 SC，除非手动刷新。三是断网、超时、HTTP 412 这些错误原样显示成「fetch failed」「The operation was aborted due to timeout」「HTTP 412 Precondition Failed (/xlive/…)」，风控时同一行还会出现两次「重试」。
+- **做法**：
+  - `RoomManager.join` 遇到已有连接时改为新值优先（`adopt`）：新读到的写进连接持有的那个对象，新读里没有的键从对象上删掉，对象本身不换（连接的回调和 `rooms.info()` 都拿着它）。只有新读拿不到的才沿用连接里的：备用查房没有的主播名、头像和标题。直播状态变了时先把等待最近弹幕而压着的推送放出去，和 `patchInfo` 一样。
+  - 打开房间（`room:join`）和「刷新」（`room:refresh`）时，`resolveRoom(…, { base: true })` 退回 `room_init` 后再调一次不签名的批量查房（`getRoomBaseInfo`，最多等 4 秒，和开播检测、录像共用 10 分钟的拒绝暂停，暂停中不发请求），补上主播名和标题；它也失败就和原来一样空着。备用结果仍然不带 `superChats`，以此告诉界面这一间要再读一次。
+  - 界面里 `RoomFiller`（`roomFill.ts`）：打开时缺置顶 SC 的房间，30 秒加最多 15 秒随机量后用 `community.room(…, true, true)` 再读一次完整信息，只补 SC 列表和还缺的资料（主播名、头像、标题、SC 开关、分区），不动直播状态和已有标题。这次是后台读：仍被风控拒绝时一个请求就失败，不再走 `room_init` 和批量查房。在它之前手动「刷新」已经读到置顶 SC 的，取消这次补读（`done`）。
+  - `biliRequest` 统一转换：断网（`fetch failed`，或读正文时连接断开的 `terminated`）「网络连接失败」，超时「B 站接口超时」，回的不是 JSON「B 站返回内容无法识别」；其他 `TypeError`（如这边给了 fetch 不接受的 URL 或请求头）原样抛出，不说成断网，HTTP 412/429「请求太频繁 [HTTP 412]」，其他「B 站接口出错 [HTTP 503]」。原始错误放在 `cause` 里，写日志时照样打印（含接口路径）。`-352` 写成「触发风控 [-352]，请稍后重试或先登录」，另带一个不含建议的 `brief`；房间重连的状态行用它，变成「触发风控 [-352]，120 秒后重试」。
+- **取舍**：
+  - **复用连接时新读的直播状态也优先**：推送维护的状态在读完到接上这几十毫秒里可能更新，但开播检测、本场排行在同一次 `roomJoin` 里都按新读的状态起步，统一用它，前后一致；之后的推送照常改。
+  - **补读放在界面，不在主进程**：主进程要推给界面就得加一条 IPC 和对应的处理；界面本来就在 `add`／`remove` 时知道房间的开和关，晚启动、中途关栏、读的时候关栏、关了又开都能在一处处理。用 `rooms` 状态驱动，弹幕批次不进这个状态，所以每 100 ms 的消息不会触发它。
+  - **批量查房的标题只用于显示**：付款前的复核（`revenueGateway.room`）和预约的设置、检查（`community.roomInfo`）都不带 `base`，备用结果的标题仍是未知，按标题触发的 SC 在这时照旧拒绝付款、等下一次检查，预约照旧提示「未读到当前标题」。批量接口的结果可能有缓存，付款只认房间本身的查房。开播检测本来就把批量查到的标题写进打开的房间，显示上没有新的来源。
+  - **批量查房只等 4 秒**：退回备用多半是网络慢，打开一栏不该再多等 15 秒；超时只是空着名字和标题。它被拒绝时照样开始共用的 10 分钟暂停：同一个接口刚被拒，开播检测和录像这时也读不到。
+  - **只补读一次**：风控一般几分钟内解除，但每间多读几次在整批恢复的房间上就是成倍的请求。读不成就留给「刷新」。补读走 `community.room`（加一个 `background` 参数，没有新通道），不触发重连、不停画面。
+  - **不新增并发**：补读的时刻带随机量，启动时恢复的一批房间不会同一秒一起读。
+  - **错误文字不再带接口路径和英文状态**：路径只对排查有用，留在 `cause` 里；状态码留在方括号里，`412` 和 `-412` 仍分得清。用户自己取消的请求（扫码登录取消）保留原来的 `AbortError`，调用方照旧认它。
+  - **`-352` 改写原文**：B 站对 `-352` 的 `message` 常常就是「-352」，接上错误码成了「-352 [-352]」。
+- **验证**：`tests/rooms.test.ts`（预约持有连接→开栏→关栏→用新信息再开：`historyBefore`、SC、标题、直播状态都是新值，连接对象是同一个且旧读独有的键被删；备用读沿用连接里的名字和标题；风控重连行里「重试」只出现一次，断网写成「网络连接失败」）；`tests/bili-http.test.ts`（断网、真实超时、HTML 错误页、412/503、调用方取消保留 `AbortError`、`-352` 的两种写法、`loginProblem` 对新错误仍写「网络不通或超时」、打开房间时备用查房补名字和标题且不带 `superChats`、付款读不补标题且按标题触发的复核不通过、批量查房失败时照旧空着、后台读被拒只发一个请求不走备用、别的 `TypeError` 原样抛出、正文中途断开算断网）；`tests/room-fill.test.ts`（只补缺的、不动状态、无变化返回同一对象；晚加入才排、状态变化不重复排、读完不再读、开读前关栏不读、读的时候关栏再开时丢弃旧结果、重开重新排、读失败不改、卸载时清掉计时器；「刷新」读到 SC 后等着的和在读的补读都作废，关了再开照常排）。场景替身（`tests/support/app.cjs`、`tests/player-integration.cjs`）的房间带 `superChats: []`，代表正常查房，不排补读。
+- **未验证**：真实风控下的备用查房和 30 秒后的补读（需要被 B 站拒绝的环境）。
+- **主要代码**：`src/main/rooms.ts`（`adopt`、重连原因）、`src/main/bili/http.ts`（`BiliNetworkError`、`statusError`、`brief`）、`src/main/bili/room.ts`（备用分支、`base`）、`src/main/bili/room-base.ts`（`timeoutMs`）、`src/main/index.ts`（`room:join`、`room:refresh`、`community:room` 的 `background`）、`src/main/bili/auth.ts`（`loginProblem`）、`src/renderer/src/roomFill.ts`、`src/renderer/src/useRooms.ts`（`fill`、刷新后 `done`）。

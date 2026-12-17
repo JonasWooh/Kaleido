@@ -12,12 +12,47 @@ export interface BiliResponse<T> {
 }
 
 export class BiliApiError extends Error {
+  /** The message without advice to try again, for a place that says itself when it will (a room's reconnect). */
+  readonly brief: string
   constructor(
     readonly code: number,
     message: string,
+    options?: { brief?: string; cause?: unknown },
   ) {
-    super(message)
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause })
+    this.brief = options?.brief ?? message
   }
+}
+
+/**
+ * No answer that could be read: offline (`TypeError: fetch failed`), timed out, or a reply that is not JSON (an HTML
+ * error page). The message is what a person reads; the original error is the `cause`, printed wherever it is logged.
+ */
+export class BiliNetworkError extends Error {
+  override readonly name = 'BiliNetworkError'
+  constructor(readonly kind: 'offline' | 'timeout' | 'unreadable', cause: unknown) {
+    super(kind === 'offline' ? '网络连接失败' : kind === 'timeout' ? 'B 站接口超时' : 'B 站返回内容无法识别', { cause })
+  }
+}
+
+/** Status refusals keep their code (412 and 429 are risk codes, see `RISK_CODES`); the path stays in the cause. */
+function statusError(res: Response, url: string): BiliApiError {
+  const cause = new Error(`HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
+  return new BiliApiError(res.status, `${res.status === 412 || res.status === 429 ? '请求太频繁' : 'B 站接口出错'} [HTTP ${res.status}]`, { cause })
+}
+
+/**
+ * A request the caller cancelled keeps its own error: the caller knows why, and checks for it. Of the TypeErrors only
+ * the network's own are put in words (`fetch failed` with the socket error as its cause, `terminated` when the body is
+ * cut off); one this code caused, a URL or a header fetch cannot take, stays as it is.
+ */
+function readable(error: unknown, signal: AbortSignal | undefined): unknown {
+  if (signal?.aborted) return error
+  const name = error instanceof Error ? error.name : ''
+  if (name === 'TimeoutError') return new BiliNetworkError('timeout', error)
+  if (name === 'SyntaxError') return new BiliNetworkError('unreadable', error)
+  if (error instanceof TypeError && (error.message === 'fetch failed' || error.message === 'terminated')) return new BiliNetworkError('offline', error)
+  return error
 }
 
 export interface RequestOptions {
@@ -63,26 +98,33 @@ export async function biliRequest<T>(url: string, options: RequestOptions = {}):
   }
 
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 15_000)
-  const res = await fetch(url, {
-    method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
-    redirect: body !== undefined || options.method === 'POST' ? 'error' : options.redirect,
-    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-  })
+  // Only what the network does is put in words: a fault of this code (a bad URL, say) stays as it is.
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: options.method ?? (body ? 'POST' : 'GET'), headers, body,
+      redirect: body !== undefined || options.method === 'POST' ? 'error' : options.redirect,
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+    })
+  } catch (error) { throw readable(error, options.signal) }
   options.signal?.throwIfAborted()
   if (new URL(url).hostname.endsWith('.bilibili.com')) noteServerDate(res.headers.get('date'), res.headers.get('age'))
   if (requestJar.loginRevision === loginRevision && requestJar.get('SESSDATA') === sessionCookie && requestJar.applySetCookie(res.headers.getSetCookie())) void requestJar.save()
-  // An unread body keeps its connection until it is collected; during a run of refusals that is one per request.
-  if (!res.ok) void res.body?.cancel().catch(() => {})
-  if (!res.ok) throw new BiliApiError(res.status, `HTTP ${res.status} ${res.statusText} (${new URL(url).pathname})`)
-  return (await res.json()) as BiliResponse<T>
+  if (!res.ok) {
+    // An unread body keeps its connection until it is collected; during a run of refusals that is one per request.
+    void res.body?.cancel().catch(() => {})
+    throw statusError(res, url)
+  }
+  try { return (await res.json()) as BiliResponse<T> } catch (error) { throw readable(error, options.signal) }
 }
 
 /** Like {@link biliRequest} but throws unless `code === 0`. */
 export async function biliData<T>(url: string, options?: RequestOptions): Promise<T> {
   const res = await biliRequest<T>(url, options)
   if (res.code !== 0) {
-    const hint = res.code === -352 ? '（触发风控，请稍后重试或先登录）' : ''
-    throw new BiliApiError(res.code, `${res.message || 'B 站接口错误'} [${res.code}]${hint}`)
+    // B 站's own text for -352 is often just the number. The advice is left out where the retry is said anyway.
+    if (res.code === -352) throw new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' })
+    throw new BiliApiError(res.code, `${res.message || 'B 站接口错误'} [${res.code}]`)
   }
   return res.data
 }

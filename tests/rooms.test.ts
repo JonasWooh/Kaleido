@@ -416,3 +416,61 @@ test('a pending history request cannot discard pushes or charge them to the foll
     } finally { manager.dispose() }
   }
 })
+
+test('a column reopened on a connection a reservation kept takes what it just read, not what the connection was opened with', async () => {
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any, () => {}, () => {})
+  const sc = (id: string) => ({ kind: 'superchat', id, roomId: 4321 }) as any
+  const at = pending.length
+  try {
+    // The reservation's own read of the room; then the first column, its close, and an open hours later.
+    const reserved = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '主播', title: '旧标题', liveStatus: 0 as const, areaId: 1 }
+    const stop = manager.watch(reserved, () => {}, () => {})
+    const first = { ...reserved, historyBefore: 1, superChats: [sc('sc-old')], superChatCapability: 'enabled' as const }
+    manager.join(first)
+    expect(first).toMatchObject({ historyBefore: 1, superChats: [sc('sc-old')], areaId: 1 })
+    expect(manager.info(4321)).toBe(reserved)
+    manager.leave(4321)
+    const again = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '主播', title: '新标题', liveStatus: 1 as const, historyBefore: 777, superChats: [sc('sc-new')] }
+    manager.join(again)
+    expect(again.historyBefore).toBe(777)
+    expect(again.superChats).toEqual([sc('sc-new')])
+    expect(again).toMatchObject({ title: '新标题', liveStatus: 1, connectionState: 'connecting' })
+    // The connection's object is the one services read, and holds nothing of the older read either.
+    const held = manager.info(4321)!
+    expect(held).toBe(reserved)
+    expect(held).toMatchObject({ historyBefore: 777, superChats: [sc('sc-new')], title: '新标题', liveStatus: 1 })
+    expect('areaId' in held || 'superChatCapability' in held).toBe(false)
+    // A fallback read (no name, no title): what the connection knows stays.
+    manager.leave(4321)
+    const fallback = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '', title: '', titleUnavailable: true, liveStatus: 1 as const }
+    manager.join(fallback)
+    expect(fallback).toMatchObject({ anchorName: '主播', title: '新标题' })
+    expect(fallback.titleUnavailable).toBeUndefined()
+    expect(manager.info(4321)!.titleUnavailable).toBeUndefined()
+    await Bun.sleep(0)
+    expect(pending.length).toBe(at + 1)
+    stop()
+  } finally { manager.dispose() }
+})
+
+test('a refusal says once when the room tries again; a network failure is said in words', async () => {
+  const { BiliApiError, BiliNetworkError } = await import('../src/main/bili/http')
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any, () => {}, status => statuses.push(status))
+  jest.useFakeTimers()
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4322 })
+    await Promise.resolve(); await Promise.resolve()
+    pending[at].reject(new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' }))
+    await Promise.resolve(); await Promise.resolve()
+    const refused = statuses.at(-1)!.message!
+    expect(refused).toMatch(/^触发风控 \[-352\]，\d+ 秒后重试$/)
+    expect(refused.split('重试')).toHaveLength(2)
+    jest.advanceTimersByTime(200_000)
+    await Promise.resolve(); await Promise.resolve()
+    pending[at + 1].reject(new BiliNetworkError('offline', new TypeError('fetch failed')))
+    await Promise.resolve(); await Promise.resolve()
+    expect(statuses.at(-1)!.message).toMatch(/^网络连接失败，\d+ 秒后重试$/)
+  } finally { manager.dispose(); jest.useRealTimers() }
+})

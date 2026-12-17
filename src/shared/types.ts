@@ -82,7 +82,7 @@ export interface RoomInfo {
   anchorFace?: string
   title: string
   liveStatus: LiveStatus
-  /** SCs already pinned in the room when it was opened. */
+  /** SCs already pinned in the room when it was opened. Absent after the fallback lookup (`room_init`), which has none. */
   superChats?: SuperChatEvent[]
   areaId?: number
   parentAreaId?: number
@@ -529,7 +529,8 @@ export interface BiliApi {
   community: {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
     cancelDiscovery(scope: string, intent: number): Promise<void>
-    room(input: string, refresh?: boolean): Promise<RoomInfo>
+    /** `background` (with `refresh`): a risk refusal fails at once, without the room_init fallback. */
+    room(input: string, refresh?: boolean, background?: boolean): Promise<RoomInfo>
     following(refresh?: boolean): Promise<FollowingList>
     followingPage(page: number): Promise<FollowingPage>
     user(roomId: number, uid: number): Promise<CommunityUser>

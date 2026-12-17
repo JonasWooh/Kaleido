@@ -9,6 +9,7 @@ import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/ty
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
+import { fillRoomView, RoomFiller } from './roomFill'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
@@ -38,6 +39,8 @@ type Action =
   | { type: 'events'; batches: RoomEventBatch[]; accountUid: number; gifts: GiftInlineRules }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
+  /** A later full read of a room opened from the fallback lookup; see `RoomFiller`. */
+  | { type: 'fill'; info: RoomInfo }
   | { type: 'limit'; limit: number }
 
 function sameRoomSummary(a: RoomStatus, b: RoomStatus): boolean {
@@ -84,6 +87,11 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
               superChats: mergeSuperChats(r.superChats, superChats) }
           : r,
       )
+    }
+    case 'fill': {
+      let changed = false
+      const next = rooms.map(r => { const filled = fillRoomView(r, action.info); if (filled !== r) changed = true; return filled })
+      return changed ? next : rooms
     }
     case 'limit':
       return rooms.map(r => r.limit === action.limit ? r : { ...r, limit: action.limit, events: r.events.length > action.limit ? r.events.slice(-action.limit) : r.events })
@@ -432,6 +440,16 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     }
   }, [])
 
+  // Rooms opened from the fallback lookup get their pinned SCs (and any missing details) from one later read. A
+  // background read: while B 站 still refuses, it costs one request and fails, rather than walking the fallback again.
+  const filler = useRef<RoomFiller | null>(null)
+  filler.current ??= new RoomFiller({
+    read: roomId => window.api.community.room(String(roomId), true, true),
+    apply: info => { applyLive({ type: 'fill', info }, info.roomId); dispatch({ type: 'fill', info }) },
+  })
+  useEffect(() => { filler.current!.sync(rooms.map(room => room.info)) }, [rooms])
+  useEffect(() => () => filler.current?.dispose(), [])
+
   /**
    * A room open in the wall only gets a column at the end of the row; from then on it is an ordinary room, keeping as
    * many messages as any other. A parked one has no connection to keep and is opened as a column instead.
@@ -576,7 +594,10 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
 
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
-    if (info) { applyLive({ type: 'refresh', info }, roomId); dispatch({ type: 'refresh', info }) }
+    if (!info) return
+    // A full read has the pinned SCs: the column's later read of them is not needed.
+    if (info.superChats !== undefined) filler.current?.done(roomId)
+    applyLive({ type: 'refresh', info }, roomId); dispatch({ type: 'refresh', info })
   }, [])
 
   /**

@@ -8,7 +8,7 @@ const { page, trapErrors } = require('./ui.cjs')
 // scenarios are about something else and begin unlocked, the payment scenario walks through the lock itself.
 module.exports = async ({ dir, built, url }, { guide = false, shell = false, payments = true, egg = false } = {}) => {
   const load = name => require(join(built, `main/${name}.js`))
-  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1, superChats: [] }
   const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
   const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
   const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],

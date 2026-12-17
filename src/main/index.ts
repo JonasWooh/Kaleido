@@ -503,8 +503,9 @@ app.whenReady().then(() => {
   handle(IPC.openLiveSearch, (keyword: unknown) => shell.openExternal(liveSearchUrl(keyword)))
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityFollowingPage, (page?: number) => community.followingPage(page))
-  handle(IPC.communityRoom, (input: string, refresh?: boolean) => refresh
-    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true)) : community.roomInfo(input))
+  // `background`: a risk refusal fails at once instead of trying room_init (the column's later read of its pinned SCs).
+  handle(IPC.communityRoom, (input: string, refresh?: boolean, background?: boolean) => refresh
+    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true, background === true)) : community.roomInfo(input))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
   handle(IPC.communityWear, (roomId: number, medalId: number | null) => community.wear(roomId, medalId))
@@ -649,7 +650,7 @@ app.whenReady().then(() => {
     return auth.logout()
   })
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
-    const info = await resolveRoom(input)
+    const info = await resolveRoom(input, false, { base: true })
     // Marked before the connection starts, so not one batch of a wall-only room reaches the archive. For a room that
     // is already open, what it received so far is handed on first, under the choice it arrived with.
     rooms.flushPending(info.roomId)
@@ -698,7 +699,7 @@ app.whenReady().then(() => {
   handle(IPC.roomRefresh, async (roomId: number) => {
     if (!rooms.has(roomId)) throw new Error('直播间未打开')
     // Re-read title / live status / pinned SCs too; reconnecting must not wait on (or fail with) that lookup.
-    const info = liveMonitor.refresh(roomId, () => resolveRoom(String(roomId))).catch((err) => {
+    const info = liveMonitor.refresh(roomId, () => resolveRoom(String(roomId), false, { base: true })).catch((err) => {
       console.warn(`[room ${roomId}] refresh info failed`, err)
       return null
     })

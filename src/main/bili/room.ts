@@ -44,7 +44,15 @@ export function superChatCapability(data: Pick<InfoByRoom, 'super_chat_info' | '
 // The renderer recognises an already open room with the same rule, before asking for it again.
 export { parseRoomInput }
 
-export async function resolveRoom(input: string, background = false): Promise<RoomInfo> {
+/** How long opening a room waits on the batch lookup after the fallback: the fallback often means a slow network. */
+const BASE_FILL_TIMEOUT_MS = 4_000
+
+/**
+ * `background`: a risk refusal is thrown as it is, without the fallback. `base`: after the fallback, the name and title
+ * are filled from the unsigned batch lookup. Only for showing a room (opening, 刷新): payment checks and reservations
+ * read without it, so a title they act on always comes from the room's own lookup (a fallback title stays unknown).
+ */
+export async function resolveRoom(input: string, background = false, options: { base?: boolean } = {}): Promise<RoomInfo> {
   const id = parseRoomInput(input)
   try {
     const query = await signWbi({ room_id: id, web_location: '444.8' })
@@ -67,16 +75,21 @@ export async function resolveRoom(input: string, background = false): Promise<Ro
     }
   } catch (err) {
     if (background && err instanceof BiliApiError && RISK_CODES.has(err.code)) throw err
-    // room_init is older and carries less, but is rarely risk-controlled.
+    // room_init is older and carries less, but is rarely risk-controlled. With `base`, the unsigned batch lookup adds the
+    // name and title (it shares the batch's pause, so a refused batch costs no request). No pinned SCs: `superChats`
+    // stays absent, which tells the window to read the room again later.
     console.warn('[room] getInfoByRoom failed, falling back to room_init', err)
     const data = await biliData<RoomInit>(`${LIVE_API}/room/v1/Room/room_init?id=${id}`)
+    const base = options.base
+      ? await readRoomBatch([data.room_id], parseRoomBase, { timeoutMs: BASE_FILL_TIMEOUT_MS }).then(found => found.get(data.room_id), () => undefined)
+      : undefined
     return {
       roomId: data.room_id,
       shortId: data.short_id,
       anchorUid: data.uid,
-      anchorName: '',
-      title: '',
-      titleUnavailable: true,
+      anchorName: base?.anchorName ?? '',
+      title: base?.title ?? '',
+      ...(base && !base.titleUnavailable ? {} : { titleUnavailable: true }),
       liveStatus: data.live_status,
     }
   }

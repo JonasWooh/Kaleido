@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AuthStatus, QrCodeTicket, QrPollResult, UserInfo } from '@shared/types'
 import type { CookieJar } from './cookies'
-import { biliData, biliRequest } from './http'
+import { BiliNetworkError, biliData, biliRequest } from './http'
 import { invalidateWbiKey } from './wbi'
 
 interface NavData {
@@ -40,7 +40,8 @@ export type AuthListener = (status: AuthStatus, accountChanged: boolean, request
 export function loginProblem(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   if (message.startsWith('获取登录状态失败')) return message
-  const offline = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || message === 'fetch failed')
+  const offline = error instanceof BiliNetworkError ? error.kind !== 'unreadable'
+    : error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || message === 'fetch failed')
   return `获取登录状态失败：${offline ? '网络不通或超时' : message}`
 }
 

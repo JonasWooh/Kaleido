@@ -22,7 +22,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const primaryRoomId = roomIds[0]
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
-  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
+  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1, superChats: [] }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
   if (!research && !desktop && !round) {
     // A cancelled close keeps the same playback session. Other tiles never extend a removed tile's lifetime.

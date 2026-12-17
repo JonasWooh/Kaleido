@@ -124,7 +124,9 @@ export class RoomConnection {
       conf = await getDanmuConf(roomId)
     } catch (err) {
       if (!current()) return
-      this.scheduleRetry(err instanceof Error ? err.message : String(err), err instanceof BiliApiError && RISK_CODES.has(err.code))
+      // The status line adds when it tries again; an error's own advice to retry would say it twice.
+      const reason = err instanceof BiliApiError ? err.brief : err instanceof Error ? err.message : String(err)
+      this.scheduleRetry(reason, err instanceof BiliApiError && RISK_CODES.has(err.code))
       return
     }
     if (!current() || this.live) return
@@ -288,6 +290,24 @@ export class RoomConnection {
   }
 }
 
+/**
+ * A column opened on a connection kept for a reservation (or kept after its column closed, for one). What the column
+ * just read (the pinned SCs, the archive boundary, the area) is newer than what the connection was opened with, so it
+ * replaces that; only what the new read did not get (a name or title the fallback lookup lacks) is taken from the
+ * connection. The connection's object stays the same one: its callbacks and `RoomManager.info` hold it.
+ */
+function adopt(conn: RoomConnection, info: RoomInfo): void {
+  const held = conn.info
+  if (!info.anchorName && held.anchorName) info.anchorName = held.anchorName
+  if (!info.anchorFace && held.anchorFace) info.anchorFace = held.anchorFace
+  if (info.titleUnavailable && !held.titleUnavailable) { info.title = held.title; delete info.titleUnavailable }
+  info.connectionState = conn.state
+  // As with any change of the live state: what is held back belongs to the broadcast before it.
+  if (info.liveStatus !== held.liveStatus) conn.drainPending()
+  for (const key of Object.keys(held) as (keyof RoomInfo)[]) if (!(key in info)) delete (held as Partial<RoomInfo>)[key]
+  Object.assign(held, info)
+}
+
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
   info(roomId: number): RoomInfo | undefined { return this.opened.has(roomId) ? this.rooms.get(roomId)?.info : undefined }
@@ -336,9 +356,10 @@ export class RoomManager {
 
   join(info: RoomInfo): void {
     if (this.opened.has(info.roomId)) return
+    const kept = this.rooms.get(info.roomId)
+    if (kept && kept.info !== info) adopt(kept, info)
     this.opened.add(info.roomId)
     const conn = this.connect(info)
-    Object.assign(info, conn.info)
     info.connectionState = conn.state
   }
 

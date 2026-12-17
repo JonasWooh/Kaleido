@@ -13743,10 +13743,40 @@
   "kind": "标签",
   "what": "礼物消息里名字和礼物名之间的动词；B 站没给动词时用这个，悬浮窗里也用"
  },
- "src/main/bili/http.ts\u0001biliData › hint\u0001（触发风控，请稍后重试或先登录）\u00010": {
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001网络连接失败\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "断网或连不上 B 站时；房间重连时后面接「，N 秒后重试」"
+ },
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001B 站接口超时\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "请求在时限内没有回应；房间重连时后面接「，N 秒后重试」"
+ },
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001B 站返回内容无法识别\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站回的不是数据（例如网页形式的错误页）"
+ },
+ "src/main/bili/http.ts\u0001statusError › new BiliApiError()\u0001请求太频繁\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站以 HTTP 412 或 429 拒绝时，后面跟方括号里的 HTTP 状态码"
+ },
+ "src/main/bili/http.ts\u0001statusError › new BiliApiError()\u0001B 站接口出错\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站以其他 HTTP 错误状态回应时，后面跟方括号里的 HTTP 状态码"
+ },
+ "src/main/bili/http.ts\u0001biliData › new BiliApiError()\u0001触发风控 [-352]，请稍后重试或先登录\u00010": {
   "where": "任何向 B 站读取或提交时",
   "kind": "报错",
-  "what": "B 站以风控为由拒绝（错误码 -352）时，接在原报错和错误码后面的提示"
+  "what": "B 站以风控为由拒绝（错误码 -352）时"
+ },
+ "src/main/bili/http.ts\u0001biliData › brief\u0001触发风控 [-352]\u00010": {
+  "where": "直播间标题栏下方",
+  "kind": "状态文字",
+  "what": "弹幕连接被风控拒绝时的原因，后面接「，N 秒后重试」一起显示，所以不再写「请稍后重试」"
  },
  "src/main/bili/http.ts\u0001biliData › new BiliApiError()\u0001B 站接口错误\u00010": {
   "where": "任何向 B 站读取或提交时",
