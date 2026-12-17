@@ -1,16 +1,23 @@
 # Kaleido 1.3.3
 
-上一版为 [1.3.2](release-1.3.2.md)。
+2026-12-17 从 `main` 上的版本提交 `50fb305` 发布 Windows x64 正式版，提供 [GitHub 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.3) 和 [CNB 国内发布页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.3)。上一版为 [1.3.2](release-1.3.2.md)。
 
-**Kaleido 1.3.3 修复分模块审查发现的 178 个问题，短弹幕的时间回到同一行。**
+**Kaleido 1.3.3 修复分模块审查发现的 165 个问题，短弹幕的时间回到同一行。**
+
+**直接下载 Windows x64 版**
+
+| 文件 | GitHub | 国内镜像 | 大小 |
+| --- | --- | --- | ---: |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.3/Kaleido-1.3.3-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.3/Kaleido-1.3.3-win-x64-Setup.exe) | 117.76 MiB |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.3/Kaleido-1.3.3-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.3/Kaleido-1.3.3-win-x64.zip) | 148.32 MiB |
 
 - **首次使用**　运行安装程序，或把 ZIP 完整解压后运行 `Kaleido.exe`。两种方式都直接打开 1.3.3。
 - **已安装 1.2.0 至 1.3.2**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。已经更新到 1.3.3 的用户无需重复下载。
-- **手动升级**　退出 Kaleido，用安装版覆盖安装，或把 ZIP 解压到新目录。使用 1.1.0 及更早版本，或旧版无法连接 GitHub 时，可用此方式升级。
+- **手动升级**　退出 Kaleido，用上表的安装版覆盖安装，或把 ZIP 解压到新目录。使用 1.1.0 及更早版本，或旧版无法连接 GitHub 时，可用此方式升级。
 
 ## 自 1.3.2 以来的变化
 
-审查把项目拆成 15 个模块，从性能、运行逻辑、交互和健壮性逐条核对，共 184 条发现。这一版修了其中 178 条：高危 3 条、中危 46 条、低危 129 条；余下 6 条要改底层（会让所有安装重装）、涉及签名私钥或需要大改，先不动。详见 [审查报告](audit-2026-12-17-modules.md)。
+审查把项目拆成 15 个模块，从性能、运行逻辑、交互和健壮性逐条核对，共 184 条发现。这一版处理了其中 178 条：高危 3 条、中危 46 条全部修复；低危 129 条里修复 116 条、部分处理 11 条、评估后不改 2 条。余下 6 条要改底层（会让所有安装重装）、涉及签名私钥或需要大改，先不动。详见 [审查报告](audit-2026-12-17-modules.md)。
 
 ### 修掉的严重问题
 
@@ -70,3 +77,31 @@
 
 - 置顶窗、小窗和旧版画面页只能调用各自需要的接口，并加了内容安全策略。
 - 浅色主题的状态色、深色主题的说明字对比度达标；提示气泡和启动错误页跟随主题。
+
+## 产物与运行
+
+- 安装版 `Kaleido-1.3.3-win-x64-Setup.exe`（123,477,406 字节）按当前 Windows 用户安装。安装程序未使用 Windows 发布者签名，系统可能显示「未知发布者」。
+- 免安装版 `Kaleido-1.3.3-win-x64.zip`（155,521,960 字节）需完整解压。
+- 应用内更新使用 `Kaleido-1.3.3-code.asar.gz`（2.34 MiB，2,455,140 字节）和签名清单 `Kaleido-1.3.3-update.json`（416 字节）。两份完整包与应用内更新包含同一份程序。
+- 底层指纹为 `1fbf3672e33a8194`，与 1.2.0 至 1.3.2 相同。
+- 更新保存在数据目录的 `updates/1.3.3/` 下。Windows 可能仍显示原安装包的版本号，实际运行版本见「设置 → 关于」。
+
+## SHA-256
+
+~~~text
+244a70663b9164b581ac14af356e5119a5a5043c903c0285f7970a08e7060941  Kaleido-1.3.3-code.asar.gz
+c8f5617b260dd3c5cf34dc856e41271a1da53730d9ecad67d5f4a34df9c29de4  Kaleido-1.3.3-update.json
+67f2e6030f257293476af7ffae2bc510986796e5bda8eeec0672994b29de9385  Kaleido-1.3.3-win-x64.zip
+3fd7e4820be909fc23afaecc459e5d9bbb40ded003002726b05cbe06034d5fcb  Kaleido-1.3.3-win-x64-Setup.exe
+~~~
+
+## 检查与边界
+
+- 在 `aa2b76c` 上运行 `bun run release check` 通过：工作区干净、已推送，全量检查用时 489.44 秒，包含类型检查、1153 项逻辑测试和全部后台集成场景。底层指纹 `1fbf3672e33a8194` 与 1.3.2 相同。付款使用模拟账号和订单，没有实际赠送或扣款。
+- 三批修复各包都经过独立复核，处理意见后单独跑 `bun run test:changed` 再提交；推送前又跑了一次全部改动的检查（452.68 秒）。弹幕行尾的改动在浅色、深色两种主题下截图看过（不悬停、悬停长句、悬停短句）。
+- 版本提交只更新 `package.json`、README 和发行记录，`bun run release version` 通过。签名私钥在仓库外，与 `src/main/update-key.ts` 的公钥配对（只核对，未打印）。
+- `bun run package` 生成四份产物并写下打包记录（提交 `50fb305`、工作区干净）。`bun run release sums 1.3.3` 核对四份产物来自同一次打包，从 ZIP 取出的 `app.asar` 与清单一致。源码映射存在 `dist/Kaleido-1.3.3-sourcemaps/`，没有打进包，也没有上传。
+- 第一次运行 `bun run release smoke` 通过：用同版本 Electron 和临时数据目录启动打包后的 `app.asar`，窗口创建后 583 ms 页面就绪，内容安全策略下没有报错，两个后台进程可用，退出时保存了设置和窗口位置。控制台有一条 Electron 提示：`console-message` 事件的旧参数写法将来会移除（来自这一版新增的页面诊断日志），不影响运行。
+- GitHub 标签 `v1.3.3` 指向 `50fb305`。`bun run release mirror 1.3.3` 把五个文件和 `latest.json` 同步到 CNB 并逐个校验。CNB 国内下载页提交为 `0e72a67`，改为 1.3.3 直链（git 里保存的 CNB 凭据已过期，这次用 CNB 命令行工具自带的凭据助手推送，没有改动 git 设置）。
+- `bun run release verify 1.3.3` 通过。两个来源的四份产物均与校验文件一致。模拟 1.3.2 从 GitHub 和 CNB 分别下载更新用时 0.28 秒和 2.79 秒，签名及压缩前后两层 SHA-256 校验均通过，启动器选中 1.3.3（归档 8,260,479 字节）。不同指纹只收到发布页，1.3.3 不再提示本版更新。
+- 未运行 Windows 安装向导，没有改动日常安装或真实账号。没有在真实账号上试过登录失效和 B 站风控拒绝，没有用实体媒体键试过，浅色主题的新状态色只在测试窗口里看过。测试环境没有可用的 WebGPU 显卡，超分和补帧只验证了不可用时回退到原画。
