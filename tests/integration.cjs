@@ -3,6 +3,7 @@ const { join } = require('node:path')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { spawn } = require('node:child_process')
 const { devServer } = require('./support/ui.cjs')
+const { limitFor } = require('./support/suites.cjs')
 const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.KALEIDO_TEST_DIR
 const { suites, repeat } = JSON.parse(process.env.KALEIDO_TEST_OPTIONS)
 const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.KALEIDO_TEST_REPORT, JSON.stringify(report, null, 2))
@@ -80,10 +81,8 @@ app.whenReady().then(async () => {
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
       active = { name, iteration }; report.cases.push(active); save()
-      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s. The player suite
-      // takes about 40 s on a quiet machine, so on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs,
-      // each time as a different failed assertion); it gets twice that.
-      const limit = name === 'tour' ? 240000 : name === 'player' || name.startsWith('shift') ? 90000 : 45000
+      // Each scenario's own limit (tests/support/suites.cjs); run-tests.cjs gives the whole process the sum of them.
+      const limit = limitFor(name)
       const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })

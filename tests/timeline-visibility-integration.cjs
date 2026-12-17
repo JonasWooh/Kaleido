@@ -153,6 +153,9 @@ module.exports = async ({ ui, data, send, win }) => {
     await ui.click('.jump-latest')
     await ui.wait(bottom)
     assert.equal(await ui.evaluate('document.querySelector("[data-event-id=after-upward-gesture]") !== null'), true)
+    // The divider does not fade: it stays readable until it is taken out, instead of a blank gap the list later closes.
+    await ui.evaluate('new Promise(resolve => setTimeout(resolve, 200))')
+    assert.equal(await ui.evaluate('(() => { const divider = document.querySelector(".new-divider"); return divider && getComputedStyle(divider).opacity })()'), '1', 'with reduced motion the new-messages divider stays visible')
 
     await reduced('no-preference')
     const watchAnimation = (key, selector, name) => ui.evaluate(`(() => {

@@ -139,7 +139,7 @@ const api: BiliApi = {
     onStatus: (listener) => subscribe<RoomStatus>(IPC.roomStatus, listener),
   },
   assets: {
-    get: () => invoke(IPC.assetsGet),
+    get: retry => invoke(IPC.assetsGet, retry === true),
   },
   revenue: {
     catalog: (roomId, source, fresh) => invoke(IPC.revenueCatalog, roomId, source, fresh),

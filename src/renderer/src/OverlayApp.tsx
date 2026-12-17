@@ -15,7 +15,7 @@ import { FADE_EXIT_MS, usePresence } from './usePresence'
 /** Matches the `.overlay[data-leaving]` fade in styles/overlay.css. */
 const OVERLAY_EXIT_MS = 140
 import { useDraftValue } from './useDraftValue'
-import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
+import { placeScrollingLines, type ScrollingFlight } from './scrollingLanes'
 
 interface Line {
   event: ChatEvent
@@ -122,7 +122,11 @@ export function OverlayApp() {
       for (const line of incoming) if (highlights.current(line.event)) line.highlighted = true
       if (!incoming.length) return
       if (p.mode === 'scroll' && !motion.matches) {
-        setLines(list => list.filter(line => line.flight).concat([...list.filter(line => !line.flight), ...incoming].slice(-MAX_FLYING)))
+        setLines(list => {
+          const flying = list.filter(line => line.flight), room = MAX_FLYING - flying.length
+          // Full: these would only be measured and dropped (placeScrollingLines), so they are not drawn at all.
+          return room <= 0 ? list : flying.concat([...list.filter(line => !line.flight), ...incoming].slice(-room))
+        })
       } else setLines(list => [...list, ...incoming].slice(-MAX_LIST))
     })
     const changeMotion = (): void => {
@@ -144,20 +148,10 @@ export function OverlayApp() {
     const el = viewport.current
     if (!flying || !el || lines.every(line => line.flight)) return
     const count = Math.floor(el.clientHeight / (fontSize * LANE_EM))
-    const start = el.clientWidth
-    const now = Date.now()
     const measuring = new Map([...el.querySelectorAll<HTMLElement>('[data-measure]')].map(node => [node.dataset.measure, node]))
-    const placed: Line[] = []
-    for (const line of lines) {
-      if (line.flight) { placed.push(line); continue }
-      const lane = nextScrollingLane(lanes.current, count, start, now, FLY_GAP)
-      const node = measuring.get(line.key)
-      if (lane < 0 || !node) continue
-      const flight = scrollingFlight(lane, start, node.getBoundingClientRect().width, now, FLY_SPEED)
-      lanes.current[lane] = flight
-      placed.push({ ...line, flight })
-    }
-    setLines(placed.slice(-MAX_FLYING))
+    // Full (MAX_FLYING in the air) counts as every lane busy: the new line is dropped, the ones crossing stay.
+    setLines(placeScrollingLines(lines, { lanes: lanes.current, count, start: el.clientWidth, now: Date.now(), gap: FLY_GAP, speed: FLY_SPEED, limit: MAX_FLYING },
+      line => measuring.get(line.key)?.getBoundingClientRect().width))
   }, [flying, fontSize, lines])
 
   useLayoutEffect(() => {

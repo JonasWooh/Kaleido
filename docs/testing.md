@@ -27,6 +27,10 @@ bun run dev          # 开发模式手动体验
 
 完整快速检查包括类型检查和所有逻辑测试。逻辑测试按文件分给 4 个进程，集成场景仍按顺序运行。常规组件跑 `fit` 和 `hover`。播放器控制条跑 `hoverplayer` 和 `seek`，进度条单独跑 `seek`。FLV、HLS 回看分别由相关录制和播放逻辑触发，共用路径跑两组。跨模块改动可加跑下方的指定场景，发布前的 `test:all` 始终完整执行。
 
+主进程入口、preload、`shared/ipc.ts`、设置和数据 IPC 跑 `startup`（只有它走真实入口，其他场景的 IPC 由 [app.cjs](../tests/support/app.cjs) 接）。集成构建编译的主进程模块（`suites.cjs` 的 `INTEGRATION_MODULES`）按用到它的场景选：归档、账本、过滤 Worker 跑 `storage`，账本另跑 `payment`，独轮车和过滤跑 `chat`，置顶窗跑 `rooms`、`player`、`overlay`，小窗跑 `player`。渲染层的 `.ts` 按功能选：消息列表跑 `history`，房间与直播列表跑 `rooms`，监控室和聚焦跑 `player`，导入导出跑 `preferences`。`src/` 下没被任何规则选中的文件至少跑 `startup`（2026-12-17 起；原来主进程核心、preload 和渲染层 `.ts` 改了不跑任何场景）。`tests/changed-suites.test.ts` 检查每个已跟踪的 `src/` 文件都有场景。
+
+每个场景在集成进程里有自己的时限（`suites.cjs` 的 `limitFor`：设计巡检 240 秒，`player` 和回看各场景 90 秒，其他 45 秒）。`run-tests.cjs` 给整个集成进程的时限是各场景时限之和乘重复次数，再加 30 秒启动；超时时连同子进程一起结束，并写明停在哪个场景。
+
 `bun install` 会启用 [推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。推送已有分支时只比较远端原提交与本次推送的提交。新分支从与 `origin/main` 的共同祖先算起。工作区与推送内容不同时，钩子用临时目录检查提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
 
 手动运行始终重新检查。推送时，若最近一份 `test-results/checks/latest.json` 是 30 分钟内通过的 `test:changed`，且比较基线、文件内容、检查计划、运行时和依赖清单一致，钩子可复用结果。设置了 `KALEIDO_*` 参数时不复用。

@@ -18,7 +18,7 @@
 .popout-page .player-surface { position: absolute; inset: 32px 0 0; height: calc(100% - 32px); }
 .popout-page .popout-bar { opacity: 1; }
 
-.session-storage-warning { padding: 8px 20px; color: var(--warn); background: var(--warn-soft); font-size: 13px; flex: none; animation: fade-up var(--dur) var(--ease-out); }
+.session-storage-warning { padding: 8px 20px; color: var(--warn-text); background: var(--warn-soft); font-size: 13px; flex: none; animation: fade-up var(--dur) var(--ease-out); }
 .sc-availability { margin-top: 10px; font-size: 12px; color: var(--text-3); }
 /* Native video stays below this transparent UI. Only background paint gets a hole, never UI children. */
 html:not(.player-page):not(.overlay-page), html:not(.player-page):not(.overlay-page) body { background: transparent; }

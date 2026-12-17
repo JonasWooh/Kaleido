@@ -55,9 +55,9 @@
 .auto-send-task.phase-paused .auto-send-task-name b { color: var(--text-2); }
 /* Why a task paused, under its row; an error is followed by the in-place confirmation to continue. */
 .auto-send-task-note { flex-basis: 100%; margin: 0; padding: 0 6px 4px; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
-.auto-send-task-note.is-error { color: var(--danger); }
+.auto-send-task-note.is-error { color: var(--danger-text); }
 .auto-send-task > .confirm-actions { flex-basis: 100%; justify-content: flex-end; padding: 0 6px 4px; }
-.auto-send-stop-all { width: 100%; margin-top: 6px; border-color: color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); font-size: 12px; }
+.auto-send-stop-all { width: 100%; margin-top: 6px; border-color: color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger-text); font-size: 12px; }
 /* Send result. */
 .send-feedback.pending { display: flex; align-items: center; gap: 8px; background: var(--surface-2); color: var(--text-2); }
 .send-feedback.pending::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brand-strong); animation: echo-wait 900ms ease-in-out infinite alternate; }
@@ -194,7 +194,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .archive-room > button { flex: none; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; }
 .archive-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-3); font-size: 12px; }
 .archive-confirm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
-.archive-confirm [role='status'] { color: var(--danger); }
+.archive-confirm [role='status'] { color: var(--danger-text); }
 /* Pinned to the top of whatever scrolls the directory, as a solid bar across its full width. It sticks one pixel past
    the edge: being above the edge is how the script knows it is pinned. Its size never changes, so pinning shifts nothing. */
 .directory-modes { position: sticky; top: var(--directory-stick, -1px); z-index: 2; display: flex; align-items: center; gap: 6px; margin: -14px -20px 6px; padding: 12px 20px 8px; background: var(--surface-1); }

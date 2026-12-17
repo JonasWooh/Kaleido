@@ -732,7 +732,7 @@ app.whenReady().then(() => {
   handle(IPC.roomSendDanmaku, (roomId: number, text: string) => unconfirmedAsResult(sender.send(roomId, text, sendRoomCheck(roomId))))
   handle(IPC.roomEmoticons, (roomId: number, refresh?: boolean) => sender.getEmoticons(roomId, refresh === true))
   handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => unconfirmedAsResult(sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId))))
-  handle(IPC.assetsGet, () => assets.get())
+  handle(IPC.assetsGet, (retry?: unknown) => assets.get(retry === true))
   handlePayment(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))
   handlePayment(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))
   handlePayment(IPC.revenueConfirm, async (quoteId: string, amountText?: string, direct?: boolean) => {

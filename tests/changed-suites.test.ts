@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { background, forChanges, options } from './support/suites.cjs'
+import { execFileSync } from 'node:child_process'
+import { background, explicitSuites, forChanges, integrationBudget, INTEGRATION_MODULES, limitFor, options } from './support/suites.cjs'
 import { fingerprint, onlyVersion, planFor, reusable } from './support/changes.cjs'
 import { ranges } from './pre-push.cjs'
 
@@ -42,7 +43,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/main/stream-proxy.ts'])).toEqual(['hls', 'shiftlive'])
   expect(forChanges(['src/main/recorder/flv.ts'])).toEqual(['shift'])
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
-  expect(forChanges(['src/main/recorder/service.ts'])).toEqual([])
+  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
   expect(forChanges(['src/renderer/src/PlayerSeek.tsx'])).toEqual(['seek'])
   expect(forChanges(['src/renderer/src/PlayerChrome.tsx'])).toEqual(['hoverplayer', 'seek'])
   expect(forChanges(['src/renderer/src/MonitorWall.tsx'])).toEqual(['hover', 'hoverplayer'])
@@ -52,7 +53,41 @@ test('video controls, seek, capture and shared replay have different scenarios',
   // The overlay's controls over a picture the main page places.
   expect(forChanges(['src/main/player-view.ts'])).toEqual(['overlay', 'shift', 'shifthls'])
   expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'overlay'])
-  expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['overlay'])
+  expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['player', 'overlay'])
+})
+
+test('the main entry, preload, compiled main modules and renderer logic each run a scenario', () => {
+  for (const file of ['src/main/index.ts', 'src/preload/index.ts', 'src/shared/ipc.ts', 'src/main/app-lifecycle.ts', 'src/main/settings.ts', 'src/main/data-ipc.ts']) {
+    expect(forChanges([file]), file).toContain('startup')
+  }
+  expect(forChanges(['src/main/archive-worker.ts'])).toEqual(['storage'])
+  expect(forChanges(['src/main/ledger.ts'])).toEqual(['storage', 'payment'])
+  expect(forChanges(['src/main/auto-send.ts'])).toEqual(['chat'])
+  expect(forChanges(['src/main/risk-worker.ts'])).toEqual(['storage', 'chat'])
+  expect(forChanges(['src/main/overlay-window.ts'])).toEqual(['rooms', 'player', 'overlay'])
+  expect(forChanges(['src/main/popout.ts'])).toEqual(['player'])
+  expect(forChanges(['src/renderer/src/useRoomTimeline.ts'])).toEqual(['history'])
+  expect(forChanges(['src/renderer/src/useRooms.ts'])).toEqual(['rooms'])
+  expect(forChanges(['src/renderer/src/wallMorph.ts'])).toEqual(['player'])
+  expect(forChanges(['src/renderer/src/preferencesTransfer.ts'])).toEqual(['preferences'])
+  expect(forChanges(['src/renderer/src/OverlayApp.tsx'])).toEqual(['fit', 'hover', 'rooms'])
+  // Every module compiled for the scenarios is chosen for its own sake, not only by the fallback below.
+  for (const name of INTEGRATION_MODULES) expect(explicitSuites(`src/main/${name}.ts`), name).not.toEqual([])
+  // Nothing under src/ is left without a scenario: an unlisted file at least starts the real app.
+  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
+  const tracked = execFileSync('git', ['ls-files', 'src'], { cwd: join(import.meta.dir, '..'), encoding: 'utf8' }).split('\n').filter(Boolean)
+  expect(tracked.filter(file => !forChanges([file]).length)).toEqual([])
+})
+
+test('the integration process gets the sum of its scenarios’ own limits', () => {
+  expect(limitFor('chat')).toBe(45000)
+  expect(limitFor('player')).toBe(90000)
+  for (const name of ['shift', 'shiftlive', 'shifthls', 'shiftnative']) expect(limitFor(name)).toBe(90000)
+  expect(limitFor('tour')).toBe(240000)
+  // src/main/recorder/capture.ts selects three 回看 scenarios: 270 s of their own, not 3 × 45 s.
+  expect(integrationBudget({ suites: forChanges(['src/main/recorder/capture.ts']), repeat: 1 })).toBe(3 * 90000 + 30000)
+  expect(integrationBudget({ suites: ['chat', 'player'], repeat: 3 })).toBe((45000 + 90000) * 3 + 30000)
+  for (const name of [...background, 'tour', 'shiftnative']) expect(integrationBudget({ suites: [name], repeat: 1 })).toBeGreaterThan(limitFor(name))
 })
 
 test('ordinary components keep layout, hover and relevant feature coverage', () => {

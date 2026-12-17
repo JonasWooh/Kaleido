@@ -7,5 +7,7 @@
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   /* The SC chip drain is a progress indicator, not decoration: keep its real duration. */
   .sc-chip::before { animation: sc-drain var(--chip-duration, 1ms) linear var(--chip-delay, 0ms) both !important; }
+  /* 以下是新消息 shows for its time and then goes: a 1 ms run of its fade would leave an empty gap for that time. */
+  .new-divider { animation: none !important; }
 }
 

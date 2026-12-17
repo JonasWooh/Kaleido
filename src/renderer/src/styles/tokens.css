@@ -51,6 +51,12 @@
   --ok: #3ccf8e;
   --warn: #ffb547;
   --danger: #ff5d6c;
+  /* --ok/--warn/--danger fill marks, dots and outlines; words in those colours use the -text step (4.5:1 on every
+     surface and on the colour's own soft fill, tests/palette.test.ts). A white label sits on --danger-fill. */
+  --ok-text: #3ccf8e;
+  --warn-text: #ffb547;
+  --danger-text: #ff5d6c;
+  --danger-fill: #d6334a;
   --warn-soft: rgb(255 181 71 / 12%);
   --danger-soft: rgb(255 93 108 / 12%);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
@@ -119,6 +125,9 @@
   --ok: #18a058;
   --warn: #d48806;
   --danger: #e5484d;
+  --ok-text: #0b6e3a;
+  --warn-text: #8a5300;
+  --danger-text: #b8262c;
   --warn-soft: rgb(255 170 0 / 11%);
   --danger-soft: rgb(229 72 77 / 9%);
   --shadow-sm: 0 1px 2px rgb(50 70 20 / 8%);

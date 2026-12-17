@@ -636,7 +636,8 @@ export interface BiliApi {
     onStatus(listener: (status: RoomStatus) => void): () => void
   }
   assets: {
-    get(): Promise<StyleAssets>
+    /** `retry`: ask again now if the last answer was missing a part. */
+    get(retry?: boolean): Promise<StyleAssets>
   }
   revenue: {
     catalog(roomId: number, source: RevenueSource, fresh?: boolean): Promise<RevenueCatalog>

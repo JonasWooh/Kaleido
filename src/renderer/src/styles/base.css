@@ -64,7 +64,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .confirm-actions { display: flex; flex: none; gap: 6px; }
 .confirm-actions button { min-height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
-.confirm-actions .danger { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.confirm-actions .danger { background: var(--danger-soft); color: var(--danger-text); font-weight: 600; }
 
 button.primary {
   border-color: transparent;
@@ -92,7 +92,7 @@ button.primary:hover:not(:disabled) { background: var(--brand-hover); border-col
 .icon-btn:hover:not(:disabled) { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 /* The brighter icon carries no weight (:where): an icon button given its own colour (white, over a picture) keeps it. */
 .icon-btn:where(:hover:not(:disabled)) { color: var(--text); }
-.icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger-text); }
 
 /* Icon lines. lucide draws them 2 units wide on a 24-unit grid, so the line grew with the icon: 1 px at 12 px, 1.33 px
    at 16, 2 px at 24 and 2.67 px at 32. From 18 px up the line is held at 1.5 px whatever the size; the smaller icons
@@ -108,7 +108,7 @@ select:hover:not(:disabled):not(:focus-visible) { border-color: color-mix(in srg
 .yen { margin-right: 0.05em; font-size: min(1em, max(0.8em, 11px)); font-weight: inherit; opacity: 0.5; }
 
 .hint { color: var(--text-3); font-size: 12px; }
-.error { color: var(--danger); }
+.error { color: var(--danger-text); }
 
 .chip {
   display: inline-flex;

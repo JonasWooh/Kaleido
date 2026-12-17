@@ -41,12 +41,26 @@ if (pushBase && key) {
     process.exit(0)
   }
 }
+// The scenario the integration process had reached, from its own report, for a timeout that cut it off.
+const runningCase = () => {
+  try {
+    const current = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8')).cases?.findLast(item => item.ok === undefined)
+    return current ? `, while running ${current.name}${options.repeat > 1 ? ` (${current.iteration}/${options.repeat})` : ''}` : ''
+  } catch { return '' }
+}
+// With the children it started: the startup scenario's own Electron would otherwise outlive the one that timed out.
+const stopTree = child => {
+  if (process.platform !== 'win32' || !child.pid) { child.kill(); return }
+  const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  killer.once('error', () => child.kill())
+  killer.once('exit', code => { if (code !== 0) child.kill() })
+}
 const run = async (name, command, args, env = process.env, timeout = 120000) => {
   const before = performance.now(), log = join(output, `${name}.log`), file = openSync(log, 'w')
   const result = await new Promise(resolve => {
     const child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let error, pending = ''
-    const timer = setTimeout(() => { error = Error(`${name} timed out`); child.kill() }, timeout)
+    const timer = setTimeout(() => { error = Error(`${name} timed out (${timeout / 1000}s)${name === 'integration' ? runningCase() : ''}`); stopTree(child) }, timeout)
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => {
       writeSync(file, chunk)
       if (name === 'integration') {
@@ -77,11 +91,9 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
     await run('logic', 'bun', ['test', ...(tests.length === 1 ? [] : ['--parallel=4']), ...tests])
   }
   if (options.suites.length) {
-    const modules = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
-      'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
-      'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap']
+    const { INTEGRATION_MODULES, integrationBudget } = require('./support/suites.cjs')
     await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture', 'shifthls', 'shiftnative'].includes(name)) ? ['--mp4'] : []),
-      'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)])
+      'src/preload/index.ts', ...INTEGRATION_MODULES.map(name => `src/main/${name}.ts`)])
     const dir = resolve(mkdtempSync(join(tmpdir(), 'kaleido-check-')))
     assert.equal(dirname(dir), resolve(tmpdir())); assert(basename(dir).startsWith('kaleido-check-'))
     try {
@@ -89,7 +101,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
       writeFileSync(report.integrationReport, JSON.stringify({ ...options, cases: [] }, null, 2))
       await run('integration', process.env.KALEIDO_TEST_ELECTRON || require('electron'), ['--mute-audio', join(__dirname, 'integration.cjs')],
         { ...process.env, KALEIDO_TEST_DIR: dir, KALEIDO_TEST_OPTIONS: JSON.stringify(options), KALEIDO_TEST_REPORT: join(output, 'integration.json') },
-        (options.suites.length * 45000 + 30000 + (options.suites.includes('tour') ? 200000 : 0) + (options.suites.includes('player') ? 45000 : 0)) * options.repeat)
+        integrationBudget(options))
     } finally {
       report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8'))
       rmSync(dir, { recursive: true, force: true })

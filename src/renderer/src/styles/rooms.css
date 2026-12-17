@@ -219,11 +219,11 @@
 .room-meta .record-toggle { margin-left: 0; padding-inline: 6px; }
 .room-meta .record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
 .conn .dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.conn-connected { color: var(--ok); }
+.conn-connected { color: var(--ok-text); }
 /* The pulse is a scaled, fading copy of the dot: transform/opacity only, so it never repaints the chip. */
 .conn-connected .dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: dot-pulse 2.4s ease-out infinite; }
-.conn-connecting, .conn-reconnecting { color: var(--warn); }
+.conn-connecting, .conn-reconnecting { color: var(--warn-text); }
 .conn-connecting .dot, .conn-reconnecting .dot { animation: blink 1s ease-in-out infinite; }
-.conn-closed { color: var(--danger); }
-.room-warn { margin-top: 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
+.conn-closed { color: var(--danger-text); }
+.room-warn { margin-top: 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn-text); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
 

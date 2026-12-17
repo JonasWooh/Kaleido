@@ -14,7 +14,7 @@
 .composer-toggle-label { font-size: 12px; }
 .composer-summary, .composer-auto-summary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; color: var(--text-3); }
 .composer-auto-summary { text-align: right; color: var(--accent); }
-.composer-summary.error { color: var(--danger); }
+.composer-summary.error { color: var(--danger-text); }
 .composer-summary.warn { color: var(--warning, var(--text-2)); }
 .composer-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 180ms var(--ease-out); }
 .composer.is-collapsed .composer-reveal { grid-template-rows: 0fr; }
@@ -162,9 +162,9 @@
 .send-count { align-self: flex-end; padding-bottom: 8px; color: var(--text-3); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .send-btn { height: 30px; min-height: 30px; padding: 0 12px; }
 .send-feedback { margin: 0 4px 8px; padding: 4px 10px; border-radius: var(--radius-sm); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
-.send-feedback.error { background: var(--danger-soft); color: var(--danger); }
-.send-feedback.warn { background: var(--warn-soft); color: var(--warn); }
-.send-feedback.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.send-feedback.error { background: var(--danger-soft); color: var(--danger-text); }
+.send-feedback.warn { background: var(--warn-soft); color: var(--warn-text); }
+.send-feedback.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok-text); }
 /* Routine results (waiting for the echo, echo seen) sit on the input's top edge and take no layout space: showing and
    clearing them on every send must not resize the chat list above. Opaque, because they cross the input's border. */
 .send-row > .send-status { position: absolute; left: 50%; bottom: calc(100% - 8px); z-index: 1; translate: -50% 0; max-width: calc(100% - 28px); margin: 0; padding: 1px 8px; border-radius: 999px; overflow: hidden; font-size: 11px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 0 0 1px var(--border); }

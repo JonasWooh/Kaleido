@@ -41,9 +41,31 @@ const source = [
   [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts)$/, ['seek']],
   [/^main\/player-runtime\.ts$/, ['startup']],
   // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
-  [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/playerRegistry\.ts$/, ['overlay']],
+  [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow)\.ts$/, ['overlay']],
+  // Only the startup scenario runs the real main entry and preload; every other one is wired by tests/support/app.cjs.
+  [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files)\.ts$|^preload\/|^shared\/ipc\.ts$|^renderer\/index\.html$/, ['startup']],
+  // The modules the integration build compiles (INTEGRATION_MODULES) run in the scenarios that load them.
+  [/^main\/(archive|archive-client|archive-worker|archive-errors|buffered-archive|ledger|ledger-db|risk-planner|risk-worker|bili\/cookies)\.ts$/, ['storage']],
+  [/^main\/(ledger|ledger-db)\.ts$|^shared\/ledger\.ts$|^renderer\/src\/(useLedger|revenueCatalog|scReservations)\.ts$/, ['payment']],
+  [/^main\/(auto-send|risk-(planner|worker|dictionary))\.ts$|^shared\/(autoSend|riskMatcher|textPlan|danmaku)\.ts$|^shared\/risk-data\//, ['chat']],
+  [/^renderer\/src\/(sendCooldown|sendEcho|sentHistory|quickPhrases|drafts|composerFocus|danmakuLength|selfName)\.ts$/, ['chat']],
+  [/^main\/preferences-files\.ts$|^shared\/preferences\.ts$|^renderer\/src\/preferencesTransfer\.ts$/, ['preferences']],
+  // The always-on-top window: its list and 飞过 modes are in rooms, its picture in player and overlay.
+  [/^main\/(overlay|overlay-window|layered-window)\.ts$/, ['rooms', 'player']],
+  [/^main\/(overlay-window|layered-window)\.ts$/, ['overlay']],
+  [/^shared\/overlay\.ts$|^renderer\/src\/(OverlayApp\.tsx|scrollingLanes\.ts|useOverlayState\.ts)$/, ['rooms']],
+  [/^main\/popout\.ts$|^renderer\/src\/(popoutWindow|usePopoutState)\.ts$/, ['player']],
+  [/^renderer\/src\/(useRoomTimeline|chatWindow|historyJump|historyMarks|foldRepeated|useStagedRows|roomEvents)\.ts$|^shared\/(history|messageMemory|appendLimited)\.ts$/, ['history']],
+  [/^renderer\/src\/followScroll\.ts$/, ['follow', 'history']],
+  [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
+  [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
+  [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
+  [/^renderer\/src\/(wallMorph|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
+  [/^renderer\/src\/roundPlayback\.ts$/, ['round']],
+  [/^renderer\/src\/(dismissStack|shortcuts|toastLimits|useTransient|usePresence|crossFade|useFlip|useSwapIn|panelPosition|idleMotion)\.ts$/, ['interaction']],
+  [/^renderer\/src\/theme\.ts$|^shared\/palette\.ts$/, ['hover']],
 ]
-function suitesFor(file) {
+function suitesFor(file, fallback = true) {
   if (file.startsWith('tests/') && file.endsWith('.cjs')) {
     const name = file.slice(6, -4)
     const direct = name.match(/^integration\/([^/]+)$/)?.[1]
@@ -53,13 +75,30 @@ function suitesFor(file) {
   if (!file.startsWith('src/')) return []
   const path = file.slice(4)
   const selected = source.filter(([pattern]) => pattern.test(path)).flatMap(([, names]) => names)
-  if (!path.startsWith('renderer/')) return selected
-  // The menu/layout tour has no running video. Controls over a real picture live in hoverplayer.
-  if (/\/(PlayerChrome|PlayerVolume|WallSend|EnhancementMenu|PictureDanmaku)\.tsx$/.test(path)) selected.push('hoverplayer')
-  else if (/\/(MonitorWall\.tsx|icons\.ts)$/.test(path) || path.endsWith('.css')) selected.push('hover', 'hoverplayer')
-  else if (path.endsWith('.tsx') && !/\/(LivePlayer|PlayerSeek)\.tsx$/.test(path)) selected.push('fit', 'hover')
+  if (path.startsWith('renderer/')) {
+    // The menu/layout tour has no running video. Controls over a real picture live in hoverplayer.
+    if (/\/(PlayerChrome|PlayerVolume|WallSend|EnhancementMenu|PictureDanmaku)\.tsx$/.test(path)) selected.push('hoverplayer')
+    else if (/\/(MonitorWall\.tsx|icons\.ts)$/.test(path) || path.endsWith('.css')) selected.push('hover', 'hoverplayer')
+    else if (path.endsWith('.tsx') && !/\/(LivePlayer|PlayerSeek)\.tsx$/.test(path)) selected.push('fit', 'hover')
+  }
+  // Any other application file at least starts the real app: its main entry, preload and first page.
+  if (!selected.length && fallback) selected.push('startup')
   return selected
 }
+exports.explicitSuites = file => suitesFor(file, false)
+/** The main-process modules tests/run-tests.cjs compiles for the scenarios, besides the preload. */
+exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
+  'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
+  'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout',
+  'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap']
+/**
+ * How long one run of a scenario may take inside the integration process. The design review photographs some sixty
+ * surfaces; everything else is a check and gets 45 s. The player suite takes about 40 s on a quiet machine, so on a
+ * busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); it and 回看 (shift about 55 s) get twice that.
+ */
+exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' || name.startsWith('shift') ? 90000 : 45000
+/** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
+exports.integrationBudget = ({ suites, repeat }) => suites.reduce((sum, name) => sum + exports.limitFor(name), 0) * repeat + 30000
 exports.suiteReasons = files => {
   const matches = files.map(file => [file, suitesFor(file)])
   const bySuite = {}

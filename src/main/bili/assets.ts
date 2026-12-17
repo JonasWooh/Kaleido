@@ -1,3 +1,4 @@
+import { isCompleteStyleAssets } from '../../shared/styleAssets'
 import type { BubbleImage, StyleAssets } from '@shared/types'
 import { biliRequest } from './http'
 
@@ -65,17 +66,26 @@ export class StyleAssetsService {
   private cached: { value: StyleAssets; at: number } | undefined
   private pending: Promise<StyleAssets> | undefined
 
-  get(): Promise<StyleAssets> {
-    if (this.cached && Date.now() - this.cached.at < TTL_MS) return Promise.resolve(this.cached.value)
+  constructor(private readonly request: typeof biliRequest = biliRequest) {}
+
+  /**
+   * `retry` asks again at once when the last answer was missing a part (the renderer's own retries: a timer, the
+   * network coming back). A complete answer is kept for its hours either way, and calls meanwhile share one request.
+   */
+  get(retry = false): Promise<StyleAssets> {
+    const cached = this.cached
+    if (cached && Date.now() - cached.at < TTL_MS && !(retry && !isCompleteStyleAssets(cached.value))) return Promise.resolve(cached.value)
     this.pending ??= this.load().finally(() => { this.pending = undefined })
     return this.pending
   }
 
   private async load(): Promise<StyleAssets> {
     const value = empty()
+    // A part that fails this time keeps what an earlier attempt got, so a retry never shows fewer decorations.
+    const previous = this.cached?.value
     const [wealth, medal] = await Promise.allSettled([
-      biliRequest<{ content: unknown }>(`${LIVE_API}/xlive/general-interface/v1/content/get?key=wealth&t=${Date.now()}`),
-      biliRequest<unknown>(`${LIVE_API}/xlive/open-interface/v1/query_resource?module=medal_icon&t=${Date.now()}`),
+      this.request<{ content: unknown }>(`${LIVE_API}/xlive/general-interface/v1/content/get?key=wealth&t=${Date.now()}`),
+      this.request<unknown>(`${LIVE_API}/xlive/open-interface/v1/query_resource?module=medal_icon&t=${Date.now()}`),
     ])
     try {
       if (wealth.status === 'fulfilled' && wealth.value.code === 0) Object.assign(value, parseWealthConfig(wealth.value.data?.content))
@@ -83,10 +93,13 @@ export class StyleAssetsService {
     } catch (err) { console.warn('[assets] wealth config malformed', err) }
     if (medal.status === 'fulfilled' && medal.value.code === 0) value.guardIcons = parseGuardIcons(medal.value.data)
     else console.warn('[assets] medal icons unavailable', medal.status === 'rejected' ? medal.reason : medal.value.code)
+    // Judged before filling in from the earlier attempt: a part that failed now is asked for again in 5 minutes.
+    const fetchedAll = isCompleteStyleAssets(value)
+    if (previous && !Object.keys(value.wealthMedals).length) Object.assign(value, { wealthMedals: previous.wealthMedals, bubbles: previous.bubbles })
+    if (previous && !Object.keys(value.guardIcons).length) value.guardIcons = previous.guardIcons
 
-    const complete = Object.keys(value.wealthMedals).length > 0 && Object.keys(value.guardIcons).length > 0
     // Keep a partial result only briefly so a transient failure is retried soon.
-    this.cached = { value, at: complete ? Date.now() : Date.now() - TTL_MS + 5 * 60 * 1000 }
+    this.cached = { value, at: fetchedAll ? Date.now() : Date.now() - TTL_MS + 5 * 60 * 1000 }
     return value
   }
 }
