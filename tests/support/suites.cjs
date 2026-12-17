@@ -38,7 +38,7 @@ const source = [
   [/^main\/(recorder\/flv|playback)\.ts$|^renderer\/src\/mediaKeys\.ts$/, ['shift']],
   [/^main\/(recorder\/fmp4|hls-playlist)\.ts$/, ['shifthls']],
   [/^main\/recorder\/shift\.ts$|^shared\/shift-scale\.ts$/, ['seek']],
-  [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts)$/, ['seek']],
+  [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts|seekCadence\.ts)$/, ['seek']],
   [/^main\/player-(runtime|gates)\.ts$/, ['startup']],
   // The player IPC's checks, which the player scenarios load in place of player-runtime.ts.
   [/^main\/player-gates\.ts$/, ['player', 'hls']],

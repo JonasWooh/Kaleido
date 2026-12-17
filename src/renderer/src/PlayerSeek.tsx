@@ -3,12 +3,11 @@ import type { PlayerUiState } from '@shared/player'
 import { clock, type ShiftTimeline } from '@shared/recorder'
 import { breakText, crossed, fitScale, hasPreview, lagText, outgrown, placeAt, previewSize, ShiftClock, shiftPosition, skipText, stepPlace, stretches, ticks, timeOfDay, wallOf, xOf,
   type ShiftPlace, type ShiftScale, type ShiftView } from '@shared/shift-scale'
+import { seekCadence } from './seekCadence'
 
 type Shift = NonNullable<PlayerUiState['shift']>
 /** A discrete move of the thumb further than this glides there; a smaller one (the drift of a paused picture) is just drawn. */
 const GLIDE_PX = 12, GLIDE_MS = 200, REFIT_MS = 320
-/** The bar is drawn at most this often: what moves on it by itself moves a few px a second. */
-const FRAME_MS = 30
 /** The arrow keys ask for their place once they have been let be for this long: each press is not a connection of its own. */
 const KEYS_MS = 400
 /** How long the tag over the picture says what was skipped, after the picture has played across a break. */
@@ -72,8 +71,8 @@ const calm = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)'
  * the pointer is on it, it says what lies under the pointer: how far behind the live picture, and the time of day.
  *
  * What moves by itself (a paused picture falling behind, the breaks of a growing recording) is drawn straight to the
- * elements, a frame at a time, and only while the controls are showing; React draws the shape of the bar, which changes
- * a few times a second at most.
+ * elements, a frame at a time, and only while the controls are showing; up only because the picture is not playing, once a
+ * second (seekCadence.ts). React draws the shape of the bar, which changes a few times a second at most.
  */
 export function PlayerSeek({ timeline, shift, always, onSeek }: {
   timeline: ShiftTimeline
@@ -113,6 +112,8 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
     return () => { stage.removeEventListener('pointerenter', enter); stage.removeEventListener('pointerleave', leave); bar.removeEventListener('focusin', focusIn); bar.removeEventListener('focusout', focusOut) }
   }, [])
   const active = shown || always || dragging
+  const shownRef = useRef(shown); shownRef.current = shown
+  const wake = useRef<() => void>(undefined)
 
   /** The place the thumb is drawn at, in order: held by the pointer, stepped to by the keys, asked for, where the picture is. */
   const placeNow = (view: ShiftView, now: number): ShiftPlace => {
@@ -252,19 +253,34 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
     const sized = new ResizeObserver(measure)
     sized.observe(element); sized.observe(stage); sized.observe(bar)
     drawRef.current(Date.now())
-    let frame = 0, last = 0
-    const step = (): void => {
-      frame = requestAnimationFrame(step)
-      const now = performance.now()
-      const idle = !latest.current.timeline.growing && !latest.current.shift?.moving && !pointer.current && !keys.current &&
-        !askedRef.current && !current.glide && !current.refit && tip.current?.hidden
-      if (now - last < (idle ? 250 : FRAME_MS)) return
-      last = now
-      drawRef.current(Date.now())
+    let frame = 0, timer: ReturnType<typeof setTimeout> | undefined, last = performance.now()
+    const cadence = () => seekCadence({ shown: shownRef.current, handled: !!pointer.current || !!keys.current,
+      animating: !!askedRef.current || !!current.glide || !!current.refit || tip.current?.hidden === false,
+      moving: latest.current.timeline.growing || !!latest.current.shift?.moving })
+    const schedule = (): void => {
+      const next = cadence()
+      if (next.by === 'frame') frame = requestAnimationFrame(step)
+      // The timer asks for a frame rather than drawing: a hidden or minimised window then draws nothing, as with frames alone.
+      else timer = setTimeout(() => { timer = undefined; frame = requestAnimationFrame(step) }, Math.max(0, next.every - (performance.now() - last)))
     }
-    frame = requestAnimationFrame(step)
-    return () => { cancelAnimationFrame(frame); sized.disconnect() }
+    function step(): void {
+      frame = 0; timer = undefined
+      const now = performance.now()
+      // A timer may come a millisecond early by this clock.
+      if (now - last >= cadence().every - 2) { last = now; drawRef.current(Date.now()) }
+      schedule()
+    }
+    // Something to follow at once (the pointer came, a key, a place asked for, the player moved from elsewhere): drawn on
+    // the next frame, not the next timer.
+    wake.current = () => {
+      if (timer === undefined && !frame) return
+      clearTimeout(timer); timer = undefined; last = -Infinity
+      if (!frame) frame = requestAnimationFrame(step)
+    }
+    schedule()
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); wake.current = undefined; sized.disconnect() }
   }, [active])
+  useEffect(() => wake.current?.(), [shown, dragging, asked, shift])
 
   // The place asked for is let go once the player is there or says it is going there; or after a while, whatever it says.
   useEffect(() => {

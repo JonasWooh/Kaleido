@@ -1,7 +1,8 @@
 /**
  * When a live picture reconnects after its stream fails. A short outage is covered by three quick tries; a long one (the
  * computer slept, the network dropped) by a slow try every half minute for about ten minutes, with the 重试 button shown
- * meanwhile. Each try asks Bilibili for a stream address, so the slow ones are few, spread apart, and end on their own.
+ * meanwhile. Each try asks Bilibili for a stream address, so the slow ones are few, spread apart, and end on their own;
+ * after that only the network coming back, or 重试, starts them again (`planFailure`).
  */
 export const QUICK_RETRY_MS = [1000, 3000, 10_000]
 export const SLOW_RETRY_MS = 30_000
@@ -57,6 +58,25 @@ export class StreamRetries {
 
 /** After the network comes back, pictures waiting for a slow try go at once, a little apart from each other. */
 export const onlineRetryDelay = (random = Math.random()): number => 500 + Math.round(random * 2000)
+
+/**
+ * What a failed connection of a live picture leads to (LivePlayer's `fail`), apart from React so that every way is tested.
+ * `codec`: a codec chosen by hand failed to start, and 自动 is tried at once instead; nothing is counted.
+ * `retry`: `wait` until the next automatic try, if there is one. `online` is what the network coming back does: nothing
+ * while the quick tries go on, the slow try at once while they go on, and a fresh round of tries once all are spent (a
+ * wall left through a long outage should not need every picture's 重试 pressed by hand). An event, not a poll: it costs
+ * nothing while the network stays away.
+ */
+export type FailurePlan =
+  | { kind: 'codec'; message: string }
+  | { kind: 'retry'; phase: 'loading' | 'error'; message: string; wait?: number; online: 'none' | 'sooner' | 'restart' }
+
+export function planFailure(retries: StreamRetries, text: string, reason: 'media' | 'empty-live', codec: string, random = Math.random()): FailurePlan {
+  if (reason === 'media' && codec !== 'auto') return { kind: 'codec', message: '所选编码起播失败，正在恢复自动选择' }
+  const { wait, gaveUp } = retries.next(reason, random)
+  return { kind: 'retry', phase: gaveUp ? 'error' : 'loading', message: gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text, wait,
+    online: !gaveUp ? 'none' : wait === undefined ? 'restart' : 'sooner' }
+}
 
 /**
  * A stream whose sender went quiet without closing raises no error in mpegts.js or hls.js: the picture freezes while the

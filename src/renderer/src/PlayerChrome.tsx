@@ -17,17 +17,11 @@ import { ListenButton } from './ListenButton'
 import { PictureDanmaku, PictureDanmakuControls } from './PictureDanmaku'
 import { PlayerDiagnostics } from './PlayerDiagnostics'
 import { errorMessage, toast } from './toasts'
-import { STORAGE_KEYS } from '../../shared/storageKeys'
-const HEIGHT_KEY = STORAGE_KEYS.playerHeight, DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
+import { PLAYER_HEIGHT, playerHeight, useSharedPreference } from './playerPreferences'
+const { default: DEFAULT_HEIGHT, min: MIN_HEIGHT, max: MAX_HEIGHT } = PLAYER_HEIGHT
 const LATENCY = { low: { label: '低延迟' }, normal: { label: '标准' }, stable: { label: '稳定' } }
 type UiCommand<T = PlayerCommand> = T extends PlayerCommand ? Omit<T, 'roomId'> : never
 type LatencyMode = PlayerUiState['latency']
-function readHeight(): number {
-  try {
-    const value = Number(localStorage.getItem(HEIGHT_KEY))
-    return Number.isFinite(value) && value >= MIN_HEIGHT && value <= MAX_HEIGHT ? value : DEFAULT_HEIGHT
-  } catch { return DEFAULT_HEIGHT }
-}
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
@@ -60,8 +54,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const root = useRef<HTMLDivElement>(null)
   const cancelResize = useRef<() => void>(undefined)
   useEffect(() => () => cancelResize.current?.(), [])
-  /** Picture height in px, shared by all columns; CSS also caps it at 16:9 of the column width. */
-  const [height, setHeight] = useState(readHeight)
+  /** Picture height in px, shared by all columns: set on one, every other column follows. CSS also caps it at 16:9 of the column width. */
+  const height = useSharedPreference(playerHeight)
   const heightRef = useRef(height)
   heightRef.current = height
   const drag = useRef<{ pointer: number; y: number; height: number; moved: boolean }>(undefined)
@@ -71,8 +65,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     if (element) cancelResize.current = queuePlayerLayoutWrite(element, () => element.style.setProperty('--player-h', `${value}px`))
     if (save) {
       heightRef.current = value
-      setHeight(value)
-      try { localStorage.setItem(HEIGHT_KEY, String(value)) } catch { /* optional */ }
+      playerHeight.write(value)
     }
   }
   const cancelDrag = (pointer: number): void => {

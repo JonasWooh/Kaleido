@@ -3674,12 +3674,12 @@
   "kind": "悬停提示",
   "what": "补帧的程序没能加载出来时的悬停提示；同开超分时画面增强上也显示这句"
  },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › setMessage()\u0001所选编码起播失败，正在恢复自动选择\u00010": {
+ "src/renderer/src/streamRetry.ts\u0001planFailure › message\u0001所选编码起播失败，正在恢复自动选择\u00010": {
   "where": "直播画面 → 中央",
   "kind": "状态文字",
   "what": "手动指定的编码播不起来、自动改回自动选择时短暂显示"
  },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › setMessage()\u0001${text}，稍后自动重试\u00010": {
+ "src/renderer/src/streamRetry.ts\u0001planFailure › message\u0001${text}，稍后自动重试\u00010": {
   "where": "直播画面 → 中央",
   "kind": "报错",
   "what": "快速重连几次都失败后显示，旁边有「重试」按钮，之后仍会定时再试；{text}是失败原因"
@@ -11962,7 +11962,7 @@
   "kind": "按钮文字",
   "what": "打开失败后出现，点了去掉这个占位栏、不再打开"
  },
- "src/renderer/src/usePlayerTransfer.ts\u0001usePlayerTransfer › setError()\u0001${label}失败：${errorMessage(err)}\u00010": {
+ "src/renderer/src/usePlayerTransfer.ts\u0001usePlayerTransfer › showError()\u0001${label}失败：${errorMessage(err)}\u00010": {
   "where": "直播画面、小窗播放窗口 → 红字",
   "kind": "报错",
   "what": "打开小窗、收回小窗或收回画面失败时显示；两个值是操作名、失败原因"

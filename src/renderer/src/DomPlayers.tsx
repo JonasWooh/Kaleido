@@ -5,6 +5,7 @@ import { PopoutApp } from './PopoutApp'
 import { PlayerSurfaceInDom } from './PlayerSurfaceInDom'
 import { overlayPicture, openOverlayPicture, releaseOverlayPicture, subscribeOverlayPicture } from './overlayPictureWindow'
 import { takePopoutRestore } from './playerMode'
+import { embeddedEffect, presentation } from './playerPresentation'
 import { playerRooms, subscribePlayers } from './playerRegistry'
 import { openPopoutWindow, popoutWindow, releasePopoutWindow, subscribePopoutWindow } from './popoutWindow'
 import { useOverlayState } from './useOverlayState'
@@ -17,8 +18,10 @@ import { usePopoutState } from './usePopoutState'
  */
 export function DomPlayers() {
   const rooms = useSyncExternalStore(subscribePlayers, playerRooms)
+  const concealed = useSyncExternalStore(presentation.subscribe, () => presentation.current() === 'conceal')
   return <>
     {rooms.map(room => room.view?.surfaceId && createPortal(<LivePlayer embedded roomId={room.roomId} variant={room.view.variant}
+      effect={embeddedEffect(room.view.variant, room.view.fullscreen ?? false, concealed ? 'conceal' : 'clear')}
       fullscreen={room.view.fullscreen ?? false} liveStatus={room.view.liveStatus} title={room.view.title} subtitle={room.view.subtitle}
       listening={room.view.listening ?? false} requested={room.view.requested ?? false} visible={room.view.visible ?? false}/>, room.container, String(room.roomId)))}
     <DomPopout/>

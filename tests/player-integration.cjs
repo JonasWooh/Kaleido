@@ -747,6 +747,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector(".player-transfer-error[role=alert]")?.textContent.includes("模拟小窗打开失败")')
     await same('failed opening leaves playback in column')
     assert.equal(popout.state().open, false)
+    // It does not stay over the picture: gone after five seconds, as the 回看 notices.
+    await ui.wait('!document.querySelector(".player-transfer-error")')
     popoutOpenFails = false
     await ui.click('[aria-label=小窗播放]'); await until(() => views.state().variant === 'popout', 'move into hidden picture')
     await same('popout'); assert.equal(await host.evaluate('document.querySelector("video").volume'), 0.25)

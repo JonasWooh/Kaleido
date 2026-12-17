@@ -110,3 +110,17 @@ test("the bar's own 播放 after its 暂停 still leaves the sound off", () => {
   expect(service.canStream(201)).toBe(true)
   expect(service.playbackState().rooms.find(room => room.roomId === 201)?.listening).toBe(false)
 })
+
+test('the page that plays a picture is not sent its own state back; the other windows are', () => {
+  const { service, page, overlay, spec, attach } = setup()
+  attach(spec(201))
+  const state = { roomId: 201, phase: 'playing', qualities: [], audioOnly: false, volume: { volume: 0.6, muted: false }, latency: 'normal', starting: false, round: false, buffer: { ahead: 1.2, target: 1 } } as never
+  const uiSent = (contents: { sent: [string, unknown][] }) => contents.sent.filter(([channel]) => channel === IPC.playerUiChanged).map(([, payload]) => payload)
+  service.report(page as never, state)
+  expect(service.uiState(201)).toBe(state)
+  expect(uiSent(overlay)).toEqual([state])
+  expect(uiSent(page)).toEqual([])
+  // Only the page that plays it may report it.
+  service.report(overlay as never, { ...(state as object), phase: 'paused' } as never)
+  expect(service.uiState(201)).toBe(state)
+})

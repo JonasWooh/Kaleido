@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { onlineRetryDelay, QUICK_RETRY_MS, retryStep, SLOW_RETRIES, SLOW_RETRY_MS, starved, STARVED_MS, StreamRetries } from '../src/renderer/src/streamRetry'
+import { onlineRetryDelay, planFailure, QUICK_RETRY_MS, retryStep, SLOW_RETRIES, SLOW_RETRY_MS, starved, STARVED_MS, StreamRetries } from '../src/renderer/src/streamRetry'
 import { LogFile } from '../src/main/diagnostics'
 
 import { reconnectDelay, samePage } from '../src/main/reconnect'
@@ -45,6 +45,21 @@ test('alternating empty lists and ordinary errors never restarts either allowanc
   expect(retries.next('empty-live', 0).wait).toBe(SLOW_RETRY_MS)
   expect(retries.next('media', 0).wait).toBe(SLOW_RETRY_MS)
   expect(retries.next('empty-live')).toEqual({ gaveUp: true })
+})
+
+test('a failed connection says what it does next, and what the network coming back does', () => {
+  const retries = new StreamRetries()
+  // A codec chosen by hand goes back to 自动 at once and counts nothing; an empty list is no codec failure.
+  expect(planFailure(retries, '直播流中断', 'media', 'hevc')).toEqual({ kind: 'codec', message: '所选编码起播失败，正在恢复自动选择' })
+  expect(planFailure(retries, '暂未收到直播流', 'empty-live', 'hevc')).toMatchObject({ kind: 'retry', wait: 1000 })
+  retries.reset()
+  for (const wait of QUICK_RETRY_MS) expect(planFailure(retries, '直播流中断', 'media', 'auto')).toEqual({ kind: 'retry', phase: 'loading', message: '直播流中断', wait, online: 'none' })
+  // The quick tries spent: 重试 shows, the slow try is on its way, and the network coming back brings it forward.
+  expect(planFailure(retries, '直播流中断', 'media', 'auto', 0)).toEqual({ kind: 'retry', phase: 'error', message: '直播流中断，稍后自动重试', wait: SLOW_RETRY_MS, online: 'sooner' })
+  for (let n = 1; n < SLOW_RETRIES; n++) planFailure(retries, '直播流中断', 'media', 'auto', 0)
+  // Every try spent: no timer, but the network coming back still starts a new round (2026-12-17; before, only 重试 did).
+  expect(planFailure(retries, '直播流中断', 'media', 'auto')).toEqual({ kind: 'retry', phase: 'error', message: '直播流中断', wait: undefined, online: 'restart' })
+  expect(planFailure(retries, '暂未收到直播流', 'empty-live', 'hevc')).toMatchObject({ kind: 'retry', online: 'restart' })
 })
 
 test('a silent stream counts as dead only when playing, out of buffer and without new data for a while', () => {

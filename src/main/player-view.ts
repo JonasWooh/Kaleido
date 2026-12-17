@@ -112,7 +112,8 @@ export class PlayerViewService {
     const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift)
     session.ui = state
     if (changedSource) this.publishPlayback()
-    for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.playerUiChanged, state)
+    // Option B: the page that plays it has told its own controls already (playerRegistry.ts `acceptPlayerUi`).
+    for (const win of uiWindows()) if (!win.isDestroyed() && win.webContents !== this.dom) win.webContents.send(IPC.playerUiChanged, state)
   }
   command(sender: WebContents, command: PlayerCommand): void {
     if (this.disposed || !command || typeof command !== 'object') return

@@ -18,8 +18,10 @@ import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
-import { onlineRetryDelay, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
+import { onlineRetryDelay, planFailure, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
 import { enhancementBarText, showsProcessed } from './enhancementPolicy'
+import { type LatencyMode, playerLatency, useSharedPreference } from './playerPreferences'
+import { acceptPlayerUi } from './playerRegistry'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 type ShiftTarget = { tape: string; at: number }
@@ -116,19 +118,16 @@ function attachLive(player: Mpegts.Player, el: HTMLVideoElement): void {
  * How far behind the live edge the picture may run once warmed up. Smaller is closer to real time but stalls more on a
  * shaky network; the controller widens it at start-up and after stalls (see latencyController.ts).
  */
-export type LatencyMode = 'low' | 'normal' | 'stable'
+export type { LatencyMode }
 export const LATENCY: Record<LatencyMode, LatencyTargets & { label: string }> = {
   low: { label: '低延迟', target: 0.4, sync: 0.8, chase: 2 },
   normal: { label: '标准', target: 1, sync: 1.8, chase: 4 },
   stable: { label: '稳定', target: 2.5, sync: 4, chase: 8 },
 }
-const LATENCY_KEY = STORAGE_KEYS.playerLatency
 /** Troubleshooting switch: `localStorage['player.worker.v1'] = 'off'` plays on the main thread (read at each connect). */
 const WORKER_KEY = 'player.worker.v1'
 function workerEnabled(): boolean {
   try { return localStorage.getItem(WORKER_KEY) !== 'off' } catch { return true }
-}function readLatency(): LatencyMode {
-  try { const v = localStorage.getItem(LATENCY_KEY); return v === 'low' || v === 'normal' || v === 'stable' ? v : 'normal' } catch { return 'normal' }
 }
 
 /**
@@ -179,7 +178,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [enhancement, setEnhancement] = useState<NonNullable<PlayerUiState['enhancement']>>({ mode: 'off', status: 'off' })
   const [interpolating, setInterpolating] = useState(false)
   const [interpolation, setInterpolation] = useState<NonNullable<PlayerUiState['interpolation']>>({ on: false, status: 'off' })
-  const [latency, setLatency] = useState(readLatency)
+  // Shared by every picture: chosen on one, every other one follows at once.
+  const latency = useSharedPreference(playerLatency)
   const latencyRef = useRef(latency); latencyRef.current = latency
   const [buffer, setBuffer] = useState<{ ahead: number; target: number }>()
   const [phase, setPhase] = useState<Phase>(requested ? 'loading' : 'paused')
@@ -360,7 +360,9 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       // Broadcasts and invoke replies use different queues. Ignore older owners until our own grant arrives.
       if (next.includes(owner)) { ownsLease = true; return }
       if (ownsLease && !disposed) {
-        disposed = true; startup.abort(); clearTimeout(retryTimer); clearTimeout(stableTimer); offOnline?.(); cancelFirstFrame?.(); stopPlayers(); nativeCleanup?.()
+        disposed = true; startup.abort(); clearTimeout(retryTimer); clearTimeout(stableTimer); offOnline?.(); cancelFirstFrame?.(); stopPlayers()
+        // Once only: the effect's own cleanup comes after this.
+        nativeCleanup?.(); nativeCleanup = undefined
         setWanted(false); setPhase('yielded')
       }
     })
@@ -370,23 +372,21 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     const fail = (text: string, reason: 'media' | 'empty-live' = 'media'): void => {
       if (disposed || failed) return
       failed = true
-      if (reason === 'media') {
-        void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
-        if (codec !== 'auto') {
-          setMessage('所选编码起播失败，正在恢复自动选择')
-          setCodec('auto')
-          return
-        }
-      }
+      if (reason === 'media') void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
+      const plan = planFailure(retries.current, text, reason, codec)
+      if (plan.kind === 'codec') { setMessage(plan.message); setCodec('auto'); return }
       clearTimeout(stableTimer)
-      const { wait, gaveUp } = retries.current.next(reason)
-      setMessage(gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text)
-      setPhase(gaveUp ? 'error' : 'loading')
-      if (wait === undefined) return
-      retryTimer = setTimeout(retry, wait)
-      if (!gaveUp) return
-      // The quick tries are spent, so this was more than a hiccup. When the network returns, do not wait out the timer.
-      const online = (): void => { clearTimeout(retryTimer); retryTimer = setTimeout(retry, onlineRetryDelay()) }
+      setMessage(plan.message)
+      setPhase(plan.phase)
+      if (plan.wait !== undefined) retryTimer = setTimeout(retry, plan.wait)
+      if (plan.online === 'none') return
+      // The quick tries are spent, so this was more than a hiccup. When the network returns, do not wait out the timer;
+      // with every try spent, start a new round of them.
+      const online = (): void => {
+        clearTimeout(retryTimer)
+        if (plan.online === 'restart') retries.current.reset()
+        retryTimer = setTimeout(retry, onlineRetryDelay())
+      }
       window.addEventListener('online', online, { once: true })
       offOnline = () => window.removeEventListener('online', online)
     }
@@ -760,7 +760,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       case 'audio': setAudioOnly(v => !v); break
       case 'catchup': catchUp(); break
       case 'refresh': if (wanted) { retries.current.reset(); setAttempt(n => n + 1) }; break
-      case 'latency': setLatency(command.value); localStorage.setItem(LATENCY_KEY, command.value); break
+      case 'latency': playerLatency.write(command.value); break
       case 'quality':
         if (command.value !== qn) setCodec('auto')
         setQn(command.value); localStorage.setItem(`${QN_KEY}.${roomId}`, String(command.value)); break
@@ -799,8 +799,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const shiftReport = (asked: ShiftTarget): NonNullable<PlayerUiState['shift']> => phase === 'playing' && shiftSeen ? { ...shiftSeen, tape: asked.tape }
     : { tape: asked.tape, at: shiftNow.current ?? asked.at, when: Date.now(), moving: false, ...(wanted && phase !== 'paused' ? { jump: true } : {}) }
   useEffect(() => {
-    void window.api.player.reportUi({ roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
-      ...(shift !== undefined ? { shift: shiftReport(shift) } : {}), shiftNotice }).catch(() => {})
+    const state: PlayerUiState = { roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
+      ...(shift !== undefined ? { shift: shiftReport(shift) } : {}), shiftNotice }
+    // In the page (option B) the controls are in this page too: they are told here, at once, and the main process
+    // passes the state on only to the other windows.
+    if (embedded) acceptPlayerUi(state)
+    void window.api.player.reportUi(state).catch(() => {})
   }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftNotice])
   // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
   useEffect(() => { if (!processed) setComparing(false) }, [processed])

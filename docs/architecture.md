@@ -199,9 +199,12 @@ PlayerSurface ─登记─▶ playerRegistry ─player:attach（每房间一个�
                        ├─ 栏 / 聚焦 / 监控室：把容器移进槽位（同一个 <video>）
                        ├─ 小窗：主界面打开的 about:blank 子窗口，里面是镜像
                        └─ 置顶窗：主界面打开的页面，主进程包成视图垫在弹幕页下面，里面是镜像
-PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 LivePlayer ─player:ui-report─▶ 主进程 ─▶ 各窗口
+PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 LivePlayer ─player:ui-report─▶ 主进程 ─▶ 其他窗口（置顶窗）
+                                                      └─ acceptPlayerUi ─▶ playerRegistry ─▶ 本页控制条
                                                           StreamProxy ◀── kaleido-stream:// ── mpegts.js
 ```
+
+播放器状态（缓冲秒数等，每路最多约每秒两次）在本页直接交给注册表，只重绘该房间的控制条；主进程保存一份（命令校验、置顶窗控件、测试读取），只转给其他窗口，不再发回主界面（2026-12-17）。
 
 | 环节 | 文件 | 工作方式 |
 | --- | --- | --- |

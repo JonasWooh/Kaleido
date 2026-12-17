@@ -66,13 +66,21 @@ function start(): void {
     const room = command?.action === 'play' ? rooms.get(command.roomId) : undefined
     if (room && !room.view?.surfaceId && room.surfaces.size) { room.activate = true; room.error = undefined; publish(room); report(room) }
   })
-  window.api.player.onUiChanged(state => {
-    const room = state && rooms.get(state.roomId)
-    if (!room || !room.view?.surfaceId) return
-    room.ui = state
-    publish(room, false)
-  })
+  // The players of this page tell their state here themselves (`acceptPlayerUi`); the main process does not send it back.
+  window.api.player.onUiChanged(acceptPlayerUi)
   onPageVisibility(() => { for (const room of rooms.values()) report(room) })
+}
+
+/**
+ * A room's player state, for the controls of every surface of that room (and only that room's). Told by the room's
+ * `LivePlayer` in this page as it changes, before it reports to the main process: that saves the controls a round trip
+ * through the main process, twice a second for each picture while its buffer moves.
+ */
+export function acceptPlayerUi(state: PlayerUiState | undefined): void {
+  const room = state && rooms.get(state.roomId)
+  if (!room || !room.view?.surfaceId) return
+  room.ui = state
+  publish(room, false)
 }
 
 function park(): HTMLDivElement {
