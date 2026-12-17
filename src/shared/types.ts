@@ -593,6 +593,8 @@ export interface BiliApi {
     sessions(roomId: number): Promise<HistorySession[]>
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
+    /** Records a keep-for limit of `days` would remove now: of one room, or of the rooms that follow the limit for all. */
+    expiredCount(days: number, roomId?: number): Promise<number>
     onError(listener: (message: string) => void): () => void
   }
   clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }

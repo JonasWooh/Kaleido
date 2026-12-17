@@ -18,6 +18,8 @@ export interface HistorySearchResult {
   hits: HistorySearchHit[]
   before?: number
   hasMore: boolean
+  /** With more to look through: the time of the oldest record already looked through. */
+  reached?: number
   /** Older records are still being indexed, so results may be incomplete for now. */
   indexing: boolean
 }

@@ -130,6 +130,64 @@ test('a write failure that never recovers keeps memory bounded by dropping the o
   expect(written.at(-1)).toBe(`e${MAX_PENDING + 14}`)
 })
 
+test('while writes keep failing, reads, the saved-room list and recording switches still work on what is on disk', async () => {
+  const { store } = fakeStore()
+  let appends = 0
+  store.append = async () => { appends++; throw Object.assign(new Error('database or disk is full'), { errcode: 13 }) }
+  store.rooms = async () => [{ roomId: 2, name: '已保存', count: 3, contentBytes: 30, lastTs: 1 }]
+  store.page = async () => ({ events: [event(1)], before: 1, hasMore: false })
+  store.boundary = async roomId => roomId * 100
+  const errors: unknown[] = []
+  const buffer = new BufferedArchive(store, error => errors.push(error))
+  buffer.enqueue([batch(0, 5, 1)])
+  expect(await buffer.rooms()).toHaveLength(1)
+  expect(appends).toBe(1)
+  expect(errors).toHaveLength(1)
+  // Within the 5 s after a failure nothing is tried again for a read.
+  expect((await buffer.page(1, { before: 10 })).events).toHaveLength(1)
+  let updated = 0
+  expect(await buffer.withRecordingPaused(undefined, async () => ++updated)).toBe(1)
+  expect(await buffer.withRecordingPaused(1, async () => ++updated)).toBe(2)
+  expect(appends).toBe(1)
+  // A room whose messages are still queued has no known end yet; another room has.
+  await expect(buffer.boundary(1)).rejects.toThrow()
+  expect(await buffer.boundary(2)).toBe(200)
+  expect(errors).toHaveLength(1)
+  // Once the disk takes them again, they are saved in order and the room's end is known.
+  const written: string[] = []
+  store.append = async batches => { written.push(...batches.flatMap(b => b.events.map(e => e.id))) }
+  await buffer.sync()
+  expect(written).toEqual(['e0', 'e1', 'e2', 'e3', 'e4'])
+  expect(await buffer.boundary(1)).toBe(100)
+})
+
+test('dropped messages are counted over the whole failure, carry its reason, and the count starts again once saving works', async () => {
+  const { store } = fakeStore()
+  const full = Object.assign(new Error('database or disk is full'), { errcode: 13 })
+  store.append = async () => { throw full }
+  const errors: ArchiveOverflowError[] = []
+  let recovered = 0
+  const buffer = new BufferedArchive(store, error => { if (error instanceof ArchiveOverflowError) errors.push(error) }, undefined, () => { recovered++ })
+  buffer.enqueue([batch(0, MAX_PENDING)])
+  await expect(buffer.flush()).rejects.toThrow('full')
+  for (let i = 0; i < 10; i++) buffer.enqueue([batch(MAX_PENDING + i * 2, 2)])
+  expect(errors.map(error => error.dropped)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20])
+  expect(errors.every(error => error.cause === full)).toBe(true)
+  expect(recovered).toBe(0)
+  store.append = async () => {}
+  await buffer.sync()
+  // Told once, when saving works again; ordinary saves after that say nothing.
+  expect(recovered).toBe(1)
+  buffer.enqueue([batch(0, 1)])
+  await buffer.sync()
+  expect(recovered).toBe(1)
+  store.append = async () => { throw full }
+  buffer.enqueue([batch(0, MAX_PENDING)])
+  await expect(buffer.flush()).rejects.toThrow('full')
+  buffer.enqueue([batch(MAX_PENDING, 3)])
+  expect(errors.at(-1)!.dropped).toBe(3)
+})
+
 test('history window stays bounded over repeated paging without mutating the retained live snapshot', () => {
   const live = batch(10000, 1000).events
   let view = { events: live, historicalCount: 0 }

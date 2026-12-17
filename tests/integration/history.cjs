@@ -15,8 +15,11 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   data.archivedRooms = [456, 457].map(roomId => ({ roomId, name: '房间' + roomId, count: 100, contentBytes: 100, lastTs: 0 }))
   await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
   await ui.button('.history-tools [role=tablist]', '管理')
+  assert.equal(await ui.evaluate('document.querySelector(".history-tools").textContent.includes("不影响当前弹幕显示")'), false)
   await ui.click('.history-clear')
   await ui.wait('document.querySelector(".history-manage li .confirm-actions")?.textContent.includes("确认清空")')
+  // What goes is said on screen, as in 设置 → 记录与缓存, not only to a screen reader.
+  assert.equal(await ui.evaluate('document.querySelector(".history-manage li:first-child [role=status]")?.textContent'), '删除全部 100 条记录，无法恢复')
   await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('document.querySelectorAll(".history-clear").length===2 && !document.querySelector(".history-manage .confirm-actions")')
   await ui.button('.history-tools [role=tablist]', '搜索')
@@ -59,6 +62,20 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
     await ui.wait('document.querySelectorAll(".history-hit").length===1 && document.querySelector(".history-hit").textContent.includes("房间456")')
   } finally { releaseSearch() }
   await ui.frames(); assert.equal(await ui.evaluate('document.querySelectorAll(".history-hit").length'), 1)
+  // A request that found nothing goes on by itself a few times; still nothing, the panel says how far it got and offers
+  // 继续查找, never 未找到 while older records are left to look through.
+  const searched = data.historySearches.length
+  data.searchResult = query => ({ hits: [], hasMore: true, before: (query.before ?? 1000) - 100, reached: new Date('2026-11-02T20:00').getTime(), indexing: false })
+  await ui.fill('[aria-label=搜索内容]', '少见的词'); await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
+  await ui.wait('document.querySelector(".history-tools .community-more")?.textContent === "继续查找"')
+  assert.deepEqual(data.historySearches.slice(searched).map(query => query.before ?? null), [null, 900, 800, 700])
+  const told = await ui.evaluate('document.querySelector(".history-tools").textContent')
+  assert.ok(told.includes('已查到 2026/11/2，暂无结果') && !told.includes('未找到'), told)
+  data.searchResult = undefined
+  await ui.click('.history-tools .community-more')
+  await ui.wait('document.querySelectorAll(".history-hit").length===1 && document.querySelector(".history-tools .community-more")?.textContent === "加载更多"')
+  assert.equal(data.historySearches.at(-1).before, 600)
+  assert.equal(await ui.evaluate('document.querySelector(".history-tools").textContent.includes("暂无")'), false)
 
   // A hit shown in its column: the list becomes the records around it, with the hit in the middle; paging further up
   // continues from there, and 回到最新 returns to the live list.
@@ -224,4 +241,28 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await ui.wait('document.querySelector(".archive-empty")?.textContent === "没有匹配的直播间"')
   await ui.fill('.archive-search', '')
   await ui.wait('document.querySelectorAll(".archive-room").length === 5')
+
+  // The limit for every room: a shorter one is asked about at 保存, in place, with how many records it removes now.
+  const keepAll = 'document.querySelector("select[aria-label=弹幕记录保留时间]")'
+  const chooseAll = value => ui.evaluate(`(()=>{const s=${keepAll};Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,"${value}");s.dispatchEvent(new Event("change",{bubbles:true}))})()`)
+  const asked = 'document.querySelector(".settings-keep-confirm")'
+  data.expiredCount = Error('读不到')
+  await chooseAll(30); await ui.button('.settings-modal .modal-actions', '保存')
+  await ui.wait(`${asked}?.textContent === "早于 30 天的记录会被删除，无法恢复"`)
+  assert.deepEqual(data.expiredCounts.at(-1), [30, null])
+  assert.equal(settingsStore.get().historyKeepDays ?? 0, 0, 'nothing is saved before the answer')
+  await ui.button('.settings-modal .confirm-actions', '取消')
+  await ui.wait(`!${asked} && [...document.querySelectorAll(".settings-modal .modal-actions button")].some(b=>b.textContent==="保存")`)
+  data.expiredCount = 1234
+  await ui.button('.settings-modal .modal-actions', '保存')
+  await ui.wait(`${asked}?.textContent === "早于 30 天的记录会被删除，无法恢复（现有 1,234 条）"`)
+  // Choosing another limit drops the question.
+  await chooseAll(90); await ui.wait(`!${asked}`)
+  await ui.button('.settings-modal .modal-actions', '保存')
+  await ui.wait(`${asked}?.textContent.startsWith("早于 90 天")`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'keep-all-ask')
+  assert.equal(settingsStore.get().historyKeepDays ?? 0, 0)
+  await ui.button('.settings-modal .confirm-actions', '确认保存')
+  await until(() => settingsStore.get().historyKeepDays === 90, 'saved once confirmed')
+  await ui.wait('!document.querySelector(".settings-modal")')
 }

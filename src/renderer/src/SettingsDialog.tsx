@@ -1,6 +1,7 @@
 import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
-import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
+import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, keepChangeRemoves } from '@shared/settings'
+import { ConfirmActions } from './ConfirmActions'
 import { type ComponentType, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
@@ -147,8 +148,27 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     storage: !validInterval || !validMessageLimit,
   }
   const valid = !Object.values(problems).some(Boolean)
-  const save = async () => {
+  // A shorter keep-for limit removes records for good once saved, so 保存 asks first, with how many there are now.
+  const [asking, setAsking] = useState<{ days: number; count?: number }>()
+  const countRequest = useRef(0)
+  useEffect(() => () => { countRequest.current++ }, [])
+  const stopAsking = (): void => { countRequest.current++; setAsking(undefined) }
+  // The question's buttons go away with focus on them: 取消 or Esc puts it back on 保存, not on the page.
+  const saveButton = useRef<HTMLButtonElement>(null), wasAsking = useRef(false)
+  useLayoutEffect(() => {
+    if (wasAsking.current && !asking && (!document.activeElement || document.activeElement === document.body)) saveButton.current?.focus()
+    wasAsking.current = asking !== undefined
+  }, [asking])
+  const save = async (sure = false) => {
     if (busy || !valid) return
+    if (!sure && keepChangeRemoves(settings.historyKeepDays ?? 0, keepDays)) {
+      const days = keepDays, request = ++countRequest.current
+      setAsking({ days })
+      // Without a count the question still stands, with the days only.
+      window.api.history.expiredCount(days).then(count => { if (request === countRequest.current) setAsking({ days, count }) }, () => {})
+      return
+    }
+    stopAsking()
     setBusy(true); setError(undefined)
     try {
       const patch: Partial<AppSettings> = {}
@@ -376,7 +396,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <p className="hint">默认 30 秒。间隔越长，意外退出时可能丢失的消息越多。</p>
               {!validInterval && <p className="error">请输入 5–300 的整数</p>}
               <label className="revenue-field">保留时间
-                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => setKeepDays(Number(e.target.value))}>
+                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => { stopAsking(); setKeepDays(Number(e.target.value)) }}>
                   {[...new Set([...HISTORY_KEEP_DAYS, keepDays])].sort((a, b) => a - b).map(days => <option key={days} value={days}>{days ? `最近 ${days} 天` : '全部保留'}</option>)}
                 </select>
               </label>
@@ -408,9 +428,14 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
         </div>
         {error && <p className="error settings-save-error" role="alert">{error}</p>}
         <div className="modal-actions">
-          {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}
-          <button type="button" ref={cancel} disabled={busy} onClick={close}>{section === 'transfer' ? '关闭' : '取消'}</button>
-          {section !== 'transfer' && <button type="button" className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
+          {asking && section !== 'transfer' ? <>
+            <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
+            <ConfirmActions label="缩短记录保留时间" action="确认保存" onCancel={stopAsking} onConfirm={() => void save(true)}/>
+          </> : <>
+            {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}
+            <button type="button" ref={cancel} disabled={busy} onClick={close}>{section === 'transfer' ? '关闭' : '取消'}</button>
+            {section !== 'transfer' && <button type="button" ref={saveButton} className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
+          </>}
         </div>
       </div>
     </div>

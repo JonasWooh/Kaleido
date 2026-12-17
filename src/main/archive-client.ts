@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { ArchivedRoom, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
@@ -20,7 +21,7 @@ export class ArchiveClient implements AsyncArchive {
         if (!request) return
         this.pending.delete(reply.id)
         if (reply.ok) request.resolve(reply.data)
-        else request.reject(new Error(reply.error))
+        else request.reject(Object.assign(new Error(reply.error), reply.code === undefined ? {} : { code: reply.code }, reply.errcode === undefined ? {} : { errcode: reply.errcode }))
       })
       const fail = (error: Error): void => {
         if (this.worker !== worker) return
@@ -62,6 +63,14 @@ export class ArchiveClient implements AsyncArchive {
   context(roomId: number, seq: number, around?: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq, around]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
+  /**
+   * How many records a keep-for limit of `days` would remove now: of `roomId`, or of every room but `except`. With
+   * nothing saved yet there is nothing to count, and no worker is started for it.
+   */
+  expiredCount(days: number, except: readonly number[] = [], roomId?: number): Promise<number> {
+    if (!this.worker && !existsSync(this.file)) return Promise.resolve(0)
+    return this.rpc('expiredCount', [days, except, roomId])
+  }
   private keepDays = 0
   private keepRooms: Record<string, number> = {}
   private limited(): boolean { return this.keepDays > 0 || Object.values(this.keepRooms).some(days => days > 0) }

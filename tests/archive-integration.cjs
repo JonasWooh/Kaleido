@@ -338,6 +338,45 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const pageTwo = tools.search({ text: '翻页', roomId: 12, before: pageOne.before })
     assert.equal(pageTwo.hits.length, 10); assert.equal(pageTwo.hasMore, false)
     assert.equal(new Set([...pageOne.hits, ...pageTwo.hits].map(item => item.event.id)).size, 60)
+    // A word that is everywhere in other rooms does not hide a small room's records (2026-12-17): room and type are
+    // checked inside SQLite, so 25,000 newer matches elsewhere still give the room's hits in one request (before, the
+    // first 20,000 were looked at in JS and the answer was "nothing found" with 加载更多).
+    tools.append([{ roomId: 30, events: [said('q0', 30, '小房间的哈')] }])
+    tools.append([{ roomId: 31, events: Array.from({ length: 25_000 }, (_, i) => said(`r${i + 2}`, 31, '别处的哈')) }])
+    tools.append([{ roomId: 30, events: [{ ...said('q25005', 30, '小房间的哈'), kind: 'superchat', price: 30 }] }, { roomId: 31, events: [said('r25010', 31, '别处的哈')] }])
+    const small = tools.search({ text: '哈', roomId: 30 })
+    assert.deepEqual(small.hits.map(hit => hit.event.id), ['q25005', 'q0']); assert.equal(small.hasMore, false)
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30, kinds: ['superchat'] }).hits.map(hit => hit.event.id), ['q25005'])
+    assert.equal(tools.search({ text: '哈' }).hits.length, 50)
+    // Out of time, a request says how far it got; carrying on from there reaches the room's records, each once.
+    const found = [], reached = []
+    let cursor, requests = 0
+    do {
+      const step = tools.search({ text: '哈', roomId: 30, ...(cursor ? { before: cursor } : {}) }, 0, 1000)
+      found.push(...step.hits.map(hit => hit.event.id)); requests++
+      if (step.hasMore) { assert.ok(step.before < (cursor ?? Infinity)); reached.push(step.reached) }
+      cursor = step.hasMore ? step.before : undefined
+    } while (cursor && requests < 100)
+    assert.deepEqual(found, ['q25005', 'q0'])
+    assert.ok(requests >= 25, `${requests} requests of 1000 records each`)
+    assert.ok(reached.every((ts, i) => ts > 2_000_000_000_000 && (!i || ts < reached[i - 1])), 'each stop names an older time')
+    // What a shorter keep-for limit would remove, asked before it is saved: per room, and for the rooms that follow
+    // the limit for all (rooms with their own limit left out).
+    const cutoff = 2_000_000_000_000 + 10_000
+    assert.equal(tools.expiredCount(cutoff, [], 30), 1)
+    assert.equal(tools.expiredCount(cutoff, [], 31), 8)
+    const counter = new DatabaseSync(toolsFile, { readOnly: true })
+    const everywhere = Number(counter.prepare("SELECT COUNT(*) AS n FROM events WHERE json_extract(payload, '$.ts') < ?").get(cutoff).n); counter.close()
+    assert.equal(tools.expiredCount(cutoff), everywhere)
+    assert.equal(tools.expiredCount(cutoff, [31, 31, 30]), everywhere - 9)
+    assert.equal(new ArchiveStore(join(dir, 'never-saved.sqlite')).expiredCount(cutoff), 0)
+    assert.equal(existsSync(join(dir, 'never-saved.sqlite')), false, 'counting creates no database')
+    // A damaged record is skipped, also when the type is checked inside SQLite.
+    const damage = new DatabaseSync(toolsFile)
+    damage.prepare("UPDATE events SET payload = '{damaged' WHERE id = 'q0'").run(); damage.close()
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30, kinds: ['danmaku'] }).hits, [])
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30 }).hits.map(hit => hit.event.id), ['q25005'])
+    tools.clear(30); tools.clear(31)
     // Export: atomic, filtered, and nothing left behind when there is nothing to write.
     const parts = []
     writeExportChunk(0, '导出😀', (_, bytes, start, length) => {

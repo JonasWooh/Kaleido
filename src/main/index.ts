@@ -19,7 +19,8 @@ import { startFailed } from './start-failure'
 import { nativeDialogOpen, pickFile } from './native-dialog'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
-import { ArchiveOverflowError, BufferedArchive } from './buffered-archive'
+import { BufferedArchive } from './buffered-archive'
+import { archiveErrorReporter } from './archive-errors'
 import { SettingsStore } from './settings'
 import { PaymentConsentStore } from './payment-consent'
 import { CountdownVisibility } from './countdown-visibility'
@@ -130,12 +131,9 @@ app.whenReady().then(() => {
   let records = prepareRecords(app.getPath('userData'))
   if (records.problem) console.warn('[storage]', records.problem)
   const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
-  const reportArchiveError = (error: unknown): void => {
-    console.error('[archive] save failed', error)
-    const message = error instanceof ArchiveOverflowError ? error.message : '本地记录保存失败，将在下次自动重试'
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message)
-  }
-  const archive = new BufferedArchive(archiveClient, reportArchiveError)
+  // At most one notice every 10 s, with the reason and the count of dropped messages (archive-errors.ts).
+  const reportArchiveError = archiveErrorReporter(message => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message) })
+  const archive = new BufferedArchive(archiveClient, reportArchiveError, undefined, reportArchiveError.recovered)
   sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     void archiveClient.setRetention(settings.get().historyKeepDays ?? 0, false, settings.get().historyKeepRooms).catch(error => console.error('[archive] retention', error))
@@ -619,7 +617,8 @@ app.whenReady().then(() => {
     return next
   })
   registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient,
-    temporary: records.file === join(app.getPath('userData'), OFFLINE_FILE), flushRooms: () => rooms.flushForArchive() })
+    temporary: records.file === join(app.getPath('userData'), OFFLINE_FILE), flushRooms: () => rooms.flushForArchive(),
+    ownLimits: () => settings.get().historyKeepRooms })
   handle(IPC.clipboardCopy, (text: string) => {
     if (typeof text !== 'string' || text.length > 10000) throw new Error('无效的复制内容')
     clipboard.writeText(text)

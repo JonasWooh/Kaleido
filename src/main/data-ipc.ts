@@ -8,6 +8,7 @@ import type { HistoryQuery } from '@shared/types'
 import { validExportOptions, type HistoryExportOptions, type HistorySearchQuery } from '../shared/history'
 import { dayKey, filterLedger, ledgerCsv, normalizeLedgerFilter } from '../shared/ledger'
 import { sanitizePreferences } from '../shared/preferences'
+import { validHistoryKeepDays } from '../shared/settings'
 import { readPreferences, writePreferences } from './preferences-files'
 import type { ArchiveClient } from './archive-client'
 import type { BufferedArchive } from './buffered-archive'
@@ -47,9 +48,11 @@ interface HistoryOptions {
   archiveClient: ArchiveClient
   temporary: boolean
   flushRooms: () => void
+  /** The rooms with a keep-for limit of their own (settings.json), which the limit for every room leaves alone. */
+  ownLimits?: () => Record<string, number> | undefined
 }
 
-export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive, archiveClient, temporary, flushRooms }: HistoryOptions): void {
+export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive, archiveClient, temporary, flushRooms, ownLimits }: HistoryOptions): void {
   handle(IPC.historyPage, (roomId: number, query: HistoryQuery) => archive.page(roomId, query))
   handle(IPC.historyRooms, async () => {
     flushRooms()
@@ -62,11 +65,18 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
     const mainWindow = getMainWindow()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.historyCleared, roomId)
   })
-  // Queued messages are written first, so these see everything received so far.
-  const savedHistory = async (): Promise<ArchiveClient> => { flushRooms(); await archive.sync(); return archiveClient }
+  // Queued messages are written first, so these see everything received so far. When the disk refuses them, these
+  // read what is saved and the rest waits in the queue (the failure is reported on its own).
+  const savedHistory = async (): Promise<ArchiveClient> => { flushRooms(); await archive.trySave(); return archiveClient }
   handle(IPC.historySearch, async (query: HistorySearchQuery) => (await savedHistory()).search(query))
   handle(IPC.historyContext, async (roomId: number, seq: number, around?: number) => (await savedHistory()).context(roomId, seq, around))
   handle(IPC.historySessions, async (roomId: number) => (await savedHistory()).sessions(roomId))
+  // Asked before a shorter keep-for limit is saved. What waits in the queue is new, so nothing is saved first.
+  handle(IPC.historyExpiredCount, (days: unknown, roomId: unknown) => {
+    if (!validHistoryKeepDays(days) || !days) throw new Error('无效的保留时间')
+    if (roomId != null && (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId < 1)) throw new Error('无效的房间号')
+    return roomId == null ? archiveClient.expiredCount(days, Object.keys(ownLimits?.() ?? {}).map(Number)) : archiveClient.expiredCount(days, [], roomId)
+  })
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {
     if (!validExportOptions(options)) throw new Error('无效的导出设置')
     const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],

@@ -114,6 +114,7 @@
 .history-manage li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .history-manage strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .history-manage small { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.history-manage small[role='status'] { color: var(--danger); }
 .history-manage .history-clear { flex: none; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; color: var(--danger); }
 
 /* "Load earlier" at the top of the list: quiet, one line, the same height loading or not. */

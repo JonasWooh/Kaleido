@@ -63,6 +63,7 @@ export const IPC = {
   historyContext: 'history:context',
   historyExport: 'history:export',
   historySessions: 'history:sessions',
+  historyExpiredCount: 'history:expired-count',
   settingsGet: 'settings:get',
   archiveError: 'archive:error',
   settingsUpdate: 'settings:update',

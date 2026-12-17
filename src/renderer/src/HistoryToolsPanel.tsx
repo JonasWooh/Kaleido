@@ -43,6 +43,9 @@ const SearchHitPreview = memo(function SearchHitPreview({ hit, words }: { hit: H
   </>
 })
 
+/** Requests one search runs by itself while they find nothing (each reads for at most about 0.25 s, see archive.ts). */
+const SEARCH_ROUNDS = 4
+
 const roomLabel = (room: ArchivedRoom): string => `${room.name || `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条`
 
 function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
@@ -59,7 +62,8 @@ function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[
 function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
   const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
-  const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery }>()
+  // `idle`: the last request found nothing new and stopped before the oldest record.
+  const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery; idle: boolean }>()
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
   const [context, setContext] = useState<{ seq: number; result?: HistoryContext; error?: string }>()
   const contextRequest = useRef(0)
@@ -78,8 +82,15 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
     setBusy(true); setError(undefined)
     if (!more) { closeContext(); setResult(undefined) }
     try {
-      const next = await window.api.history.search({ ...query, ...(more ? { before: result!.before } : {}) })
-      if (request === generation.current) setResult({ ...next, query, hits: more ? [...result!.hits, ...next.hits] : next.hits })
+      // Each request reads for a limited time; one that found nothing goes on by itself a few times before asking.
+      let hits = more ? result!.hits : [], before = more ? result!.before : undefined, next: HistorySearchResult, rounds = 0
+      do {
+        next = await window.api.history.search({ ...query, ...(before !== undefined ? { before } : {}) })
+        if (request !== generation.current) return
+        before = next.before
+        if (next.hits.length) hits = [...hits, ...next.hits]
+      } while (!next.hits.length && next.hasMore && ++rounds < SEARCH_ROUNDS)
+      setResult({ ...next, query, hits, idle: !next.hits.length })
     } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
     finally { if (request === generation.current) setBusy(false) }
   }
@@ -107,7 +118,8 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {result?.indexing && <p className="hint">较早记录正在后台建立索引，结果可能暂不全。</p>}
-    {result && !result.hits.length && <p className="hint">未找到「{result.query.text}」。</p>}
+    {result && !result.hits.length && !result.hasMore && <p className="hint">未找到「{result.query.text}」。</p>}
+    {result?.hasMore && result.idle && <p className="hint" role="status">{result.reached ? `已查到 ${new Date(result.reached).toLocaleDateString('zh-CN')}，` : ''}暂无{result.hits.length ? '更多' : ''}结果</p>}
     <ul className="history-hits">
       {result?.hits.map(hit => <li key={hit.seq}>
         <button type="button" className="history-hit" aria-expanded={context?.seq === hit.seq} onClick={() => void showContext(hit.roomId, hit.seq)}>
@@ -122,7 +134,7 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
         </li>)}</ol>}
       </li>)}
     </ul>
-    {result?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={() => void run(true)}>{busy ? '加载中…' : '加载更多'}</button>}
+    {result?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={() => void run(true)}>{busy ? '加载中…' : result.idle ? '继续查找' : '加载更多'}</button>}
   </>
 }
 
@@ -229,9 +241,12 @@ function ManageTab({ rooms, onChanged }: { rooms: ArchivedRoom[]; onChanged: () 
     finally { setBusy(undefined) }
   }
   return <>
-    <p className="hint">{rooms.some(room => room.temporary) ? '仅删除临时记录，原记录盘未连接' : '只删除本地记录，不影响当前弹幕显示。'}</p>
+    {rooms.some(room => room.temporary) && <p className="hint">仅删除临时记录，原记录盘未连接</p>}
     <ul className="history-manage">{rooms.map(room => <li key={room.roomId}>
-      <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong><small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small></span>
+      {/* While asked, the row says what goes, as 设置 → 记录与缓存 does for the same deletion. */}
+      <span><strong title={room.name || `直播间 ${room.roomId}`}>{room.name || `直播间 ${room.roomId}`}</strong>{asking === room.roomId
+        ? <small role="status">{room.temporary ? '仅删除临时记录，无法恢复' : `删除全部 ${room.count.toLocaleString('zh-CN')} 条记录，无法恢复`}</small>
+        : <small>{room.count.toLocaleString('zh-CN')} 条{room.lastTs ? ` · 最近 ${fullTime(room.lastTs)}` : ''}</small>}</span>
       {asking === room.roomId
         ? <ConfirmActions label={`清空 ${room.name || room.roomId} 的本地记录`} action="确认清空"
             onCancel={() => setAsking(undefined)} onConfirm={() => void clear(room.roomId)}/>

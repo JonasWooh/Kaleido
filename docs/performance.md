@@ -17,6 +17,7 @@
 - 离屏消息使用 [`content-visibility: auto`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/content-visibility) 与记忆高度的 [`contain-intrinsic-block-size`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/contain-intrinsic-block-size)，减少不可见消息的内部排版和绘制。
 - 保存与 UI 分开调度，默认 30 秒、可在设置调整为 5–300 秒。普通 100ms 消息批次只进入内存队列；定时器到期后合并成每批最多 500 条，通过 Worker Thread 写 SQLite，JSON 编码也在工作线程进行。
 - 积压达到 20,000 条时提前保存，避免队列持续扩大。保存失败保留未提交部分并显示错误，下次保存重试；大额积压后的失败重试有退避，不在每批弹幕到达时立即重试。
+- 写入持续失败（2026-12-17）：队列满 20 万条后丢最早的，丢弃数从这次失败开始累计，保存成功才清零。提示最多 10 秒一条，先到的立即发，之后发窗口里最新的一条，丢弃数优先于普通的失败，所以最后一条总是累计数；原因按 SQLite 和系统错误码写成「磁盘已满」「记录目录不可用」「记录目录无法写入」「记录文件被占用」，认不出的不写。翻页、已保存的直播间、搜索、统计、导出和保存开关照常用已落盘的部分，失败后 5 秒内不为它们重试写入。
 - 正常退出、关闭房间、暂停记录或用户请求历史读取／房间恢复时同步待写入记录。正常退出等待最终保存；强制结束或断电仍可能丢失尚未保存部分。
 
 ## 测量

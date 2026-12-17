@@ -82,6 +82,7 @@ parentPort!.on('message', async ({ id, method, args, signal }) => {
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
+      case 'expiredCount': data = store.expiredCount(Date.now() - args[0] * DAY_MS, args[1], args[2]); break
       case 'mergeWarning': data = store.mergeWarning(); break
       case 'context': data = store.context(args[0], args[1], args[2]); break
       case 'sessions': {
@@ -113,6 +114,9 @@ parentPort!.on('message', async ({ id, method, args, signal }) => {
     parentPort!.postMessage({ id, ok: true, data })
   } catch (error) {
     settle(signal, false)
-    parentPort!.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error) })
+    // The codes go along so the window can say why saving failed (archive-errors.ts).
+    const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown }
+    parentPort!.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error),
+      ...(typeof code === 'string' ? { code } : {}), ...(typeof errcode === 'number' ? { errcode } : {}) })
   }
 })

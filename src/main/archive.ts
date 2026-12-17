@@ -23,8 +23,18 @@ const SEARCH_PAGE = 50
 const MAX_CONTEXT = 60
 /** Fewer removed records than this are never worth a pass over the search index. */
 const TIDY_MIN = 20_000
-/** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
-const SEARCH_SCAN_LIMIT = 20_000
+/**
+ * Search reads the index newest first in stretches of sequence numbers, starting with this many; a stretch that was
+ * quick makes the next one twice as long. Room and type are checked inside SQLite, so a common word in a small room
+ * does not hand every other room's record to JS.
+ * The budget is only checked between stretches, so the longest stretch bounds how far one request can run over it
+ * when a word rare in recent records is common further back: 1M sequence numbers are about one budget even when a
+ * third of them match.
+ */
+const SEARCH_SPAN = 100_000
+const MAX_SEARCH_SPAN = 1_000_000
+/** One request reads stretches for about this long, then says how far it got; the worker serves other requests between. */
+const SEARCH_BUDGET_MS = 250
 const EVENT_TIME = "CASE WHEN json_valid(payload) THEN COALESCE(json_extract(payload, '$.ts'), 0) ELSE 0 END"
 const EXPORT_CHUNK = 2000
 const SESSION_CACHE_ROOMS = 8
@@ -186,29 +196,73 @@ export class ArchiveStore {
     return !this.totalsReady
   }
 
-  search(query: HistorySearchQuery): HistorySearchResult {
+  /**
+   * Newest first, a page at a time. A page is full at `SEARCH_PAGE` hits; otherwise the request stops after about
+   * `budget` ms and says where it got to (`before`, and the time of that record as `reached`), so a word that is
+   * everywhere except in the chosen room costs a few short requests instead of one long one.
+   */
+  search(query: HistorySearchQuery, budget = SEARCH_BUDGET_MS, firstSpan = SEARCH_SPAN): HistorySearchResult {
     if (!query || typeof query.text !== 'string' || query.text.length > 200) throw new Error('无效的搜索内容')
     const match = ftsQuery(query.text), db = this.database()
+    const indexing = Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0) > 0
     const before = Number.isSafeInteger(query.before) && query.before! > 0 ? query.before! : Number.MAX_SAFE_INTEGER
-    const kinds = query.kinds?.length ? new Set<string>(query.kinds) : undefined
-    const row = db.prepare('SELECT e.room, e.payload, n.name FROM events e LEFT JOIN room_names n ON n.room = e.room WHERE e.seq = ?')
+    const roomId = Number.isSafeInteger(query.roomId) && query.roomId! > 0 ? query.roomId! : undefined
+    const kinds = Array.isArray(query.kinds) && query.kinds.length ? JSON.stringify(query.kinds) : undefined
+    // Separate subqueries: each is one step in an index, where MIN and MAX together would read the whole room.
+    const range = roomId === undefined ? db.prepare('SELECT (SELECT MIN(seq) FROM events) AS low, (SELECT MAX(seq) FROM events) AS high').get()
+      : db.prepare('SELECT (SELECT MIN(seq) FROM events WHERE room = ?) AS low, (SELECT MAX(seq) FROM events WHERE room = ?) AS high').get(roomId, roomId)
+    if (range?.low == null || range.high == null) return { hits: [], hasMore: false, indexing }
+    const low = Number(range.low)
+    // The index outside, in its own order (CROSS JOIN keeps SQLite from turning it round); each match is one step in
+    // the records' primary key. The JSON test keeps a damaged record from failing the whole query.
+    const stretch = db.prepare(`SELECT f.rowid AS seq, e.room, e.payload, n.name FROM events_fts f CROSS JOIN events e ON e.seq = f.rowid
+      LEFT JOIN room_names n ON n.room = e.room
+      WHERE f.events_fts MATCH ? AND f.rowid < ? AND f.rowid >= ?${roomId === undefined ? '' : ' AND e.room = ?'}${kinds === undefined ? ''
+        : " AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload, '$.kind') END IN (SELECT value FROM json_each(?))"}
+      ORDER BY f.rowid DESC`)
+    const filters = [...(roomId === undefined ? [] : [roomId]), ...(kinds === undefined ? [] : [kinds])]
     const hits: HistorySearchHit[] = []
-    let scanned = 0, last = before, stopped = false
-    for (const found of db.prepare('SELECT rowid AS seq FROM events_fts WHERE events_fts MATCH ? AND rowid < ? ORDER BY rowid DESC').iterate(match, before)) {
-      const seq = Number(found.seq)
-      last = seq
-      if (hits.length >= SEARCH_PAGE || ++scanned > SEARCH_SCAN_LIMIT) { stopped = true; break }
-      const record = row.get(seq)
-      if (!record || (query.roomId && Number(record.room) !== query.roomId)) continue
-      let event: ChatEvent
-      try { event = JSON.parse(String(record.payload)) as ChatEvent } catch { continue }
-      if (kinds && !kinds.has(event.kind)) continue
-      if (query.uid && !('uid' in event && event.uid === query.uid)) continue
-      if ((query.from !== undefined && event.ts < query.from) || (query.to !== undefined && event.ts > query.to)) continue
-      hits.push({ seq, roomId: Number(record.room), roomName: String(record.name ?? ''), event })
+    const started = performance.now()
+    let high = Math.min(before, Number(range.high) + 1), span = firstSpan, cursor: number | undefined
+    while (high > low) {
+      const from = Math.max(low, high - span), began = performance.now()
+      for (const found of stretch.iterate(match, high, from, ...filters)) {
+        const seq = Number(found.seq)
+        if (hits.length >= SEARCH_PAGE) { cursor = seq + 1; break }
+        let event: ChatEvent
+        try { event = JSON.parse(String(found.payload)) as ChatEvent } catch { continue }
+        if (query.uid && !('uid' in event && event.uid === query.uid)) continue
+        if ((query.from !== undefined && event.ts < query.from) || (query.to !== undefined && event.ts > query.to)) continue
+        hits.push({ seq, roomId: Number(found.room), roomName: String(found.name ?? ''), event })
+      }
+      if (cursor !== undefined) break
+      high = from
+      if (hits.length >= SEARCH_PAGE || performance.now() - started >= budget) break
+      const took = performance.now() - began
+      if (took < budget / 16) span = Math.min(MAX_SEARCH_SPAN, span * 2)
+      else if (took > budget / 2) span = Math.max(firstSpan / 10, Math.floor(span / 2))
     }
-    return { hits, hasMore: stopped, ...(stopped ? { before: last + 1 } : {}),
-      indexing: Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0) > 0 }
+    if (cursor === undefined && high > low) cursor = high
+    if (cursor === undefined) return { hits, hasMore: false, indexing }
+    // Of any room: everything saved since that record has been looked through.
+    const reached = Number(db.prepare(`SELECT ${EVENT_TIME} AS ts FROM events WHERE seq >= ? ORDER BY seq LIMIT 1`).get(cursor)?.ts ?? 0)
+    return { hits, hasMore: true, before: cursor, ...(reached > 0 ? { reached } : {}), indexing }
+  }
+
+  /**
+   * How many records a keep-for limit of `cutoff` would remove now: of `roomId`, or of every room but `except` (the
+   * rooms with a limit of their own). Counted in the time indexes, without reading a record.
+   */
+  expiredCount(cutoff: number, except: readonly number[] = [], roomId?: number): number {
+    if (!this.db && !existsSync(this.file)) return 0
+    if (roomId !== undefined) this.checkRoom(roomId)
+    const db = this.database()
+    const all = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${EVENT_TIME} < ?`)
+    const room = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE room = ? AND ${EVENT_TIME} < ?`)
+    const count = (id?: number): number => Number((id === undefined ? all.get(cutoff) : room.get(id, cutoff))?.n ?? 0)
+    if (roomId !== undefined) return count(roomId)
+    const own = [...new Set(except)].filter(id => Number.isSafeInteger(id) && id > 0)
+    return Math.max(0, count() - own.reduce((sum, id) => sum + count(id), 0))
   }
 
   /** The messages around a search hit. */
