@@ -189,6 +189,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'lottery:state': id => ({ roomId: id, lotteries: data.lotteries, icon: true, popup: data.lotteryPopup }),
     'room:open-page': id => { if (data.openPageFails) throw Error('没有默认浏览器'); data.openedPages.push(id) },
     'community:room': input => ({ ...room, roomId: Number(input) }),
+    // As CommunityService.roomStates: the batch read, no avatars. `data.roomStateReads`: each request's rooms.
+    'community:room-states': ids => { (data.roomStateReads ??= []).push(ids); return { rooms: ids.map(id => ({ roomId: id, anchorName: room.anchorName, title: room.title, liveStatus: room.liveStatus, fetchedAt: Date.now() })), failed: [] } },
+    'window:fullscreen': () => false,
     'community:rank': (_id, kind) => { data.rankReads.push(kind); return Promise.resolve(data.readRank?.(kind)).then(() => ({ kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
       ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },
     'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0 }] }),

@@ -279,6 +279,24 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(await focusMode(), true)
 
+  // 窗口全屏 shows the window's own state, which the main process reports (windowFullscreen.ts). Switching the focused
+  // room keeps it: until 2026-12-17 the old room's stage left full screen as it unmounted, and the next one said
+  // 「窗口全屏」 either way. Leaving focus still ends a full screen entered here (checked where focus is left below).
+  const fullscreenAsks = []
+  let windowFullscreen = false
+  ipcMain.removeHandler('window:fullscreen')
+  ipcMain.handle('window:fullscreen', (_event, on) => {
+    fullscreenAsks.push(on ?? null)
+    if (typeof on === 'boolean' && on !== windowFullscreen) { windowFullscreen = on; send('window:fullscreen-changed', on) }
+    return { ok: true, data: windowFullscreen }
+  })
+  const stageFullscreen = (id, label) => `document.querySelector('.room-slot.is-focused')?.dataset.roomId==='${id}' && document.querySelector('${slot(id)} .focus-bar [aria-label="${label}"]')`
+  await ui.click(`${slot(458)} .focus-bar [aria-label="窗口全屏"]`)
+  await ui.wait(stageFullscreen(458, '退出窗口全屏'))
+  await key('Digit1', { altKey: true }); await ui.wait(stageFullscreen(456, '退出窗口全屏'))
+  await key('Digit3', { altKey: true }); await ui.wait(stageFullscreen(458, '退出窗口全屏'))
+  assert.deepEqual(fullscreenAsks, [true], 'switching the focused room keeps the window full screen')
+
   // What leaves stays for its exit, inert and still saying what it said, and is gone right after.
   await ui.evaluate(`(()=>{window.leavers=[];new MutationObserver(list=>{for(const m of list)if(m.target.dataset.leaving!==undefined)window.leavers.push(m.target.className.split(' ').slice(0,2).join('.')+'|'+(m.target.inert?'inert|':'|')+m.target.textContent.slice(0,12))})
     .observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-leaving']})})()`)
@@ -295,6 +313,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert(leavers.includes('room-warn||连接中断，正在重连') && leavers.some(item => item.startsWith('chip.conn||')), `header notices fade out with their text: ${leavers}`)
 
   await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
+  await require('../support/ui.cjs').until(() => fullscreenAsks.length === 2, 'leaving focus ends the full screen entered there')
+  assert.deepEqual([fullscreenAsks, windowFullscreen], [[true, false], false])
+  ipcMain.removeHandler('window:fullscreen'); ipcMain.handle('window:fullscreen', () => ({ ok: true, data: false }))
   await ui.wait('document.querySelector("[data-event-id=asleep-1]")'); await ui.frames()
   assert.deepEqual((await ui.evaluate('window.rowEntrances')).filter(id => id.startsWith('entered-')), [],
     'rows that already animated in stay still when their hidden column returns')

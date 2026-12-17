@@ -2,7 +2,6 @@ import { Segmented } from './Segmented'
 import { openRoomMenu } from './roomMenu'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { byLiveStatus, type FavoriteRoom, type FollowedRoom, type FollowingList } from '@shared/community'
-import type { RoomInfo } from '@shared/types'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -14,6 +13,7 @@ import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { LiveDiscovery } from './LiveDiscovery'
 import { useOpeningRooms } from './useOpeningRooms'
+import { favoriteLookups, type DirectoryStatus } from './favoriteLookups'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -85,7 +85,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const roomsById = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
   const favoriteIds = useMemo(() => new Set(favorites.map(room => room.roomId)), [favorites])
   const mutedIds = useMemo(() => new Set(favorites.filter(room => room.dynamics === false).map(room => room.roomId)), [favorites])
-  const [statuses,setStatuses]=useState<Record<number,RoomInfo|undefined>>({}),[failures,setFailures]=useState<number[]>([])
+  // Avatars found by an earlier opening show at once; the lookups that found them are not made again (favoriteLookups.ts).
+  const [statuses,setStatuses]=useState<Record<number,DirectoryStatus|undefined>>(()=>favoriteLookups.faces()),[failures,setFailures]=useState<number[]>([])
   const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('')
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false)
   const [editing,setEditing]=useState<number|null|undefined>(),[input,setInput]=useState(''),[name,setName]=useState('')
@@ -106,6 +107,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     },e=>{if(alive.current)setError(`${name} 打开失败：${errorText(e)}`)})
   }
   const fetchedAt=useRef<Record<number,number>>({}),loadingRef=useRef(false)
+  /** What the lookups below need to know of the newest render, without starting again when it changes. */
+  const known=useRef({statuses,liveRooms});known.current={statuses,liveRooms}
   useEffect(()=>{
     if (mode === 'discover') return
     // Only mounted while the directory is visible. Hidden windows wait until the user returns.
@@ -114,7 +117,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     const offVisibility=onPageVisibility(refresh)
     return()=>{clearInterval(timer);offVisibility()}
   },[mode])
-  const favoriteContext=mode==='favorites'?favorites:undefined
+  // The rooms, not the list: renaming a favorite or switching its 动态提醒 reads nothing again.
+  const favoriteKey=mode==='favorites'?favorites.map(f=>f.roomId).join(','):''
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
   useEffect(()=>{
     const current=++generation.current,forced=force.current;force.current=false
@@ -122,47 +126,75 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     if(mode==='discover' || mode==='following' && !uid){setLoading(false);setHold(undefined);return}
     setLoading(true);loadingRef.current=true
     let frame: number | undefined
-    const pending = new Map<number, { info?: RoomInfo; at: number }>()
+    // Unset: the read failed.
+    const pending = new Map<number, { patch?: DirectoryStatus; at: number }>()
     const publish = () => {
       if (frame !== undefined) cancelAnimationFrame(frame)
       frame = undefined
       if (current !== generation.current || !pending.size) return
       const batch = [...pending]
       pending.clear()
-      const statuses: Record<number, RoomInfo | undefined> = {}
       const failed: number[] = []
-      for (const [roomId, { info, at }] of batch) {
-        statuses[roomId] = info
-        if (info) fetchedAt.current[roomId] = at
+      for (const [roomId, { patch, at }] of batch) {
+        if (patch) fetchedAt.current[roomId] = at
         else failed.push(roomId)
       }
-      setStatuses(previous => ({ ...previous, ...statuses }))
+      setStatuses(previous => {
+        const next = { ...previous }
+        // A failed read forgets the state, not the avatar: that does not go out of date, and is not asked for again soon.
+        for (const [roomId, { patch }] of batch) {
+          const face = previous[roomId]?.anchorFace
+          next[roomId] = patch ? { ...previous[roomId], ...patch } : face ? { anchorFace: face } : undefined
+        }
+        return next
+      })
       if (failed.length) setFailures(previous => [...previous, ...failed])
     }
-    const updateStatus = (roomId: number, info?: RoomInfo) => {
+    const updateStatus = (roomId: number, patch?: DirectoryStatus, at = Date.now()) => {
       if (current !== generation.current) return
-      pending.set(roomId, { info, at: Date.now() })
+      pending.set(roomId, { patch, at })
       frame ??= requestAnimationFrame(publish)
     }
     const work=async()=>{
       if(mode==='following'){
         const value=await window.api.community.following(forced)
         if(current===generation.current)setFollowing(value)
-      } else {
-        let next=0
-        // Visible-only refresh, with at most three room lookups in flight.
-        await Promise.all(Array.from({length:Math.min(3,favorites.length)},async()=>{
-          while(next<favorites.length && current===generation.current){
-            const item=favorites[next++]
-            try{
-              const info=await window.api.community.room(String(item.roomId),forced)
-              updateStatus(item.roomId, info)
-            }catch{
-              updateStatus(item.roomId)
-            }
-          }
-        }))
+        return
       }
+      const ids=favoriteKey?favoriteKey.split(',').map(Number):[]
+      if(!ids.length)return
+      // States twenty rooms to a request, as the 开播提醒 reads them (community.md).
+      const states=await window.api.community.roomStates(ids,forced).catch(()=>({rooms:[],failed:ids}))
+      if(current!==generation.current)return
+      const read=new Set<number>(),failed=new Set(states.failed)
+      for(const state of states.rooms){
+        read.add(state.roomId)
+        updateStatus(state.roomId,{liveStatus:state.liveStatus,...(state.titleUnavailable?{}:{title:state.title})},state.fetchedAt)
+      }
+      for(const roomId of failed)updateStatus(roomId)
+      // A lookup of its own only for a room the batch did not answer, and once for an avatar nothing here knows yet,
+      // each at most every ten minutes across openings of the list (or when 刷新 is pressed); meanwhile a room the
+      // batch did not answer shows its last answer. A failed batch is not asked again room by room.
+      const {statuses:shown,liveRooms:live}=known.current
+      const {single,reuse}=favoriteLookups.plan({ids,read,failed,forced,now:Date.now(),hasFace:roomId=>!!(shown[roomId]?.anchorFace||live[roomId]?.anchorFace)})
+      for(const {roomId,status,at} of reuse)updateStatus(roomId,status,at)
+      let next=0
+      // At most three lookups in flight.
+      await Promise.all(Array.from({length:Math.min(3,single.length)},async()=>{
+        while(next<single.length && current===generation.current){
+          const roomId=single[next++]
+          favoriteLookups.started(roomId,Date.now())
+          let status:DirectoryStatus|undefined
+          try{
+            const info=await window.api.community.room(String(roomId),forced)
+            status={liveStatus:info.liveStatus,...(info.titleUnavailable?{}:{title:info.title}),...(info.anchorFace?{anchorFace:info.anchorFace}:{})}
+          }catch{/* Recorded as failed below. */}
+          // Kept even if this list was closed meanwhile: the next opening uses it instead of asking again.
+          favoriteLookups.finished(roomId,status)
+          // The batch's answer stands when this fails; only a room it did not answer has nothing to show.
+          if(status||!read.has(roomId))updateStatus(roomId,status)
+        }
+      }))
     }
     work().catch(e=>{if(current===generation.current)setError(errorText(e))}).finally(()=>{
       if(current===generation.current){publish();setLoading(false);setHold(undefined);loadingRef.current=false}
@@ -171,7 +203,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       if (frame !== undefined) cancelAnimationFrame(frame)
       generation.current++;loadingRef.current=false
     }
-  },[mode,uid,favoriteContext,revision])
+  },[mode,uid,favoriteKey,revision])
   /** The followed rooms that are not live, read a few pages at a time once asked for. Unset: not shown. */
   const [offline,setOffline]=useState<{rooms:FollowedRoom[];page:number;hasMore:boolean}>(),[offlineBusy,setOfflineBusy]=useState(false)
   const offlineRun=useRef(0)
@@ -214,6 +246,9 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     const muted=favorites.find(f=>f.roomId===editing)?.dynamics===false
     const favorite:FavoriteRoom={roomId:info.roomId,name:name.trim()||info.anchorName||`直播间 ${info.roomId}`,...(muted?{dynamics:false}:{})}
     commit(editing===null?[...favorites,favorite]:favorites.map(f=>f.roomId===editing?favorite:f))
+    // The room was just read in full: its avatar needs no lookup of its own, now or when the list is opened again.
+    favoriteLookups.started(info.roomId,Date.now())
+    favoriteLookups.finished(info.roomId,{liveStatus:info.liveStatus,...(info.titleUnavailable?{}:{title:info.title}),...(info.anchorFace?{anchorFace:info.anchorFace}:{})})
     setStatuses(s=>({...s,[info.roomId]:info}));setEditing(undefined)
   })
   /** Off: this favorite's dynamics are not reminded or counted as new; they still show when picked in the 动态 tab. */
@@ -238,7 +273,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const items = useMemo(() => {
     const failed = new Set(failures)
     const baseItems=mode==='favorites'?favorites.map(f=>({roomId:f.roomId,name:f.name,title:statuses[f.roomId]?.title??'',face:statuses[f.roomId]?.anchorFace,
-      liveStatus:statuses[f.roomId]?.liveStatus,area:failed.has(f.roomId)?'状态获取失败':statuses[f.roomId]?`房间 ${f.roomId}`:'查询中…'}))
+      liveStatus:statuses[f.roomId]?.liveStatus,area:failed.has(f.roomId)?'状态获取失败':statuses[f.roomId]?.liveStatus!==undefined?`房间 ${f.roomId}`:'查询中…'}))
       // A room that went live since its page was read is already in the live list, which is the newer answer.
       :[...following?.rooms??[],...(following&&offline?offline.rooms.filter(room=>!liveIds.has(room.roomId)):[])]
     // Sorted after the open rooms' own status is laid over the looked-up one, so the order matches the labels shown.
@@ -246,7 +281,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       const opened=roomsById.get(item.roomId),snapshot=liveRooms[item.roomId]
       const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
       return {...item,title:(opened?.titleUnavailable ? undefined : opened?.title) ?? (useSnapshot && !snapshot.titleUnavailable ? snapshot.title : item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
-        face:item.face||(useSnapshot?snapshot.anchorFace:undefined)}
+        // An avatar does not go out of date with the state: the 开播提醒's one saves this list a lookup.
+        face:item.face||snapshot?.anchorFace}
     }))
   }, [mode, favorites, statuses, failures, following, offline, liveIds, roomsById, liveRooms])
   // Bilibili's own count, corrected by the rooms of the live list that are known here to have ended since.

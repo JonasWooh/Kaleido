@@ -3,7 +3,7 @@ import { biliThumbnail } from '../src/renderer/src/ThumbnailImage'
 import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseFollowingPage, parseMedals, type CommunityGateway } from '../src/main/bili/community'
 import { parseInteraction } from '../src/main/bili/interactions'
 import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPreferences'
-import { initHttp } from '../src/main/bili/http'
+import { BiliApiError, initHttp } from '../src/main/bili/http'
 import { invalidateWbiKey } from '../src/main/bili/wbi'
 import type { CookieJar } from '../src/main/bili/cookies'
 import { byLiveStatus } from '../src/shared/community'
@@ -57,6 +57,49 @@ test('a page of every followed room reads the site\'s field names and says wheth
   await expect(service.followingPage(0)).rejects.toThrow('页码')
   uid=0;await expect(service.followingPage(1)).rejects.toThrow('登录')
   expect(gets).toHaveLength(2)
+})
+test('the favorites page reads its rooms twenty to a request, answers from memory for 30 seconds and stops at a refusal',async()=>{
+  let now=0,refuseFrom=Infinity,failChunk=-1
+  const asked:number[][]=[]
+  const service=new CommunityService({uid:()=>123,csrf:()=>'csrf',ensureChecked:async()=>{},room:()=>undefined,now:()=>now,
+    gateway:{async get(){throw Error('no signed lookups here')},async post(){return{}}},
+    roomsBase:async ids=>{
+      const index=asked.push(ids)-1
+      if(index>=refuseFrom)throw new BiliApiError(-352,'风控校验失败')
+      if(index===failChunk)throw Error('网络连接失败')
+      // 9 is not in the answer (an unknown room); the rest are, 7 without a title.
+      return new Map(ids.filter(id=>id!==9).map(id=>[id,{roomId:id,anchorName:`主播${id}`,title:id===7?'':`标题${id}`,...(id===7?{titleUnavailable:true}:{}),liveStatus:(id%2) as 0|1}]))
+    }})
+  const ids=Array.from({length:45},(_,i)=>i+1)
+  const first=await service.roomStates(ids)
+  // A hundred favorites used to be a hundred signed requests a minute; 45 are three unsigned ones.
+  expect(asked.map(chunk=>chunk.length)).toEqual([20,20,5])
+  expect(first.failed).toEqual([])
+  expect(first.rooms.map(room=>room.roomId)).toEqual(ids.filter(id=>id!==9))
+  expect(first.rooms.find(room=>room.roomId===7)).toEqual({roomId:7,anchorName:'主播7',title:'',titleUnavailable:true,liveStatus:1,fetchedAt:0})
+  // Within 30 seconds nothing is asked again; 9, never answered, is asked each time; 刷新 asks for everything.
+  now=29_999;await service.roomStates(ids)
+  expect(asked.slice(3)).toEqual([[9]])
+  await service.roomStates([1,2],true)
+  expect(asked.slice(4)).toEqual([[1,2]])
+  now=60_000
+  // A failed request reports its rooms; the others still come.
+  failChunk=6
+  const partial=await service.roomStates(ids)
+  expect(asked.slice(5).map(chunk=>chunk.length)).toEqual([20,20,5])
+  expect(partial.failed).toEqual(ids.slice(20,40))
+  expect(partial.rooms.length).toBe(44-20)
+  // Refused for asking too often: no further request, the rest reported failed.
+  now=120_000;refuseFrom=asked.length+1
+  const refused=await service.roomStates(ids)
+  expect(asked.length).toBe(refuseFrom+1)
+  expect(refused.failed).toEqual(ids.slice(20))
+  // Another account: nothing is answered from the previous one's memory.
+  service.reset();asked.length=0;refuseFrom=Infinity;failChunk=-1
+  await service.roomStates([1])
+  expect(asked).toEqual([[1]])
+  await expect(service.roomStates([0])).rejects.toThrow('无效的直播间列表')
+  await expect(service.roomStates(Array.from({length:101},(_,i)=>i+1))).rejects.toThrow('无效的直播间列表')
 })
 test('cards mask mystery users and validate the returned identity',()=>{
   expect(parseCommunityUser({uid:501,uname:'private',is_mystery:true,face:'https://i0.hdslb.com/a.jpg'},501)).toEqual({uid:0,name:'神秘观众',mystery:true,description:'该用户隐藏了身份'})

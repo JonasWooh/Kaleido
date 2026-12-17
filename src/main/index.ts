@@ -514,6 +514,7 @@ app.whenReady().then(() => {
   // `background`: a risk refusal fails at once instead of trying room_init (the column's later read of its pinned SCs).
   handle(IPC.communityRoom, (input: string, refresh?: boolean, background?: boolean) => refresh
     ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true, background === true)) : community.roomInfo(input))
+  handle(IPC.communityRoomStates, (roomIds: unknown, refresh?: unknown) => community.roomStates(roomIds, refresh === true))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
   handle(IPC.communityWear, (roomId: number, medalId: number | null) => community.wear(roomId, medalId))
@@ -742,10 +743,13 @@ app.whenReady().then(() => {
     }
   })
   handlePayment(IPC.revenueCancel, (quoteId: string) => revenue.cancel(quoteId))
-  handle(IPC.windowFullscreen, (on: unknown) => {
-    if (typeof on !== 'boolean') throw new Error('无效的全屏设置')
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() !== on) mainWindow.setFullScreen(on)
-    return on
+  handle(IPC.windowFullscreen, (on?: unknown) => {
+    if (on !== undefined && typeof on !== 'boolean') throw new Error('无效的全屏设置')
+    if (!mainWindow || mainWindow.isDestroyed()) return false
+    if (on === undefined || mainWindow.isFullScreen() === on) return mainWindow.isFullScreen()
+    mainWindow.setFullScreen(on)
+    // macOS changes it in an animation; `window:fullscreen-changed` follows once it has. Windows changes it at once.
+    return process.platform === 'darwin' ? on : mainWindow.isFullScreen()
   })
   handle(IPC.popoutState, () => popout.state())
   handle(IPC.popoutOpen, (roomId: unknown) => {
@@ -779,6 +783,11 @@ app.whenReady().then(() => {
   mainWindow = createWindow(domPlayers)
   mainWindow.on('minimize', () => countdowns.report([]))
   mainWindow.on('hide', () => countdowns.report([]))
+  // The window's full screen, whoever changed it (the focus stage, the wall, a picture's own full screen): the page's
+  // buttons show this, not what they last asked for.
+  for (const [event, on] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) {
+    mainWindow.on(event as 'enter-full-screen', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowFullscreenChanged, on) })
+  }
   mainWindow.webContents.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
   })

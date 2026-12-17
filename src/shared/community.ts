@@ -5,6 +5,13 @@ export interface FollowedRoom {
   liveStatus: 0 | 1 | 2; area?: string
 }
 export interface FollowingList { rooms: FollowedRoom[]; notLiveCount: number; fetchedAt: number }
+/** A room's state as the batch read gives it (`getRoomBaseInfo`): no avatar. `fetchedAt`: when it was read. */
+export interface RoomState {
+  roomId: number; anchorName: string; title: string; titleUnavailable?: boolean
+  liveStatus: 0 | 1 | 2; fetchedAt: number
+}
+/** `failed`: rooms whose request failed. A room in neither list was not in the answer: only its own lookup can tell. */
+export interface RoomStates { rooms: RoomState[]; failed: number[] }
 /** One page of every followed anchor with a room, live or not; Bilibili lists the live ones first. */
 export interface FollowingPage { rooms: FollowedRoom[]; page: number; hasMore: boolean }
 /** 直播中, then 轮播中, then the rest. A status not read yet counts as 未开播, so rows only ever move up as answers arrive. */

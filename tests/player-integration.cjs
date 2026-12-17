@@ -166,6 +166,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
+    'community:room-states': (_event, ids) => ({ rooms: ids.flatMap(id => rooms.has(id) ? [{ roomId: id, anchorName: rooms.get(id).anchorName, title: rooms.get(id).title, liveStatus: rooms.get(id).liveStatus, fetchedAt: Date.now() }] : []), failed: [] }),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
     // Payments switched on for the fixture account, so the gift and SC buttons behave as they did before the lock.
     'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
@@ -1064,6 +1065,20 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await require('./wall-send-integration.cjs')({ win, ui })
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
+    // Pausing a picture gives its slot to the live tile still waiting (wallAdmission.ts), and the paused tile keeps its
+    // picture with its own 播放. Until 2026-12-17 the paused tile, earlier in the order, took the slot straight back:
+    // 206 kept saying 「请先暂停其他画面」 however many were paused.
+    const tileState = roomId => `(document.querySelector('.wall-tile[data-room-id="${roomId}"] .wall-tile-state')?.textContent ?? '')`
+    await until(() => [201, 202, 203].every(id => views.uiState(id)?.phase === 'playing'), 'the wall plays three pictures again')
+    await ui.wait(`${tileState(206)}.includes('已播放 3 路')`)
+    await ui.evaluate('window.api.player.command({ roomId: 203, action: "pause" }).then(()=>true)')
+    await until(() => views.uiState(203)?.phase === 'paused' && views.uiState(206)?.phase === 'playing', 'the paused slot goes to the waiting tile')
+    await ui.wait(`document.querySelector('.wall-tile[data-room-id="203"] .player-surface') && !${tileState(203)} && !${tileState(206)}`)
+    // Back as it was: 206 paused (it keeps its picture), 203 playing in the slot that frees.
+    await ui.evaluate('window.api.player.command({ roomId: 206, action: "pause" }).then(()=>true)')
+    await until(() => views.uiState(206)?.phase === 'paused', 'the second picture pauses')
+    await ui.evaluate('window.api.player.command({ roomId: 203, action: "play" }).then(()=>true)')
+    await until(() => views.uiState(203)?.phase === 'playing' && views.playbackState().rooms.filter(room => room.playing).length === 3, 'the first one plays again in the freed slot')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
     await ui.wait('!document.querySelector(".app.is-wall")')
     await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203) && active === 1, 'wall exit preserves the original picture and stops wall-only pictures')

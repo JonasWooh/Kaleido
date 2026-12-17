@@ -67,6 +67,7 @@ const api: BiliApi = {
     discover: (scope, intent, query) => invoke(IPC.communityDiscover, scope, intent, query),
     cancelDiscovery: (scope, intent) => invoke(IPC.communityCancelDiscovery, scope, intent),
     room: (input, refresh, background) => invoke(IPC.communityRoom, input, refresh, background),
+    roomStates: (roomIds, refresh) => invoke(IPC.communityRoomStates, roomIds, refresh),
     following: (refresh) => invoke(IPC.communityFollowing, refresh),
     followingPage: (page) => invoke(IPC.communityFollowingPage, page),
     user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
@@ -202,7 +203,8 @@ const api: BiliApi = {
   },
   appWindow: {
     onVisibility: listener => subscribe<boolean>(IPC.windowVisibility, listener),
-    fullscreen: (on) => invoke(IPC.windowFullscreen, on),
+    fullscreen: (on) => on === undefined ? invoke(IPC.windowFullscreen) : invoke(IPC.windowFullscreen, on),
+    onFullscreen: listener => subscribe<boolean>(IPC.windowFullscreenChanged, listener),
     openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
     openLiveSearch: keyword => invoke(IPC.openLiveSearch, keyword),
     info: () => invoke(IPC.appInfo),

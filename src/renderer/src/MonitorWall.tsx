@@ -1,6 +1,7 @@
 import { Columns3, Expand, Heart, LayoutGrid, MessageCircle, Newspaper, Pin, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
 import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
+import { readingOrder, wallAdmission } from '@shared/wallAdmission'
 import {
   dragWallGutter, equalizeWallSplit, layoutWallTiles, moveWallRoom, nudgeWallGutter, reconcileWallTree, seedWallTree, swapWallRooms,
   wallDropAt, wallView, type WallDrop, type WallGutter, type WallNode,
@@ -17,6 +18,7 @@ import { WALL_SEND_OPEN } from './composerFocus'
 import { useHasDraft } from './drafts'
 import { createPortal } from 'react-dom'
 import { WALL_SEND_ROOM, WALL_SEND_SLOT_EXTRA, WallSend } from './WallSend'
+import { releaseWindowFullscreen, toggleWindowFullscreen, useWindowFullscreen } from './windowFullscreen'
 
 export interface MonitorWallProps {
   /** 0 when logged out. */
@@ -303,7 +305,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [selectedRoom, setSelectedRoom] = useState<number>()
   const [nearTop, setNearTop] = useState(false)
-  const [windowFullscreen, setWindowFullscreen] = useState(false)
+  const windowFullscreen = useWindowFullscreen()
   const [moving, setMoving] = useState<Moving>()
   /** The tile whose input card is open; one at a time, since it can reach over its neighbours. */
   const [sendFloating, setSendFloating] = useState<number>()
@@ -318,7 +320,6 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     const timer = window.setTimeout(() => setIntro(false), 2600)
     return () => window.clearTimeout(timer)
   }, [hidden])
-  const windowFullscreenRef = useRef(false)
   const pickedByPointer = useRef(false)
   const cancelGesture = useRef<(() => void) | undefined>(undefined)
   const arrangeTimer = useRef<number | undefined>(undefined)
@@ -356,22 +357,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     window.clearTimeout(idleTimer.current)
     window.clearTimeout(revealTimer.current)
     window.clearTimeout(hideTimer.current)
-    if (windowFullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {})
+    // Leaving the wall ends a full screen its button turned on; one the focus stage turned on, or nobody, stays.
+    releaseWindowFullscreen('wall')
   }, [])
-
-  const selectedForPlayback = useMemo(() => {
-    const selected = new Set(playback.rooms.filter(room => room.playing).map(room => room.roomId))
-    const freeSlots = playback.limit === null ? Number.POSITIVE_INFINITY : Math.max(0, playback.limit - selected.size)
-    let added = 0
-    for (const room of rooms) {
-      const roomId = room.info.roomId
-      // A room still connecting again cannot play yet; its slot goes to the next one.
-      if (readLiveStatus(room) !== 1 || selected.has(roomId) || added >= freeSlots || connecting.has(roomId)) continue
-      selected.add(roomId)
-      added += 1
-    }
-    return selected
-  }, [rooms, playback.rooms, playback.limit, connecting])
 
   // 等分宫格 and 一大多小 follow the wall's own order once tiles were dragged; otherwise the room columns' order.
   const orderedRooms = useMemo(() => {
@@ -406,9 +394,25 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     [free, visibleRooms.length, size.width, size.height, preferences.layout])
   const rectangles = free ? visibleRooms.map(room => freeLayout?.rooms.get(room.info.roomId) ?? ZERO) : gridRectangles
   const selectedIndex = Math.max(0, visibleRooms.findIndex(room => room.info.roomId === selectedRoom))
-  const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId)).length
   const movable = visibleRooms.length > 1
   const placed = useMemo(() => new Map(visibleRooms.map((room, index) => [room.info.roomId, rectangles[index] ?? ZERO] as const)), [visibleRooms, rectangles])
+  // Free slots go to the waiting tiles in the order they are read on screen; a paused picture gives its slot up.
+  // A room still connecting again cannot play yet; its slot goes to the next one.
+  // A string, so a re-render that moves nothing (the free layout's rectangles are new each time) reuses the answer.
+  // A tile not laid out yet (`ZERO`) is read last, not as the top-left one.
+  const screenOrder = useMemo(() => readingOrder(visibleRooms.map(room => room.info.roomId), roomId => {
+    const rect = placed.get(roomId)
+    return rect === ZERO ? undefined : rect
+  }).join(','), [visibleRooms, placed])
+  const selectedForPlayback = useMemo(() => {
+    const byId = new Map(visibleRooms.map(room => [room.info.roomId, room]))
+    const tiles = screenOrder ? screenOrder.split(',').map(Number).flatMap(roomId => {
+      const room = byId.get(roomId)
+      return room ? [{ roomId, live: readLiveStatus(room) === 1, waiting: connecting.has(roomId) }] : []
+    }) : []
+    return wallAdmission({ tiles, sessions: playback.rooms, limit: playback.limit })
+  }, [screenOrder, visibleRooms, playback.rooms, playback.limit, connecting])
+  const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId)).length
 
   // Gesture handlers read the newest arrangement without being recreated, so memoised tiles stay put.
   const latest = useRef({ tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms, sendFloating, connecting, hidden })
@@ -817,15 +821,6 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     }
   }
 
-  function toggleWindowFullscreen(): void {
-    const next = !windowFullscreen
-    windowFullscreenRef.current = next
-    void window.api.appWindow.fullscreen(next).then(actual => {
-      windowFullscreenRef.current = actual
-      setWindowFullscreen(actual)
-    }).catch(() => { windowFullscreenRef.current = false })
-  }
-
   // Controls and room names over a playing picture show while the pointer moves and fade once it rests, like a video
   // player. A DOM attribute, so moving the mouse never re-renders the tiles.
   function wake(): void {
@@ -958,7 +953,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       }}/>只看开播中</label>
       <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">全部静音</span></button>
       <PlaybackMenu compact wall/>
-      <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
+      <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={() => toggleWindowFullscreen('wall')}>
         {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>
       <button type="button" className="wall-pin" aria-label="固定工具栏" aria-pressed={pinned} title={pinned ? '取消固定工具栏' : '固定工具栏'}

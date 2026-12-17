@@ -51,6 +51,7 @@ import { crossFade } from './crossFade'
 import { morphFocus, warmFocusMorph } from './focusMorph'
 import { loadMonitorWall, MonitorWallView } from './wallLoader'
 import { morphWall, subscribeWallMorph, wallHeading, warmWallMorph } from './wallMorph'
+import { releaseWindowFullscreen } from './windowFullscreen'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -476,6 +477,9 @@ export default function App() {
   // focused one until another took its place.
   const inFocus = focused !== undefined
   useEffect(() => { if (inFocus) for (const roomId of roomOrder.current) markRoomSeen(roomId) }, [inFocus])
+  // Leaving focus mode ends a full screen its stage turned on. Switching the focused room is not leaving: the next
+  // room's stage shows the window as it is.
+  useEffect(() => { if (!inFocus) releaseWindowFullscreen('focus') }, [inFocus])
   useEffect(() => focused === undefined ? undefined : () => markRoomSeen(focused), [focused])
   /** Room whose input Alt+digit asked for while another room was focused. */
   const composerAfterFocus = useRef<number | undefined>(undefined)

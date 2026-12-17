@@ -1,6 +1,6 @@
 import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
-import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
+import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, RoomStates, SessionRank } from './community'
 import type { LotteryState } from './lottery'
 import type { RecordOptions, RecordPreview, RecorderSnapshot, ShiftTimeline } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
@@ -540,6 +540,8 @@ export interface BiliApi {
     cancelDiscovery(scope: string, intent: number): Promise<void>
     /** `background` (with `refresh`): a risk refusal fails at once, without the room_init fallback. */
     room(input: string, refresh?: boolean, background?: boolean): Promise<RoomInfo>
+    /** Up to 100 rooms' live states, twenty to a request, without avatars. */
+    roomStates(roomIds: number[], refresh?: boolean): Promise<RoomStates>
     following(refresh?: boolean): Promise<FollowingList>
     followingPage(page: number): Promise<FollowingPage>
     user(roomId: number, uid: number): Promise<CommunityUser>
@@ -722,8 +724,12 @@ export interface BiliApi {
   appWindow: {
     /** Option B only: whether the main window is minimized or hidden. The page itself always reads as visible there. */
     onVisibility(listener: (hidden: boolean) => void): () => void
-    /** Puts the main window in (or out of) full screen; resolves with the requested state. */
-    fullscreen(on: boolean): Promise<boolean>
+    /**
+     * Puts the main window in (or out of) full screen and resolves with its state then; with no argument, only reads it.
+     * `onFullscreen` is the source of truth: it also hears of changes nobody here asked for (a picture's own full screen).
+     */
+    fullscreen(on?: boolean): Promise<boolean>
+    onFullscreen(listener: (on: boolean) => void): () => void
     /** Bilibili's own page for the room, in the system browser. */
     openRoomPage(roomId: number): Promise<void>
     openLiveSearch(keyword: string): Promise<void>
