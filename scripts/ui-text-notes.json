@@ -10476,11 +10476,6 @@
   "kind": "输入框灰字",
   "what": "读不到能否发弹幕的信息时，被锁住的输入框里的字"
  },
- "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 placeholder\u0001加载中…\u00010": {
-  "where": "直播间输入区 → 弹幕输入框",
-  "kind": "输入框灰字",
-  "what": "刚进直播间、还在读能否发弹幕时，输入框里的字"
- },
  "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 aria-label\u0001弹幕内容\u00010": {
   "where": "直播间输入区 → 弹幕输入框",
   "kind": "图标按钮名称",
@@ -11118,11 +11113,6 @@
   "where": "弹幕栏 → 列表最上方",
   "kind": "报错",
   "what": "看旧记录时往下翻、读取后面的记录失败时显示；${…} 是原因"
- },
- "src/renderer/src/useRoomTimeline.ts\u0001useRoomTimeline › setHistoryError()\u0001清空失败：${errorMessage(err)}\u00010": {
-  "where": "弹幕栏 → 列表最上方",
-  "kind": "内部用",
-  "what": "清空本间记录失败的报错；清空入口已移到别处，目前没有地方会触发它"
  },
  "src/renderer/src/styles/composer.css\u0001选择器（按界面文字找元素）\u0001@container composer-tools (max-width: 340px) { .auto-send-actions:has(> button[aria-label='停止独轮车']) .sent-history-toggle { display: none; } }\u00010": {
   "where": "直播间输入区 → 独轮车那一行",
@@ -15390,5 +15380,50 @@
   "where": "直播间标题栏 → 置顶弹幕窗按钮",
   "kind": "报错",
   "what": "给没在主窗口打开的直播间开置顶弹幕窗时，弹「置顶弹幕窗：」加这句"
+ },
+ "src/renderer/src/ChatItem.tsx\u0001SuperChatCard › <span>\u0001已删除\u00011": {
+  "where": "直播间消息列表 → SC 卡片",
+  "kind": "状态文字",
+  "what": "列表里的 SC 被主播或房管删除后，卡片右上角显示，正文加删除线"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › text\u0001已出现在直播间\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "发送没收到回执，但随后在直播间看到了自己这条"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › watchEcho()\u0001已发送\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "弹幕发出后，只看到隐身观众发的同样内容、没看到自己账号这条时显示"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › text\u0001表情「${emoticon.name}」已出现在直播间\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "表情发送没收到回执，但随后在直播间看到了自己这条；{emoticon.name} 是表情名"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › watchEcho()\u0001表情「${emoticon.name}」已发送\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "表情发出后，只看到隐身观众发的同样表情时显示；{emoticon.name} 是表情名"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 placeholder\u0001登录后才能发送弹幕\u00010": {
+  "where": "直播间输入区 → 弹幕输入框",
+  "kind": "输入框灰字",
+  "what": "未登录时输入框里的字，输入框不可用"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › text\u0001+1 已出现在直播间\u00011": {
+  "where": "直播间输入区 → 发送状态",
+  "kind": "状态文字",
+  "what": "+1 发出后在弹幕里看到了自己这条"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › text\u0001已发送 +1\u00010": {
+  "where": "直播间输入区 → 发送状态",
+  "kind": "状态文字",
+  "what": "+1 发出后，只看到隐身观众发的同样内容时显示"
+ },
+ "src/renderer/src/sendEcho.ts\u0001UNCONFIRMED_SAME\u0001未收到回执，直播间有同样内容，请核对\u00010": {
+  "where": "直播间输入区 → 输入框上方；输入框已关时弹提示条",
+  "kind": "状态文字",
+  "what": "发送没收到回执，直播间只出现了隐身观众发的同样内容，不确定是不是自己这条；原文不放回输入框"
  }
 }

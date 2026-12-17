@@ -81,8 +81,9 @@
 .sc-status { font-weight: 600; color: rgb(24 25 28 / 55%); }
 .sc-progress { height: 3px; background: color-mix(in srgb, var(--sc-body) 22%, var(--sc-header)); }
 .sc-progress > span { display: block; height: 100%; background: var(--sc-body); transform-origin: left; transition: transform 1s linear; }
-.ev-sc.sc-mode-history { opacity: 0.82; filter: saturate(0.7); transition: opacity var(--dur), filter var(--dur); }
-.ev-sc.sc-mode-history:hover { opacity: 1; filter: none; }
+/* A card removed by the streamer or admins stays in the message list, faded like the board's history. */
+.ev-sc:is(.sc-mode-history, .sc-mode-inline.is-deleted) { opacity: 0.82; filter: saturate(0.7); transition: background-color var(--dur-fast), opacity var(--dur), filter var(--dur); }
+.ev-sc:is(.sc-mode-history, .sc-mode-inline.is-deleted):hover { opacity: 1; filter: none; }
 .ev-sc.is-deleted .sc-body { text-decoration: line-through; text-decoration-color: rgb(255 255 255 / 60%); }
 
 /* Pinned SC board above the chat */
@@ -158,7 +159,7 @@
 /* The hairline and the selected ring are drawn above both layers, still inside the button so the strip cannot clip them. */
 .sc-chip::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%); pointer-events: none; }
 .sc-chip:hover:not(:disabled) { border-color: transparent; background: var(--chip-rest); filter: brightness(1.08); }
-.sc-chip[aria-pressed='true']::after { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--chip-fill); }
+.sc-chip[aria-expanded='true']::after { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--chip-fill); }
 /* An ended or deleted SC shrinks out of the strip before moving to history. */
 .sc-chip.is-leaving { pointer-events: none; animation: sc-chip-out 220ms var(--ease-out) forwards; }
 @keyframes sc-chip-out { to { opacity: 0; transform: scale(0.6); } }

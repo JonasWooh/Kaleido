@@ -85,6 +85,11 @@ exports.run = async context => {
   data.configGate = new Promise(resolve => { releaseConfig = resolve })
   await reload()
   await ui.wait('document.querySelector("[aria-label=打开直播表情]")?.disabled')
+  // The field can be typed in meanwhile (once signed in); only sending waits for the config.
+  await ui.wait('!document.querySelector(".danmaku-input textarea").disabled', 'the field is open while the send config loads')
+  await ui.fill('.danmaku-input textarea', '先打的字', 'HTMLTextAreaElement')
+  assert.deepEqual(await ui.evaluate('[document.querySelector("[aria-label=发送弹幕]").disabled,document.querySelector("[aria-label=打开直播表情]").disabled]'), [true, true], 'sending waits for the config')
+  await ui.fill('.danmaku-input textarea', '', 'HTMLTextAreaElement')
   const opening = ui.click('[aria-label=打开直播表情]')
   await ui.frames()
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=打开直播表情]").getAttribute("aria-expanded")'), 'false')
@@ -135,6 +140,13 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${column} .composer-summary').textContent==='已出现在直播间'`)
     await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`)
     assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${column} [data-event-id=echo]')).opacity`), '1')
+    await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
+    // The same words from a hidden sender (uid 0) may be someone else's: 已发送, not 已出现在直播间.
+    await post('隐身的回显'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    send('room:events', [{ roomId: 456, events: [event('hidden-echo', '隐身的回显', { uid: 0, uname: '' })] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=hidden-echo]')`)
+    await clock.advance(1000)
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已发送"`)
     await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
 
     // The same real composer must ignore old echoes after both a warning and a failed newer send.
@@ -245,7 +257,7 @@ exports.run = async context => {
     } finally { emulation.detach() }
 
     // Exiting sent history, including folding its composer, never submits the selection.
-    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
+    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(123,456,'历史弹幕 '+i)})()`)
     const before = data.sentDanmaku.length
     for (const exit of ['Escape', 'Enter', 'click', 'fold']) {
       await ui.fill(field, '保留草稿', 'HTMLTextAreaElement')
@@ -320,6 +332,14 @@ exports.run = async context => {
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
     await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
+    // The account's own danmaku: copy, but no +1, as in its right-click menu. The place keeps its width.
+    send('room:events', [{ roomId: 456, events: [event('own-row', '自己说的')] }])
+    await ui.wait('document.querySelector("[data-event-id=own-row] .message-actions")')
+    const ownEmpty = await ui.evaluate('document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width')
+    await ui.hover('[data-event-id=own-row] .text')
+    await ui.wait('document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")')
+    assert.deepEqual(await ui.evaluate('[!!document.querySelector("[data-event-id=own-row] [aria-label=加一发送相同弹幕]"),document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width]'),
+      [false, ownEmpty], 'no +1 on the account\'s own danmaku')
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }

@@ -13,3 +13,5 @@ export function setSelfName(name: string): void {
 }
 const subscribe = (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 export const useSelfName = (): string => useSyncExternalStore(subscribe, () => current)
+/** For code outside rendering (sendEcho.ts tells a hidden sender's copy by it). */
+export const currentSelfName = (): string => current

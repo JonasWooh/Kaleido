@@ -1,7 +1,7 @@
 import type { BubbleImage, ChatEvent, DanmakuBubble, InlineEmot, SuperChatEvent } from '@shared/types'
 import { Gift, Info, Timer } from '@icons'
 import { isOwnGift } from '@shared/giftDisplay'
-import { type CSSProperties, memo, useEffect, useState } from 'react'
+import { type CSSProperties, memo, type ReactNode, useEffect, useState } from 'react'
 import { useAssets } from './styleAssets'
 import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
@@ -88,6 +88,15 @@ const Marked = ({ text, words }: { text: string; words?: readonly string[] }) =>
   ? <>{highlightParts(text, words).map((part, i) => part.hit ? <mark key={i} className="text-mark">{part.text}</mark> : part.text)}</>
   : <>{text}</>
 
+/**
+ * An emoticon picture that, when it cannot be loaded (its address gone, the image host unreachable), shows `fallback`
+ * instead of the browser's broken-image box, which hid the `[token]` it stood for. Only rows with emoticons carry it.
+ */
+function Emote({ fallback, ...image }: { fallback: ReactNode; className: string; src: string; alt: string; title: string; style?: CSSProperties }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? <>{fallback}</> : <img {...image} draggable={false} onError={() => setFailed(true)} />
+}
+
 /** Text with `[token]` emoticons replaced by their images, as on the web. */
 function RichText({ text, emots, words }: { text: string; emots?: Record<string, InlineEmot>; words?: readonly string[] }) {
   if (!emots) return <span className="text"><Marked text={text} words={words}/></span>
@@ -98,7 +107,7 @@ function RichText({ text, emots, words }: { text: string; emots?: Record<string,
       {parts.map((part, i) => {
         const emot = emots[part]
         return emot
-          ? <img key={i} className="inline-emot" src={emot.url} alt={part} title={part} draggable={false}
+          ? <Emote key={i} className="inline-emot" src={emot.url} alt={part} title={part} fallback={part}
               style={{ aspectRatio: `${emot.width} / ${emot.height}` }} />
           : <Marked key={i} text={part} words={words}/>
       })}
@@ -153,7 +162,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
         <UserName uid={event.uid} name={event.uname} color={event.nameColor}/>
         <span className="sep">：</span>
         {event.emoteUrl
-          ? <img className="emote" src={event.emoteUrl} alt={event.text} title={event.text} draggable={false} />
+          ? <Emote className="emote" src={event.emoteUrl} alt={event.text} title={event.text} fallback={<span className="text">{event.text}</span>} />
           : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}
         {mergedCount>1 && <span className="repeat-count" title={`已合并 ${mergedCount} 条相同${sticker ? '表情' : '弹幕'}（${formatTime(event.ts)}–${formatTime(mergedEndTs ?? event.ts)}）`}>×{mergedCount}</span>}
         <span className="message-end">
@@ -177,7 +186,7 @@ function GiftItem({ event, fresh, bump, totals, endTs, selfUid, lastId }: {
   const image = totals ? totals.image : event.giftImage
   const still = totals ? totals.imageIsStill : event.giftImageStill
   return (
-    <li data-event-id={event.id} data-combo-end={combo ? lastId : undefined} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
+    <li data-event-id={event.id} data-combo-end={combo ? lastId : undefined} data-combo-num={combo ? num : undefined} data-gift-sender={isOwnGift(event, selfUid) ? 'self' : 'other'} className={`ev ev-gift ${paid ? `paid ${giftTier(cny)}` : 'free'} ${fresh ? 'ev-new' : ''} ${combo ? 'is-combo' : ''}`}>
       <Avatar src={event.face} />
       <span className="ev-line">
         <FansMedal medal={event.medal} />
@@ -208,7 +217,8 @@ type SuperChatMode = 'inline' | 'pinned' | 'history'
 
 /**
  * SC card in the official colors. The send time is always shown (like the web); pinned cards add the remaining
- * time and a draining bar, history cards say whether the SC ended or was deleted.
+ * time and a draining bar, history cards say whether the SC ended or was deleted. A deleted card in the message list
+ * stays where it was, faded and marked, as on the SC board.
  */
 export const SuperChatCard = memo(function SuperChatCard({ event, mode = 'inline', now = Date.now(), deleted = false, fresh = false, highlighted = false }: {
   highlighted?: boolean
@@ -239,7 +249,8 @@ export const SuperChatCard = memo(function SuperChatCard({ event, mode = 'inline
         <div className="sc-when">
           <time className="sc-sent-time" dateTime={new Date(event.ts).toISOString()} title="发送时间">{formatTime(event.ts)}</time>
           {mode === 'pinned' && <span className="sc-remaining" title="剩余展示时间"><Timer size={12} aria-hidden />{formatRemaining(remaining)}</span>}
-          {mode === 'history' && <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>}
+          {mode === 'history' ? <span className="sc-status">{deleted ? '已删除' : '已结束'}</span>
+            : mode === 'inline' && deleted && <span className="sc-status">已删除</span>}
         </div>
       </div>
       {mode === 'pinned' && <div className="sc-progress" aria-hidden><span style={{ transform: `scaleX(${superChatRemaining(event, now)})` }} /></div>}
@@ -274,14 +285,16 @@ function SystemItem({ event, fresh }: { event: Extract<ChatEvent, { kind: 'syste
 }
 
 /** Memoized: events are immutable once received, and columns re-render on every batch. */
-export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, lastId, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords }: {
+export const ChatItem = memo(function ChatItem({ event, fresh = false, stagger, bump = false, gift, lastId, selfUid, mergedCount, mergedEndTs, highlighted, highlightWords, deleted = false }: {
   event: ChatEvent; fresh?: boolean; stagger?: number; bump?: boolean; gift?: GiftTotals; lastId?: string; selfUid: number; mergedCount?: number; mergedEndTs?: number
   highlighted?: boolean; highlightWords?: readonly string[]
+  /** An SC the streamer or admins removed. */
+  deleted?: boolean
 }) {
   switch (event.kind) {
     case 'danmaku': return <DanmakuItem event={event} fresh={fresh} stagger={stagger} selfUid={selfUid} mergedCount={mergedCount} mergedEndTs={mergedEndTs} highlighted={highlighted} highlightWords={highlightWords} />
     case 'gift': return <GiftItem event={event} fresh={fresh} bump={bump} totals={gift} lastId={lastId} endTs={mergedEndTs} selfUid={selfUid} />
-    case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} />
+    case 'superchat': return <SuperChatCard event={event} fresh={fresh} highlighted={highlighted} deleted={deleted} />
     case 'guard': return <GuardItem event={event} fresh={fresh} />
     case 'system': return <SystemItem event={event} fresh={fresh} />
     case 'superchat-delete': return null

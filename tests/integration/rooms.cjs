@@ -753,7 +753,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     const point = await ui.evaluate(`(()=>{const r=document.querySelector('${chip}').getBoundingClientRect();return{x:Math.round(${edge === 'left' ? 'r.left+2' : edge === 'right' ? 'r.right-2' : 'r.left+r.width/2'}),y:Math.round(${edge === 'top' ? 'r.top+2' : 'r.top+r.height/2'})}})()`)
     for (const selected of [true, false]) {
       for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, ...point })
-      await ui.wait(`document.querySelector('${chip}').getAttribute('aria-pressed')==='${selected}'`)
+      await ui.wait(`document.querySelector('${chip}').getAttribute('aria-expanded')==='${selected}'`)
       // The ring is drawn by a layer above the draining fill, still inside the button so the strip cannot clip it.
       await ui.wait(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')===${selected}`)
     }

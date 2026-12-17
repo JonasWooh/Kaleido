@@ -4,7 +4,7 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent, useCallback, us
 import { createPortal } from 'react-dom'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
-import { rememberSent, SEND_PROBLEM_MS, sentHistory, UNCONFIRMED, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
+import { type EchoSeen, rememberSent, SEND_PROBLEM_MS, sentHistory, UNCONFIRMED, UNCONFIRMED_SAME, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
 import type { ComposerInputState } from './RoomComposer'
 import { errorMessage } from './errorText'
@@ -28,7 +28,7 @@ interface Props {
   /** Where the input's surroundings clip (a wall tile): the emoticon panel opens in the top layer, on the side with room. */
   floatPicker?: boolean
   /**
-   * Changes when the field should take the keyboard; it does once it can be typed in (its send config has loaded).
+   * Changes when the field should take the keyboard; it does once its send config has loaded and allows sending.
    * Back to 0, the request is withdrawn: a field that could not take it yet no longer does.
    */
   focusRequest?: number
@@ -75,7 +75,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const sendSeq = useRef(0)
   /** Position while walking through earlier messages with ↑ / ↓; the unsent draft waits in `draft`. */
   const recall = useRef<{ index: number; draft: string } | undefined>(undefined)
-  const history = sentHistory(roomId)
+  const history = sentHistory(selfUid, roomId)
   const phrases = useQuickPhrases()
   const togglePhrase = (value: string): void => {
     if (!toggleSavedPhrase(value)) setFeedback({ tone: 'warn', text: `常用语最多 ${MAX_QUICK_PHRASES} 条，每条不超过 200 字` }, SEND_PROBLEM_MS)
@@ -110,11 +110,12 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     editDraft(value); closeHistory(); setFeedback(undefined)
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(value.length, value.length) })
   }
-  const watchEcho = (echoed: Promise<boolean>, success: string, seq: number): void => {
+  /** `sent`: what is said when only a hidden sender's copy came back (EchoSeen 'same'), which may not be this one. */
+  const watchEcho = (echoed: Promise<EchoSeen>, success: string, sent: string, seq: number): void => {
     setFeedback({ tone: 'pending', text: '已发送，等待回显…' }, true)
     void echoed.then(seen => {
       if (!alive.current || seq !== sendSeq.current) return
-      if (seen) setFeedback({ tone: 'ok', text: success })
+      if (seen) setFeedback({ tone: 'ok', text: seen === 'own' ? success : sent })
       else setFeedback({ tone: 'warn', text: NO_ECHO }, SEND_PROBLEM_MS)
     })
   }
@@ -256,7 +257,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         if (alive.current) setFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
         void echo.seen.then(seen => {
           const current = alive.current && seq === sendSeq.current
-          if (seen) { rememberSent(roomId, text.trim()); if (current) setFeedback({ tone: 'ok', text: '已出现在直播间' }); return }
+          // A hidden sender's copy is likely this one: the text is not offered again, but the result is left to check.
+          if (seen) {
+            rememberSent(selfUid, roomId, text.trim())
+            if (current) setFeedback(seen === 'own' ? { tone: 'ok', text: '已出现在直播间' } : { tone: 'warn', text: UNCONFIRMED_SAME }, seen === 'own' ? undefined : SEND_PROBLEM_MS)
+            else if (seen === 'same') toast(roomName ? `「${roomName}」${UNCONFIRMED_SAME}` : UNCONFIRMED_SAME)
+            return
+          }
           if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
           // Superseded by another send (a sticker) or closed: the reason the text came back still has to be said.
           if (current) setFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
@@ -264,12 +271,12 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         })
         return
       }
-      rememberSent(roomId, text.trim())
+      rememberSent(selfUid, roomId, text.trim())
       if (result.warning || !alive.current) echo.stop()
       else echo.answered()
       if (!alive.current) { if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info'); return }
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
-      else watchEcho(echo.seen, '已出现在直播间', seq)
+      else watchEcho(echo.seen, '已出现在直播间', '已发送', seq)
     } catch (err) {
       echo.stop()
       // The draft outlives this input (a wall tile's card closes on a press elsewhere), so the text goes back either way.
@@ -311,13 +318,17 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         if (alive.current) setFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
         void echo.seen.then(seen => {
           const current = alive.current && seq === sendSeq.current
-          if (seen) { if (current) setFeedback({ tone: 'ok', text: `表情「${emoticon.name}」已出现在直播间` }); return }
+          if (seen) {
+            if (current) setFeedback(seen === 'own' ? { tone: 'ok', text: `表情「${emoticon.name}」已出现在直播间` } : { tone: 'warn', text: UNCONFIRMED_SAME }, seen === 'own' ? undefined : SEND_PROBLEM_MS)
+            else if (seen === 'same') toast(roomName ? `「${roomName}」${UNCONFIRMED_SAME}` : UNCONFIRMED_SAME)
+            return
+          }
           if (current) setFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
           else toast(roomName ? `「${roomName}」${UNCONFIRMED}` : UNCONFIRMED)
         })
       } else if (alive.current && !result.warning) {
         echo.answered()
-        watchEcho(echo.seen, `表情「${emoticon.name}」已出现在直播间`, seq)
+        watchEcho(echo.seen, `表情「${emoticon.name}」已出现在直播间`, `表情「${emoticon.name}」已发送`, seq)
       } else {
         // A warning says what happened, and a closed input has nothing to show the echo on.
         echo.stop()
@@ -339,7 +350,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (e.key === 'Enter' && !e.shiftKey) { void submit(e); return }
     // ↑ / ↓ walk through what was sent here, but only from the edge of the text, so normal cursor movement still works.
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) { upStreak.current = 0; return }
-    const field = e.currentTarget, history = sentHistory(roomId), walking = recall.current
+    const field = e.currentTarget, history = sentHistory(selfUid, roomId), walking = recall.current
     const atEdge = e.key === 'ArrowUp' ? field.selectionStart === 0 && field.selectionEnd === 0 || !text : field.selectionStart === text.length
     if (!atEdge && !walking) { upStreak.current = 0; return }
     if (e.key === 'ArrowUp') {
@@ -361,15 +372,21 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }
 
   const disabled = !config?.canSend
+  // The field can be typed in while the send config is on its way (signing in is checked first, which can take a
+  // moment); only sending waits for it. Closed when nothing can be sent: logged out, the config says so, or it failed to load.
+  const fieldDisabled = !loggedIn || blocked
   const focusWanted = useRef(0), focusSeen = useRef(0)
+  const configKnown = Boolean(config || configError)
   useEffect(() => {
     // A new request is kept until the field can take it; a withdrawn one (back to 0) is dropped, so a field whose send
-    // config arrives late does not take the keyboard from wherever it went since.
+    // config arrives late does not take the keyboard from wherever it went since. It waits for the config even though
+    // the field is already editable: a field that took the keyboard and then turned disabled (the room cannot send)
+    // would drop it to the page, where whoever asked (a wall tile's card) can no longer hold it.
     if (focusRequest !== focusSeen.current) focusWanted.current = focusSeen.current = focusRequest
-    if (!focusWanted.current || disabled || collapsed) return
+    if (!focusWanted.current || !configKnown || fieldDisabled || collapsed) return
     focusWanted.current = 0
     input.current?.focus({ preventScroll: true })
-  }, [focusRequest, disabled, collapsed])
+  }, [focusRequest, configKnown, fieldDisabled, collapsed])
   return (
     <form className="danmaku-input" onSubmit={submit} ref={form} onKeyDown={e => {
       if (historyOpen && e.key === 'Escape' && !composing.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
@@ -430,13 +447,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           onPointerDown={() => closeHistory()}
           aria-controls={historyOpen ? historyId : undefined}
           aria-activedescendant={historyOpen && recall.current ? `${historyId}-${recall.current.index}` : undefined}
-          disabled={disabled}
-          placeholder={config ? (config.canSend ? (roomy ? PLACEHOLDER : SHORT_PLACEHOLDER) : (config.reason ?? '无法发送弹幕')) : configError ? '发送配置读取失败' : '加载中…'}
+          disabled={fieldDisabled}
+          placeholder={config && !config.canSend ? (config.reason ?? '无法发送弹幕') : configError ? '发送配置读取失败' : !loggedIn ? '登录后才能发送弹幕' : roomy ? PLACEHOLDER : SHORT_PLACEHOLDER}
           aria-label="弹幕内容"
           title="Shift+Enter 换行，↑ 调出最近发送"
         />
         {/* A count only: how long a danmaku may be differs per account and no API says it reliably, so B 站 decides on sending. */}
-        {!disabled && <span className="send-count" title="已输入的字数">{length}</span>}
+        {!fieldDisabled && <span className="send-count" title="已输入的字数">{length}</span>}
         <button type="submit" className={`primary send-btn ${cooling ? 'is-cooling' : ''}`} disabled={!canSend} aria-label="发送弹幕"
           title={cooling ? '两次发送至少间隔 1.5 秒' : undefined}>
           {sending ? <LoaderCircle size={16} className="spin" aria-hidden />

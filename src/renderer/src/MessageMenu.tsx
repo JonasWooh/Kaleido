@@ -5,11 +5,15 @@ import { type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, 
 import { createPortal } from 'react-dom'
 import type { RepeatMessage } from './ChatItem'
 import { errorMessage, toast } from './toasts'
+import { eventText } from './messageText'
 
-export interface MessageMenuState { x: number; y: number; event: ChatEvent; selection: string }
+export interface MessageMenuState {
+  x: number; y: number; event: ChatEvent; selection: string
+  /** The count a gift combo row shows (messageText.ts). */
+  comboNum?: number
+}
 interface Item { label: string; icon: ReactNode; run: () => void; danger?: boolean; disabled?: boolean }
 
-const eventText = (event: ChatEvent): string => event.kind === 'danmaku' || event.kind === 'superchat' ? event.text : event.kind === 'gift' ? `${event.giftName} ×${event.num}` : event.kind === 'system' ? event.text : ''
 const copy = (text: string, what: string): void => { window.api.clipboard.copy(text).then(() => toast(`已复制${what}`, 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) }
 
 /** Everything that can be done with one message, under the right mouse button. */
@@ -22,7 +26,7 @@ export function MessageMenu({ state, selfUid, preferences, onClose, onRepeat, on
   const { event, selection } = state
   const uid = 'uid' in event ? event.uid : 0, name = 'uname' in event ? event.uname : ''
   const self = Boolean(selfUid && uid === selfUid)
-  const text = eventText(event)
+  const text = eventText(event, state.comboNum)
   const blocked = preferences.blockedUsers.some(user => user.uid === uid)
   const highlighted = preferences.highlightUsers.some(user => user.uid === uid)
   const items: Item[] = [

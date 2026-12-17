@@ -12,11 +12,13 @@ function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number
   const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   // A sticker's text is only its description; repeating it must resend the sticker itself.
   const sticker = Boolean(event.emoteUrl)
+  // As in the right-click menu: no +1 on the account's own danmaku. The row keeps the width of both buttons.
+  const own = selfUid !== 0 && event.uid === selfUid
   return <>
     <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
       void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
     }}>{copyState === '已复制' ? <Check size={14} /> : <Copy size={14} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
-    {onRepeat && <button type="button" aria-label="加一发送相同弹幕"
+    {onRepeat && !own && <button type="button" aria-label="加一发送相同弹幕"
       title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别该表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
       disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())}
       onClick={() => onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>}

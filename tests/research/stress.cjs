@@ -276,7 +276,8 @@ app.whenReady().then(async () => {
       },
       async plusOne(id) {
         // The +1 button exists for the row the pointer is on (MessageActions.tsx): point at the newest danmaku first.
-        if (!await ui.evaluate(`(async()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list .ev-danmaku[data-event-id]')].at(-1);if(!row)return false
+        // The account's own rows (the send step's echoes) have no +1.
+        if (!await ui.evaluate(`(async()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list .ev-danmaku[data-event-id]:not(.self)')].at(-1);if(!row)return false
           row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
           const b=row.querySelector('[aria-label=加一发送相同弹幕]');if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
         await ui.wait(`document.querySelector('${slot(id)} .send-feedback')`)

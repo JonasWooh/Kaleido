@@ -23,7 +23,7 @@ import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
-import { type EchoWatch, SEND_PROBLEM_MS, UNCONFIRMED, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
+import { type EchoWatch, SEND_PROBLEM_MS, UNCONFIRMED, UNCONFIRMED_SAME, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
@@ -211,14 +211,16 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         void echo.seen.then(seen => {
           repeatLock.current = false; setRepeating(false)
           if (seq !== repeatSeq.current) return
-          if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
-          else setRepeatFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
+          // Only this account's own copy says it went out; a hidden sender's same words leave it to check.
+          if (seen === 'own') setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          else setRepeatFeedback({ tone: 'warn', text: seen ? UNCONFIRMED_SAME : UNCONFIRMED }, SEND_PROBLEM_MS)
         })
       } else {
         setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
         void echo.seen.then(seen => {
           if (seq !== repeatSeq.current) return
-          if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          // A +1 copies what the room is saying: someone hidden saying it too is no sign that this one came back.
+          if (seen) setRepeatFeedback({ tone: 'ok', text: seen === 'own' ? '+1 已出现在直播间' : '已发送 +1' })
           else setRepeatFeedback({ tone: 'warn', text: '已发送，暂未收到回显（可能延迟或被屏蔽）' }, SEND_PROBLEM_MS)
         })
       }

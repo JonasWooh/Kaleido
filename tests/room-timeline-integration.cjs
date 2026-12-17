@@ -61,8 +61,11 @@ module.exports = async ({ ui, data, send, setHistoryRead }) => {
   // Leaving history invalidates an in-flight page; its late result must not replace the live list.
   await ui.button('.history-more', '加载更早记录')
   await until(() => !!release, 'history page held in flight')
-  await ui.click('.jump-latest')
+  // Pressed from the keyboard (the button has the focus): the list takes the focus as the button goes, so PageUp, ↑ and
+  // Home go on scrolling this column instead of nothing.
+  await ui.evaluate('(()=>{const b=document.querySelector(".jump-latest");b.focus();b.click()})()')
   await ui.wait('document.querySelector("[data-event-id=timeline-unread]") && !document.querySelector(".jump-latest")')
+  assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".event-list")'), true, '回到最新 hands the keyboard to the list')
   release()
   await ui.wait('!document.querySelector(".history-skeleton")')
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-stale]")'), false)

@@ -177,6 +177,13 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const detail = id => `document.querySelector('${slot(458)} .sc-detail:not([data-closing]) [data-event-id="${id}"]')`
   await ui.click(sc('sc-drain'))
   await ui.wait(detail('sc-drain'))
+  // A chip is a button that says whether its SC is open; Esc closes it from the keyboard, the focus staying on the chip.
+  assert.equal(await ui.evaluate(`(()=>{const chip=document.querySelector('${sc('sc-drain')}');return [chip.getAttribute('role'),chip.getAttribute('aria-expanded'),chip.parentElement.getAttribute('role')].join()})()`), ',true,')
+  await ui.evaluate(`document.querySelector('${sc('sc-drain')}').focus();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));void 0`)
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
+  assert.deepEqual(await ui.evaluate(`[document.activeElement===document.querySelector('${sc('sc-drain')}'),document.querySelector('${sc('sc-drain')}').getAttribute('aria-expanded')]`), [true, 'false'])
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
   await ui.click(`${slot(458)} .sc-detail .ev-sc`)
   await ui.frames()
   assert.equal(await ui.evaluate(`!!${detail('sc-drain')}`), true)
@@ -184,6 +191,11 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(detail('sc-more'))
   await ui.click(sc('sc-more'))
   await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
+  // Removed by the room's admins: it leaves the strip, and its card in the message list stays, marked.
+  const listCard = `${slot(458)} .event-list .ev-sc[data-event-id="sc-more"]`
+  assert.equal(await ui.evaluate(`!!document.querySelector('${listCard}') && !document.querySelector('${listCard}.is-deleted')`), true)
+  send('room:events', [{ roomId: 458, events: [{ roomId: 458, id: 'sc-more-gone', kind: 'superchat-delete', ts: Date.now(), ids: ['sc-more'] }] }])
+  await ui.wait(`document.querySelector('${listCard}.is-deleted')?.querySelector('.sc-status')?.textContent==='已删除' && !document.querySelector('${sc('sc-more')}:not(.is-leaving)')`)
   await ui.click(sc('sc-drain'))
   await ui.wait(detail('sc-drain'))
   // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.

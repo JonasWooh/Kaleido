@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { SuperChatEvent } from '../src/shared/types'
 import { parseCommand, parseSuperChat } from '../src/main/bili/parse'
-import { mergeSuperChats, splitSuperChats, superChatEndsAt, superChatRemaining, superChatStartsAt } from '../src/renderer/src/superChats'
+import { deletedSuperChatIds, mergeSuperChats, splitSuperChats, superChatEndsAt, superChatRemaining, superChatStartsAt } from '../src/renderer/src/superChats'
 
 const T0 = 1_792_000_000_000
 const sc = (id: number, price: number, ts: number, extra: Partial<SuperChatEvent> = {}): SuperChatEvent =>
@@ -33,6 +33,15 @@ describe('SC parsing for the pinned board', () => {
 })
 
 describe('SC board', () => {
+  test('a deleted SC is known to the message list too, so its card there is marked like on the board', () => {
+    const list = mergeSuperChats([], [sc(1, 30, T0), sc(2, 50, T0 + 1)])
+    // Nothing deleted: one shared empty set, so the list does not look again.
+    expect(deletedSuperChatIds(list).size).toBe(0)
+    expect(deletedSuperChatIds(list)).toBe(deletedSuperChatIds([]))
+    const after = mergeSuperChats(list, [{ kind: 'superchat-delete', id: 'd', roomId: 1, ts: T0 + 2, ids: ['sc-2'] }])
+    expect([...deletedSuperChatIds(after)]).toEqual(['sc-2'])
+  })
+
   test('larger amounts first, then newer first', () => {
     const list = mergeSuperChats([], [sc(1, 30, T0), sc(2, 100, T0 + 1), sc(3, 30, T0 + 2), sc(4, 100, T0 + 3)])
     expect(splitSuperChats(list, T0 + 10).active.map((p) => p.event.id)).toEqual(['sc-4', 'sc-2', 'sc-3', 'sc-1'])

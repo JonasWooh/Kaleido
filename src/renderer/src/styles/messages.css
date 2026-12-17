@@ -11,6 +11,8 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* Given the keyboard by 「回到最新」: the ring goes inside, where the column does not clip it. */
+.event-list:focus-visible { outline-offset: -2px; }
 
 .ev {
   position: relative;

@@ -2220,6 +2220,31 @@
 - **未验证**：真实网络下「没收到回答」的情况没有复现（用夹具返回 `unconfirmed`）；顶栏确认条在最窄窗口和 125% 缩放下的排版没有截图核对。
 - **主要代码**：`src/shared/danmaku.ts`、`src/shared/types.ts`、`src/main/bili/danmaku.ts`、`src/main/index.ts`、`src/main/auto-send.ts`、`src/renderer/src/DanmakuInput.tsx`、`src/renderer/src/RoomColumn.tsx`、`src/renderer/src/sendCooldown.ts`、`src/renderer/src/sendEcho.ts`、`src/renderer/src/AutoSendCenter.tsx`、`src/renderer/src/styles/activity.css`。
 
+## 消息栏（低危项）：被删 SC 在列表里标出、清空记录后未读从当时算、隐身同文不说「已出现」、先打字后发送、最近发送按账号、SC 详情 Esc、连击复制累计数、表情失败退回文字、回到最新交还键盘、自己的弹幕悬停不给 +1 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）消息栏的十一条低危项。
+- **做法**：
+  - **被删的 SC**：`superChats.ts` 新增 `deletedSuperChatIds`，`useRoomTimeline` 只在 `room.superChats` 变化时算一次（没有删除时是同一个空集合），交给 `MessageRows` 的 `deleted`。行缓存多比一项 `removed`，只有 SC 行去查集合，别的行多一次 `kind` 比较。`ChatItem` 把 `deleted` 交给 `SuperChatCard`，列表里的卡片沿用已有的 `is-deleted`（正文划线），并和 SC 板历史一样变淡、写「已删除」。
+  - **清空记录的闭包**：`history.onCleared` 原来只在挂载时注册，`resetHistory → followLatest` 用的是第一次渲染的闭包，`seenCount` 写回挂载时的 `received`。改成经 `resetHistoryRef` 调最新的 `resetHistory`（和 `showRecordRef` 一样），`followLatest` 也改读 `receivedRef.current`。
+  - **死代码**：删掉 `useRoomTimeline` 里没有调用方的 `clearAsked`、`clearing`、`clearLock`、`clearHistory`、`cancelClear`（清空在「本地记录工具 → 管理」），`resetHistory` 留给 `onCleared`。
+  - **回显的把握**：`isEcho` 改答 `'own' | 'same' | false`：本账号 UID，或 UID 0 但昵称和本账号相同（`selfName.ts` 新增 `currentSelfName`）算 `own`；只有 UID 0 的同样内容算 `same`。`watchForEcho` 收到 `same` 后不立刻结束，再等最多 1 秒（`SAME_GRACE_MS`，不超过原来的等待期限）看本账号的会不会跟着到；到了是 `own`，不到才答 `same`。`own` 照旧说「已出现在直播间」；`same` 在普通发送里只说「已发送」（+1「已发送 +1」、表情「表情「…」已发送」），没收到回执的发送里警告「未收到回执，直播间有同样内容，请核对」，原文不放回；输入框已关或被新的发送顶替时，这句和「未收到回执和回显」一样改用提示条，不会无声丢掉。按昵称认 `own` 的分支目前走不到：解析器拿到的隐身弹幕昵称是空或「神秘观众」（`tests/parse.test.ts`），留着是为 B 站哪天保留昵称时能认出来，没有坏处。
+  - **先打字后发送**：`DanmakuInput` 把「能不能编辑」和「能不能发送」分开：`fieldDisabled` 只在未登录、配置说不能发或读取失败时为真，发送按钮、Enter、表情和常用语仍等 `config.canSend`。读配置期间占位文字照常，不再写「加载中…」；未登录时一开始就写「登录后才能发送弹幕」。`focusRequest` 仍等配置有结果（读完或失败）再判断 `fieldDisabled`：监控室窄格子的卡片每次按 `T` 都重新挂载、重新读配置，如果先把焦点交给输入框、配置回来说不能发时输入框变灰，焦点会掉到页面上，卡片就拿不住键盘了（复核时发现，`tests/wall-send-integration.cjs` 的「不能发的格子按 T 卡片拿着键盘」会失败）。所以监控室格子按 `T` 仍是配置读完后进输入框，读取期间由卡片拿着键盘；只有用鼠标点进去打字不等。
+  - **最近发送按账号**：`sentHistory.ts` 的键从房间号改成 `uid:roomId`，`rememberSent(uid, roomId, text)`、`sentHistory(uid, roomId)`，和草稿一致；常用语仍全局共用。
+  - **SC 详情**：详情打开时接 `useDismissable`，进入全局 Esc 顺序；焦点在详情里时回到对应的金额按钮。金额按钮去掉 `role="listitem"`（容器去掉 `role="list"`），`aria-pressed` 换成 `aria-expanded`，选中描边的选择器跟着改。
+  - **连击礼物复制**：连击行加 `data-combo-num`（行上显示的累计数），右键时随 `MessageMenuState.comboNum` 交给菜单；`eventText` 移到 `messageText.ts`，礼物有累计数时用它。
+  - **表情加载失败**：`ChatItem` 新增 `Emote`，行内表情和整张表情图 `onError` 后改画原文（`[token]` 或表情名）。状态只在有表情的行里，行本身仍是 memo，不影响行缓存。
+  - **回到最新的焦点**：列表加 `tabIndex={-1}`（不进 Tab 顺序）；按钮按下时如果焦点在按钮上（键盘或鼠标点击都是），`jumpToLatest` 之后把焦点交给列表（`preventScroll`），列表 `onKeyDown` 本来就认焦点在列表里的按键。键盘带来的焦点环画在列表内侧。
+  - **自己的弹幕不 +1**：`MessageActions` 的按钮在 `event.uid === selfUid` 时不渲染 +1，只留复制，占位宽度（`min-width: 46px`）不变，和右键菜单、[interaction.md](interaction.md) 一致。
+- **取舍**：
+  - **被删 SC 留下并标出，不隐藏**：置顶窗是直接拿掉；主列表保留卡片更方便核对删了什么，和 SC 板历史的写法一致。删除通知不写进本地记录，所以只认得本次运行里收到通知的，以前保存的记录不知道是否删过。
+  - **隐身同文不靠弹幕里的用户哈希**：`info[0][7]` 的 UID 哈希能对上自己，但要改主进程解析和共享类型，每条弹幕都要多带一个字段；昵称比对加 1 秒等待在页面里就能做到，覆盖「别人隐身刷同样内容」这一常见误报。隐身发送的用户自己的回显仍只能得到「已发送」，不再说「已出现」，这是有意的：两者分不开时宁可少说。
+  - **读取配置失败时仍禁用输入框**：失败时有「重试读取」，监控室文档写明这种格子的数字键仍给墙用；只放开「还在读」的那段。
+  - **列表可获得焦点的影响**：点列表空白处现在焦点落在列表上而不是页面，原来靠「最后按在这一栏」让按键作用于这一栏，现在直接由焦点决定，结果相同；`Alt+F`、`Alt+R` 按焦点所在的栏找房间，也更准。
+  - **性能**：每条消息的开销只多一次 `kind` 比较（SC 行再查一次集合）；被删集合只在 SC 变化时重算；表情的失败状态只在有表情的行里，平时就是一个 `img`。
+- **验证**：`tests/superchats.test.ts`（删除后 `deletedSuperChatIds` 只含被删的那条，没有删除时是同一个空集合）；`tests/message-text.test.ts`（新：连击行复制 `×50` 而不是首次的 `×1`）；`tests/app-shell.test.ts`（UID 0 同文答 `same`、同名答 `own`；先到隐身同文、再到本账号的答 `own`；只有隐身同文时 1 秒左右答 `same` 并退订；最近发送换账号取不到另一个账号的）。这些在旧代码上都失败（函数不存在、签名或答案不同）。补了场景（收尾统一跑）：`chat`（读配置期间输入框可打字、发送和表情按钮仍禁用；隐身同文的回显显示「已发送」；自己的弹幕悬停只有复制、没有 +1，宽度不变；测试里写最近发送的那一处改成带账号），`interaction`（SC 金额按钮没有列表角色、`aria-expanded` 随展开变；Esc 收起详情、焦点留在按钮上；删除通知后列表里的卡片带 `is-deleted` 和「已删除」，金额按钮离开），`history`（`room-timeline-integration.cjs`：焦点在「回到最新」上按下后焦点在列表上）。`rooms` 场景里 SC 金额按钮的点击检查改读 `aria-expanded`；压测脚本 `tests/research/stress.cjs` 的 +1 改挑不是自己的弹幕行。合入后 `bun run test:changed` 全部通过，包括监控室发弹幕卡片的 `player` 场景。
+- **未验证**：清空记录后、新消息到来前上滚的未读数没有场景覆盖（要在跟随状态下造出真实的上滚，现有场景只能在已暂停时滚动），靠代码审读：两处闭包都改读 ref；表情图失败退回文字没有场景（测试图片都能加载）；隐身发送时 B 站给的回显昵称是什么没有在真实直播间核对（看到的是「神秘观众」或空，对不上时只是说得保守）；列表获得焦点时的焦点环没有截图核对。
+- **主要代码**：`src/renderer/src/useRoomTimeline.ts`、`RoomMessages.tsx`、`MessageRows.tsx`、`ChatItem.tsx`、`superChats.ts`、`SuperChatBoard.tsx`、`MessageMenu.tsx`、`messageText.ts`（新）、`MessageActions.tsx`、`sendEcho.ts`、`selfName.ts`、`sentHistory.ts`、`DanmakuInput.tsx`、`RoomColumn.tsx`、`styles/gifts-superchat.css`、`styles/messages.css`、`tests/integration/chat.cjs`、`tests/integration/interaction.cjs`、`tests/room-timeline-integration.cjs`。
+
 ## 通知与设置框：提醒不挤掉错误和确认、未保存的修改不因 Esc 或点遮罩丢失 ✅（2026-12-17）
 
 - **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）的两条。一是全局提示不分种类只留最新 3 条：几个收藏同时开播、几个房间同时出现高亮弹幕，几百毫秒内就把右下角的错误（如「关闭直播间失败」）和等用户点按钮的提示（「独轮车运行中，关闭会停止 [仍然关闭]」「已屏蔽 [撤销]」）挤掉，看不到失败原因，也失去确认入口（被挤掉的「仍然关闭」等于这次关闭悄悄没执行）。二是设置框按 Esc 或点遮罩直接关闭，屏蔽、高亮里刚粘贴的几十行关键词等未保存的输入一下全没了，没有提示。
