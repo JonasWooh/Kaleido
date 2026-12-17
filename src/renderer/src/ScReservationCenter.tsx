@@ -36,7 +36,8 @@ function statusText(item: ScReservation, now: number): string {
     }
     case 'checking':
       return item.fireAt && item.fireAt > now ? `${item.message ?? '已检测到变化'}，${seconds(item.fireAt - now)} 秒后复核` : item.message ?? '正在核对'
-    case 'countdown': return `${seconds((item.fireAt ?? now) - now)} 秒后付款`
+    // Without fireAt it waits for its banner to be seen (window restored, no system dialog): the countdown has not started.
+    case 'countdown': return item.fireAt ? `${seconds(item.fireAt - now)} 秒后付款` : item.message ?? '等待倒计时'
     case 'sending': return item.action === 'superchat' ? '正在提交订单，请勿重复付款…' : '正在发送弹幕…'
     default: return `${item.message ?? PHASE_LABEL[item.phase]}${item.orderId ? `（订单号 ${item.orderId}）` : ''}`
   }
@@ -89,7 +90,8 @@ function CountdownBanner({ items, leaving, now, cancel }: {
       <AlarmClock size={16} aria-hidden/>
       <span>{item.phase === 'sending' ? <>正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…</>
         : item.phase === 'checking' ? <>正在核对 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC</>
-        : <><b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC</>}</span>
+        : item.fireAt === undefined ? <>即将向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC</>
+        : <><b>{seconds(item.fireAt - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC</>}</span>
       {item.phase !== 'sending' && <button type="button" data-reservation={item.id} className="payment-danger" onClick={() => cancel(item.id)}>取消发送</button>}
     </div>)}
   </div>, host)

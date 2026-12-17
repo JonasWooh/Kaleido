@@ -442,6 +442,10 @@ export interface RevenueLedgerInfo {
 }
 
 export interface RevenueReceipt {
+  /**
+   * `failed`: nothing was charged. Stopped before the POST (the main process turns every such refusal into one) or
+   * refused by B 站; the order may be edited and confirmed again. A POST whose outcome is not known is `unknown`.
+   */
   state: 'accepted' | 'pending' | 'failed' | 'unknown'
   message: string
   orderId?: string

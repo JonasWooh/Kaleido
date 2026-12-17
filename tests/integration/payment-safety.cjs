@@ -103,6 +103,11 @@ module.exports = async ({ ui, win, data, revenue, paymentConsent }) => {
   } finally { checking.resume() }
   await ui.wait('document.querySelector(".receipt-failed")?.textContent.includes("未发送")')
   assert.equal(data.postCount, before, 'a new grant cannot revive a pending confirmation')
+  // Nothing was charged: 返回修改 goes back to the choice with the tier and the message kept, and pays nothing by itself.
+  await ui.button('.revenue-modal .modal-actions', '返回修改')
+  await ui.wait(`!document.querySelector(".revenue-receipt") && document.querySelector(".revenue-modal textarea")?.value === "本地核对" &&
+    document.querySelector('.sc-tier[data-tier-id="30"][aria-pressed=true]')`)
+  assert.equal(data.postCount, before)
   await close()
 
   await toggleReview(false)

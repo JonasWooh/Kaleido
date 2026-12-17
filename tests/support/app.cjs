@@ -164,7 +164,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     },
     'revenue:cancel': id => revenue.cancel(id),
     'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => data.reservationList ?? reservations.list(),
-    'sc-reservation:visible': ids => { data.visibleCountdowns = ids },
+    // As in the main process: a report may start a countdown waiting to be seen.
+    'sc-reservation:visible': ids => { data.visibleCountdowns = ids; reservations.countdownSeen() },
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'payments:get': uid => paymentConsent.enabledAt(uid),
     'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) { revenue.invalidateConfirmations(); reservations.cancelPayments(uid) } return saved },

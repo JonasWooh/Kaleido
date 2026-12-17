@@ -92,7 +92,7 @@ export function ScReservationSetup({ room, tier, text, profile, uid, balance, on
     </dl>
     <ul className="sc-reserve-rules">
       <li>倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后核对档位和余额，付款前可取消。</li>
-      <li>倒计时期间最小化窗口可能导致预约取消。</li>
+      <li>窗口最小化时不倒计时，约 5 分钟内未看到完整倒计时则不付款。</li>
       <li>只发送一次，失败或结果不确定都不会重试。</li>
       <li>退出、刷新或切换账号会取消预约，重启不补发。</li>
     </ul>

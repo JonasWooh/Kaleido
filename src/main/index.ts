@@ -54,7 +54,7 @@ import { DynamicInteractions } from './dynamic-interactions'
 import { noticeBody, noticeTitle } from '../shared/dynamics'
 import { archivesRoom } from '../shared/settings'
 import { AutoSendService } from './auto-send'
-import { payThroughRevenue, ScReservationService } from './sc-reservations'
+import { countdownNotice, payThroughRevenue, reservationResultNotice, ScReservationService } from './sc-reservations'
 import { LedgerService } from './ledger'
 import { SqliteLedgerDb } from './ledger-db'
 import { DEFAULT_PLAYBACK_MODE, STREAM_SCHEME } from '../shared/player'
@@ -72,7 +72,7 @@ import { UPDATE_PUBLIC_KEY } from './update-key'
 import { CNB_REPOSITORY } from './update-mirror'
 import { appVersion } from './version'
 import type { AutoSendAction, AutoSendRequest } from '@shared/autoSend'
-import type { ScReservationRequest } from '@shared/scReservation'
+import { isActiveReservation, type ScReservationRequest } from '../shared/scReservation'
 
 // The start-up entry (boot.ts) ran first: it picked the data folder and decided that this code is the one to run, from
 // the installed package or from a downloaded bundle. Absent only when this file is started on its own.
@@ -343,24 +343,32 @@ app.whenReady().then(() => {
     paymentVersion: uid => paymentConsent.revision(uid),
     paymentBusy: () => revenue.isAnyPaying(),
     countdownVisible: (id, fireAt) => canCancel() && countdowns.visible(id, fireAt),
+    countdownInterrupted: (id, fireAt) => countdowns.interrupted(id, fireAt),
     publish: (list) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.scReservationChanged, list)
-      // The countdown is the last chance to cancel; surface it even when the app is in the background.
+      // The countdown is the last chance to cancel; surface it, and how it ended, even when the app is in the background.
+      const away = !!mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused() && Notification.isSupported()
       for (const id of countdownNotified) {
-        if (!list.some(item => item.id === id && item.phase === 'countdown')) countdownNotified.delete(id)
+        const item = list.find(entry => entry.id === id)
+        if (item && isActiveReservation(item)) continue
+        countdownNotified.delete(id)
+        const notice = item && away ? reservationResultNotice(item) : undefined
+        if (notice) showNotification(notice.title, notice.body)
       }
       for (const item of list) {
         if (item.phase !== 'countdown' || countdownNotified.has(item.id)) continue
         countdownNotified.add(item.id)
-        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused() && Notification.isSupported()) {
-          showNotification('预约 SC 即将发送', `${item.anchorName} · ¥${item.price}，约 10 秒后付款；点击回到应用可取消`)
-        }
+        // Shown but unfocused, the countdown runs by itself; minimized or hidden, it waits for the window to come back.
+        if (away) { const notice = countdownNotice(item, canCancel()); showNotification(notice.title, notice.body) }
       }
     },
   })
   handlePayment(IPC.scReservationVisible, (ids: string[]) => {
-    const active = reservations.list().filter(item => item.countdownAt && (item.phase === 'countdown' || item.phase === 'checking'))
+    const active = reservations.list().filter(item => item.action === 'superchat' &&
+      (item.phase === 'countdown' || (item.phase === 'checking' && item.countdownAt !== undefined)))
     countdowns.report(canCancel() && Array.isArray(ids) ? active.filter(item => ids.includes(item.id)).map(item => item.id) : [])
+    // A countdown starts once its banner is seen, and goes back to waiting when it has been out of sight.
+    if (active.length) reservations.countdownSeen()
   })
   handlePayment(IPC.scReservationList, () => reservations.list())
   handlePayment(IPC.scReservationCreate, (request: ScReservationRequest) => reservations.create(request))

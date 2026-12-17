@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { payThroughRevenue, ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
+import { countdownNotice, payThroughRevenue, reservationResultNotice, ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
 import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
 import type { RevenueQuote, RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../src/shared/payments'
@@ -45,7 +45,8 @@ function fixture(pay?: ReturnType<typeof payThroughRevenue>) {
     paymentsAllowed: (id) => paymentsOn && id === uid,
     paymentVersion: () => paymentVersion,
     paymentBusy: () => busy,
-    countdownVisible: (id, fireAt) => visible && published.at(-1)?.some(entry => entry.id === id && entry.countdownAt === fireAt) === true,
+    // Seen: the banner of what the page last received. A countdown not yet started is asked about one starting now.
+    countdownVisible: (id, fireAt) => visible && published.at(-1)?.some(entry => entry.id === id && (entry.countdownAt ?? now + 10_000) === fireAt) === true,
     publish: (list) => published.push(list),
     now: () => now,
     setTimer: (run, ms) => { const id = ++seq; timers.set(id, { at: now + ms, run }); return id as unknown as ReturnType<typeof setTimeout> },
@@ -341,13 +342,14 @@ test('expiry while an order is in flight preserves every real receipt instead of
     let release!: (receipt: RevenueReceipt) => void
     f.paying(() => new Promise(resolve => { release = resolve }))
     const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
-    f.jump(task.expiresAt - f.now() - 11000)
+    // The last moment a countdown may start: it ends 20 seconds before the expiry, which then passes mid-order.
+    f.jump(task.expiresAt - f.now() - 30000)
     f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0)
     expect(f.latest()[0].phase).toBe('countdown')
     await f.advance(10000)
     expect(f.payments).toHaveLength(1)
     expect(f.latest()[0].phase).toBe('sending')
-    await f.advance(1000)
+    await f.advance(20000)
     expect(f.latest()[0].phase).toBe('sending')
     release({ state, message: '实际订单结果', orderId: 'last-second-order' }); await settle()
     expect(f.latest()[0]).toMatchObject({ phase, message: '实际订单结果', orderId: 'last-second-order' })
@@ -362,10 +364,10 @@ test('expiry during preparation cancels the reservation before any POST', async 
   let release!: () => void
   f.preparing(new Promise<void>(resolve => { release = resolve }))
   const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
-  f.jump(task.expiresAt - f.now() - 11000)
+  f.jump(task.expiresAt - f.now() - 30000)
   f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0); await f.advance(10000)
   expect(f.latest()[0].phase).toBe('checking')
-  await f.advance(1000)
+  await f.advance(20000)
   expect(f.latest()[0]).toMatchObject({ phase: 'expired', message: '预约已超过有效期，未发送' })
   release(); await settle()
   expect(f.payments).toHaveLength(0)
@@ -791,8 +793,101 @@ test('visibility, consent and exit are checked at the last possible moment, befo
     release()
     await f.advance(60_000)
     expect(f.payments).toHaveLength(0)
-    expect(['failed', 'cancelled']).toContain(f.latest()[0].phase)
+    if (action === 'hidden' || action === 'lost' || action === 'exit') {
+      // Never seen, out of sight at the POST boundary, or asking whether to quit there: nothing is sent and the
+      // countdown waits to be seen again.
+      expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined, countdownAt: undefined })
+      expect(f.latest()[0].message).toBe(action === 'lost' ? '倒计时中断，回到应用后重新计时' : action === 'exit' ? '等待退出确认' : undefined)
+      if (action === 'exit') {
+        // Still asking: seen or not, it does not start.
+        f.service.countdownSeen()
+        expect(f.latest()[0].countdownAt).toBeUndefined()
+        f.service.resume()
+      } else { f.visible(true); f.service.countdownSeen() }
+      await f.advance(9_999); expect(f.payments).toHaveLength(0)
+      await f.advance(1); expect(f.payments).toHaveLength(1)
+    } else expect(['failed', 'cancelled']).toContain(f.latest()[0].phase)
   }
+})
+
+test('the countdown runs only while seen: it starts when seen, starts over after going out of sight, and ends unpaid if never seen', async () => {
+  const f = fixture()
+  f.visible(false)
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+  // Minimized while it waited: still nothing, however long (within the deadline).
+  await f.advance(60_000); f.service.countdownSeen()
+  expect(f.payments).toHaveLength(0)
+  f.visible(true); f.service.countdownSeen()
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: f.now() + 10_000, countdownAt: f.now() + 10_000 })
+  await f.advance(4000)
+  f.visible(false); f.service.countdownSeen()
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined, message: '倒计时中断，回到应用后重新计时' })
+  await f.advance(20_000); expect(f.payments).toHaveLength(0)
+  // Back in front: a full 10 seconds again, then paid once.
+  f.visible(true); f.service.countdownSeen()
+  await f.advance(9_999); expect(f.payments).toHaveLength(0)
+  await f.advance(1); expect(f.payments).toHaveLength(1)
+  await f.advance(HOUR); expect(f.payments).toHaveLength(1)
+  expect(f.timers.size).toBe(0)
+
+  // Never seen: the reservation ends unpaid once a full countdown, plus the reads before the POST, could no longer end
+  // before the deadline (5 minutes after the trigger).
+  const lastStart = 5 * 60_000 - 10_000 - 20_000
+  for (const kind of ['live', 'time'] as const) {
+    const g = fixture()
+    g.visible(false)
+    if (kind === 'time') {
+      await g.service.create(liveRequest({ trigger: { kind, at: g.now() + 60_000, requireLive: false } }))
+      await g.advance(60_000)
+    } else {
+      await g.service.create(liveRequest())
+      g.set({ live: 1 }); g.service.observe(456, 1); await g.advance(5000)
+    }
+    await g.advance(lastStart - 1)
+    expect(g.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+    await g.advance(1)
+    expect(g.latest()[0]).toMatchObject({ phase: 'expired', message: '期限内未看到完整倒计时，未发送' })
+    expect(g.payments).toHaveLength(0)
+    expect(g.timers.size).toBe(0)
+  }
+})
+
+test('background notices say whether the countdown runs by itself, and stay quiet for the user\'s cancel and for quitting', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest())
+  const item = f.latest()[0]
+  expect(countdownNotice(item, true).body).toBe('测试主播 · ¥30，约 10 秒后付款；点击回到应用可取消')
+  expect(countdownNotice(item, false).body).toBe('测试主播 · ¥30，回到应用后倒计时 10 秒再付款，可取消')
+  f.service.cancel(item.id)
+  expect(reservationResultNotice(f.latest()[0])).toBeUndefined()
+  await f.service.create(liveRequest())
+  f.service.reset()
+  expect(reservationResultNotice(f.latest()[0])).toEqual({ title: '预约 SC 已取消', body: '测试主播 · ¥30：登录状态已变化，预约已取消' })
+  await f.service.create(liveRequest())
+  f.service.dispose()
+  expect(f.latest()[0].message).toBe('应用已退出，预约已取消')
+  expect(reservationResultNotice(f.latest()[0])).toBeUndefined()
+})
+
+test('a countdown seen at the last moment it may start still leaves time to pay', async () => {
+  const f = fixture()
+  f.visible(false)
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  // 20 seconds of reads after the countdown: the room read and the payment's own prepare take this long.
+  let release!: () => void
+  f.holdRoom(new Promise(resolve => { release = resolve }))
+  await f.advance(5 * 60_000 - 10_000 - 20_000 - 1)
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+  f.visible(true); f.service.countdownSeen()
+  expect(f.latest()[0].countdownAt).toBe(f.now() + 10_000)
+  await f.advance(10_000)
+  await f.advance(20_000)
+  release(); await settle()
+  expect(f.payments).toHaveLength(1)
+  expect(f.latest()[0].phase).toBe('sent')
 })
 
 test('simultaneous reservations serialize, remain cancellable in the queue, and re-read the room', async () => {
@@ -837,7 +932,12 @@ test('pausing for exit and manual payment contention block new orders and preser
     f.busy(false)
     f.service.resume()
     await f.advance(1000)
-    expect(f.payments).toHaveLength(action === 'late' ? 0 : 1)
+    expect(f.payments).toHaveLength(action === 'busy' ? 1 : 0)
+    if (action !== 'exit') continue
+    // The exit question stopped the countdown at its end; answered "取消", it starts over in full.
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: f.now() + 9000 })
+    await f.advance(8_999); expect(f.payments).toHaveLength(0)
+    await f.advance(1); expect(f.payments).toHaveLength(1)
   }
 })
 

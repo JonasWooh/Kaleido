@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { AutoSendService } from '../src/main/auto-send'
 import { autoSendChunks, autoSendDelay, normalizeAutoSendRequest, splitDanmakuText, type AutoSendRequest, type AutoSendState } from '../src/shared/autoSend'
 import { bubbleTextColor, normalizeDisplay, readDisplay, saveDisplay } from '../src/renderer/src/displayPreferences'
+import { BASIC_DANMAKU_LENGTH, rememberedDanmakuLength } from '../src/renderer/src/danmakuLength'
 import type { LiveEmoticon, SendDanmakuResult } from '../src/shared/types'
 
 const request = (patch: Partial<AutoSendRequest> = {}): AutoSendRequest => ({ roomId: 456, mode: 'repeat', text: '你好',
@@ -81,6 +82,12 @@ test('custom lengths validate independently of the detected limit and preserve c
   const chunks = autoSendChunks(request({ mode: 'split', text, customMaxLength: 10 }), 5)
   expect(chunks.join('')).toBe(text)
   expect(chunks.every(chunk => [...chunk].length <= 10)).toBe(true)
+})
+
+test('the remembered 每条字数 (shared by 独轮车 and 预约弹幕) falls back to the basic limit when missing or invalid', () => {
+  expect(rememberedDanmakuLength(() => '35')).toBe(35)
+  for (const saved of [null, '', '0', '101', '12.5', 'abc']) expect(rememberedDanmakuLength(() => saved)).toBe(BASIC_DANMAKU_LENGTH)
+  expect(rememberedDanmakuLength(() => { throw new Error('storage unavailable') })).toBe(BASIC_DANMAKU_LENGTH)
 })
 
 test('custom task limit reaches the sender and survives pause/resume when the detected limit is lower', async () => {

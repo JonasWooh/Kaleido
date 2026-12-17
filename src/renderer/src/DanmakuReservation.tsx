@@ -8,6 +8,7 @@ import { FloatingPanel } from './FloatingPanel'
 import type { ModalHandle } from './Modal'
 import { useReservationTrigger } from './ReservationTrigger'
 import { useScReservations } from './scReservations'
+import { rememberedDanmakuLength } from './danmakuLength'
 import { errorMessage, toast } from './toasts'
 
 /** Composer-row button: opens the danmaku reservation panel and shows how many are waiting for this room. */
@@ -31,6 +32,9 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
   const live = room.liveStatus === 1
   const { trigger, blocked, render } = useReservationTrigger(live, room.title)
   const [text, setText] = useState('')
+  // The account's real limit is not detectable: the count is against the 每条字数 the user keeps in 独轮车, and only the
+  // ceiling the main process also enforces blocks the reservation.
+  const [limit] = useState(() => rememberedDanmakuLength())
   const [maxLength, setMaxLength] = useState(MAX_RESERVED_DANMAKU_LENGTH)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -41,6 +45,8 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
   }, [room.roomId])
 
   const length = [...text.trim()].length
+  // A remembered 每条字数 above the ceiling counts as the ceiling; past the ceiling the counter shows the ceiling too.
+  const soft = Math.min(limit, maxLength)
   let problem: string | undefined
   if (length > maxLength) problem = `弹幕太长了（${length}/${maxLength}）`
   else try { normalizeScReservationRequest({ action: 'danmaku', roomId: room.roomId, text, trigger }, Date.now()) }
@@ -66,7 +72,7 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
     canClose={() => !busy} onClose={onClose}>
     <label className="revenue-field">弹幕内容
       <textarea aria-label="预约弹幕内容" rows={2} value={text} disabled={busy} placeholder="到时会发送这一条" onChange={(e) => setText(e.target.value)}/>
-      <small className="hint">{length}/{maxLength}</small>
+      <small className="hint">{length}/{length > maxLength ? maxLength : soft}</small>
     </label>
     {render(busy)}
     <ul className="sc-reserve-rules">
@@ -75,6 +81,7 @@ function DanmakuReservationPanel({ room, anchor, onClose }: { room: RoomInfo; an
       <li>需保持应用运行；退出、刷新或切换账号都会取消预约。</li>
     </ul>
     {problem && text.trim() && <p className="hint sc-reserve-problem">{problem}</p>}
+    {!problem && length > soft && <p className="hint">超过独轮车「每条字数」（{soft} 字），可能被 B 站拒绝</p>}
     {full && <p className="revenue-warning">最多同时保留 {MAX_ACTIVE_DANMAKU_RESERVATIONS} 个弹幕预约，请先取消一个。</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="modal-actions">

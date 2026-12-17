@@ -20,9 +20,19 @@ export class CountdownVisibility {
     }
   }
 
+  /**
+   * Seen since the countdown ending at `fireAt` began, and seen now. Asked with `fireAt = now + countdown`, it says
+   * whether a countdown starting now would be seen.
+   */
   visible(id: string, fireAt: number, now = Date.now()): boolean {
     const report = this.reports.get(id)
     return !!report?.visible && report.first <= fireAt - SC_RESERVATION_COUNTDOWN_MS + MAX_GAP_MS &&
       report.last <= now && now - report.last <= MAX_GAP_MS
+  }
+
+  /** Out of sight for longer than a brief transition since the countdown ending at `fireAt` began. */
+  interrupted(id: string, fireAt: number, now = Date.now()): boolean {
+    const report = this.reports.get(id)
+    return !report || now - report.last > MAX_GAP_MS || report.first > fireAt - SC_RESERVATION_COUNTDOWN_MS + MAX_GAP_MS
   }
 }

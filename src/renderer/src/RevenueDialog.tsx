@@ -320,6 +320,12 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     setQuote(undefined)
     refresh()
   }
+  /** Nothing was charged (see RevenueReceipt.state): back to the choice, with the gift, tier and message kept. */
+  const editAfterFailure = () => {
+    if (lock.current || receipt?.state !== 'failed') return
+    setReceipt(undefined)
+    edit()
+  }
 
   const confirm = async () => {
     if (lock.current || !quote || !targetValid || !matchesRoom(quote.room) || expired || quote.uid !== uid || !amountConfirmed) return
@@ -571,6 +577,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
         </div> : !reserving && <div className="modal-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>{receipt ? '关闭' : '取消'}</button>
+          {receipt?.state === 'failed' && <button type="button" className="primary" disabled={busy} onClick={editAfterFailure}>返回修改</button>}
           {!receipt && !closed && <>
             {!loading && <button type="button" disabled={busy || refreshing} onClick={refresh}>重新加载</button>}
             <button key="selection" type="button" data-payment={direct || undefined} className="primary" disabled={loading || busy || !valid} {...selectionActions}>

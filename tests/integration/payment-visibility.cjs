@@ -10,6 +10,8 @@ module.exports = async ({ ui, send, data, room, reservations }) => {
     trigger: { kind: 'time', at: now, requireLive: false }, createdAt: now, expiresAt: now + 60000,
     phase: 'countdown', fireAt: countdownAt, countdownAt }
   const second = { ...item, id: 'banner-2', phase: 'checking' }
+  // Waiting for the window to be in front: its banner must be reported too, or its countdown never starts.
+  const waiting = { ...item, id: 'banner-3', fireAt: undefined, countdownAt: undefined }
   const visible = async (mode, id = item.id) => {
     const selector = `.reserve-banner button[data-reservation="${id}"]`
     await ui.wait(`document.querySelector('${selector}')?.getClientRects().length`)
@@ -21,9 +23,11 @@ module.exports = async ({ ui, send, data, room, reservations }) => {
   }
   reservations.cancel = id => { cancelled.push(id); return [] }
   try {
-    send('sc-reservation:changed', [item, second])
+    send('sc-reservation:changed', [item, second, waiting])
     await visible('normal')
     await visible('queued', second.id)
+    assert.equal(await ui.evaluate(`document.querySelector('.reserve-banner button[data-reservation="banner-3"]').parentElement.textContent.startsWith('即将向')`), true)
+    await visible('waiting', waiting.id)
     await ui.click('.room-header .focus-toggle')
     await ui.wait('document.querySelector(".app.is-focus")')
     await visible('focus')

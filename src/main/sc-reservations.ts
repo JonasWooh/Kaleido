@@ -19,6 +19,37 @@ const MAX_FINISHED = 20
 const MAX_DANMAKU_WAITS = 3
 const MAX_PAYMENT_WAIT_MS = 30_000
 const PAYMENT_QUEUE_INTERVAL_MS = 250
+/**
+ * What a countdown must leave after it ends for the last reads and signing before the POST (room, tier, balance), so a
+ * countdown seen just before the deadline is not one that can only end in an expiry.
+ */
+const SUBMIT_MARGIN_MS = 20_000
+const COUNTDOWN_INTERRUPTED = '倒计时中断，回到应用后重新计时'
+const COUNTDOWN_MISSED = '期限内未看到完整倒计时，未发送'
+const EXIT_PAUSE = '等待退出确认'
+const APP_EXIT_REASON = '应用已退出，预约已取消'
+const RESULT_TITLE: Partial<Record<ScReservationPhase, string>> = {
+  sent: '已发送', pending: '待派发', unknown: '结果待核实', failed: '未发送', cancelled: '已取消', expired: '已过期' }
+
+/**
+ * The system notification when a reserved SC enters its countdown while the app is in the background. `shown`: the
+ * window is on screen (not minimized or hidden), so the countdown runs without the user doing anything.
+ */
+export function countdownNotice(item: ScReservation, shown: boolean): { title: string; body: string } {
+  const seconds = SC_RESERVATION_COUNTDOWN_MS / 1000
+  return { title: '预约 SC 即将发送', body: `${item.anchorName} · ¥${item.price}，${shown
+    ? `约 ${seconds} 秒后付款；点击回到应用可取消`
+    : `回到应用后倒计时 ${seconds} 秒再付款，可取消`}` }
+}
+
+/**
+ * The system notification for how a reserved SC announced by `countdownNotice` ended. None for the user's own cancel
+ * or for the app quitting: nobody needs telling, and a toast would pop up as the app closes.
+ */
+export function reservationResultNotice(item: ScReservation): { title: string; body: string } | undefined {
+  if (item.phase === 'cancelled' && (item.message?.startsWith('已手动取消') || item.message === APP_EXIT_REASON)) return undefined
+  return { title: `预约 SC ${RESULT_TITLE[item.phase] ?? '已结束'}`, body: `${item.anchorName} · ¥${item.price}：${item.message ?? ''}` }
+}
 
 export interface ScReservationPayment {
   roomId: number
@@ -132,7 +163,13 @@ export class ScReservationService {
     paymentsAllowed: (uid: number) => boolean
     paymentVersion: (uid: number) => number
     paymentBusy: () => boolean
+    /**
+     * The countdown banner ending at `fireAt` has been seen since that countdown began and is seen now. Asked with
+     * `fireAt = now + countdown`, it says whether a countdown starting now would be seen.
+     */
     countdownVisible: (id: string, fireAt: number) => boolean
+    /** The banner went out of sight for longer than a brief transition since the countdown ending at `fireAt` began. */
+    countdownInterrupted?: (id: string, fireAt: number) => boolean
     /** Danmaku: the account's send permission and length limit in the room. */
     danmakuConfig?: (roomId: number) => Promise<RoomSendConfig>
     /** Danmaku: sends once; `beforePost` runs right before the POST. */
@@ -163,7 +200,8 @@ export class ScReservationService {
 
   resume(): void {
     this.paused = false
-    for (const task of this.tasks.values()) if (!task.submitted) this.checkSubmissionWindow(task)
+    for (const task of [...this.tasks.values()]) if (!task.submitted) this.checkSubmissionWindow(task)
+    this.countdownSeen()
   }
 
   private publish(task?: Task): void {
@@ -298,6 +336,21 @@ export class ScReservationService {
     }
   }
 
+  /**
+   * Called after each banner visibility report and when the window is hidden: a waiting countdown starts once its banner
+   * is seen, and a running one that went out of sight goes back to waiting. Neither ever pays by itself.
+   */
+  countdownSeen(): void {
+    for (const task of [...this.tasks.values()]) {
+      if (task.state.action !== 'superchat' || task.state.phase !== 'countdown' || !this.current(task)) continue
+      const { id, countdownAt } = task.state
+      if (countdownAt === undefined) this.startCountdown(task)
+      else if (this.deps.countdownInterrupted ? this.deps.countdownInterrupted(id, countdownAt) : !this.deps.countdownVisible(id, countdownAt)) {
+        this.awaitCountdown(task, COUNTDOWN_INTERRUPTED)
+      }
+    }
+  }
+
   /** Login change, renderer reload: a reservation must never outlive the context it was confirmed in. */
   reset(reason = '登录状态已变化，预约已取消'): void {
     this.generation++
@@ -318,7 +371,7 @@ export class ScReservationService {
   }
 
   dispose(): void {
-    this.reset('应用已退出，预约已取消')
+    this.reset(APP_EXIT_REASON)
     this.disposed = true
   }
 
@@ -517,16 +570,52 @@ export class ScReservationService {
     }
   }
 
+  /**
+   * The SC's last chance to be cancelled. The 10 seconds only count while the banner is seen: until then (window
+   * minimized, hidden or behind a native dialog) the reservation waits, within the same deadline as before.
+   */
   private countdown(task: Task): void {
     if (!this.current(task) || !this.checkSubmissionWindow(task)) return
+    task.paymentDeadline = Math.min(task.state.expiresAt, task.paymentDeadline ?? Infinity,
+      this.now() + SC_RESERVATION_COUNTDOWN_MS + RESERVATION_LATE_TOLERANCE_MS)
+    this.awaitCountdown(task)
+  }
+
+  /** Back to "waiting to be seen": no countdown runs and nothing is paid until the banner is seen again. */
+  private awaitCountdown(task: Task, message?: string): void {
     task.state.phase = 'countdown'
+    task.state.message = message
+    task.state.fireAt = task.state.countdownAt = undefined
+    task.queuedAt = undefined
+    this.clearTimer(task.timer)
+    task.timer = undefined
+    if (this.startCountdown(task) || !this.current(task)) return
+    // The last moment a full countdown can still start (see lastCountdownStart); after it the reservation ends unpaid.
+    task.timer = this.setTimer(() => this.countdownMissed(task), this.lastCountdownStart(task) - this.now())
+    this.publish(task)
+  }
+
+  /** A countdown starting later would end too close to the deadline for the reads before the POST. */
+  private lastCountdownStart(task: Task): number {
+    return Math.min(task.state.expiresAt, task.paymentDeadline ?? Infinity) - SC_RESERVATION_COUNTDOWN_MS - SUBMIT_MARGIN_MS
+  }
+
+  private startCountdown(task: Task): boolean {
+    if (this.paused || !this.current(task) || task.state.phase !== 'countdown' || task.state.countdownAt !== undefined) return false
+    const now = this.now(), fireAt = now + SC_RESERVATION_COUNTDOWN_MS
+    if (now > this.lastCountdownStart(task) || !this.deps.countdownVisible(task.state.id, fireAt)) return false
     task.state.message = undefined
-    task.state.fireAt = this.now() + SC_RESERVATION_COUNTDOWN_MS
-    task.state.countdownAt = task.state.fireAt
-    task.paymentDeadline = Math.min(task.state.expiresAt, task.paymentDeadline ?? Infinity, task.state.fireAt + RESERVATION_LATE_TOLERANCE_MS)
+    task.state.fireAt = task.state.countdownAt = fireAt
     this.clearTimer(task.timer)
     task.timer = this.setTimer(() => void this.pay(task), SC_RESERVATION_COUNTDOWN_MS)
     this.publish(task)
+    return true
+  }
+
+  private countdownMissed(task: Task): void {
+    task.timer = undefined
+    if (!this.current(task) || task.state.phase !== 'countdown' || task.state.countdownAt !== undefined) return
+    this.finish(task, 'expired', COUNTDOWN_MISSED)
   }
 
   private checkPayment(task: Task): boolean {
@@ -538,7 +627,8 @@ export class ScReservationService {
       return false
     }
     if (countdownAt === undefined || !this.deps.countdownVisible(id, countdownAt)) {
-      this.finish(task, 'cancelled', '付款倒计时不可见，预约已取消')
+      // Not seen all the way through: nothing is sent, and the full countdown starts again once it is seen.
+      this.awaitCountdown(task, COUNTDOWN_INTERRUPTED)
       return false
     }
     return true
@@ -551,9 +641,14 @@ export class ScReservationService {
       return true
     }
     if (!justBusy && !this.paused && (!this.processing || this.processing === task) && !this.deps.paymentBusy()) return false
+    // Asking whether to quit: the countdown stops and starts over once the question is answered and the banner seen.
+    if (this.paused && !justBusy) {
+      this.awaitCountdown(task, EXIT_PAUSE)
+      return true
+    }
     if (task.queuedAt === undefined) {
       task.queuedAt = this.now()
-      task.state.message = this.paused ? '等待退出确认' : '等待其他付款完成'
+      task.state.message = this.paused ? EXIT_PAUSE : '等待其他付款完成'
       this.publish(task)
     }
     task.timer = this.setTimer(() => void this.pay(task), PAYMENT_QUEUE_INTERVAL_MS)
@@ -589,6 +684,8 @@ export class ScReservationService {
         this.waitForPayment(task, true)
         return
       }
+      // The last check before the POST found the countdown out of sight and put it back to waiting (see checkPayment).
+      if (!task.submitted && this.current(task) && (task.state.phase as ScReservationPhase) === 'countdown') return
       const reason = err instanceof Error ? err.message : String(err)
       this.finish(task, task.submitted ? 'unknown' : 'failed', task.submitted ? `付款结果不确定：${reason}` : `未发送：${reason}`)
     } finally {
@@ -600,7 +697,11 @@ export class ScReservationService {
   private beginSubmission(task: Task): void {
     if (!this.current(task) || task.state.phase !== 'checking') throw new Error('预约已取消或失效')
     if (!this.checkSubmissionWindow(task)) throw new Error('预约已过期，未发送')
-    if (this.paused) throw new Error('正在确认退出')
+    if (this.paused) {
+      // An SC goes back to its countdown, which starts over once the question is answered (pay() returns quietly).
+      if (task.state.action === 'superchat') this.awaitCountdown(task, EXIT_PAUSE)
+      throw new Error('正在确认退出')
+    }
     if (task.state.action === 'superchat' && !this.checkPayment(task)) throw new Error('付款确认已失效')
     if (this.deps.uid() !== task.state.uid) throw new Error('登录账号已变化')
     task.submitted = true

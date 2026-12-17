@@ -32,6 +32,27 @@ test('only a continuous, current countdown can authorise its own reservation', (
   expect(view.visible('A', fire, fire + 2000)).toBe(false)
 })
 
+test('a countdown starts when seen; a brief gap does not interrupt it, a longer one does', () => {
+  const view = new CountdownVisibility()
+  const fire = 20_000
+  expect(view.interrupted('A', fire, 10_000)).toBe(true)
+  expect(view.visible('A', 10_000 + 10_000, 10_000)).toBe(false)
+  view.report(['A'], 10_000)
+  // Asked about a countdown starting now: seen now is enough.
+  expect(view.visible('A', 10_000 + 10_000, 10_000)).toBe(true)
+  view.report([], 10_500)
+  expect([view.visible('A', fire, 10_500), view.interrupted('A', fire, 10_500)]).toEqual([false, false])
+  view.report(['A'], 11_000)
+  expect([view.visible('A', fire, 11_000), view.interrupted('A', fire, 11_000)]).toEqual([true, false])
+  view.report([], 12_000)
+  expect(view.interrupted('A', fire, 12_400)).toBe(false)
+  expect(view.interrupted('A', fire, 12_600)).toBe(true)
+  // Seen again: a new run, which cannot vouch for the old countdown but can start a new one.
+  view.report(['A'], 13_000)
+  expect(view.interrupted('A', fire, 13_000)).toBe(true)
+  expect(view.visible('A', 23_000, 13_000)).toBe(true)
+})
+
 describe('payment consent store', () => {
   test('a normal quit waits for queued locks and a fresh unlock never revives old orders', async () => {
     let release!: () => void
