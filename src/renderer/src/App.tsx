@@ -300,7 +300,7 @@ export default function App() {
       const { rooms: columns, wallRooms: onWall, open } = alertContext.current
       const room = [...columns, ...onWall].find(item => item.info.roomId === batch.roomId)?.info.anchorName ?? `直播间 ${batch.roomId}`
       const text = event.text.length > 60 ? `${event.text.slice(0, 60)}…` : event.text
-      toast(`${room} · ${event.uname}：${text}`, 'info', { duration: 8000, action: { label: '查看', run: () => void open(batch.roomId) } })
+      toast(`${room} · ${event.uname}：${text}`, 'info', { kind: 'highlight', duration: 8000, action: { label: '查看', run: () => void open(batch.roomId) } })
     })
   }, [preferences, selfUid, selfName])
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])

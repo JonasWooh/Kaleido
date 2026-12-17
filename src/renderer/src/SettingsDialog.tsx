@@ -148,21 +148,46 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     storage: !validInterval || !validMessageLimit,
   }
   const valid = !Object.values(problems).some(Boolean)
+  // Everything 保存 writes, as typed. Esc or a click on the backdrop with any of it changed asks first (取消 does not:
+  // it says what it does). Compared only when asked to close, so typing costs nothing.
+  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, mentions, alerts, nativePictures, fullSpeed,
+    sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
+    ticker, tickerFree, tickerSeconds, lotteryIcon, lotteryPopup, customBubble, bubbleColor, reminders, pollSeconds, dynamicReminders, dynamicPoll]
+  const [openedDraft] = useState(() => JSON.stringify(draft))
+  const latestDraft = useRef(draft)
+  latestDraft.current = draft
+  const [leaving, setLeaving] = useState(false)
   // A shorter keep-for limit removes records for good once saved, so 保存 asks first, with how many there are now.
   const [asking, setAsking] = useState<{ days: number; count?: number }>()
   const countRequest = useRef(0)
   useEffect(() => () => { countRequest.current++ }, [])
   const stopAsking = (): void => { countRequest.current++; setAsking(undefined) }
-  // The question's buttons go away with focus on them: 取消 or Esc puts it back on 保存, not on the page.
-  const saveButton = useRef<HTMLButtonElement>(null), wasAsking = useRef(false)
+  // The question's buttons go away with focus on them: 取消 or Esc puts it back where it was before the question
+  // (保存, or the field being edited when Esc asked), not on the page.
+  const saveButton = useRef<HTMLButtonElement>(null), actions = useRef<HTMLDivElement>(null), wasAsking = useRef(false), returnTo = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    if (wasAsking.current && !asking && (!document.activeElement || document.activeElement === document.body)) saveButton.current?.focus()
-    wasAsking.current = asking !== undefined
-  }, [asking])
+    const open = asking !== undefined || leaving
+    if (wasAsking.current && !open && (!document.activeElement || document.activeElement === document.body)) {
+      (returnTo.current?.isConnected ? returnTo.current : saveButton.current ?? cancel.current)?.focus()
+    }
+    if (!open) returnTo.current = null
+    wasAsking.current = open
+  }, [asking, leaving])
+  const canClose = (): boolean => {
+    if (busyRef.current) return false
+    if (JSON.stringify(latestDraft.current) === openedDraft) return true
+    const active = document.activeElement
+    if (active instanceof HTMLElement && !actions.current?.contains(active) && actions.current?.closest('dialog')?.contains(active)) returnTo.current = active
+    stopAsking()
+    setLeaving(true)
+    return false
+  }
   const save = async (sure = false) => {
     if (busy || !valid) return
+    setLeaving(false)
     if (!sure && keepChangeRemoves(settings.historyKeepDays ?? 0, keepDays)) {
       const days = keepDays, request = ++countRequest.current
+      returnTo.current = saveButton.current
       setAsking({ days })
       // Without a count the question still stands, with the days only.
       window.api.history.expiredCount(days).then(count => { if (request === countRequest.current) setAsking({ days, count }) }, () => {})
@@ -200,7 +225,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     nav.current?.querySelector<HTMLElement>(`[data-settings-tab="${next.id}"]`)?.focus()
   }
   const current = SECTIONS.find(item => item.id === section)!
-  return <Modal ref={modal} className="modal settings-modal" labelledBy={title} canClose={() => !busyRef.current} onClose={onClose}>
+  return <Modal ref={modal} className="modal settings-modal" labelledBy={title} canClose={canClose} onClose={onClose}>
     <div className="settings-layout" aria-busy={busy}>
       <aside className="settings-nav">
         <h2 id={title}>设置</h2>
@@ -427,8 +452,11 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           {section === 'transfer' && <SettingsTransfer onBusy={setBusy} onApplied={value => { onImported(value); close() }}/>}
         </div>
         {error && <p className="error settings-save-error" role="alert">{error}</p>}
-        <div className="modal-actions">
-          {asking && section !== 'transfer' ? <>
+        <div ref={actions} className="modal-actions">
+          {leaving ? <>
+            <span className="settings-leave-confirm" role="status">有未保存的修改</span>
+            <ConfirmActions label="放弃未保存的修改" action="放弃修改" cancel="继续编辑" onCancel={() => setLeaving(false)} onConfirm={() => { if (!busyRef.current) close() }}/>
+          </> : asking && section !== 'transfer' ? <>
             <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
             <ConfirmActions label="缩短记录保留时间" action="确认保存" onCancel={stopAsking} onConfirm={() => void save(true)}/>
           </> : <>

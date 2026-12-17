@@ -228,9 +228,56 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.fill('#blocked-keywords', '还没保存', 'HTMLTextAreaElement')
   await key('Comma', { ctrlKey: true }); await ui.frames()
   assert.equal(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'Ctrl+, keeps the open settings draft')
+  // With something unsaved, Esc and the backdrop ask in place of 取消 / 保存 instead of dropping it; Esc again goes back
+  // to the field. Only 放弃修改 (or 取消) closes.
+  const leaveAsked = 'document.querySelector(".settings-leave-confirm")?.textContent==="有未保存的修改"'
+  await ui.evaluate("document.querySelector('#blocked-keywords').focus();void 0")
+  await ui.evaluate("window.cancels=[];window.closes=0;const d=document.querySelector('dialog[open]');d.addEventListener('cancel',e=>window.cancels.push(e.cancelable));d.addEventListener('close',()=>window.closes++);void 0")
+  const pressEscape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
+  const settingsOpen = "!!document.querySelector('dialog[open] .settings-modal')"
+  // Esc inside the dialog is refused at keydown, before it becomes the browser's close request: the dialog never
+  // closes and reopens, not even on the third Esc (no click in between, when the browser's request cannot be refused).
+  for (const round of [1, 2]) {
+    pressEscape()
+    await ui.wait(`${leaveAsked} && document.activeElement?.textContent==="继续编辑" && ${settingsOpen}`)
+    if (round === 1) {
+      assert.equal(await ui.evaluate(`${settingsOpen} && document.querySelector('#blocked-keywords').value`), '还没保存', 'Esc keeps an unsaved draft')
+      assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+    }
+    pressEscape()
+    await ui.wait(`!document.querySelector(".settings-leave-confirm") && document.activeElement?.id==="blocked-keywords" && ${settingsOpen}`)
+  }
+  assert.deepEqual(await ui.evaluate('[window.cancels, window.closes]'), [[], 0], 'Esc inside the dialog never closes and reopens it')
+  // With focus outside the dialog (on the page body) Esc reaches it as the browser's close request. Without a click
+  // since opening that cannot be refused: the dialog closes and comes back as it was, focus on 继续编辑 included.
+  // Right after a click it is refused outright.
+  await ui.evaluate('document.activeElement.blur();void 0')
+  pressEscape()
+  await ui.wait(`${leaveAsked} && document.activeElement?.textContent==='继续编辑' && ${settingsOpen}`)
+  pressEscape()
+  await ui.wait(`!document.querySelector('.settings-leave-confirm') && ${settingsOpen}`)
+  const box = await ui.evaluate("(()=>{const r=document.querySelector('#blocked-keywords').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()")
+  for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: box.x, y: box.y, button: 'left', clickCount: 1 })
+  await ui.wait("document.activeElement?.id==='blocked-keywords'")
+  await ui.evaluate('document.activeElement.blur();void 0')
+  pressEscape()
+  await ui.wait(`${leaveAsked} && document.activeElement?.textContent==='继续编辑' && ${settingsOpen}`)
+  assert.deepEqual(await ui.evaluate('window.cancels'), [false, true], 'both ways the browser\'s Esc reaches the dialog are covered')
+  assert.equal(await ui.evaluate(`document.querySelector('#blocked-keywords').value`), '还没保存')
+  pressEscape()
+  await ui.wait(`!document.querySelector('.settings-leave-confirm') && ${settingsOpen}`)
+  await ui.evaluate('document.activeElement.blur();document.querySelector("dialog[open]").click();void 0')
+  await ui.wait(leaveAsked)
+  assert.equal(await ui.evaluate('!!document.querySelector("dialog[open] .settings-modal")'), true, 'a click on the backdrop keeps an unsaved draft')
+  await ui.button('.settings-modal .confirm-actions', '放弃修改')
+  await ui.wait('!document.querySelector(".settings-modal")')
+  assert.equal(await focusMode(), true, 'leaving the dialog must not leave focus mode behind it')
+  // Nothing changed: Esc closes at once, as before.
+  await key('Comma', { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  assert.notEqual(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'a discarded draft does not come back')
   for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
   await ui.wait('!document.querySelector(".settings-modal")')
-  assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+  assert.equal(await focusMode(), true)
 
   // What leaves stays for its exit, inert and still saying what it said, and is gone right after.
   await ui.evaluate(`(()=>{window.leavers=[];new MutationObserver(list=>{for(const m of list)if(m.target.dataset.leaving!==undefined)window.leavers.push(m.target.className.split(' ').slice(0,2).join('.')+'|'+(m.target.inert?'inert|':'|')+m.target.textContent.slice(0,12))})
