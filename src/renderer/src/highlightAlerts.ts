@@ -17,10 +17,14 @@ type Alerting = Extract<ChatEvent, { kind: 'danmaku' | 'superchat' }>
  * Only made while the switch is on, so with it off a batch costs nothing here. With it on, each danmaku or SC costs the
  * same substring tests its row already does when it is drawn.
  */
-export function createHighlightAlerter(preferences: DisplayPreferences, self: { uid: number; name: string }, now: () => number = Date.now) {
+export function createHighlightAlerter(preferences: DisplayPreferences, self: { uid: number; name: string }, now: () => number = Date.now,
+  /**
+   * When each room may speak again. Kept by the caller across alerters, so a change of any display setting (which makes
+   * a new alerter) does not let every room speak at once.
+   */
+  quietUntil = new Map<number, number>()) {
   const matcher = highlightMatcher(preferences, self.name), filter = displayFilter(preferences)
   const idle = !matcher.words.length && !preferences.highlightUsers.length
-  const quietUntil = new Map<number, number>()
   return (batch: RoomEventBatch, watched: (roomId: number) => boolean): Alerting | undefined => {
     if (idle) return undefined
     const at = now()

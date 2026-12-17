@@ -131,6 +131,7 @@ const api: BiliApi = {
     join: (input, wallOnly) => invoke(IPC.roomJoin, input, wallOnly === true),
     setWallOnly: (roomId, on) => invoke(IPC.roomWallOnly, roomId, on),
     leave: (roomId) => invoke(IPC.roomLeave, roomId),
+    reconcile: (keep) => invoke(IPC.roomReconcile, keep),
     refresh: (roomId) => invoke(IPC.roomRefresh, roomId),
     sendConfig: (roomId) => invoke(IPC.roomSendConfig, roomId),
     sendDanmaku: (roomId, text) => invoke(IPC.roomSendDanmaku, roomId, text),

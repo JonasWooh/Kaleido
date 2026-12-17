@@ -4,7 +4,7 @@ import { isCurrentLayout, type LayoutRoom, layoutPlan, MAX_LAYOUT_NAME, type Sav
 import { isPaying } from './paymentGuard'
 import { isPlayerOpen, useOpenPlayers } from './playerOpen'
 import { errorMessage, toast } from './toasts'
-import { validColumnWidth } from './useColumnWidths'
+import { DEFAULT_COLUMN_WIDTH, validColumnWidth } from './useColumnWidths'
 import { useDismissable } from './dismissStack'
 import { ConfirmActions } from './ConfirmActions'
 import { POPOVER_EXIT_MS, usePresence } from './usePresence'
@@ -34,15 +34,17 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string }>()
   const [deleting, setDeleting] = useState<string>()
+  /** Overwriting drops what the layout held, as deleting does: both ask in place first. */
+  const [overwriting, setOverwriting] = useState<string>()
   const [busy, setBusy] = useState(false)
   const applying = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const openIds = openRooms.map((room) => room.roomId)
   const players = useOpenPlayers()
-  const current = layouts.find((layout) => isCurrentLayout(openIds, layout, widths, id => players.has(id)))
+  const current = layouts.find((layout) => isCurrentLayout(openIds, layout, widths, id => players.has(id), DEFAULT_COLUMN_WIDTH))
 
   useEffect(() => {
-    if (!open) { setEditing(undefined); setDeleting(undefined); return }
+    if (!open) { setEditing(undefined); setDeleting(undefined); setOverwriting(undefined); return }
     const outside = (event: PointerEvent): void => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -71,7 +73,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
 
   const request = async (layout: SavedLayout): Promise<void> => {
     if (applying.current) return
-    if (isCurrentLayout(openIds, layout, widths, isPlayerOpen)) { toast(`当前已是「${layout.name}」`, 'info'); return }
+    if (isCurrentLayout(openIds, layout, widths, isPlayerOpen, DEFAULT_COLUMN_WIDTH)) { toast(`当前已是「${layout.name}」`, 'info'); return }
     if (opening) { toast('还有直播间正在打开，请稍后再切换'); return }
     const plan = layoutPlan(openIds, layout)
     const label = (id: number): string => openRooms.find((room) => room.roomId === id)?.label ?? `直播间 ${id}`
@@ -128,14 +130,17 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
               {deleting === layout.id
                 ? <ConfirmActions label={`删除布局「${layout.name}」`} action="确认删除" onCancel={() => setDeleting(undefined)}
                     onConfirm={() => { setDeleting(undefined); attempt(() => remove(layout.id)) }}/>
+                : overwriting === layout.id
+                ? <ConfirmActions label={`用当前布局覆盖「${layout.name}」`} action="确认覆盖" onCancel={() => setOverwriting(undefined)}
+                    onConfirm={() => { setOverwriting(undefined); attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)), `已更新「${layout.name}」`) }}/>
                 : <>
                   <button type="button" className="icon-btn" aria-label={`用当前布局覆盖「${layout.name}」`} title="用当前打开的房间覆盖"
-                    disabled={!openRooms.length || active} onClick={() => attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)), `已更新「${layout.name}」`)}>
+                    disabled={!openRooms.length || active} onClick={() => { setDeleting(undefined); setOverwriting(layout.id) }}>
                     <Save size={14}/></button>
                   <button type="button" className="icon-btn" aria-label={`重命名「${layout.name}」`} title="重命名"
                     onClick={() => setEditing({ id: layout.id, name: layout.name })}><Pencil size={14}/></button>
                   <button type="button" className="icon-btn" aria-label={`删除「${layout.name}」`} title="删除"
-                    onClick={() => setDeleting(layout.id)}><Trash2 size={14}/></button>
+                    onClick={() => { setOverwriting(undefined); setDeleting(layout.id) }}><Trash2 size={14}/></button>
                 </>}
             </div>}
           </li>

@@ -65,6 +65,38 @@ test('switching off before the reply stops the reminder and all future checks', 
   } finally { stop(); jest.useRealTimers() }
 })
 
+test('a notice the window could not show is offered again within a minute, without another check', async () => {
+  jest.useFakeTimers()
+  let checks = 0, shown = false
+  const offered: string[] = []
+  const stop = startUpdateChecks(async () => { checks++; return { current: '1.0.0', latest: '4.0.0', url: REPO, checkedAt: Date.now() } },
+    version => { offered.push(version); return shown })
+  try {
+    jest.advanceTimersByTime(30_000)
+    await Promise.resolve(); await Promise.resolve()
+    expect(offered).toEqual(['4.0.0']) // the window was hidden (or over the wall, or under a dialog)
+    jest.advanceTimersByTime(60_000)
+    expect(offered).toEqual(['4.0.0', '4.0.0'])
+    shown = true
+    jest.advanceTimersByTime(60_000)
+    expect(offered).toEqual(['4.0.0', '4.0.0', '4.0.0'])
+    jest.advanceTimersByTime(60_000 * 10)
+    expect(offered.length).toBe(3) // said once: not again
+    expect(checks).toBe(1)
+  } finally { stop(); jest.useRealTimers() }
+  // Seen in About before the window could say it: not offered again.
+  jest.useFakeTimers()
+  const later: string[] = []
+  const again = startUpdateChecks(async () => ({ current: '1.0.0', latest: '5.0.0', url: REPO, checkedAt: Date.now() }), version => { later.push(version); return false })
+  try {
+    jest.advanceTimersByTime(30_000)
+    await Promise.resolve(); await Promise.resolve()
+    markUpdateSeen('5.0.0')
+    jest.advanceTimersByTime(60_000 * 3)
+    expect(later).toEqual(['5.0.0'])
+  } finally { again(); jest.useRealTimers() }
+})
+
 test('About is local only and overlapping automatic and manual checks handle the same failure differently', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
   try {

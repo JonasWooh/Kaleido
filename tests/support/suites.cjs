@@ -45,7 +45,7 @@ const source = [
   // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
   [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow)\.ts$/, ['overlay']],
   // Only the startup scenario runs the real main entry and preload; every other one is wired by tests/support/app.cjs.
-  [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files)\.ts$|^preload\/|^shared\/ipc(Access)?\.ts$|^renderer\/index\.html$/, ['startup']],
+  [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files|room-reconcile)\.ts$|^preload\/|^shared\/ipc(Access)?\.ts$|^renderer\/index\.html$/, ['startup']],
   // What the overlay, the picture window and the legacy picture page are handed by the real preload, in every scenario
   // that opens one of them.
   [/^shared\/ipcAccess\.ts$|^preload\//, ['rooms', 'player', 'hoverplayer', 'overlay', 'shift']],
@@ -65,7 +65,7 @@ const source = [
   [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
   [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
   [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes|replyThreads|focusTrap)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
-  [/^renderer\/src\/(wallMorph|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
+  [/^renderer\/src\/(wallMorph|wallList|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
   [/^renderer\/src\/roundPlayback\.ts$/, ['round']],
   [/^renderer\/src\/(dismissStack|shortcuts|toastLimits|useTransient|usePresence|crossFade|useFlip|useSwapIn|panelPosition|idleMotion)\.ts$/, ['interaction']],
   [/^renderer\/src\/theme\.ts$|^shared\/palette\.ts$/, ['hover']],

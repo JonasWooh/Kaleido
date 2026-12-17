@@ -3,8 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal, type ModalHandle } from './Modal'
 
 const POLL_INTERVAL_MS = 1500
+/** Polls in a row that got no answer before the dialog stops and says so; a lost poll keeps the code, and its scan. */
+const UNREACHABLE_LIMIT = 3
+type ShownState = Exclude<QrPollState, 'unreachable'> | 'loading'
 
-const STATE_TEXT: Record<QrPollState | 'loading', string> = {
+const STATE_TEXT: Record<ShownState, string> = {
   loading: '正在获取二维码…',
   waiting: '请使用哔哩哔哩手机客户端扫码',
   scanned: '已扫码，请在手机上确认登录',
@@ -19,7 +22,7 @@ interface Props {
 
 export function LoginDialog({ onClose, onSuccess }: Props) {
   const [qrImage, setQrImage] = useState<string>()
-  const [state, setState] = useState<QrPollState | 'loading'>('loading')
+  const [state, setState] = useState<ShownState>('loading')
   const [error, setError] = useState<string>()
   // Bumped on refresh so a stale poll loop from the previous QR code stops.
   const generation = useRef(0)
@@ -47,11 +50,17 @@ export function LoginDialog({ onClose, onSuccess }: Props) {
       setQrImage(image)
       setState('waiting')
 
+      let unreachable = 0
       while (gen === generation.current) {
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
         if (gen !== generation.current) return
         const result = await window.api.auth.pollQr(ticket.key)
         if (gen !== generation.current) return
+        if (result.state === 'unreachable') {
+          if (++unreachable < UNREACHABLE_LIMIT) continue
+          throw new Error(result.message ?? '网络连接失败')
+        }
+        unreachable = 0
         setState(result.state)
         if (result.state === 'expired') return
         if (result.state === 'success' && result.user) {

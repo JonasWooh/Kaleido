@@ -58,11 +58,14 @@ export interface QrCodeTicket {
   key: string
 }
 
-export type QrPollState = 'waiting' | 'scanned' | 'expired' | 'success'
+/** `unreachable`: this one poll got no answer (network, timeout, a busy server); the code is still good to poll again. */
+export type QrPollState = 'waiting' | 'scanned' | 'expired' | 'success' | 'unreachable'
 
 export interface QrPollResult {
   state: QrPollState
   user?: UserInfo
+  /** With `unreachable`: what went wrong, for when the page stops trying. */
+  message?: string
 }
 
 /** 0: offline, 1: live, 2: rotating replay */
@@ -626,6 +629,11 @@ export interface BiliApi {
     /** A wall-only room that gets a column (or the reverse). */
     setWallOnly(roomId: number, on: boolean): Promise<void>
     leave(roomId: number): Promise<void>
+    /**
+     * After a reload, once the page has restored its rooms: the rooms the old page left open that this page neither
+     * asked for nor keeps (`keep`) are closed. Resolves with the ones closed.
+     */
+    reconcile(keep: number[]): Promise<number[]>
     /** Reconnects with a fresh token; resolves with re-read room info, or null if that lookup failed. */
     refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>

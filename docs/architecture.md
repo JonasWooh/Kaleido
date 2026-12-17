@@ -72,7 +72,7 @@ WebSocket 消息
 
 | 功能 | 文件 |
 | --- | --- |
-| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用；正在打开或打开失败的房间先由 [RoomPlaceholder.tsx](../src/renderer/src/RoomPlaceholder.tsx) 占住栏位（失败时可重试或移除），房间到了一排也不跳 |
+| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用；正在打开或打开失败的房间先由 [RoomPlaceholder.tsx](../src/renderer/src/RoomPlaceholder.tsx) 占住栏位（失败时可重试或移除，不止一个失败时可全部重试，联网时自动重试），房间到了一排也不跳。刷新窗口后，恢复完的房间列表报给主进程对账（[room-reconcile.ts](../src/main/room-reconcile.ts)），旧页面留下、新页面没要的房间（保存列表没写成功的、刷新后才打开完的）随即关闭 |
 | 顶栏的房间号输入框 | [JoinForm.tsx](../src/renderer/src/JoinForm.tsx)：输入的文字留在这个组件里，打字不经过 `App` |
 | 栏宽记忆 | [useColumnWidths.ts](../src/renderer/src/useColumnWidths.ts) |
 | 拖动和键盘排序 | [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)、[useFlip.ts](../src/renderer/src/useFlip.ts) |
@@ -173,7 +173,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 | 偏好 | [wallPreferences.ts](../src/renderer/src/wallPreferences.ts)，键名在 [shared/storageKeys.ts](../src/shared/storageKeys.ts) | 布局类型、主画面、只看开播中、自由排布的树和自动布局的顺序，存在本机 `localStorage`（`wall.*.v1`）。读取时用上面两个文件的解析函数校验，格式不对的整份不用。切到别的布局时树保留，切回来还原。 |
 | 进出过渡 | [wallMorph.ts](../src/renderer/src/wallMorph.ts)，样式是 `styles/wall.css` 里的 `html.wall-morphing` | 一次 View Transition，屏幕上的每一栏变成它的格子：正在播的画面截一帧飞进格子（`requestStill`，与 `focusMorph` 共用），没有画面的栏从栏头展开，名字飞到格子角上。只有屏幕上的栏对应的格子单独移动，其余格子随整窗淡入淡出，二十个格子不会截成六十张图。过渡中再按一次就原路返回。回程中房间栏保持休眠，落定后才补消息，`App` 经 `subscribeWallMorph` 得知。 |
 | 格子里发弹幕 | [WallSend.tsx](../src/renderer/src/WallSend.tsx)，草稿在 [drafts.ts](../src/renderer/src/drafts.ts) | 每个格子自己的输入：有播放器、控制条里空得出地方的格子是播放控制条里的一个输入框（`PlayerChrome` 在音量后面留了一个位置 `barSlot`，格子用 portal 放进去，鼠标到了才挂载；空余按控制条的 `.live-player-spacer` 量）；其余格子在同一个位置放一个按钮（没有控制条的格子放在左下角），点开顶层的一张卡片（格子会裁掉超出的内容）。里面是房间栏用的同一个 `DanmakuInput`，草稿按账号和房间存在组件外，两处共用。格子在自己身上标出有没有输入框（`data-send="inline"`），`MonitorWall` 据此决定给输入框键盘还是打开卡片，并管哪张卡片开着、哪个格子在等键盘（`sendFocus`，墙拿回键盘时撤销）；输入框被移除时报告它有没有键盘（`onGone`），不是有意关掉的就在格子的另一种形态里重新打开并交还键盘。`Alt+1…9` 由 `App` 经 `composerFocus.ts` 的 `openWallSend` 以事件转给墙。 |
-| 墙自己的房间列表 | `App.tsx` 的 `wallHidden`、`addToWall`、`removeFromWall`、`resetWall`、`focusFromWall`；[useRooms.ts](../src/renderer/src/useRooms.ts) 的 `wallRooms`、`joinWall`、`keepAsColumn`、`parkWallRooms`、`wakeWallRooms` | 见下文。 |
+| 墙自己的房间列表 | [wallList.ts](../src/renderer/src/wallList.ts) 的规则（纯函数，[wall-list.test.ts](../tests/wall-list.test.ts)），`App.tsx` 的 `wallHidden`、`addToWall`、`removeFromWall`、`resetWall`、`focusFromWall`；[useRooms.ts](../src/renderer/src/useRooms.ts) 的 `wallRooms`、`joinWall`、`keepAsColumn`、`parkWallRooms`、`wakeWallRooms` | 见下文。 |
 | 主进程 | [index.ts](../src/main/index.ts) 的 `wallOnlyRooms`，判断在 [shared/settings.ts](../src/shared/settings.ts) 的 `archivesRoom` | 主进程只知道哪些房间是仅监控室的：`room:join` 带上 `wallOnly` 时在连接开始前就标记，这些房间的消息一批也不写入本地记录；加入房间栏时由 `room:wall-only` 取消标记。墙的布局和房间列表都在渲染层。 |
 
 **墙上的房间由三份数据拼成**，这是改监控室时最容易漏的一点：

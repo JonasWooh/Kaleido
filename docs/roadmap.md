@@ -1206,6 +1206,7 @@
 - **做法**：
   - 设置 → 关于 →「版本更新」：显示上次检查的结果，「检查更新」立即查询，查到新版本时给出发布页的链接（在系统浏览器里打开）。
   - 开关「每天自动检查一次新版本」，默认关（2026-12-06 起，原来默认开），改动立即保存。用户决定：部分地区访问 GitHub 不顺畅，涉及联网拉取的功能除非对体验确有帮助，否则默认关闭。没有动过这个开关的旧安装也随之变成关闭；手动点「检查更新」不受影响。打开时，应用启动 30 秒后查一次；发现新版本弹一条 12 秒的普通提示，带「查看」（打开关于页），同一个版本只提示一次。
+  - 查到时窗口不在前台显示（最小化、在监控室、开着对话框、全屏、引导中），提示先记着：回到窗口时立刻再试，其余每分钟再试一次，直到能显示或在关于页看过这个版本；不重新联网（2026-12-17 起，以前这次提示直接丢掉，要等 24 小时后的下一次检查）。每分钟一次只是读几个页面状态，不发请求。
   - 只提示，不下载、不安装。（2026-12-07 起，只改了应用自身代码的版本可以在这里下载并更新，见文末「应用内增量更新」。）
 - **请求的内容**：`GET https://api.github.com/repos/<项目>/releases/latest`，请求头只有 `Accept` 和固定的 `User-Agent: Kaleido-update-check`。不带 Cookie，不带账号、设备或安装标识。发布页链接只接受本项目 `releases/` 下的地址，否则换成发布列表页。
 - **性能上的考虑**：
@@ -2426,3 +2427,32 @@
   - **性能**：计数请求频率减半；滚动时整份序列化和 fsync 从约每 2 秒一次降到至多每 30 秒一次；Tab 只在按下时查一次可聚焦元素；其余改动不增加渲染。
 - **验证**：`tests/dynamics-monitor.test.ts`（风控暂停 10 分钟后读计数成功，再遇风控是 20 分钟，旧代码是 10 分钟；计数存盘带 `lazy`、点赞不带；`DynamicsStore` 计数写等 30 秒、被普通写提前、不推迟已排好的普通写、`flush` 立即写）；`tests/replies.test.ts`（点赞、回复点赞、发评论在请求途中换号仍成功，不改缓存；中间页 19 条或 20 条中两条解析不了时还有下一页，空页和总数到头时没有，回复 9 条继续、3 条停）；`tests/dynamics-render.test.ts`（没展开的线程回复后保留「更多回复」从第 1 页读、只有预览那几条时没有、读过的线程保留页码、展开失败的线程保留预览）；`tests/focus-trap.test.ts`（排除 inert、hidden、没有布局和 `tabindex=-1`；两端循环、从外面进入；`Ctrl+Tab` 不拦）；`tests/dynamics.test.ts`（间隔文字）。这些断言在旧代码上都失败（函数原来不存在或行为不同）。`dynamics` 场景补了：说明卡写「每 2 分钟」；标签开着时收到提示不弹提示条；评论页从空输入框 Tab 到「返回」、从「返回」Shift+Tab 回到输入框。复核后补了：同一条没展开的评论下回复两次，两条都在；计数合并写盘的用例改为轮询文件，不靠固定等待。收尾第一次跑 `bun run test:changed` 时 `player` 场景的设置里没有 `dynamicReminders`，`App` 读间隔时报错白屏，改成可选读取（读不到用默认 120 秒）后通过：typecheck、逻辑测试 1090 个、storage、startup、egg、chat、history、fit、hover、rooms、dynamics、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls。
 - **未验证**：登录态下评论中间页真实会少几条；真实 Windows 窗口被挡住时提示条是否照常出现（场景里用替换 `hasFocus` 模拟）。
+
+## 主界面外壳：恢复失败全部重试、刷新后房间对账、顶栏连续添加、扫码不因一次抖动作废、覆盖方案先确认 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）主界面外壳的低危项。启动时恢复房间失败（多是离线启动）只能逐栏点「重试」；刷新窗口或崩溃恢复后，新页面没恢复、也没留下的房间在主进程里一直连着、写记录；直播列表卡片上的关闭不问独轮车，interaction.md 又写成「都不询问」；监控室里重看引导一闪就结束；顶栏输入框要等上一个房间连上才能加下一个；扫码轮询一次网络抖动就要换码重扫；「用当前布局覆盖」一点就覆盖；单击栏间拖条就让方案名消失；改任何显示设置都会清掉高亮提醒的 30 秒冷却；窗口不在前台时查到的新版本提示被丢掉；启动时画面宿主模块要等 App 模块加载完才开始加载。
+- **做法**：
+  - 恢复失败：`useRooms.retryFailed` 把所有失败的占位栏按原位、三个一组重新打开；不止一个失败时每个占位栏多一个「全部重试」，`online` 事件时自动调一次。不加定时退避重试：风控时自动重试只会更糟，离线启动由 `online` 覆盖。
+  - 刷新后对账（`src/main/room-reconcile.ts`）：页面被替换时记下主进程里开着的房间（只在监控室里的照旧先关掉），新页面每 `room:join` 一个就从记录里划掉；新页面恢复完（`settledMap` 结束）把自己留着的房间（保存的顺序、已开的、监控室的、所有占位栏）报给 `room:reconcile`，主进程关掉记录里剩下的。旧页面发出、刷新后才打开完的 `room:join`（`roomJoin` 开始前记下页面代数，结束时代数变了）不算新页面要的：新页面还没报时记进同一份记录，报过了就当场关（`orphaned`），新页面也要过这个房间则不动。只关旧页面的房间、新页面又没要过的，新页面里刚打开的房间（哪怕是用短号打开、页面还不知道真号）不会被误关；每次刷新只对一次账；付款中的房间不关。`rooms.join` 遇到已开的房间时把当前连接状态写回，新页面的栏头不再先显示「连接中」半分钟。
+  - 「移除此项」和切换布局清掉失败占位栏时，对页面里没有的房间调 `rooms.leave`：刷新后恢复失败的房间在主进程里还连着，对账时它还在保存列表里所以被留下，移除时要一起关。
+  - 直播列表卡片上的关闭改走 `requestRoomClose`，和房间条、聚焦侧边栏、右键菜单一样先问独轮车；栏头 ✕ 和切换布局照旧不问。interaction.md 改正。
+  - 重看引导：`replayGuide` 在退出聚焦的同时直接把视图切回房间栏（不播切换动画），和引导在同一次渲染里打开，第一步就能找到顶栏。正在切进监控室的动画会被掉头切回房间栏（复核意见：只看 `viewNow` 时动画结束会落在监控室）。
+  - 顶栏输入框：提交后立即清空、按钮不禁用，房间按提交顺序占位（`useRooms` 本来就支持，直播列表 2026-12-08 起也这样）；失败时弹出原因，输入框还空着就把原输入放回去。按钮不再显示「连接中…」，进行中只标 `aria-busy`。
+  - 扫码：主进程 `pollQr` 把这一次轮询本身的网络错误、超时和 HTTP 412/429/5xx 回答成 `unreachable`（不作废这次登录，`polling` 标志照常在 `finally` 复位），扫码框保持当前状态接着查，连续三次才停下显示原因。登录信息不完整、不一致和其他错误码照旧立即停下：码已用过，再查只会得到「已过期」。
+  - 覆盖方案：和删除一样原位 `ConfirmActions`（「确认覆盖」），两个确认互斥。没有用「成功提示里带撤销」：提示会被挤掉，原位确认在误点的地方就拦住。
+  - 当前方案：`useRoomColumnResize` 没有移动的按下不写栏宽；`isCurrentLayout` 增加默认宽度参数，设成 500 和没设过算相同（以前已经写进去的 500 也随之认作默认）。保留栏宽和画面参与判断：「当前」决定能不能覆盖，栏宽不同时覆盖是有意义的；layouts.md 改成代码的条件。
+  - 高亮提醒：冷却表 `quietUntil` 由 App 用 `useRef` 保管，作为参数传给每次重建的提醒器；提醒器照旧随设置重建（规则要用新的）。
+  - 新版本提醒：`announce` 返回 false 时记下版本，`visibilitychange` 回到前台立刻再试，其余每 60 秒再试一次，只读页面状态不联网；在关于页看过（`markUpdateSeen`）或下一次检查有了新结果就作罢。
+  - 启动：`mount.tsx` 在 `declarePlayerHost` 一有结果就开始加载 `DomPlayers`，和 App 模块并行；`playerProbe` 只在 `__PLAYER_PROBE__` 测试构建里加载。
+  - `FloatingPanel` 的浮动面板栈清理改成先查到再删，`splice(-1, 1)` 不会误删最上面的面板（`dismissStack` 已是这样）。监控室列表的规则（墙上显示哪些、移除和加入各做什么、关掉的栏从隐藏表里去掉）抽成纯函数 `wallList.ts`，App 只持有状态，补了单测；隐藏表没变时返回同一个集合，少一次渲染。
+- **取舍**：
+  - **第 80 条不拆 App.tsx**：审查建议抽 `useWallList` hook。App 的监控室逻辑和聚焦、布局、快捷键互相引用，整体拆分风险大于收益；只把可以单独验证的规则抽成纯函数并补测试，`splice(indexOf)` 的隐患按建议修掉。
+  - **独轮车询问仍用提示条**：审查也建议改原位确认。列表卡片、房间条、侧边栏、右键菜单四个入口的位置各不相同，原位确认要每处各做一份；提示条已有分组限额（不会被高亮提醒挤掉，见「通知与设置框」一节），这次只把漏掉的入口接上。
+  - **对账是兜底，主路径是保存列表和「移除此项」**：点开的房间在发出请求前就写进保存列表（`startJoin` 的 `reserved`），刷新后照常恢复；恢复失败后移除由 `letGo` 关。对账只补保存列表里没有、主进程却开着的房间：保存没写成功（localStorage 写失败），或刷新时还在读房间、刷新后才打开完的请求（只在监控室里的房间最常见，刷新时它们先被关掉，迟到的请求又把它打开）。报一次列表是一个 IPC，只在启动恢复结束时发一次（复核意见：最初的说明把「刚点开」当作主要场景，与代码不符）。
+  - **旧页面恰好在刷新时报的列表不拦**（复核意见）：旧页面恢复刚结束、报告在页面替换之后才到时，会用掉这次的记录，新页面的报告就关不了什么。不会误关（旧页面的列表盖住它自己的房间），只是这次刷新少了兜底；要拦需要分辨报告来自哪个文档，收益小。
+  - **刷新后恢复已开的房间仍走网络读房间信息**（复核意见）：主进程里已开的房间可以直接用已有信息回答，刷新更快、也不会因为离线或风控恢复失败。没有在这次做：`join` 的返回值要和现读的一致（标题、开播状态、历史边界），改动面超出低危项，记为后续。
+  - **扫码失败的判断放在主进程**：错误经 IPC 只剩文字，渲染层按文字分辨网络错误不可靠；主进程按错误类型判断，结果多一个状态值。
+- **已由前面的提交修好**：审查第 131 条（扫码换号不检查付款）和第 134 条（账号重置清单写了两遍）由 ac2cd55「账号状态统一」修好：`authPollQr` 提交前检查付款，登录、退出、失效和迟到的确认统一走 `accountReset`，`tests/auth-changes.test.ts` 对照清单。
+- **验证**：`tests/auth-changes.test.ts`：轮询断网和 503 回答 `unreachable`，同一个码接着查得到「已扫码」，其他错误码照旧报错（旧代码第一步就抛错）。`tests/room-reconcile.test.ts`：刷新后只关旧页面开着、新页面没要过也没留下的房间，只对一次账，第一次启动、新页面要过的、付款中的不关；旧页面刷新后才打开完的房间在报告前记进记录、报告后当场关，新页面要过的不动；列表格式检查。`tests/rooms.test.ts`：已开的房间再 `join` 时带回当前连接状态（旧代码为空），`openRooms`。`tests/app-shell.test.ts`：换了设置重建的提醒器沿用冷却（旧代码会立刻再提醒）。`tests/update-check.test.ts`：显示不了的提醒每分钟再试、显示后不再提、在关于页看过就作罢，都不重新检查。`tests/layouts.test.ts`：默认宽度与未设相同。`tests/wall-list.test.ts`（新）。`rooms` 场景改为检查提交后输入框立即清空、按钮标 `aria-busy`，并检查覆盖方案先原位确认。收尾 `bun run test:changed` 通过（typecheck、逻辑测试 1111 个、storage、startup、egg、chat、history、fit、hover、rooms、dynamics、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls、seek）。
+- **未验证**：启动时间没有量：App 和 `DomPlayers` 并行后省下的是一轮本地动态导入，按审查估计是几毫秒。监控室里重看引导、「全部重试」的排版、覆盖确认的排版没有截图核对；`online` 自动重试没有场景覆盖。
+- **主要代码**：`src/main/room-reconcile.ts`（新）、`src/main/index.ts`（`room:reconcile`、`roomPaying`）、`src/main/rooms.ts`（`openRooms`、`join`）、`src/main/bili/auth.ts`（`pollQr`）、`src/renderer/src/useRooms.ts`（`retryFailed`、`letGo`、恢复后对账）、`src/renderer/src/App.tsx`、`src/renderer/src/JoinForm.tsx`、`src/renderer/src/LoginDialog.tsx`、`src/renderer/src/LayoutMenu.tsx`、`src/renderer/src/useRoomColumnResize.ts`、`src/shared/layouts.ts`、`src/renderer/src/highlightAlerts.ts`、`src/renderer/src/automaticUpdates.ts`、`src/renderer/src/mount.tsx`、`src/renderer/src/wallList.ts`（新）、`src/renderer/src/RoomPlaceholder.tsx`、`src/renderer/src/FloatingPanel.tsx`。

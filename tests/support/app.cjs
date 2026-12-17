@@ -148,6 +148,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // `data.joinGate(id)`: a scenario holds a join open (and decides how it ends) to act while the room is still opening.
     'room:join': async input => { const id = Number(input); data.joins.push(id); await data.joinGate?.(id); data.rooms.add(id); return { ...room, roomId: id } },
     'room:leave': id => { if (id === data.failLeave) throw Error('模拟退出失败'); if (revenue.isPaying(id)) throw Error('付款正在处理'); data.rooms.delete(id); scheduler.leave(id); overlay.roomClosed(id) },
+    // What the page keeps once it has restored its rooms (room-reconcile.ts closes the rest of a reloaded page's rooms).
+    'room:reconcile': keep => { (data.reconciled ??= []).push(keep); return [] },
     'room:send-config': async id => { await data.configGate; await data.readConfig?.(id); return { canSend: true, maxLength: 20 } },
     'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
     'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },

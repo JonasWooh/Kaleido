@@ -130,6 +130,27 @@ test('a QR login refused just before it commits keeps the current account', asyn
   expect(navAfter).toBe(0)
 })
 
+test('a QR poll that gets no answer keeps the code for the next poll; a refusal still ends it', async () => {
+  const { auth } = setup(loggedIn)
+  await auth.status()
+  let poll: () => Response | Promise<Response> = offline
+  globalThis.fetch = (async (url: string) => {
+    if (url.endsWith('/generate')) return Response.json({ code: 0, data: { qrcode_key: 'k', url: 'https://example.invalid/qr' } })
+    if (url.includes('/poll?')) return poll()
+    return Response.json({ code: 0, data: { isLogin: true, mid: 456, uname: '新账号' } })
+  }) as typeof fetch
+  const ticket = await auth.startQr()
+  expect(await auth.pollQr(ticket.key)).toEqual({ state: 'unreachable', message: '网络连接失败' })
+  poll = () => new Response('busy', { status: 503 })
+  expect(await auth.pollQr(ticket.key)).toMatchObject({ state: 'unreachable' })
+  // Polled again with the same code: the phone that scanned it is still asked to confirm.
+  poll = () => Response.json({ code: 0, data: { code: 86090, message: '' } })
+  expect(await auth.pollQr(ticket.key)).toEqual({ state: 'scanned' })
+  poll = () => Response.json({ code: 0, data: { code: 86000, message: '其他错误' } })
+  await expect(auth.pollQr(ticket.key)).rejects.toThrow('扫码登录失败')
+  expect(auth.uid).toBe(123)
+})
+
 test('a disposed service stops retrying and tells nobody', async () => {
   const { auth, heard, navCalls } = setup(offline, { retryMs: [10] })
   await auth.ensureChecked()

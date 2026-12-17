@@ -68,6 +68,15 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await switchLayout(1)
   await ui.wait('document.querySelector(".layout-chip-label")?.textContent === "只保留原房间" && !document.querySelector(".player-surface")')
   assert.deepEqual(data.joins, [456], 'same room keeps its chat connection')
+  // Overwriting a layout drops what it held: it asks in place first, as deleting does.
+  await ui.click('[aria-label=布局方案]')
+  await ui.click('[aria-label="用当前布局覆盖「宽栏和画面」"]')
+  await ui.wait('document.querySelector(".layout-tools .confirm-actions")')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1"))[1].widths[456]'), 720, 'nothing is overwritten before the answer')
+  await ui.button('.layout-tools', '取消')
+  await ui.wait('!document.querySelector(".layout-tools .confirm-actions")')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1"))[1].widths[456]'), 720)
+  await ui.click('[aria-label=布局方案]'); await ui.wait('!document.querySelector(".layout-popover")')
 
   await resizeColumn('ArrowRight')
   await ui.wait(`${columnWidth(456)} === 540`)
@@ -885,17 +894,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await pressCard('收藏1'); await pressCard('收藏2')
   await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
   // A room asked for again before it has answered (pressed in the list, then typed in the top bar) is opened once.
-  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinLabel = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-label")'
+  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinBusy = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-busy")==="true"'
   data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
   try {
     await pressCard('收藏4'); await until(() => gates.has(98004), 'the fourth room is asked for')
     await ui.click('.community-heading .icon-btn'); await ui.wait(drawerClosed)
     const asked = data.joins.length
     await ui.fill('[aria-label=直播间号或链接]', 'https://live.bilibili.com/98004'); await ui.evaluate('document.querySelector(".join-form").requestSubmit();void 0')
-    await ui.wait(`${joinLabel}==="正在添加直播间"`)
+    await ui.wait(joinBusy)
+    assert.equal(await ui.evaluate('document.querySelector(".join-form input").value'), '', 'the box is free for the next room at once')
     assert.equal(data.joins.length, asked, 'the room that is already opening is not asked for again')
     assert.deepEqual(await row(), [...shown, '正在打开98004'], 'and gets no second placeholder')
-    gates.get(98004).resolve(); await ui.wait(`${joinLabel}==="添加直播间"`)
+    gates.get(98004).resolve(); await ui.wait(`!(${joinBusy})`)
     assert.deepEqual(await row(), [...shown, '98004'])
     assert.equal(data.joins.length, asked)
     // A room that failed to open with a layout keeps its place; pressing its card tries again there, not in a second column.

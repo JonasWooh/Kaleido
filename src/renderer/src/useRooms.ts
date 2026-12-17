@@ -592,6 +592,19 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     dispatch({ type: 'remove', roomId })
   }, [saveOrder, markWallOnly, unpark])
 
+  /**
+   * Rooms whose placeholder is let go after they failed to open. The page has no column for them, yet the main process
+   * may still hold one open: a reload keeps the rooms connected, and the new page only failed to read the room again.
+   * Closed there too, unless the page has the room after all (`keep`, open, in the wall). A room that is not open there
+   * costs nothing.
+   */
+  const letGo = useCallback((roomIds: readonly (number | undefined)[], keep: readonly number[] = []) => {
+    for (const roomId of new Set(roomIds)) {
+      if (roomId === undefined || keep.includes(roomId) || openIds.current.includes(roomId) || wallOnlyRef.current.includes(roomId)) continue
+      void window.api.rooms.leave(roomId).catch(() => {})
+    }
+  }, [])
+
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
     if (!info) return
@@ -618,6 +631,8 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
       try { await leave(roomId); closed.push(roomId) }
       catch (error) { return { closed, failedClose: { roomId, error }, failedOpen: [] } }
     }
+    // Rooms that failed to open give up their place; the ones the layout has are opened again below.
+    letGo(pendingRef.current.filter(item => item.error).map(item => item.roomId), ids)
     setPending(list => list.filter(item => !item.error))
     if (ids.some((id, index) => id !== orderRef.current[index]) || ids.length !== orderRef.current.length) saveOrder(ids)
     const keys = missing.map((room) => `layout:${room.roomId}:${++joinSeq.current}`)
@@ -625,7 +640,7 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
     const results = await settledMap(missing, 3, (room, i) => join(String(room.roomId), keys[i]))
     return { closed, failedOpen: missing.filter((_, i) => results[i].status === 'rejected') }
-  }, [join, leave, saveOrder, keepAsColumn])
+  }, [join, leave, saveOrder, keepAsColumn, letGo])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
   const ordered = rooms.filter(room => !wallOnly.includes(room.info.roomId)).sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
@@ -644,13 +659,30 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     saveOrder(orderRef.current.map((id) => visible.has(id) ? ids[at++] : id))
   }, [saveOrder])
 
-  // Failed restores retain their saved slots. Network completion order never determines column order.
+  // Failed restores retain their saved slots. Network completion order never determines column order. Once every room
+  // has answered, the main process hears which rooms this page keeps: after a reload it closes the rest of what the old
+  // page left open (src/main/room-reconcile.ts). The failed ones are kept, still listed; removing one closes it.
   useEffect(() => {
     if (restored.current) return
     restored.current = true
     const saved = orderRef.current.slice()
-    void settledMap(saved, 3, id => join(String(id), `restore:${id}`).catch(err => console.warn(`restore room ${id} failed`, err)))
+    void settledMap(saved, 3, id => join(String(id), `restore:${id}`).catch(err => console.warn(`restore room ${id} failed`, err))).then(() => {
+      const keep = new Set([...orderRef.current, ...openIds.current, ...wallOnlyRef.current, ...parkedRef.current.keys()])
+      for (const item of pendingRef.current) if (item.roomId !== undefined) keep.add(item.roomId)
+      return window.api.rooms.reconcile([...keep])
+    }).catch(() => {})
   }, [join])
+
+  /** Opens again every room whose placeholder says it failed, three at a time, each in its own slot. */
+  const retryFailed = useCallback(() => {
+    const failed = pendingRef.current.filter(item => item.error && item.roomId !== undefined)
+    if (failed.length) void settledMap(failed, 3, item => join(String(item.roomId), item.key).catch(() => {}))
+  }, [join])
+  // Back online: the rooms that failed (a start with the network not up yet) are tried again by themselves.
+  useEffect(() => {
+    addEventListener('online', retryFailed)
+    return () => removeEventListener('online', retryFailed)
+  }, [retryFailed])
 
   // Rooms and restore placeholders follow the saved order; rooms being added go last.
   const rank = (roomId: number | undefined): number => {
@@ -662,6 +694,10 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     ...pending.filter((item) => item.roomId === undefined || !openIds.current.includes(item.roomId)).map((item) => ({ kind: 'pending' as const, pending: item })),
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
-  const dismissPending = (key: string, roomId?: number) => { setPending(list => list.filter(item => item.key !== key)); if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId)) }
-  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending }
+  const dismissPending = (key: string, roomId?: number) => {
+    setPending(list => list.filter(item => item.key !== key))
+    if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId))
+    letGo([roomId])
+  }
+  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
 }

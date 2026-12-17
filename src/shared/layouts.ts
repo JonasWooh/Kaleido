@@ -56,10 +56,14 @@ export function layoutPlan(open: readonly number[], layout: Pick<SavedLayout, 'r
   return { close: open.filter((id) => !target.has(id)), open: layout.rooms.filter((room) => !open.includes(room.roomId)) }
 }
 
+/**
+ * The open columns are the layout: same rooms, same order, same widths (a width set to `defaultWidth` counts as none
+ * set) and, for layouts that saved them, the same pictures open.
+ */
 export function isCurrentLayout(open: readonly number[], layout: SavedLayout, widths: Readonly<Record<string, number>>,
-  playerOpen: (roomId: number) => boolean): boolean {
+  playerOpen: (roomId: number) => boolean, defaultWidth?: number): boolean {
   return open.length === layout.rooms.length && layout.rooms.every(({ roomId }, i) =>
-    roomId === open[i] && widths[roomId] === layout.widths[roomId] &&
+    roomId === open[i] && (widths[roomId] ?? defaultWidth) === (layout.widths[roomId] ?? defaultWidth) &&
     (layout.players === undefined || playerOpen(roomId) === layout.players.includes(roomId)))
 }
 

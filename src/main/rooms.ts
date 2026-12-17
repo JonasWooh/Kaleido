@@ -388,6 +388,8 @@ function adopt(conn: RoomConnection, info: RoomInfo): void {
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
   info(roomId: number): RoomInfo | undefined { return this.opened.has(roomId) ? this.rooms.get(roomId)?.info : undefined }
+  /** The rooms open in a page (columns and wall), not those kept only by a reservation. */
+  openRooms(): number[] { return [...this.opened] }
   connectionStatus(roomId: number): Pick<RoomStatus, 'state'> { return { state: this.rooms.get(roomId)?.state ?? 'closed' } }
   patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
     const info = this.rooms.get(roomId)?.info
@@ -432,7 +434,9 @@ export class RoomManager {
   }
 
   join(info: RoomInfo): void {
-    if (this.opened.has(info.roomId)) return
+    // Asked for again (a reloaded page restoring it): the page shows the state the room is in, not "connecting" until
+    // the next status, which for a room that is not live comes with the heartbeat half a minute later.
+    if (this.opened.has(info.roomId)) { info.connectionState = this.rooms.get(info.roomId)?.state ?? info.connectionState; return }
     const kept = this.rooms.get(info.roomId)
     if (kept && kept.info !== info) adopt(kept, info)
     this.opened.add(info.roomId)

@@ -176,7 +176,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       if (!rooms.has(id)) throw Error('请输入有效的直播间号或链接')
       joinFlags.push([id, wallOnly === true])
       joins++; return rooms.get(id)
-    }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) },
+    }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) }, 'room:reconcile': () => [],
     'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),

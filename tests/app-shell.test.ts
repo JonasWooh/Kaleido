@@ -231,3 +231,18 @@ test('highlight alerts: new, matching, not mine, not hidden, not watched, and on
   expect(idle({ roomId: 1, events: [say('小明')] }, away)).toBeUndefined()
   expect(normalizeDisplay({}).highlightAlerts).toBe(false)
 })
+
+test('highlight alerts: a change of display settings makes a new alerter but keeps each room quiet', () => {
+  let now = 1_000_000
+  const say = (text: string) => ({ kind: 'danmaku', id: `${text}-${now}`, roomId: 1, ts: now, uid: 5, uname: 'u5', text, guardLevel: 0, isAdmin: false }) as ChatEvent
+  const away = () => false
+  const quiet = new Map<number, number>()
+  const first = createHighlightAlerter(normalizeDisplay({ highlightKeywords: ['抽奖'], highlightAlerts: true }), { uid: 9, name: '小明' }, () => now, quiet)
+  expect(first({ roomId: 1, events: [say('抽奖')] }, away)?.text).toBe('抽奖')
+  // Another room's gift switch, a blocked user, the font size: all make the App build the alerter again.
+  const next = createHighlightAlerter(normalizeDisplay({ highlightKeywords: ['抽奖'], highlightAlerts: true, giftHiddenRooms: [3] }), { uid: 9, name: '小明' }, () => now, quiet)
+  now += 1000
+  expect(next({ roomId: 1, events: [say('抽奖二')] }, away)).toBeUndefined()
+  now += ALERT_COOLDOWN_MS
+  expect(next({ roomId: 1, events: [say('抽奖三')] }, away)?.text).toBe('抽奖三')
+})

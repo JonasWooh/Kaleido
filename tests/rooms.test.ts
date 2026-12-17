@@ -95,6 +95,22 @@ test('open columns and reservations reuse one socket and release only their own 
   } finally {manager.dispose()}
 })
 
+test('a room asked for again (a reloaded page) answers with the state it is in; openRooms lists the page\'s rooms', async () => {
+  const manager=new RoomManager({ensureChecked:async()=>{},uid:123} as any,{get:()=>''} as any,()=>{},()=>{})
+  const pendingAt=pending.length
+  try {
+    manager.join({roomId:1234,shortId:0,anchorUid:1,anchorName:'主播',title:'',liveStatus:0})
+    await Bun.sleep(5)
+    pending[pendingAt].resolve({address:'wss://example.invalid',key:'k'});await Bun.sleep(5)
+    const again={roomId:1234,shortId:0,anchorUid:1,anchorName:'主播',title:'',liveStatus:0 as const}
+    manager.join(again)
+    expect(again.connectionState).toBe(manager.connectionStatus(1234).state)
+    expect(manager.openRooms()).toEqual([1234])
+    manager.leave(1234)
+    expect(manager.openRooms()).toEqual([])
+  } finally {manager.dispose()}
+})
+
 test('real self echoes bypass the timer, coalesce in one socket turn and preserve earlier messages without duplicates',async()=>{
   const batches:any[]=[],auth={ensureChecked:async()=>{},uid:123}
   const manager=new RoomManager(auth as any,{get:()=>''} as any,value=>batches.push(...value),()=>{})

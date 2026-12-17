@@ -27,6 +27,7 @@ import { CountdownVisibility } from './countdown-visibility'
 import { StyleAssetsService } from './bili/assets'
 import { AuthService, loginProblem } from './bili/auth'
 import { accountReset } from './account-scope'
+import { createRoomReconciler, keptRooms } from './room-reconcile'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender, unconfirmedAsResult } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
@@ -712,8 +713,15 @@ app.whenReady().then(() => {
     // Drops the in-memory identity (and resets the account's services) before waiting on the server.
     return auth.logout()
   })
+  /** A payment for the room is under way: closing it is refused (the page asks first; this is the main process's own check). */
+  const roomPaying = (roomId: number): boolean => revenue.isPaying(roomId) ||
+    reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')
+  const reconciler = createRoomReconciler({ openRooms: () => rooms.openRooms(), close: roomId => closeRoom(roomId), busy: roomPaying })
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
+    // A reload while the room is read or opened leaves no page waiting for it: see `orphaned` below.
+    const page = reconciler.page()
     const info = await resolveRoom(input, false, { base: true })
+    if (reconciler.page() === page) reconciler.claimed(info.roomId)
     // Marked before the connection starts, so not one batch of a wall-only room reaches the archive. For a room that
     // is already open, what it received so far is handed on first, under the choice it arrived with.
     rooms.flushPending(info.roomId)
@@ -738,6 +746,10 @@ app.whenReady().then(() => {
     sessionRank.open(info.roomId, info.liveStatus)
     rooms.join(info)
     lottery.open(info.roomId)
+    if (reconciler.page() !== page && reconciler.orphaned(info.roomId)) {
+      console.warn(`[rooms] closed after the page was reloaded, asked for by the old page: ${info.roomId}`)
+      await archive.sync().catch(reportArchiveError)
+    }
     return info
   })
   handle(IPC.roomWallOnly, (roomId: unknown, on: unknown) => {
@@ -765,10 +777,18 @@ app.whenReady().then(() => {
     connectionStates.delete(roomId)
   }
   handle(IPC.roomLeave, async (roomId: number) => {
-    if (revenue.isPaying(roomId) || reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')) throw new Error('付款正在处理，请等待结果后再关闭直播间')
+    if (roomPaying(roomId)) throw new Error('付款正在处理，请等待结果后再关闭直播间')
     closeRoom(roomId)
     // The room is closed either way; a save failure is reported separately and its messages stay queued.
     await archive.sync().catch(reportArchiveError)
+  })
+  handle(IPC.roomReconcile, async (keep: unknown) => {
+    const closed = reconciler.reconcile(keptRooms(keep))
+    if (closed.length) {
+      console.warn(`[rooms] closed after the page was reloaded, not in its list: ${closed.join(', ')}`)
+      await archive.sync().catch(reportArchiveError)
+    }
+    return closed
   })
   handle(IPC.roomRefresh, async (roomId: number) => {
     if (!rooms.has(roomId)) throw new Error('直播间未打开')
@@ -860,8 +880,9 @@ app.whenReady().then(() => {
   mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
   ;({ relaunch, reopenAfterQuit } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },
     // The new page restores the columns from its saved list and opens them again. Rooms open in the monitor wall only
-    // are in no list, so nothing would ever close them: they are closed here, with the page that showed them.
-    onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId) },
+    // are in no list, so nothing would ever close them: they are closed here, with the page that showed them. The rest
+    // wait for the new page's list (room-reconcile.ts).
+    onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId); reconciler.pageReplaced() },
     manualSendRooms,
     autoSend, reservations, revenue, paymentConsent, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }))

@@ -581,6 +581,11 @@
   "kind": "状态文字",
   "what": "手机确认后、窗口关闭前短暂显示"
  },
+ "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › new Error()\u0001网络连接失败\u00010": {
+  "where": "扫码登录窗口",
+  "kind": "报错",
+  "what": "连续三次查询扫码结果都没有回应时显示在二维码下面（通常是主进程给出的具体原因，这句只在没有原因时用），旁边出现刷新二维码"
+ },
  "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › 属性 label\u0001扫码登录\u00010": {
   "where": "扫码登录窗口",
   "kind": "标题",
@@ -5794,10 +5799,15 @@
   "kind": "按钮文字",
   "what": "点了垃圾桶后出现，点它才真的删掉这个方案"
  },
+ "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › <button>\u0001确认覆盖\u00010": {
+  "where": "顶栏 → 布局方案面板 → 覆盖",
+  "kind": "按钮文字",
+  "what": "点了保存图标后出现，点它才真的用现在打开的直播间换掉这个方案原来的内容"
+ },
  "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › 属性 aria-label\u0001用当前布局覆盖「${layout.name}」\u00010": {
   "where": "顶栏 → 布局方案面板 → 方案列表",
   "kind": "图标按钮名称",
-  "what": "方案右侧的保存图标：把方案内容换成现在打开的直播间；括号里是方案名"
+  "what": "方案右侧的保存图标：点了出现取消和确认覆盖；括号里是方案名"
  },
  "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › 属性 title\u0001用当前打开的房间覆盖\u00010": {
   "where": "顶栏 → 布局方案面板 → 方案列表",
@@ -6294,20 +6304,10 @@
   "kind": "悬停提示",
   "what": "鼠标停在粘贴图标上时显示"
  },
- "src/renderer/src/JoinForm.tsx\u0001JoinForm › 属性 aria-label\u0001正在添加直播间\u00010": {
-  "where": "顶栏 → 直播间号输入框",
-  "kind": "图标按钮名称",
-  "what": "正在打开直播间时，添加按钮给读屏软件读的名称"
- },
  "src/renderer/src/JoinForm.tsx\u0001JoinForm › 属性 aria-label\u0001添加直播间\u00010": {
   "where": "顶栏 → 直播间号输入框",
   "kind": "图标按钮名称",
-  "what": "平时添加按钮给读屏软件读的名称"
- },
- "src/renderer/src/JoinForm.tsx\u0001JoinForm › <span>\u0001连接中…\u00010": {
-  "where": "顶栏 → 直播间号输入框",
-  "kind": "按钮文字",
-  "what": "正在打开直播间时，添加按钮上显示的字"
+  "what": "添加按钮给读屏软件读的名称；房间打开期间也可以接着添加下一个"
  },
  "src/renderer/src/JoinForm.tsx\u0001JoinForm › <span>\u0001添加直播间\u00010": {
   "where": "顶栏 → 直播间号输入框",
@@ -11892,6 +11892,11 @@
   "kind": "按钮文字",
   "what": "打开失败后出现，点了重新打开这个直播间"
  },
+ "src/renderer/src/RoomPlaceholder.tsx\u0001RoomPlaceholder › <button>\u0001全部重试\u00010": {
+  "where": "直播间 → 打开中的占位栏",
+  "kind": "按钮文字",
+  "what": "不止一个直播间打开失败时出现在每个失败的占位栏里，点了把失败的都重新打开；网络恢复时也会自动重试"
+ },
  "src/renderer/src/RoomPlaceholder.tsx\u0001RoomPlaceholder › <button>\u0001移除此项\u00010": {
   "where": "直播间 → 打开中的占位栏",
   "kind": "按钮文字",
@@ -13381,6 +13386,11 @@
   "where": "扫码登录窗口",
   "kind": "报错",
   "what": "等待扫码期间登录状态被别的操作改了（如退出登录），显示在二维码下方"
+ },
+ "src/main/room-reconcile.ts\u0001keptRooms › new Error()\u0001无效的直播间列表\u00010": {
+  "where": "刷新窗口后（不显示）",
+  "kind": "报错",
+  "what": "页面报给主进程的房间列表格式不对时拒绝；页面不显示这条，只记日志"
  },
  "src/main/bili/auth.ts\u0001AuthService › new Error()\u0001扫码登录失败：${data.message} [${data.code}]\u00010": {
   "where": "扫码登录窗口",

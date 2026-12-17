@@ -136,7 +136,8 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   useEffect(() => {
     const entry = { host, close: requestClose }
     panelStack.push(entry)
-    return () => { panelStack.splice(panelStack.indexOf(entry), 1) }
+    // Only if still there: `splice(-1, 1)` would drop the topmost panel instead.
+    return () => { const at = panelStack.indexOf(entry); if (at >= 0) panelStack.splice(at, 1) }
   }, [host, requestClose])
   const raise = (): void => {
     if (host.nextSibling) document.body.appendChild(host)

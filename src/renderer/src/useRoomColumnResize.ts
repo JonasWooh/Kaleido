@@ -40,18 +40,22 @@ export function useRoomColumnResize({ roomId, slotRef, columnRef, leaving, width
     rooms?.classList.add('resizing')
     let latest = startWidth
     let frame = 0
+    /** A press that never moved (a click, the first half of a double-click) sets no width: the column keeps its default. */
+    let moved = false
     const paint = (): void => {
       frame = 0
       slot.style.flex = `0 0 ${latest}px`
       slot.style.width = `${latest}px`
     }
     const move = (e: PointerEvent): void => {
+      if (e.clientX === startX && !moved) return
+      moved = true
       latest = clampWidth(startWidth + e.clientX - startX)
       if (!frame) frame = requestAnimationFrame(paint)
     }
     const end = (): void => {
       cancelAnimationFrame(frame)
-      paint()
+      if (moved) paint()
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', end)
       handle.removeEventListener('pointercancel', end)
@@ -59,7 +63,7 @@ export function useRoomColumnResize({ roomId, slotRef, columnRef, leaving, width
       window.removeEventListener('blur', end)
       rooms?.classList.remove('resizing')
       setDragging(false)
-      onWidthChange(roomId, latest)
+      if (moved) onWidthChange(roomId, latest)
       stopResize.current = undefined
     }
     stopResize.current = end

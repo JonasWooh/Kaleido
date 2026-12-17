@@ -52,6 +52,7 @@ import { morphFocus, warmFocusMorph } from './focusMorph'
 import { loadMonitorWall, MonitorWallView } from './wallLoader'
 import { morphWall, subscribeWallMorph, wallHeading, warmWallMorph } from './wallMorph'
 import { releaseWindowFullscreen } from './windowFullscreen'
+import { hideOnWall, keepOpenHidden, showOnWall, wallAddition, wallRemoval, wallTiles } from './wallList'
 
 const RoomColumn = lazy(() => import('./RoomColumn').then(m => ({ default: m.RoomColumn })))
 const CommunityPanel = lazy(() => import('./CommunityPanel').then(m => ({ default: m.CommunityPanel })))
@@ -193,7 +194,7 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   /** A wall-only room that gets a column may first have to connect again. */
   const keepWallRoom = useCallback((roomId: number) => keepAsColumn(roomId).catch(err => { toast(`加入房间栏失败：${errorMessage(err)}`); throw err }), [keepAsColumn])
   const keepFromWall = useCallback((roomId: number) => { void keepWallRoom(roomId).catch(() => {}) }, [keepWallRoom])
@@ -241,17 +242,12 @@ export default function App() {
   const addFollowedRoom = useCallback(async (roomId: number) => { await join(String(roomId)) }, [join])
   /** From the wall: a column taken off the wall comes back; any other room opens in the wall only. */
   const addToWall = useCallback(async (roomId: number) => {
-    const canonical = wallLists.current.columns.includes(roomId) ? roomId : (await joinWall(String(roomId))).roomId
-    setWallHidden(current => {
-      if (!current.has(canonical)) return current
-      const next = new Set(current)
-      next.delete(canonical)
-      return next
-    })
+    const canonical = wallAddition(roomId, wallLists.current.columns) === 'show' ? roomId : (await joinWall(String(roomId))).roomId
+    setWallHidden(current => showOnWall(current, canonical))
   }, [joinWall])
   /** Off the wall: a column stays as it is (its picture there stops); a room open in the wall only is closed. */
   const removeFromWall = useCallback((roomId: number) => {
-    if (!wallLists.current.wallOnly.has(roomId)) { setWallHidden(current => new Set(current).add(roomId)); return }
+    if (wallRemoval(roomId, wallLists.current.wallOnly) === 'hide') { setWallHidden(current => hideOnWall(current, roomId)); return }
     void leave(roomId).then(() => setPlayerOpen(roomId, false)).catch(err => toast(`关闭直播间失败：${errorMessage(err)}`))
   }, [leave])
   /** The wall shows the columns again, and the rooms opened in it only are closed. */
@@ -269,6 +265,18 @@ export default function App() {
     requestAnimationFrame(() => spotlightRoom(canonical))
   }, [join, addToWall])
   const openNotifiedRoom = useCallback((roomId: number) => openRoom(roomId, false), [openRoom])
+  /**
+   * The guide points at the top bar, which neither focus mode nor the wall shows: both are left first, at once and in
+   * the same render the guide opens in, so its first step finds the bar in place.
+   */
+  const replayGuide = useCallback(() => {
+    setSettingsId(undefined)
+    setFocusRoom(undefined)
+    // A switch into the wall still running is turned around, or it would land on the wall under the guide.
+    if (wallHeading() === 'wall') leaveWall()
+    if (viewNow.current === 'wall') showView('columns')
+    setTourOpen(true)
+  }, [showView, leaveWall])
   // A saved record is read in a column's message list, which the wall does not have: asked for over the wall, the wall
   // is left and the room opens as a column. (It used to be added to the wall, and the request was dropped unanswered.)
   const openForRecord = useCallback(async (roomId: number) => {
@@ -292,9 +300,11 @@ export default function App() {
   const selfUid = auth?.loggedIn ? auth.user.uid : 0
   const alertContext = useRef({ rooms, wallRooms, open: openNotifiedRoom })
   alertContext.current = { rooms, wallRooms, open: openNotifiedRoom }
+  // Outlives the alerter, which is made again with every change of the display settings.
+  const alertQuiet = useRef(new Map<number, number>())
   useEffect(() => {
     if (!preferences.highlightAlerts) return
-    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName })
+    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName }, Date.now, alertQuiet.current)
     return onRoomEvents(batch => {
       const event = alerter(batch, columnWatched)
       if (!event) return
@@ -448,6 +458,7 @@ export default function App() {
   focusedNow.current = focused
   roomOrder.current = rooms.map(room => room.info.roomId)
   const emptyState = usePresence(columns.length === 0, FADE_EXIT_MS)
+  const failedOpens = columns.reduce((count, column) => count + (column.kind === 'pending' && column.pending.error ? 1 : 0), 0)
   useEffect(() => { if (focusRoom !== undefined && focused === undefined) setFocusRoom(undefined) }, [focusRoom, focused])
   useEffect(() => {
     if (view === 'wall' && !anyRoom) showView('columns')
@@ -456,7 +467,7 @@ export default function App() {
   const columnKey = rooms.map(room => room.info.roomId).join()
   useEffect(() => {
     const open = new Set(columnKey ? columnKey.split(',').map(Number) : [])
-    setWallHidden(current => [...current].every(id => open.has(id)) ? current : new Set([...current].filter(id => open.has(id))))
+    setWallHidden(current => keepOpenHidden(current, open))
   }, [columnKey])
   /** Focus needs a column: a room open in the wall only gets one first. */
   const focusFromWall = useCallback((roomId: number) => {
@@ -741,12 +752,13 @@ export default function App() {
           )}
           {columns.map((column) => column.kind === 'pending'
             ? <RoomPlaceholder key={column.pending.key} label={column.pending.label} width={roomWidth(column.pending.roomId)} error={column.pending.error}
-              onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
+              onRetry={() => void join(String(column.pending.roomId), column.pending.key).catch(() => {})} onRetryAll={failedOpens > 1 ? retryFailed : undefined}
+              onDismiss={() => dismissPending(column.pending.key, column.pending.roomId)} />
             : renderRoom(column.room))}
         </main>
 
         {view === 'wall' && <Suspense fallback={null}><MonitorWallView
-          rooms={[...rooms.filter(room => !leaving.has(room.info.roomId) && !wallHidden.has(room.info.roomId)), ...wallRooms]}
+          rooms={wallTiles(rooms, wallRooms, wallHidden, leaving)}
           wallOnly={wallOnlyIds}
           connecting={parkedRooms}
           changed={wallHidden.size > 0 || wallRooms.length > 0}
@@ -776,7 +788,7 @@ export default function App() {
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0} dynamicPollSeconds={settings?.dynamicReminders?.pollSeconds}
           rooms={wallActive ? wallContexts : contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity}
-          onAddRoom={wallActive ? addToWall : addFollowedRoom} onCloseRoom={wallActive ? removeFromWall : closeRoomById}
+          onAddRoom={wallActive ? addToWall : addFollowedRoom} onCloseRoom={wallActive ? removeFromWall : requestRoomClose}
           onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
@@ -784,7 +796,7 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={`${selfUid}:${ledgerId}`} uid={selfUid} onClose={() => setLedgerId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={() => { setSettingsId(undefined); setFocusRoom(undefined); setTourOpen(true) }} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={replayGuide} />}
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[

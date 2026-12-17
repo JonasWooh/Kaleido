@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AuthStatus, QrCodeTicket, QrPollResult, UserInfo } from '@shared/types'
 import type { CookieJar } from './cookies'
-import { BiliNetworkError, biliData, biliRequest } from './http'
+import { BiliApiError, BiliNetworkError, biliData, biliRequest } from './http'
 import { invalidateWbiKey } from './wbi'
 import { biliImage } from '../../shared/biliImage'
 
@@ -24,6 +24,9 @@ const LOGIN_REFERER = 'https://www.bilibili.com/'
 
 /** A picture the window cannot load is none: the account area shows its placeholder. */
 const httpsUrl = (url: unknown): string => biliImage(url) ?? ''
+/** No answer, or a server that is busy or down for now (HTTP 412, 429, 5xx); not a refusal of this login. */
+const transientPollError = (error: unknown): boolean => error instanceof BiliNetworkError ||
+  (error instanceof BiliApiError && (error.code === 412 || error.code === 429 || (error.code >= 500 && error.code < 600)))
 
 /** Waits before checking a stored login again after a check failed (offline, timeout, an odd answer); the last repeats. */
 export const AUTH_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000]
@@ -252,8 +255,15 @@ export class AuthService {
     const { session, abort, key } = attempt
     const options = { referer: LOGIN_REFERER, session, signal: abort.signal }
     try {
-      const data = await biliData<QrPollData>(
-        `${PASSPORT}/x/passport-login/web/qrcode/poll?qrcode_key=${encodeURIComponent(key)}`, options)
+      let data: QrPollData
+      try {
+        data = await biliData<QrPollData>(`${PASSPORT}/x/passport-login/web/qrcode/poll?qrcode_key=${encodeURIComponent(key)}`, options)
+      } catch (error) {
+        // One poll that got no answer leaves the code as it was (a phone that scanned it is still asked to confirm): the
+        // page polls again. Only the poll itself: nothing is committed before the reads after it.
+        if (!abort.signal.aborted && transientPollError(error)) return { state: 'unreachable', message: (error as Error).message }
+        throw error
+      }
       abort.signal.throwIfAborted()
       switch (data.code) {
         case 86101: return { state: 'waiting' }

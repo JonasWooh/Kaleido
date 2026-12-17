@@ -98,6 +98,7 @@ export const IPC = {
   roomJoin: 'room:join',
   roomWallOnly: 'room:wall-only',
   roomLeave: 'room:leave',
+  roomReconcile: 'room:reconcile',
   roomRefresh: 'room:refresh',
   roomSendConfig: 'room:send-config',
   roomSendDanmaku: 'room:send-danmaku',

@@ -45,12 +45,16 @@ export async function mount(): Promise<void> {
       }
     }
     // Where pictures live this run is settled before anything can play (playerMode.ts); it costs the app's load nothing.
-    const [{ default: App }] = await Promise.all([import('./App'), declarePlayerHost()])
+    // The pictures' host is fetched as soon as that is known, while the app is still loading, not after it.
+    const host = declarePlayerHost().then(() => inDomPlayers() ? Promise.all([import('./DomPlayers'),
+      // Test builds only (`__PLAYER_PROBE__`): an ordinary start does not fetch it.
+      typeof __PLAYER_PROBE__ !== 'undefined' && __PLAYER_PROBE__ === true ? import('./playerProbe') : undefined]) : undefined)
+    const [{ default: App }, players] = await Promise.all([import('./App'), host])
     watchIdleMotion()
-    if (inDomPlayers()) {
+    if (players) {
       // Beside the app, not inside it: keys and clicks in the picture window must not bubble into the app's handlers.
-      const [{ DomPlayers }, { installPlayerProbe }] = await Promise.all([import('./DomPlayers'), import('./playerProbe')])
-      installPlayerProbe()
+      const [{ DomPlayers }, probe] = players
+      probe?.installPlayerProbe()
       page = <><Ready><App /></Ready><DomPlayers /></>
     } else page = <Ready><App /></Ready>
   }
