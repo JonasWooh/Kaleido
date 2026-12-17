@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile, rm } from 'node:fs/promises'
 import { safeStorage } from 'electron'
+import { atomicWrite } from '../atomic-file'
 import type { SessionStorageStatus } from '../../shared/types'
 
 type Encryption = Pick<typeof safeStorage, 'decryptStringAsync' | 'encryptStringAsync' | 'isAsyncEncryptionAvailable'>
@@ -34,6 +34,8 @@ export class CookieJar {
   }
 
   async load(): Promise<void> {
+    // An encrypted login left by versions before 2026-12-17, which saved through a fixed temporary name.
+    if (this.file) void rm(`${this.file}.tmp`, { force: true }).catch(() => {})
     let raw: Buffer
     try {
       raw = await readFile(this.file)
@@ -110,10 +112,9 @@ export class CookieJar {
     } satisfies StoredSession)
     const write = this.writeQueue
       .then(async () => {
-        await mkdir(dirname(this.file), { recursive: true })
         if (await this.encryption.isAsyncEncryptionAvailable()) {
-          await writeFile(`${this.file}.tmp`, await this.encryption.encryptStringAsync(json), { mode: 0o600 })
-          await rename(`${this.file}.tmp`, this.file)
+          // On disk before the rename, which is tried again while antivirus or the indexer holds the file (atomic-file.ts).
+          await atomicWrite(this.file, await this.encryption.encryptStringAsync(json), { mode: 0o600 })
           this.report({ mode: 'encrypted' })
         } else {
           // Never fall back to plaintext, and never leave an older session to reappear after logout/restart.

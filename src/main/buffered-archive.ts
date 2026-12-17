@@ -8,6 +8,8 @@ export interface AsyncArchive {
   rooms(): Promise<ArchivedRoom[]>
   remember(roomId: number, name: string): Promise<void>
   close(): Promise<void>
+  /** Writes before returning, waiting at most `ms` (see ArchiveClient). Optional: a store without it is saved as usual. */
+  appendNow?(batches: RoomEventBatch[], ms: number): 'saved' | 'failed' | 'timeout'
 }
 
 type PendingBatch = RoomEventBatch & { generation: number }
@@ -27,6 +29,8 @@ export class BufferedArchive {
   private head = 0
   private count = 0
   private active?: Promise<void>
+  /** Chunks of the flush under way not yet handed to the store, oldest first (emptied as it goes). */
+  private unsent: PendingBatch[][] = []
   private clearing?: Promise<void>
   private retryAfter = 0
   private pausedRooms = new Map<number | undefined, number>()
@@ -93,11 +97,13 @@ export class BufferedArchive {
       if (!remaining) { chunks.push(chunk); chunk = []; remaining = WRITE_CHUNK }
     }
     if (chunk.length) chunks.push(chunk)
+    this.unsent = chunks
     this.active = (async () => {
-      for (let i = 0; i < chunks.length; i++) {
-        try { await this.store.append(chunks[i]) }
+      // Taken off before it is handed over: saveNow may take what is still here, never a chunk already with the store.
+      for (let next = chunks.shift(); next; next = chunks.shift()) {
+        try { await this.store.append(next) }
         catch (error) {
-          const retry = chunks.slice(i).flat()
+          const retry = [next, ...chunks.splice(0)].flat()
           this.pending = retry.concat(this.pending.slice(this.head))
           this.head = 0
           this.count += retry.reduce((sum, b) => sum + b.events.length, 0)
@@ -110,6 +116,26 @@ export class BufferedArchive {
     return this.active
   }
   async sync(): Promise<void> { if (this.active) await this.active; await this.flush() }
+  /**
+   * The Windows session is ending and the process may be ended once this turn is over: everything waiting goes to the
+   * store in one write, and this returns only when it is on disk or `ms` have passed. That includes the chunks of a save
+   * under way not yet sent (Windows asks `query-session-end` first, which starts one); the chunk it is writing is ahead
+   * in the store's queue. While a room is being cleared nothing is handed over, so nothing it removes comes back.
+   * A refused write stays queued for the ordinary save that may still follow.
+   */
+  saveNow(ms: number): 'saved' | 'failed' | 'timeout' | 'none' {
+    if ((!this.count && !this.unsent.length) || this.clearing || !this.store.appendNow) return 'none'
+    const batches = this.unsent.splice(0).flat().concat(this.pending.slice(this.head))
+    this.pending = []; this.head = 0; this.count = 0
+    let result: 'saved' | 'failed' | 'timeout'
+    try { result = this.store.appendNow(batches, ms) }
+    catch (error) { this.onError(error); result = 'failed' }
+    if (result === 'failed') {
+      this.pending = batches.concat(this.pending)
+      this.count += batches.reduce((sum, b) => sum + b.events.length, 0)
+    }
+    return result
+  }
   async boundary(roomId: number): Promise<number> { await this.sync(); return this.store.boundary(roomId) }
   async page(roomId: number, query: HistoryQuery): Promise<HistoryPage> { await this.sync(); return this.store.page(roomId, query) }
   async rooms(): Promise<ArchivedRoom[]> { await this.sync(); return this.store.rooms() }

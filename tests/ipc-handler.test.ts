@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { WebContents } from 'electron'
@@ -198,4 +198,27 @@ test('QR credentials remain isolated until verified, even if headers, body or na
     await jar.flush()
     rmSync(dir, { force: true, recursive: true })
   }
+})
+
+// Read-only for a moment is how a file held by antivirus or the indexer looks to a rename on Windows (EPERM).
+test.skipIf(process.platform !== 'win32')('a login saved while its file is briefly held is kept, not dropped', async () => {
+  const { CookieJar } = await import('../src/main/bili/cookies')
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-login-')), file = join(dir, 'session.bin')
+  const crypto = { isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (text: string) => Buffer.concat([Buffer.from([0xff, 0xfe, 0x00]), Buffer.from(text)]),
+    decryptStringAsync: async (bytes: Buffer) => ({ result: bytes.subarray(3).toString(), shouldReEncrypt: false }) }
+  try {
+    const jar = new CookieJar(file, crypto)
+    jar.set('SESSDATA', 'old'); await jar.save()
+    chmodSync(file, 0o444)
+    const freed = new Promise<void>(resolve => setTimeout(() => { chmodSync(file, 0o666); resolve() }, 150))
+    // A new account: a failed save would remove the old login and keep the new one in memory only.
+    jar.set('SESSDATA', 'new')
+    await jar.save(true)
+    await freed
+    expect(jar.storageStatus().mode).toBe('encrypted')
+    const read = new CookieJar(file, crypto); await read.load()
+    expect(read.get('SESSDATA')).toBe('new')
+    expect(readdirSync(dir)).toEqual(['session.bin'])
+  } finally { if (existsSync(file)) chmodSync(file, 0o666); rmSync(dir, { force: true, recursive: true }) }
 })

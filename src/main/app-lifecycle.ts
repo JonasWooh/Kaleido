@@ -1,4 +1,5 @@
-import { app, dialog, type Notification } from 'electron'
+import { app, dialog, powerMonitor, type Notification } from 'electron'
+import { installSessionEnd } from './session-end'
 import { setReloadGuard, type UiWindow } from './layered-window'
 import { describeActiveWork } from './exit-guard'
 import { withNativeDialog } from './native-dialog'
@@ -135,6 +136,11 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
 
   let quitting = false
   let closing = false
+  /** Windows is shutting down or signing out: nobody is there to answer a dialog. */
+  let sessionEnding = false
+  installSessionEnd({ window: mainWindow, power: powerMonitor, closing: () => closing, flushRooms: () => rooms.flushForArchive(),
+    archive, flushFiles: () => dynamicsStore.flush(),
+    quit: () => { sessionEnding = true; exitConfirmed = true; app.quit() } })
   app.on('before-quit', (event) => {
     if (quitting) return
     event.preventDefault()
@@ -179,6 +185,7 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
       if (failures.length) throw new Error(failures.join('\n'))
     }), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
+      if (sessionEnding) return
       const warning = paymentSaved ? '' : '付款设置可能未保存，重启后请先检查付款开关。\n'
       dialog.showErrorBox('本地记录未能全部保存', `${warning}请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {

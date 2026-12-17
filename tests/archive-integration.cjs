@@ -564,6 +564,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(await forced.boundary(1) > 0, true, 'a later request starts a fresh worker')
     await forced.close()
     await forced.terminate()
+    // Windows session end (session-end.ts): the main thread waits, blocked, while a worker that was not even started yet
+    // writes everything waiting in one go. Nothing on the main thread's event loop may be needed for that.
+    const endingFile = join(dir, 'session-end.sqlite'), ending = new BufferedArchive(new ArchiveClient(endingFile, join(built, 'main/archive-worker.js')))
+    ending.configure(300)
+    ending.enqueue([{ roomId: 3, events: Array.from({ length: 1200 }, (_, i) => event(i, 3)) }])
+    assert.equal(ending.saveNow(10_000), 'saved')
+    assert.equal(ending.saveNow(10_000), 'none', 'nothing is left to hand over')
+    const ended = new ArchiveStore(endingFile)
+    assert.equal(ended.boundary(3), 1201, 'the blocked save wrote every waiting record')
+    ended.close()
+    await ending.close()
     let available = true
     const crypto = { isAsyncEncryptionAvailable: async () => available,
       encryptStringAsync: async text => Buffer.from('test-encrypted:' + Buffer.from(text).toString('base64')),

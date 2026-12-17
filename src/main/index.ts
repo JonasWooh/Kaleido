@@ -14,7 +14,8 @@ import { release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { AppSettings, RevenueRequest, RevenueSource, RoomEventBatch, RoomStatus, StorageInfo, UpdateSource } from '@shared/types'
-import { Menu, Notification, WebContentsView, app, clipboard, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
+import { Menu, Notification, WebContentsView, app, clipboard, dialog, globalShortcut, ipcMain, protocol, screen, session, shell } from 'electron'
+import { startFailed } from './start-failure'
 import { nativeDialogOpen, pickFile } from './native-dialog'
 import { createDomPlayerHost } from './player-dom'
 import { ArchiveClient } from './archive-client'
@@ -93,7 +94,7 @@ app.commandLine.appendSwitch('disk-cache-size', String(DISK_CACHE_BYTES))
 // Two copies would share one login file and one SQLite database. The second one just brings the first forward.
 if (!app.requestSingleInstanceLock()) app.exit(0)
 // From here on warnings and errors are also kept in <data folder>/logs, and an uncaught fault no longer ends the app.
-installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${appVersion()}${boot && boot.baseVersion !== appVersion() ? `（安装包 ${boot.baseVersion}）` : ''} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
+const log = installDiagnostics(join(app.getPath('userData'), 'logs'), `Kaleido ${appVersion()}${boot && boot.baseVersion !== appVersion() ? `（安装包 ${boot.baseVersion}）` : ''} · Electron ${process.versions.electron} · ${process.platform} ${release()}`)
 // Said once, at the start that went back (the state keeps it for 设置 → 关于 until that version is tried again).
 if (boot?.failed && Date.now() - boot.failed.at < 60_000) console.warn(`[update] ${boot.failed.version} 没能启动，已回到 ${appVersion()}`)
 app.on('second-instance', () => {
@@ -781,7 +782,8 @@ app.whenReady().then(() => {
     manualSendRooms,
     autoSend, reservations, revenue, paymentConsent, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }))
-})
+}).catch(error => startFailed(error, { flushLog: () => log.flushSync(), logFile: log.file,
+  showError: (title, content) => dialog.showErrorBox(title, content), exit: code => app.exit(code) }))
 
 app.on('window-all-closed', () => {
   app.quit()

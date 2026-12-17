@@ -11,7 +11,7 @@ export class ArchiveClient implements AsyncArchive {
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
   /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
   constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private readonly absorb: readonly string[] = []) {}
-  private rpc<T>(method: string, args: unknown[]): Promise<T> {
+  private rpc<T>(method: string, args: unknown[], signal?: SharedArrayBuffer): Promise<T> {
     if (!this.worker) {
       const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })
       this.worker = worker
@@ -36,9 +36,20 @@ export class ArchiveClient implements AsyncArchive {
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
-      try { this.worker!.postMessage({ id, method, args }) }
+      try { this.worker!.postMessage(signal ? { id, method, args, signal } : { id, method, args }) }
       catch (error) { this.pending.delete(id); reject(error) }
     })
+  }
+  /**
+   * The session is ending (Windows shutdown or sign-out): the main thread may not get another turn, so it waits here,
+   * blocked, while the worker (a thread of its own) writes. Gives up after `ms`; the worker may still finish.
+   */
+  appendNow(batches: RoomEventBatch[], ms: number): 'saved' | 'failed' | 'timeout' {
+    const signal = new SharedArrayBuffer(4), state = new Int32Array(signal)
+    this.rpc('append', [batches], signal).catch(() => {})
+    Atomics.wait(state, 0, 0, ms)
+    const result = Atomics.load(state, 0)
+    return result === 1 ? 'saved' : result === 2 ? 'failed' : 'timeout'
   }
   mergeWarning(): Promise<string | undefined> { return this.absorb.length ? this.rpc('mergeWarning', []) : Promise.resolve(undefined) }
   append(batches: RoomEventBatch[]): Promise<void> { return this.rpc('append', [batches]) }

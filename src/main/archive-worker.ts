@@ -63,7 +63,15 @@ function scheduleTidy(delay: number): void {
 }
 scheduleTidy(PRUNE_DELAY_MS)
 
-parentPort!.on('message', async ({ id, method, args }) => {
+/** A caller waiting blocked (session end, ArchiveClient.appendNow) is told here: 1 saved, 2 failed. */
+function settle(signal: SharedArrayBuffer | undefined, ok: boolean): void {
+  if (!signal) return
+  const state = new Int32Array(signal)
+  Atomics.store(state, 0, ok ? 1 : 2)
+  Atomics.notify(state, 0)
+}
+
+parentPort!.on('message', async ({ id, method, args, signal }) => {
   try {
     let data: unknown
     switch (method) {
@@ -101,6 +109,10 @@ parentPort!.on('message', async ({ id, method, args }) => {
       case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); clearTimeout(tidyTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
+    settle(signal, true)
     parentPort!.postMessage({ id, ok: true, data })
-  } catch (error) { parentPort!.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error) }) }
+  } catch (error) {
+    settle(signal, false)
+    parentPort!.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error) })
+  }
 })
