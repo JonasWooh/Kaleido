@@ -13776,7 +13776,7 @@
  "src/main/bili/http.ts\u0001biliData › brief\u0001触发风控 [-352]\u00010": {
   "where": "直播间标题栏下方",
   "kind": "状态文字",
-  "what": "弹幕连接被风控拒绝时的原因，后面接「，N 秒后重试」一起显示，所以不再写「请稍后重试」"
+  "what": "弹幕连接被风控拒绝时的原因，后面接「，N 分钟后重试」一起显示，所以不再写「请稍后重试」"
  },
  "src/main/bili/http.ts\u0001biliData › new BiliApiError()\u0001B 站接口错误\u00010": {
   "where": "任何向 B 站读取或提交时",
@@ -15359,6 +15359,11 @@
   "kind": "报错",
   "what": "要检查的文字超过 5 万字符时显示在独轮车的报错位置"
  },
+ "src/main/risk-worker.ts\u0001new Error()\u0001风险检查出错，请重试\u00010": {
+  "where": "独轮车面板",
+  "kind": "报错",
+  "what": "风险检查进程没有收到应有的词典时显示；正常操作不会出现，下一次请求会重新带上词典"
+ },
  "src/main/risk-worker.ts\u0001new Error()\u0001无效的字数上限\u00010": {
   "where": "独轮车面板",
   "kind": "报错",
@@ -15374,10 +15379,15 @@
   "kind": "状态文字",
   "what": "弹幕连接断开时的原因，后面接「，N 秒后重试」一起显示"
  },
- "src/main/rooms.ts\u0001RoomConnection › message\u0001${reason}，${Math.round(delay / 1000)} 秒后重试\u00010": {
+ "src/main/rooms.ts\u0001retryIn › 返回值\u0001${Math.max(1, Math.ceil(ms / 60_000))} 分钟后重试\u00010": {
   "where": "直播间标题栏下方",
   "kind": "状态文字",
-  "what": "弹幕连接断开后等待重连时显示，监控室和聚焦导航里也有；前半是原因，数字是等待秒数"
+  "what": "被风控或限流拒绝后等待重连时，接在原因后面（「触发风控 [-352]，3 分钟后重试」），监控室和聚焦导航里也有；每过一分钟减一"
+ },
+ "src/main/rooms.ts\u0001retryIn › 返回值\u0001${Math.max(1, Math.round(ms / 1000))} 秒后重试\u00010": {
+  "where": "直播间标题栏下方",
+  "kind": "状态文字",
+  "what": "弹幕连接断开后等待不到一分钟的重连时，接在原因后面（「连接已断开，2 秒后重试」），监控室和聚焦导航里也有"
  },
  "src/main/rooms.ts\u0001RoomManager › text\u0001已手动刷新连接\u00010": {
   "where": "弹幕栏",

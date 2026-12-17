@@ -5,6 +5,7 @@ import { RISK_CODES } from '../reconnect'
 import { parseRecentDanmaku, parseSuperChat } from './parse'
 import { signWbi } from './wbi'
 import { parseRoomInput } from '../../shared/roomInput'
+import { biliImage } from '../../shared/biliImage'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 
@@ -64,7 +65,7 @@ export async function resolveRoom(input: string, background = false, options: { 
       shortId: room.short_id,
       anchorUid: room.uid,
       anchorName: data.anchor_info?.base_info?.uname ?? '',
-      anchorFace: data.anchor_info?.base_info?.face?.replace(/^http:/, 'https:') || undefined,
+      anchorFace: biliImage(data.anchor_info?.base_info?.face),
       title: typeof room.title === 'string' ? room.title : '',
       ...(typeof room.title === 'string' ? {} : { titleUnavailable: true }),
       liveStatus: room.live_status,

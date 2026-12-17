@@ -50,7 +50,7 @@
 | 收藏动态 | [bili/dynamics.ts](../src/main/bili/dynamics.ts)、[dynamics-monitor.ts](../src/main/dynamics-monitor.ts)、[dynamics-store.ts](../src/main/dynamics-store.ts)，类型与文案在 [shared/dynamics.ts](../src/shared/dynamics.ts) | 关注动态流的解析与只读请求；收藏房间批量识别主播；按间隔轮询、基线、退避、未读和提示；`dynamics.json` 缓存（与账号绑定）。收藏列表沿用 `live:watch`，两个监控各取所需。 |
 | 动态点赞与评论 | [bili/replies.ts](../src/main/bili/replies.ts)、[dynamic-interactions.ts](../src/main/dynamic-interactions.ts) | 评论列表、回复与动态详情的解析；点赞、评论点赞、发评论只经 `DynamicInteractions`：校验输入、要求登录与 CSRF、防重复、换账号丢弃结果，成功的点赞写回动态缓存。没有定时调用。 |
 
-直播工具和收藏动态这些接口返回的图片地址（头像、封面、动态和评论图片）经 [bili/image.ts](../src/main/bili/image.ts) 的 `biliImage` 再交给界面：只放行 B 站图片 CDN（`hdslb.com`），一律改成 https，因为界面的内容安全策略只允许这些。
+B 站给的图片地址都经 [shared/biliImage.ts](../src/shared/biliImage.ts) 的 `biliImage` 再交给界面或写进本地记录：弹幕推送（头像、舰长图标、表情、礼物图）、礼物 v2、天选和红包图标、财富勋章和气泡、表情面板、送礼面板（含背包）、找直播、查房的主播头像、登录账号头像、直播工具和收藏动态（头像、封面、动态和评论图片）。只放行 B 站图片 CDN（`*.hdslb.com`，和界面内容安全策略的 `img-src` 一致），一律改成 https，`//` 开头的按 https；别的主机、`javascript:`、相对路径、带端口或用户名、超过 2048 字的都不要，界面显示文字、首字或默认样式。2026-12-17 以前有 8 份各自的实现，弹幕推送、礼物、天选和送礼面板的那几份不看主机。
 
 ### 一条弹幕在主进程里的路径
 

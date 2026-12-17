@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
-import type { MaskResult, RiskDictionary, TextPlan, TextPlanner } from '../shared/textPlan'
+import { isNormalizedDictionary, type MaskResult, type RiskDictionary, type TextPlan, type TextPlanner } from '../shared/textPlan'
 
 interface Request { id: number; message: object; preview: boolean; resolve: (value: any) => void; reject: (error: Error) => void }
 /** Lazy worker with one in-flight message and one coalesced draft preview. Sends take priority over queued previews. */
@@ -10,6 +10,11 @@ export class RiskPlannerService implements TextPlanner {
   private current?: Request
   private queue: Request[] = []
   private disposed = false
+  /**
+   * The dictionary the worker holds, normalized and compiled: a request with the same (frozen) one says so instead of
+   * copying it over again. Unset when the worker is new or answered with an error, so the next request carries it.
+   */
+  private sent?: RiskDictionary
   constructor(private readonly workerFile = join(__dirname, 'risk-worker.js')) {}
   get started(): boolean { return !!this.worker }
   private rpc<T>(message: object, preview = false): Promise<T> {
@@ -34,7 +39,7 @@ export class RiskPlannerService implements TextPlanner {
         if (this.worker !== worker || this.current?.id !== reply.id) return
         const current = this.current!; this.current = undefined
         if (reply.ok) current.resolve(reply.data)
-        else current.reject(new Error(reply.error))
+        else { this.sent = undefined; current.reject(new Error(reply.error)) }
         this.pump()
       })
       worker.on('error', error => { if (this.worker === worker) this.fail(error instanceof Error ? error : new Error(String(error))) })
@@ -42,11 +47,16 @@ export class RiskPlannerService implements TextPlanner {
     }
     const index = this.queue.findIndex(r => !r.preview)
     this.current = this.queue.splice(index < 0 ? 0 : index, 1)[0]
-    try { this.worker.postMessage({ id: this.current.id, ...this.current.message }) }
+    // Decided here, not when queued: sends overtake previews, so the order the worker sees is this one.
+    const { dictionary, ...rest } = this.current.message as { dictionary?: RiskDictionary }
+    const message = dictionary === undefined ? rest : dictionary === this.sent ? { ...rest, sameDictionary: true } : { ...rest, dictionary }
+    if (dictionary !== undefined) this.sent = isNormalizedDictionary(dictionary) ? dictionary : undefined
+    try { this.worker.postMessage({ id: this.current.id, ...message }) }
     catch (error) { this.fail(error as Error) }
   }
   private fail(error: Error): void {
     const worker = this.worker; this.worker = undefined
+    this.sent = undefined
     this.current?.reject(error); this.current = undefined
     for (const request of this.queue) request.reject(error)
     this.queue = []

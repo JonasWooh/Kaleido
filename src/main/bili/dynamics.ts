@@ -4,7 +4,7 @@ import {
 } from '../../shared/dynamics'
 import { biliData } from './http'
 import { readRoomBatch } from './room-base'
-import { biliImage } from './image'
+import { biliImage } from '../../shared/biliImage'
 import { signWbi } from './wbi'
 
 /**

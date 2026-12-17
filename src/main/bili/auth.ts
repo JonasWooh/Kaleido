@@ -3,6 +3,7 @@ import type { AuthStatus, QrCodeTicket, QrPollResult, UserInfo } from '@shared/t
 import type { CookieJar } from './cookies'
 import { BiliNetworkError, biliData, biliRequest } from './http'
 import { invalidateWbiKey } from './wbi'
+import { biliImage } from '../../shared/biliImage'
 
 interface NavData {
   isLogin: boolean
@@ -21,7 +22,8 @@ interface QrPollData {
 const PASSPORT = 'https://passport.bilibili.com'
 const LOGIN_REFERER = 'https://www.bilibili.com/'
 
-const httpsUrl = (url = ''): string => url.replace(/^http:/, 'https:')
+/** A picture the window cannot load is none: the account area shows its placeholder. */
+const httpsUrl = (url: unknown): string => biliImage(url) ?? ''
 
 /** Waits before checking a stored login again after a check failed (offline, timeout, an odd answer); the last repeats. */
 export const AUTH_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000]

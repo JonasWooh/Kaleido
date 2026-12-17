@@ -1,6 +1,7 @@
 import { isCompleteStyleAssets } from '../../shared/styleAssets'
 import type { BubbleImage, StyleAssets } from '@shared/types'
 import { biliRequest } from './http'
+import { biliImage } from '../../shared/biliImage'
 
 const LIVE_API = 'https://api.live.bilibili.com'
 const TTL_MS = 6 * 60 * 60 * 1000
@@ -17,11 +18,8 @@ const LAYERED_BUBBLE_TYPE = 8
 
 type Raw = any
 
-const https = (url: unknown): string | undefined =>
-  typeof url === 'string' && /^(https?:)?\/\/[^/]*hdslb\.com\//.test(url) ? url.replace(/^(https?:)?\/\//, 'https://') : undefined
-
 function bubbleImage(raw: Raw): BubbleImage | undefined {
-  const url = https(raw?.url)
+  const url = biliImage(raw?.url)
   const width = Number(raw?.width)
   const height = Number(raw?.height)
   return url && width > 0 && height > 0 ? { url, width, height } : undefined
@@ -32,7 +30,7 @@ export function parseWealthConfig(content: unknown): Pick<StyleAssets, 'wealthMe
   const wealthMedals: StyleAssets['wealthMedals'] = {}
   for (const item of Array.isArray(config?.wealth_level_medal) ? config.wealth_level_medal : []) {
     const level = Number(item?.id)
-    const url = https(item?.url)
+    const url = biliImage(item?.url)
     if (level > 0 && url) wealthMedals[level] = url
   }
   const bubbles: StyleAssets['bubbles'] = {}
@@ -50,7 +48,7 @@ export function parseGuardIcons(data: unknown): StyleAssets['guardIcons'] {
   const icons: StyleAssets['guardIcons'] = {}
   const raw = (data as Raw)?.medal_icon?.guard_icon
   for (const level of [1, 2, 3]) {
-    const url = https(raw?.[level])
+    const url = biliImage(raw?.[level])
     if (url) icons[level] = url
   }
   return icons

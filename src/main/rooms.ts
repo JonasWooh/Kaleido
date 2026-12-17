@@ -30,6 +30,19 @@ const RECENT_INTERVAL_MS = 5000
 const traceIdentity = createIdentityTrace()
 /** After a login change every room reconnects; this far apart, so their token requests do not leave in one burst. */
 const RESTART_STAGGER_MS = 200
+/**
+ * A connection counts as made once it stayed up this long. The welcome packet arrives before the server has looked at
+ * the credentials; one closed right after it must not set the wait back to a second.
+ */
+const STABLE_MS = 10_000
+
+/**
+ * How long until the next try, as the status line says it. A wait of a minute or more (after a refusal for asking too
+ * often) is said in whole minutes, rounded up, and said again as it runs down; a short one in seconds, once.
+ */
+export function retryIn(ms: number, minutes: boolean): string {
+  return minutes ? `${Math.max(1, Math.ceil(ms / 60_000))} 分钟后重试` : `${Math.max(1, Math.round(ms / 1000))} 秒后重试`
+}
 
 const reported = new Set<string>()
 /** A push the code cannot handle is skipped and logged once per kind of failure, never thrown at the whole app. */
@@ -66,6 +79,17 @@ export class RoomConnection {
   private audienceAt = 0
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
+  /** The pending retry (0 when none), what it says, and whether it is a wait after a refusal for asking too often. */
+  private retryAt = 0
+  private retryReason = ''
+  private retryMinutes = false
+  private refusedWait = false
+  /** Updates the status line's minutes while a long wait runs down. */
+  private countdown: NodeJS.Timeout | undefined
+  /** When the current socket was welcomed; 0 while it is not. See `STABLE_MS`. */
+  private welcomedAt = 0
+  /** The live state the last LIVE or PREPARING push announced, or what the room was read as before any. */
+  private announced: RoomInfo['liveStatus'] | undefined
   private readonly seenSuperChats = new Set<string>()
   private readonly seenGifts = new Set<string>()
   private readonly seenInteractions = new Map<string, number>()
@@ -79,20 +103,28 @@ export class RoomConnection {
   constructor(
     readonly info: RoomInfo,
     private readonly deps: Deps,
-  ) {}
+  ) { this.announced = info.liveStatus }
 
   start(): void {
     void this.connect()
   }
 
-  /** Drop the current socket and connect again with fresh credentials (e.g. after login/logout). */
-  restart(delay = 0): void {
-    if (this.stopped) return
-    this.attempt = 0; this.refusals = 0
+  /**
+   * Drop the current socket and connect again with fresh credentials (after a login change, or `manual`: the user's
+   * 刷新). A manual one during the wait after a refusal for asking too often only says the wait again: asking now would
+   * be refused too and start the wait over. A manual one also keeps the count of refusals (only a stable connection or
+   * a login change clears it), so a refusal right after it still waits longer. Returns whether it reconnects.
+   */
+  restart(delay = 0, manual = false): boolean {
+    if (this.stopped) return false
+    if (manual && this.refusedWait && this.retryAt > Date.now()) { this.announceRetry(); return false }
+    this.attempt = 0
+    if (!manual) this.refusals = 0
     this.teardown()
-    if (delay <= 0) { void this.connect(); return }
+    if (delay <= 0) { void this.connect(); return true }
     this.deps.status({ roomId: this.info.roomId, state: 'reconnecting' })
     this.retryTimer = setTimeout(() => void this.connect(), delay)
+    return true
   }
 
   stop(): void {
@@ -104,7 +136,8 @@ export class RoomConnection {
   private teardown(): void {
     this.generation++
     this.clearWatchdog()
-    clearTimeout(this.retryTimer)
+    this.clearRetry()
+    this.welcomedAt = 0
     this.drain(true)
     const live = this.live
     this.live = undefined
@@ -115,12 +148,16 @@ export class RoomConnection {
     const generation = ++this.generation
     const current = (): boolean => !this.stopped && generation === this.generation
     const { roomId } = this.info
+    this.clearRetry()
     this.deps.status({ roomId, state: this.attempt === 0 ? 'connecting' : 'reconnecting' })
 
     let conf: Awaited<ReturnType<typeof getDanmuConf>>
     try {
       await this.deps.auth.ensureChecked()
       if (!current()) return
+      // Opening the room did not wait for a device id that could not be read. Asked again alongside the token (one
+      // request shared by every room); the socket takes it if it is back by then, otherwise the next connection does.
+      if (!this.deps.jar.get('buvid3')) this.deps.auth.ensureBuvid?.()?.catch(() => { /* risk control may refuse more often without it */ })
       conf = await getDanmuConf(roomId)
     } catch (err) {
       if (!current()) return
@@ -151,13 +188,14 @@ export class RoomConnection {
     this.watchdog = setTimeout(() => {
       if (!isCurrent()) return
       console.warn(`[room ${roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
+      this.settle()
       this.teardown()
       this.scheduleRetry('连接超时')
     }, WATCHDOG_MS)
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
-      this.attempt = 0; this.refusals = 0
+      this.welcomedAt = Date.now()
       this.watchdog?.refresh()
       this.deps.status({ roomId, state: 'connected' })
     })
@@ -178,14 +216,26 @@ export class RoomConnection {
       if (!isCurrent()) return
       this.live = undefined
       this.clearWatchdog()
+      this.settle()
       this.scheduleRetry('连接已断开')
     })
   }
 
   private receive(data: Parameters<typeof parseCommand>[1]): void {
     const { roomId } = this.info
-    const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    const parsed = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    const { events, status, interaction, lottery } = parsed
+    let { event } = parsed
     traceIdentity(roomId, data, this.deps.auth.uid, event)
+    // The server often sends LIVE twice at a start, and again when the streamer's upload reconnects. A repeat changes
+    // nothing: its line would show twice and the session statistics would start a new session there. Compared before
+    // `deps.status`, which writes the new state into `info`. A state read over HTTP in between does not count as an
+    // announcement, so a start or end the push did not tell yet is still shown.
+    const cmd = (data as { cmd?: unknown } | undefined)?.cmd
+    if ((cmd === 'LIVE' || cmd === 'PREPARING') && status?.liveStatus !== undefined) {
+      if (status.liveStatus === this.announced && status.liveStatus === this.info.liveStatus) event = undefined
+      this.announced = status.liveStatus
+    }
     // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
     const audience = status?.audience
     const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
@@ -275,18 +325,45 @@ export class RoomConnection {
     this.watchdog = undefined
   }
 
+  /** A socket that stayed up for `STABLE_MS` was a real connection: the next drop starts the waits from the shortest. */
+  private settle(): void {
+    if (this.welcomedAt && Date.now() - this.welcomedAt >= STABLE_MS) { this.attempt = 0; this.refusals = 0 }
+    this.welcomedAt = 0
+  }
+
+  private clearRetry(): void {
+    clearTimeout(this.retryTimer)
+    clearTimeout(this.countdown)
+    this.retryTimer = undefined
+    this.countdown = undefined
+    this.retryAt = 0
+    this.refusedWait = false
+  }
+
   private scheduleRetry(reason: string, refused = false): void {
     if (this.stopped) return
     const delay = reconnectDelay(refused ? this.refusals : this.attempt, refused)
     if (refused) this.refusals++
     this.attempt++
-    this.deps.status({
-      roomId: this.info.roomId,
-      state: 'reconnecting',
-      message: `${reason}，${Math.round(delay / 1000)} 秒后重试`,
-    })
-    clearTimeout(this.retryTimer)
+    this.clearRetry()
+    this.retryAt = Date.now() + delay
+    this.retryReason = reason
+    this.retryMinutes = delay >= 60_000
+    this.refusedWait = refused
     this.retryTimer = setTimeout(() => void this.connect(), delay)
+    this.announceRetry()
+  }
+
+  /** Says the wait left; a wait of minutes is said again each time the minute changes (at most ten times). */
+  private announceRetry(): void {
+    clearTimeout(this.countdown)
+    this.countdown = undefined
+    const left = this.retryAt - Date.now()
+    if (left <= 0) return
+    this.deps.status({ roomId: this.info.roomId, state: 'reconnecting', message: `${this.retryReason}，${retryIn(left, this.retryMinutes)}` })
+    const minutes = Math.ceil(left / 60_000)
+    // A little past the change, so a timer that fires a millisecond early does not say the same minute twice.
+    if (this.retryMinutes && minutes > 1) this.countdown = setTimeout(() => this.announceRetry(), left - (minutes - 1) * 60_000 + 50)
   }
 }
 
@@ -419,11 +496,13 @@ export class RoomManager {
     return conn
   }
 
-  /** User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. */
+  /**
+   * User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. During a
+   * wait after a refusal the status line says the wait again instead (see `RoomConnection.restart`); returns false then.
+   */
   restart(roomId: number): boolean {
     const conn = this.rooms.get(roomId)
-    if (!conn) return false
-    conn.restart()
+    if (!conn?.restart(0, true)) return false
     this.queue({ kind: 'system', id: `${roomId}-refresh-${Date.now().toString(36)}`, roomId, ts: Date.now(), text: '已手动刷新连接' })
     return true
   }

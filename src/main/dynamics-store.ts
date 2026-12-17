@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
-import { biliImage } from './bili/image'
+import { biliImage } from '../shared/biliImage'
 import {
   DYNAMIC_ID, MAX_DYNAMIC_EMOTES, MAX_DYNAMIC_IMAGES, MAX_DYNAMIC_ITEMS, MAX_DYNAMIC_TEXT, compareDynamicIds, dynamicUrl, validReplyTarget,
   type DynamicContent, type DynamicEmote, type DynamicImage, type DynamicItem, type DynamicKind, type DynamicStat,

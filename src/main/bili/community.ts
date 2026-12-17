@@ -2,7 +2,7 @@ import type { CommunityUser, FollowingList, FollowingPage, MedalPage, RankEntry,
 import type { RoomInfo } from '@shared/types'
 import { RISK_CODES } from '../reconnect'
 import { BiliApiError, biliData } from './http'
-import { biliImage } from './image'
+import { biliImage } from '../../shared/biliImage'
 import { signWbi } from './wbi'
 import { parseRoomInput, resolveRoom, roomsBaseInfo, type RoomBase } from './room'
 import { ROOM_BATCH } from './room-base'

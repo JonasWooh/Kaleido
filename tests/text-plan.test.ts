@@ -42,7 +42,9 @@ test('saved dictionary survives reopening; rejected edits and editing a returned
   const second = new RiskDictionaryStore(file)
   await second.load()
   expect(second.get()).toEqual(value)
-  second.get().words.push('不应修改缓存')
+  // Handed out as it is, not copied: frozen, so a caller cannot change what the next one reads.
+  expect(second.get()).toBe(second.get())
+  expect(() => second.get().words.push('不应修改缓存')).toThrow()
   expect(second.get()).toEqual(value)
 })
 

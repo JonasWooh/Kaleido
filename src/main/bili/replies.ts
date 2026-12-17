@@ -4,7 +4,7 @@ import {
 } from '../../shared/dynamics'
 import { parseChargeEmoticonPack } from './emoticons'
 import { biliData } from './http'
-import { biliImage } from './image'
+import { biliImage } from '../../shared/biliImage'
 
 /**
  * Comments under a dynamic. The two lists are GETs whose fields come from the anonymous probe of 2026-11-26

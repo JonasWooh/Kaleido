@@ -1,12 +1,18 @@
 import { parentPort } from 'node:worker_threads'
-import { loadRiskLexicons, maskRiskWords, normalizeDictionary, planText, riskMatcherStats } from '../shared/textPlan'
+import { loadRiskLexicons, maskRiskWords, normalizeDictionary, planText, riskMatcherStats, type RiskDictionary } from '../shared/textPlan'
+
+/** The last dictionary received, normalized; the client sends `sameDictionary` instead of it while it is unchanged. */
+let kept: RiskDictionary | undefined
 
 // Client dispatches one request at a time. Vocabulary import and compilation are confined to this worker.
-parentPort!.on('message', async ({ id, method, text, limit, dictionary, mode }) => {
+parentPort!.on('message', async ({ id, method, text, limit, dictionary, sameDictionary, mode }) => {
   try {
     if (method === 'stats') { parentPort!.postMessage({ id, ok: true, data: riskMatcherStats() }); return }
     if (typeof text !== 'string' || text.length > 50_000) throw new Error('内容最多 50000 字符')
-    const config = normalizeDictionary(dictionary)
+    if (!sameDictionary) kept = undefined
+    // The same object each time, so the compiled matcher is found by identity, without serializing the word lists.
+    const config = kept ??= sameDictionary ? undefined : normalizeDictionary(dictionary)
+    if (!config) throw new Error('风险检查出错，请重试')
     await loadRiskLexicons(config)
     let data
     if (method === 'mask') data = maskRiskWords(text, config)

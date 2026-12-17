@@ -1,10 +1,9 @@
 import type { LotteryUpdate, RoomLottery } from '@shared/lottery'
 import { biliData } from './http'
 import { signWbi } from './wbi'
+import { biliImage } from '../../shared/biliImage'
 
 type Raw = any
-const https = (url: unknown): string | undefined =>
-  typeof url === 'string' && /^(https?:)?\/\//.test(url) ? url.replace(/^(https?:)?\/\//, 'https://') : undefined
 const short = (value: unknown, limit = 80): string => typeof value === 'string' ? value.trim().slice(0, limit) : ''
 
 /** Field names follow the live page's `filterAnchorLottery`; `time` is the seconds left. */
@@ -14,7 +13,7 @@ export function parseAnchorLottery(roomId: number, data: Raw, now = Date.now()):
   const award = short(data?.award_name), count = Number(data?.award_num)
   const gift = short(data?.gift_name), giftCount = Number(data?.gift_num)
   const conditions = [short(data?.require_text), gift ? `赠送 ${gift}${giftCount > 1 ? ` ×${giftCount}` : ''}` : ''].filter(Boolean)
-  return { kind: 'anchor', id, roomId, endsAt: now + seconds * 1000, icon: https(data?.asset_icon_webp) ?? https(data?.asset_icon),
+  return { kind: 'anchor', id, roomId, endsAt: now + seconds * 1000, icon: biliImage(data?.asset_icon_webp) ?? biliImage(data?.asset_icon),
     title: award ? `天选时刻：${award}${count > 1 ? ` ×${count}` : ''}` : '天选时刻',
     ...(conditions.length ? { requirement: conditions.join(' · ') } : {}) }
 }
@@ -25,7 +24,7 @@ export function parseRedPocket(roomId: number, data: Raw, now = Date.now()): Roo
   const status = data?.lot_status === undefined ? 1 : Number(data.lot_status)
   if (!Number.isSafeInteger(id) || id <= 0 || !(end > current) || status !== 1) return undefined
   const sender = short(data?.sender_name, 40)
-  return { kind: 'red', id, roomId, endsAt: now + (end - current) * 1000, icon: https(data?.icon_web) ?? https(data?.icon_url),
+  return { kind: 'red', id, roomId, endsAt: now + (end - current) * 1000, icon: biliImage(data?.icon_web) ?? biliImage(data?.icon_url),
     title: sender ? `人气红包：来自 ${sender}` : '人气红包' }
 }
 

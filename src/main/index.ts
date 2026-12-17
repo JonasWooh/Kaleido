@@ -687,7 +687,9 @@ app.whenReady().then(() => {
     if (wallOnly === true) wallOnlyRooms.add(info.roomId)
     else wallOnlyRooms.delete(info.roomId)
     await Promise.all([
-      auth.ensureBuvid(),
+      // One of the risk-control inputs, not a condition: the room was read already and connects without it. The
+      // connection asks for it again (`RoomConnection.connect`).
+      auth.ensureBuvid().catch((error: unknown) => console.warn('[auth] buvid unavailable, connecting without it', error)),
       (async () => { try { await archive.remember(info.roomId, info.anchorName); info.historyBefore = await archive.boundary(info.roomId) } catch (error) { console.error('[archive] unavailable', error) } })(),
     ])
     liveMonitor.open(info)

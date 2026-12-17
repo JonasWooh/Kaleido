@@ -28,10 +28,12 @@ dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
 const fixtureRoomId = 456, sockets = []
 let fixtureLive = 0, fixtureTitle = '收包集成测试'
-let signedIn = false, orders = 0, finishOrder
+let signedIn = false, orders = 0, finishOrder, spiReads = 0
 safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  // The device id cannot be read at first: the room still opens, and its connection reads it again.
+  if (path === '/x/frontend/finger/spi' && spiReads++ === 0) throw new TypeError('fetch failed')
   if (path === '/x/passport-login/web/qrcode/generate') return Response.json({ code: 0, data: { url: 'https://fixture.invalid', qrcode_key: 'fixture' } })
   if (path === '/x/passport-login/web/qrcode/poll') {
     signedIn = true
@@ -142,6 +144,7 @@ app.whenReady().then(async () => {
   await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
   await ui.wait('document.querySelector(".room-column")')
   await until(() => sockets.length === 1, 'the production room WebSocket was opened')
+  assert.equal(spiReads, 2, 'a failed device id read does not stop the room from opening and is retried by the connection')
   await ui.evaluate('window.api.overlay.open(456)')
   const findOverlay = () => BaseWindow.getAllWindows().find(view => view !== win && view.getTitle() === '置顶弹幕')
   await until(findOverlay, 'the overlay window opened')

@@ -3,7 +3,8 @@ import { DEFAULT_RISK_DICTIONARY, normalizeDictionary, type RiskDictionary } fro
 import { atomicWrite, retryWhileHeld } from './atomic-file'
 
 export class RiskDictionaryStore {
-  private value = DEFAULT_RISK_DICTIONARY
+  /** Always a normalized (frozen) dictionary: handed out as it is, and the risk worker keeps it until it changes. */
+  private value = normalizeDictionary(DEFAULT_RISK_DICTIONARY)
   private saving = false
   /** The file was there but not taken in (damaged, or locked at start): it is copied aside before anything replaces it. */
   private keepAside = false
@@ -35,7 +36,11 @@ export class RiskDictionaryStore {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     this.keepAside = false
   }
-  get(): RiskDictionary { return structuredClone(this.value) }
+  /**
+   * The same frozen object until the next save: no copy of a dictionary that may hold a hundred thousand words for
+   * every 独轮车 send and every preview, and the risk worker recognises it (`RiskPlannerService`) without receiving it again.
+   */
+  get(): RiskDictionary { return this.value }
   async update(value: RiskDictionary): Promise<RiskDictionary> {
     const next = normalizeDictionary(value)
     if (this.saving) throw new Error('词典正在保存，请稍后重试')

@@ -3,6 +3,7 @@ import { biliData, biliRequest, type BiliApiError, type BiliResponse } from './h
 import { resolveRoom } from './room'
 import { signWbi } from './wbi'
 import { isDailySuperChatTier } from '../../shared/superChatEligibility'
+import { biliImage } from '../../shared/biliImage'
 
 const API = 'https://api.live.bilibili.com'
 type ObjectData = Record<string, unknown>
@@ -28,10 +29,7 @@ export function parseWallet(value: unknown): WalletInfo {
   return { gold: integer(object(value).gold, '余额') }
 }
 
-function image(value: unknown): string | undefined {
-  return typeof value === 'string' && /^(https?:)?\/\//.test(value)
-    ? value.replace(/^http:/, 'https:').replace(/^\/\//, 'https://') : undefined
-}
+const image = biliImage
 
 /**
  * Mirrors the web gift panel: `gold_list` is the 礼物 page and `tab_list` holds the other pages (粉丝团, 航海 …).
