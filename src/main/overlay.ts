@@ -227,6 +227,10 @@ export class OverlayService {
     const b = this.win.getBounds()
     this.win.setBounds({ ...b, width: Math.max(OVERLAY_MIN_SIZE.width, Math.min(4000, Math.round(width as number))),
       height: Math.max(OVERLAY_MIN_SIZE.height, Math.min(4000, Math.round(height as number))) })
+    // A size set here raises `resize` but never `resized` (that one follows the system's own sizing), so it is kept
+    // here. Read back: the system may clamp what was asked. A drag's steps share one write.
+    this.bounds = this.win.getBounds()
+    this.scheduleSave()
   }
 
   forward(batches: readonly RoomEventBatch[]): void {

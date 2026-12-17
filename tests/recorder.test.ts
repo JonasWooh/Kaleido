@@ -1237,6 +1237,39 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('the automatic list keeps real room numbers: a short one is turned into its room on adding, and one kept from before once the status read leaves it out', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-short-'))
+  try {
+    // 5050 is a short number kept from before; the status read answers under the real number only, as B 站 does.
+    writeFileSync(join(dir, 'recorder.json'), JSON.stringify({ autoRooms: [5050, 42] }))
+    const real = new Map([[5050, 123456], [77, 7700]]), looked: number[] = []
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    const service = createRecorderService({ handle: (channel, fn) => { handlers.set(channel, fn) }, file: join(dir, 'recorder.json'), videos: join(dir, 'Videos'), ready: Promise.resolve(),
+      send: () => {}, chooseFolder: async () => undefined, reveal: async () => {}, playInfo: async () => { throw new Error('主播未开播') }, userAgent: 'test',
+      rooms: async ids => new Map(ids.map(id => real.get(id) ?? id).map(id => [id, { roomId: id, anchorName: '', title: '', liveStatus: 0 as const }])),
+      canonical: async roomId => {
+        looked.push(roomId)
+        if (roomId === 999) throw new Error('没有找到直播间')
+        if (roomId === 88) return undefined
+        return real.get(roomId) ?? roomId
+      } })
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args) as Promise<RecorderSnapshot>
+    const stored = (): RecorderSettings => JSON.parse(readFileSync(join(dir, 'recorder.json'), 'utf8'))
+    await until(() => stored().autoRooms.includes(123456), 'the short number kept from before is corrected after the first read')
+    expect(stored().autoRooms).toEqual([123456, 42])
+    expect(looked).toEqual([5050])
+    // Added in the settings: stored under the real number. Not found: refused. Cannot tell now: kept as typed.
+    expect((await call(IPC.recorderAuto, 77, true)).settings.autoRooms).toEqual([123456, 42, 7700])
+    await expect(call(IPC.recorderAuto, 999, true)).rejects.toThrow('没有找到直播间')
+    expect((await call(IPC.recorderAuto, 88, true)).settings.autoRooms).toEqual([123456, 42, 7700, 88])
+    // From the room's own panel the number is already the real one: not looked up again.
+    const before = looked.length
+    await call(IPC.recorderAuto, 43, true, true)
+    expect(looked.length).toBe(before)
+    await service.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('a growing FLV file already holds its length and keyframes, so one cut short by a crash still has them', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-grow-'))
   try {

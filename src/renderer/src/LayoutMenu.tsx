@@ -48,7 +48,7 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   // Escape with focus elsewhere: the same step back as inside (leave renaming first, then close).
-  useDismissable(open, () => { if (editing) setEditing(undefined); else setOpen(false) })
+  useDismissable(open, () => { if (editing) setEditing(undefined); else setOpen(false) }, () => setOpen(false))
   const presence = usePresence(open, POPOVER_EXIT_MS)
 
   const run = async (layout: SavedLayout): Promise<void> => {

@@ -52,6 +52,8 @@ export interface RecorderDeps {
   waitingChanged?: (waiting: WaitingRecording[]) => void
   /** 回到最新: a picture of the room is open, so a start may come from its recording connection (live-tap.ts). */
   pictured?: (roomId: number) => boolean
+  /** Rooms of the automatic list a status read that succeeded said nothing of: a short number, or a room gone. */
+  unanswered?: (roomIds: readonly number[]) => void
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
@@ -572,6 +574,9 @@ export class Recorder {
       this.checking = new Set(batch)
       try { found = await this.deps.rooms(batch) } catch { this.checking.clear(); continue }
       if (this.closing) return
+      const listed = this.deps.settings().autoRooms
+      const unanswered = batch.filter(roomId => !found.has(roomId) && listed.includes(roomId))
+      if (unanswered.length) this.deps.unanswered?.(unanswered)
       for (const roomId of batch) {
         if (!this.checking.delete(roomId)) continue
         // A wait kept from the last run has no name yet: the look that serves it brings one.

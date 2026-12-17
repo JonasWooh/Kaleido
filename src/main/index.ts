@@ -27,7 +27,8 @@ import { AuthService } from './bili/auth'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
-import { USER_AGENT, initHttp } from './bili/http'
+import { BiliApiError, USER_AGENT, initHttp } from './bili/http'
+import { RISK_CODES } from './reconnect'
 import { getPlayInfo } from './bili/stream'
 import { createRecorderService } from './recorder/service'
 import { getRoomLotteries } from './bili/lottery'
@@ -237,7 +238,12 @@ app.whenReady().then(() => {
     },
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
     playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, userAgent: USER_AGENT,
-    pictured: roomId => playerView.showsRoom(roomId) })
+    pictured: roomId => playerView.showsRoom(roomId),
+    canonical: roomId => resolveRoom(String(roomId)).then(info => info.roomId, error => {
+      // B 站 answered and there is no such room; anything else (offline, refused) cannot tell.
+      if (error instanceof BiliApiError && !RISK_CODES.has(error.code)) throw new Error('没有找到直播间')
+      return undefined
+    }) })
   const rooms = new RoomManager(
     auth,
     jar,

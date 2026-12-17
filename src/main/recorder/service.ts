@@ -59,9 +59,17 @@ interface Options {
   ready: Promise<unknown>
   /** 回到最新: a picture of the room is open (see `RecorderDeps.pictured`). */
   pictured?: RecorderDeps['pictured']
+  /**
+   * The real number of a room given by any of its numbers (a short one included). Nothing when that cannot be told now
+   * (offline, refused); throws when there is no such room.
+   */
+  canonical?: (roomId: number) => Promise<number | undefined>
 }
 
-export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, userAgent, ready, pictured }: Options) {
+/** A room on the automatic list the status read did not answer for is looked up again no sooner than this. */
+const RELIST_RETRY_MS = 10 * 60_000
+
+export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, userAgent, ready, pictured, canonical }: Options) {
   const store = new RecorderStore(file)
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
@@ -84,9 +92,28 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     await kept
     if (waitingSaveError) throw new Error(waitingSaveError)
   }
+  // The status read answers under a room's real number only, so a short number on the list (typed, or kept from before
+  // numbers were looked up on adding) would wait for ever. Each one it leaves out is looked up, once per RELIST_RETRY_MS.
+  const relistAt = new Map<number, number>()
+  const relist = async (listed: number): Promise<void> => {
+    const real = await canonical?.(listed).catch(() => undefined)
+    if (!real || real === listed) return
+    await store.change(current => current.autoRooms.includes(listed)
+      ? { ...current, autoRooms: [...new Set(current.autoRooms.map(id => id === listed ? real : id))] } : current)
+    send(IPC.recorderChanged, changed())
+  }
+  const unanswered = (roomIds: readonly number[]): void => {
+    if (!canonical) return
+    const now = Date.now()
+    for (const roomId of roomIds) {
+      if ((relistAt.get(roomId) ?? 0) > now) continue
+      relistAt.set(roomId, now + RELIST_RETRY_MS)
+      void relist(roomId).catch(error => console.warn(`[recorder] room ${roomId} could not be looked up`, error))
+    }
+  }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
     changed: () => send(IPC.recorderChanged, snapshot()),
-    waitingChanged: saveWaiting, pictured })
+    waitingChanged: saveWaiting, pictured, unanswered })
   const changed = (): RecorderSnapshot => { recorder.settingsChanged(); return snapshot() }
   // The waits kept from the last run are there before the first request is answered.
   void loaded.then(() => recorder.restore(store.get().waiting ?? []))
@@ -110,9 +137,12 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   })
   // `fromNext`: asked in the room's own panel, where a broadcast that is on is started by the panel's button. The list
   // then takes the room from its next broadcast, instead of starting this one a few seconds after the switch was set.
-  handle(IPC.recorderAuto, async (roomId: unknown, on: unknown, fromNext: unknown) => {
-    if (!validRecordRoom(roomId) || typeof on !== 'boolean' || (fromNext !== undefined && typeof fromNext !== 'boolean')) throw new Error('无效的直播间')
+  handle(IPC.recorderAuto, async (asked: unknown, on: unknown, fromNext: unknown) => {
+    if (!validRecordRoom(asked) || typeof on !== 'boolean' || (fromNext !== undefined && typeof fromNext !== 'boolean')) throw new Error('无效的直播间')
     await loaded
+    // Typed in the settings, it may be a short number; the room's own panel already has the real one. Not told now: kept
+    // as typed, and `unanswered` corrects it once the list is read.
+    const roomId: number = on && !fromNext && canonical ? (await canonical(asked)) ?? asked : asked
     if (on && fromNext && !store.get().autoRooms.includes(roomId) && await rooms([roomId]).then(found => found.get(roomId)?.liveStatus === 1, () => false)) recorder.leaveBroadcast(roomId)
     await store.change(current => {
       const without = current.autoRooms.filter(id => id !== roomId)

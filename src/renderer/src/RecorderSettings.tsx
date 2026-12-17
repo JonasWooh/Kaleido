@@ -1,6 +1,7 @@
 import { FolderOpen, Plus, Square, Trash2, Video } from '@icons'
 import { useState } from 'react'
 import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordingState } from '@shared/recorder'
+import { parseRoomInput } from '@shared/roomInput'
 import { recorderAct, useRecorder } from './recorder'
 
 const PHASE: Record<RecordingState['phase'], string> = { waiting: '等待开播', connecting: '连接中', recording: '录像中', reconnecting: '重连中', error: '已停止' }
@@ -12,8 +13,9 @@ export function RecorderSettings() {
   if (!recorder) return <section className="settings-group settings-recorder"><h4>录像</h4><p className="hint">正在读取…</p></section>
   const { settings, recordings } = recorder
   const act = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => { setBusy(true); try { return await recorderAct(action) } finally { setBusy(false) } }
-  const roomId = /^\s*(?:https?:\/\/live\.bilibili\.com\/(?:blanc\/)?)?(\d{1,16})\b/.exec(room)?.[1]
-  const add = async (): Promise<void> => { if (roomId && await act(() => window.api.recorder.auto(Number(roomId), true))) setRoom('') }
+  // The same reading as 打开直播间; a short number is turned into the real one where it is kept (main process).
+  const roomId = (() => { try { return parseRoomInput(room) } catch { return undefined } })()
+  const add = async (): Promise<void> => { if (roomId && await act(() => window.api.recorder.auto(roomId, true))) setRoom('') }
   const stateOf = (id: number): RecordingState | undefined => recordings.find(item => item.roomId === id)
   const lastOf = (id: number) => recorder.finished?.find(item => item.roomId === id)
   const crowded = (id: number): string | undefined => recorder.crowded?.includes(id) ? `已开播，同时录像已满 ${MAX_RECORDINGS} 个，空闲后自动开始` : undefined

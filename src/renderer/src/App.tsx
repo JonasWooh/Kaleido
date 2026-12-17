@@ -34,7 +34,7 @@ import { useDynamics, useDynamicsUnread } from './useDynamics'
 import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
-import { dismissTop } from './dismissStack'
+import { dismissAll, dismissTop } from './dismissStack'
 import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { PopMenu } from './PopMenu'
@@ -212,7 +212,8 @@ export default function App() {
       // certain to begin, so declining the question above connects nothing.
       wakeWallRooms()
       if (single) await window.api.player.setMode('multi-single')
-      while (dismissTop()) { /* Clear pop-ups before replacing the room controls with the wall. */ }
+      // Clear pop-ups before replacing the room controls with the wall.
+      dismissAll()
       setCommunityTab(undefined)
       setNavigationOpen(false)
       // From focus mode nothing lines up with the tiles, so the window cross-fades; from the columns each room travels.

@@ -348,6 +348,16 @@ describe('OverlayService', () => {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
     expect(saved).toEqual({ preferences: { ...DEFAULT_OVERLAY_PREFERENCES, mode: 'scroll', videoPosition: { x: 0.37, y: 0.72 } }, bounds: { x: 5, y: 6, width: 300, height: 200 } })
   })
+  test('a size from the page\'s grip is saved without the window reporting `resized`', async () => {
+    const { overlay, windows, file } = service()
+    overlay.open(1, '甲')
+    windows[0].bounds = { x: 5, y: 6, width: 300, height: 200 }
+    // Electron raises only `resize` for a size set by the app (checked on Windows); nothing is emitted here at all.
+    overlay.resize(520, 380)
+    overlay.dispose()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(JSON.parse(readFileSync(file, 'utf8')).bounds).toEqual({ x: 5, y: 6, width: 520, height: 380 })
+  })
   test('preview reaches the attached decoder without changing saved preferences; save, cancel and locking end it', () => {
     const { overlay, windows } = service()
     overlay.open(1, '甲'); overlay.update({ showVideo: true })
