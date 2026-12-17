@@ -26,7 +26,10 @@ export class RevenueService {
   private busyRoom?: number
   private reads = new Map<string, Promise<RevenueCatalog>>()
   isAnyPaying(): boolean { return this.busy }
-  isPaying(roomId: number): boolean { return this.busyRoom === roomId }
+  /** Paying in this room, or a reserved SC for it being quoted (closing the room then would end it unpaid). */
+  isPaying(roomId: number): boolean { return this.busyRoom === roomId || this.reserving.has(roomId) }
+  /** Rooms with a reserved SC's prepare in progress, counted; its confirm follows within the same microtask run. */
+  private readonly reserving = new Map<number, number>()
   private generation = 0
   private confirmationGeneration = 0
   /** Counts rooms being closed, and remembers each room's last time: closing one room never touches another's payment. */
@@ -110,7 +113,23 @@ export class RevenueService {
       ...(source === 'superchat' ? { customAmount: (tiers as { customAmount?: boolean }).customAmount !== false } : {}) }
   }
 
-  async prepare(input: RevenueRequest): Promise<RevenueQuote> {
+  /**
+   * `reservation`: a reserved SC's own quote, confirmed right after (sc-reservations.ts `payThroughRevenue`). It leaves
+   * the room's manual quotes alone, so a confirmation page open in that room stays valid, and while it is read the room
+   * counts as paying. Every check is the same as for a manual quote.
+   */
+  async prepare(input: RevenueRequest, origin: 'manual' | 'reservation' = 'manual'): Promise<RevenueQuote> {
+    if (origin !== 'reservation') return this.quote(input, false)
+    const roomId = input?.roomId
+    this.reserving.set(roomId, (this.reserving.get(roomId) ?? 0) + 1)
+    try { return await this.quote(input, true) } finally {
+      const left = (this.reserving.get(roomId) ?? 1) - 1
+      if (left > 0) this.reserving.set(roomId, left)
+      else this.reserving.delete(roomId)
+    }
+  }
+
+  private async quote(input: RevenueRequest, reservation: boolean): Promise<RevenueQuote> {
     if (this.busy) throw new Error('有一笔赠送正在处理，请稍后再试')
     const generation = this.generation, leaves = this.leaves
     const confirmationGeneration = this.confirmationGeneration
@@ -123,8 +142,9 @@ export class RevenueService {
     const current = await this.session()
     if (confirmationGeneration !== this.confirmationGeneration) throw new Error('确认已失效，未发送')
     if (generation !== this.generation || current.uid !== session.uid || this.leftSince(leaves, request.roomId, prepared.quote.room.roomId)) throw new Error('账号或房间状态已变化，请重新确认')
+    // A new manual quote replaces the room's earlier ones (only the latest page can be confirmed); a reserved SC's does not.
     for (const [id, value] of this.quotes) {
-      if (value.quote.expiresAt <= this.now() || value.quote.room.roomId === request.roomId) this.quotes.delete(id)
+      if (value.quote.expiresAt <= this.now() || (!reservation && value.quote.room.roomId === request.roomId)) this.quotes.delete(id)
     }
     this.unlocked(session.uid, revision)
     this.quotes.set(prepared.quote.id, { ...prepared, revision })

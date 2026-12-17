@@ -47,7 +47,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   const ledger = new (load('ledger').LedgerService)({ getUid: () => 123, db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
   const revenue = new (load('bili/revenue').RevenueService)({
-    room: async () => ({ ...room, anchorUid: data.payeeUid ?? room.anchorUid }), wallet: async () => ({ gold: 100000 }),
+    room: async () => ({ ...room, anchorUid: data.payeeUid ?? room.anchorUid }), wallet: async () => ({ gold: data.walletGold ?? 100000 }),
     gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }, { id: 'gift', name: '礼物', giftIds: [35638] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
       coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' },
     // A card with sub-options: one dearer, one not unlocked yet.

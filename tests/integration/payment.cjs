@@ -325,13 +325,15 @@ async function checkConfirmations(ui, data, consent) {
 
   // Only change the stand-in server after the choice and the price are visible.
   const before = data.postCount
-  for (const [key, value] of [['giftUnitGold', 900], ['payeeUid', 987]]) {
+  for (const [key, value] of [['giftUnitGold', 900], ['payeeUid', 987], ['walletGold', 99000]]) {
     await gift(1)
     await ui.wait(`document.querySelector('.revenue-content[aria-busy=false]') && document.querySelector('${pay}:enabled')?.textContent.includes('¥1')`)
     data[key] = value
     try {
       await ui.click(pay)
       if (key === 'giftUnitGold') await ui.wait('document.querySelector(".revenue-summary .revenue-amount")?.textContent.includes("¥0.9")')
+      // The balance read at payment differs from the one shown: the review page comes up and says why.
+      else if (key === 'walletGold') await ui.wait('document.querySelector(".revenue-summary") && document.querySelector(".revenue-content .error")?.textContent.includes("余额已变化")')
       else await ui.wait('document.querySelector(".revenue-content .error")?.textContent.includes("收件主播") && !document.querySelector(".revenue-summary")')
       assert.equal(data.postCount, before, 'a changed price or payee cannot be paid directly')
     } finally { delete data[key] }

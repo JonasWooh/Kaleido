@@ -1755,6 +1755,16 @@
   "kind": "按钮文字",
   "what": "保存对词典的全部修改，保存后才起作用"
  },
+ "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › <p>\u0001词典已在别处更新[button]\u00010": {
+  "where": "独轮车面板 → 本地风险词典",
+  "kind": "状态文字",
+  "what": "这里有没保存的修改时，词典在另一个房间的面板或预览里被保存，显示在保存按钮下方"
+ },
+ "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › <button>\u0001放弃修改并载入\u00010": {
+  "where": "独轮车面板 → 本地风险词典",
+  "kind": "按钮文字",
+  "what": "丢掉这里没保存的修改，换成别处刚保存的词典"
+ },
  "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › setError()\u0001已保存\u00010": {
   "where": "独轮车面板 → 本地风险词典",
   "kind": "状态文字",
@@ -8923,6 +8933,11 @@
   "kind": "报错",
   "what": "报价变化时切换到订单核对页"
  },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › setError()\u0001余额已变化，请核对订单。\u00010": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "报错",
+  "what": "直接付款时读到的余额和面板显示的不同，改为显示订单核对页"
+ },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <p>\u0001本月支出已达到提醒线 ¥{yuan(receipt.ledger.reminderGold)}。\u00010": {
   "where": "赠送面板 → 赠送结果",
   "kind": "说明文字",
@@ -9241,10 +9256,10 @@
   "what": "填了自定义金额时「预约」按钮不可点，悬停说明原因",
   "before": "预约只支持固定档位，自定义金额请直接发送"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 title\u0001开播时或定时自动发这条 SC\u00010": {
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 title\u0001按条件或定时自动发这条 SC\u00010": {
   "where": "赠送面板 → SC 页底部",
   "kind": "悬停提示",
-  "what": "「预约」按钮的悬停说明：这个按钮是做什么的",
+  "what": "「预约」按钮的悬停说明：按条件（开播、改标题、主播发言）或定时自动发这条 SC",
   "before": "开播时或在指定时间自动发送这条 SC"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001请检查自定义金额\u00010": {

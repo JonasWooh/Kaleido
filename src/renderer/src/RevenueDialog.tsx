@@ -24,6 +24,7 @@ const STALE_MS = 30_000
 const REVIEW_GUARD_MS = 500
 const TARGET_CHANGED = '账号或收件主播已变化，请重新打开面板。'
 const OFFER_CHANGED = '赠送内容或金额有变化，请核对订单。'
+const BALANCE_CHANGED = '余额已变化，请核对订单。'
 const batteries = (text: string) => /^\d{1,7}$/.test(text.trim()) ? Number(text.trim()) : undefined
 /** The user confirmed offline SC by a real order on 2026-11-06. It stays a warning: the server still decides each order. */
 const OFFLINE_SC_WARNING = '主播未开播，发送 SC 可能被 B 站拒绝，或主播无法看到。'
@@ -275,6 +276,8 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         return
       }
       if (!matches) setError(OFFER_CHANGED)
+      // Paying directly, but the balance read now differs from the one shown: the review page says why it appeared.
+      else if (direct && value.wallet.gold !== balance) setError(BALANCE_CHANGED)
       setQuote(value)
     } catch (err) {
       const refusal = message(err)
@@ -559,7 +562,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         </div>}
         {scEditing ? <div className="modal-actions sc-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
-          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "开播时或定时自动发这条 SC"} disabled={busy || !valid || !!custom || changed}
+          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "按条件或定时自动发这条 SC"} disabled={busy || !valid || !!custom || changed}
             onClick={() => { if (!lock.current) { setError(undefined); setReserving({ room: catalog.room, uid, tier: tier!, text: text.trim() }) } }}><AlarmClock size={16} aria-hidden/>预约</button>
           <button key="selection" type="button" data-payment={direct || undefined} className="primary sc-submit" disabled={busy || !valid} {...selectionActions}>
             {busy ? '处理中…' : tier ? <>{direct ? '支付并发送 SC' : '下一步：核对订单'}<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}

@@ -453,6 +453,8 @@ app.whenReady().then(() => {
         const { roomId, liveStatus } = snapshot, title = snapshot.titleUnavailable ? undefined : snapshot.title
         popout.observe(roomId, liveStatus, title)
         overlay.observe(roomId, liveStatus)
+        // Published only on a change, for open and favourite rooms alike; reservations recheck over HTTP before acting.
+        reservations.observe(roomId, liveStatus, title)
         const info = rooms.info(roomId)
         if (!info) continue
         // A push has already patched the room. Only a fresh HTTP correction advances the background baseline here.

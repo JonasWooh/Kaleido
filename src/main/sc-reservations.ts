@@ -78,7 +78,7 @@ class ReservationPaymentBusy extends Error {}
  */
 export function payThroughRevenue(revenue: Pick<RevenueService, 'prepare' | 'cancel' | 'confirm' | 'isAnyPaying'>) {
   return async (payment: ScReservationPayment, beforeSubmit: () => void): Promise<RevenueReceipt> => {
-    const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text })
+    const quote = await revenue.prepare({ source: 'superchat', roomId: payment.roomId, tierId: payment.tierId, text: payment.text }, 'reservation')
     const matches = (current: RevenueQuote) => current.uid === payment.uid && current.room.roomId === payment.roomId &&
       current.room.anchorUid === payment.anchorUid && current.totalGold === payment.totalGold &&
       current.source === 'superchat' && current.text === payment.text && sameSuperChatTier(current.tier, payment.tier)
@@ -317,7 +317,10 @@ export class ScReservationService {
     return this.list()
   }
 
-  /** Any other source of room state (open columns, the reminder monitor) shortens detection further. */
+  /**
+   * Any other source of room state (open columns, the reminder monitor's changes) shortens detection further. A stale
+   * or wrong report costs one HTTP recheck at most: nothing is paid on it (see recheck).
+   */
   observe(roomId: number, liveStatus: number | undefined, title?: string): void {
     for (const task of [...this.tasks.values()]) if (task.state.roomId === roomId) this.consider(task, liveStatus, title)
   }

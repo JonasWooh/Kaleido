@@ -492,6 +492,42 @@ describe('manual gift and SC payments', () => {
     expect((await f.service.confirm(next.id)).state).toBe('accepted')
   })
 
+  test('a reserved SC paying in a room leaves that room\'s open confirmation page valid, and its order still checked', async () => {
+    const f = fixture()
+    const manual = await f.service.prepare(f.gift)
+    const pay = payThroughRevenue(f.service)
+    const payment = { roomId: 456, tierId: 40, tier: (await f.api.tiers(f.room))[0], text: '测试留言', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: false }
+    expect((await pay(payment, () => {})).state).toBe('accepted')
+    // The page was not replaced; its figures are now out of date, so it asks for a fresh review instead of paying.
+    f.balance(70_000)
+    await expect(f.service.confirm(manual.id)).rejects.toThrow('余额或消费记录已变化')
+    expect(f.posts).toHaveLength(1)
+    // A manual quote still replaces the room's earlier one.
+    const older = await f.service.prepare(f.gift)
+    await f.service.prepare(f.gift)
+    await expect(f.service.confirm(older.id)).rejects.toThrow('确认已失效')
+  })
+
+  test('the room of a reserved SC being quoted counts as paying, so it cannot be closed under it', async () => {
+    const f = fixture(); let release!: () => void, reached!: () => void
+    const reachedRoom = new Promise<void>((resolve) => { reached = resolve })
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    const room = f.api.room
+    f.api.room = async (roomId) => { reached(); await hold; return room(roomId) }
+    const quoting = f.service.prepare(f.sc, 'reservation')
+    await reachedRoom
+    expect([f.service.isPaying(456), f.service.isPaying(999), f.service.isAnyPaying()]).toEqual([true, false, false])
+    release()
+    await quoting
+    expect(f.service.isPaying(456)).toBe(false)
+    // A manual quote being read does not hold its room; a failed reserved one lets go too.
+    f.api.room = async (roomId) => { expect(f.service.isPaying(456)).toBe(false); return room(roomId) }
+    await f.service.prepare(f.sc)
+    f.api.room = async () => { throw new Error('网络错误') }
+    await expect(f.service.prepare(f.sc, 'reservation')).rejects.toThrow('网络错误')
+    expect(f.service.isPaying(456)).toBe(false)
+  })
+
   test('reservation submission guards inspect the freshly re-read room and reject before POST', async () => {
     const f = fixture()
     f.room.liveStatus = 1

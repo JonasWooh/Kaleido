@@ -733,7 +733,7 @@
   - 点击已打开房间的卡片和点栏头的关闭按钮效果相同，运行中的独轮车也会停止；双击的第二下被忽略，否则刚打开就会关掉。
   - 独轮车「被屏蔽时跳过」只用于长文本拆分，只认 B 站明确的 `f` / `k` 响应，连续 5 句被屏蔽仍暂停。详见 [auto-send.md](auto-send.md)。
   - 不做跨房间发送排队（2026-11-05 用户决定）：不同房间各发各的，一个卡住的请求不能拖慢别的房间。防重复靠每房间的冷却和“正在发送”保护，防失效靠发送前的账号、任务和房间检查，这些都不需要限制跨房间并发。曾短暂接入过串行提交，已移除。
-  - 关闭窗口、刷新、关闭房间都直接终止独轮车，不询问；预约和付款仍会询问，因为它们一旦丢失不容易察觉。关闭房间不会取消预约，所以关闭房间时不提示。
+  - 关闭窗口、刷新、关闭房间都直接终止独轮车，不询问；预约和付款仍会询问，因为它们一旦丢失不容易察觉。关闭房间不会取消预约，所以关闭房间时不提示；只有 SC 预约倒计时结束后读报价的一两秒里关房会被拦下（2026-12-17，见「付款与自动化」一节）。
   - 更名 LapChat Nexus 只改显示名称和产物文件名。安装标识 `local.laplace-chat.desktop`、数据目录 `%APPDATA%\laplace-chat-local` 和内部协议 `laplace-stream://` 不变，否则旧版本的登录、记录和设置都读不到；GitHub 仓库名和工作目录也未改。（2026-11-29 更名 Kaleido 时这些也一并改名，旧数据自动迁移，见「更名 Kaleido 与新图标」。）
 
 ### 繁忙房间下的交互修复（2026-11-20）
@@ -2358,3 +2358,24 @@
 - **验证**：`tests/stream.test.ts`：加密、锁定是 `restricted`，未开播（含没有 `live_status` 的回复）是 `offline`，解不了的编码和不认识的格式是 `unsupported`，没有地址、隐藏、风控标记仍是普通错误；`info` 把前三种交回 `StreamStop` 并记「选流失败」，隐藏的仍抛错。HLS：签名过期后同一次刷新拿到新地址、播放列表和分段编号不变、分段照常能取；线路一直不通时 30 秒内只多查一次；换地址期间房间停止，不再连线、名额释放；新查询的清晰度变了时 502、不连新地址；手选编码的会话从 `alternatives` 里换到同一编码；换线路起的会话在新地址里先连另一条线路；全部线路失败时先换一次地址再 502（原用例的查询次数和线路顺序随之改）。旧地址：签名还有一小时时过了 60 秒先答复、起播用后台查到的；只剩一分钟、没有 `expires`、手选编码时照旧等查询；旧地址两条线路都被拒时同一请求里等后台查询再连上，播放器没看到失败；录像连接在 `info` 之后变得不可用时起播用新地址。`tests/live-stitch.test.ts`：自己的连接一直没连上、录像连接结束，按 `closeUpMaxMs` 出错且取消连线；连接在等的期间连上，照原来的方式接上；播放器不读时 2 MB/s 的流在约 12.5 秒的积压时结束，远不到 64 MB，时间戳在起播后向前跳十分钟时也一样（原有 64 MB 用例照旧通过）。`tests/player-gates.test.ts`（新）：`player:info` 参数的接受和拒绝、换线路和换编码的放行与七种拒绝、进行中再点被拒、归属结束时只清掉那个播放器的进行中标记、当前编码不发命令、其他命令原样通过、页面关闭／重新加载／崩溃各释放一次且只注册一次。`stall` 场景末尾：像「刷新」那样清掉地址、重开画面，取流说已加密，画面显示「直播间已加密」，之后 4 秒不再取流、不再连线。以上新用例在改动前的 `stream-proxy.ts`、`live-stitch.ts` 上都失败。`bun run test:changed` 通过（typecheck、build、storage、startup、egg、chat、history、fit、hover、rooms、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls；逻辑测试 1070 个）。第一次运行时新加的 `stall` 检查只清了地址、断了上游，画面 15 秒里一直显示在播，没有走到重新取流，改成和「刷新」一样同时重开画面后通过。
 - **未验证**：真实 B 站 HLS 签名的有效期和过期时的返回；真实加密、锁定直播间的取流回复；睡眠唤醒换网络后旧地址被拒再连的实际耗时；先用旧地址省下的起播时间没有 A/B 实测（按文档里查询耗时的实测推算）。
 - **主要代码**：`src/main/stream-proxy.ts`（`pick`、`signedAhead`、`sameStream`、`handle`、`refreshHls`、`hlsPlaylist`）、`src/main/live-stitch.ts`（`afterTapEnd`、`openOwn`、`tapBacklog`）、`src/main/bili/stream.ts`（`StreamUnplayableError`）、`src/shared/player.ts`（`StreamStop`）、`src/renderer/src/LivePlayer.tsx`、`src/main/player-gates.ts`（新）、`src/main/player-runtime.ts`、`tests/player-integration.cjs`、`tests/integration/recovery.cjs`、`tests/support/suites.cjs`、`tests/research/video-in-dom/e5.cjs`。
+
+## 付款与自动化：预约付款不清掉手动核对页、读报价时不能关房、余额不同时写明原因、开播提醒交给预约、风险词典不丢草稿 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）付款与自动化的七条低危项。一是预约 SC 付款和手动付款共用 `RevenueService.prepare`，它成功后清掉同一房间所有报价：房间 A 停在「确认赠送」页时，A 的预约 SC 一付款，再点「确认支付」只得到「确认已失效」。二是预约 SC 倒计时结束、正在读报价（`prepare`）的一两秒里关掉这个房间的栏，`revenue.leave` 让这次报价以「账号或房间状态已变化，请重新确认」作废，预约无从重新确认，和「关闭房间不会取消预约」不符。三是关掉「赠送前核对订单」后点付款，读到的余额和面板显示的不同就改走核对页，什么都不说。四是开播提醒（收藏和已打开的房间）查到的开播和新标题没交给预约，和 `observe` 的注释不符，错过推送时要等预约自己的备用检测。五是风险词典编辑器在词典被别处保存（另一房间的面板、预览里「停用此词」）时直接用新词典盖掉没保存的草稿（包括刚导入的几万条），四个词表框每次按键都整表 `split`／`join`。六是 SC「预约」按钮的悬停只写了开播和定时。七是 revenue.md 写「可见房间稳定 800 毫秒后串行预读礼物与 SC」，代码这时只预加载面板代码。
+- **做法**：
+  - `prepare(input, origin)`：`payThroughRevenue` 传 `'reservation'`，只清过期报价，不清同房间的手动报价；手动报价仍然替换同房间的旧报价。其余检查和手动报价完全相同，确认（`confirm`）也照旧。
+  - 同一个 `'reservation'` 报价读取期间按房间计数，`isPaying(roomId)` 也算它：`room:leave` 原有的「付款正在处理，请等待结果后再关闭直播间」拦截覆盖到这一段。报价完成到进入 `confirm` 之间只隔几个微任务，IPC 插不进来，`busyRoom` 接着拦，所以从读报价到结果回来关房都被拦下。
+  - 赠送面板：直接付款时报价一致但余额不同，核对页上写「余额已变化，请核对订单。」，和「赠送内容或金额有变化」同一位置。
+  - `index.ts` 的开播提醒 `publish` 里加 `reservations.observe(roomId, liveStatus, title)`，不论房间是否打开（预约房间常常没开栏）。`publish` 只在开播状态、标题等变化时调用，不会每轮都喂同一个值。
+  - 风险词典编辑器的草稿拆到 `riskDictionaryDraft.ts`：词表按框里的原文保存，保存时才拆行；`receiveSaved` 决定新词典来了怎么办：没改过就换上，改过就留着并标记，编辑器写「词典已在别处更新」和「放弃修改并载入」。保存期间又打了字，保存完不覆盖这些字。自己保存的结果经 IPC 广播回来（内容相同的副本）不算别处更新。拆行时去掉重复（`fromDraft`），导入 TXT 和已有词表重合时按去重后的条数检查 10 万条上限，和改动前一样（复核意见：最初的拆分先拼接再检查，6 万条再导入同一份会报「每组词汇最多 100000 条」）。
+  - SC「预约」按钮悬停改成「按条件或定时自动发这条 SC」，和预约弹幕按钮一致。revenue.md 的预读写成实际行为。
+- **取舍**：
+  - **第 46 条拦关房，不放宽报价检查**：也可以让预约的报价不看「房间关过没有」（预约自己读房间，不依赖栏里的信息），但那是在付款路径上少一道检查；拦关房只让界面多等一两秒，付款检查一条不少。代价是倒计时结束后那一两秒点关闭会看到「付款正在处理」，等结果出来再关。`onPageReplaced` 关掉只在监控室里的房间时不经过这道拦截，这时预约照旧作废、不付款。
+  - **预约付款后，留下的手动核对页不能直接付**：留下的报价在 `confirm` 里照旧比较余额、本次支出，预约扣过款这些都变了，所以会要求重新核对。比原来多一步「核对」，不是多付。
+  - **开播提醒喂给预约不加请求**：提醒的快照本来就在查；预约收到后照旧等延迟、用 HTTP 复核才算数，快照旧了最多多一次复核，复核不通过按原来的退避等。预约自己的备用检测不因此减少。
+  - **词典草稿仍是受控文本框**：改成非受控要在保存、导入、载入时手动同步四个框，容易漏；按原文存字符串已省掉每键的整表拆分和拼接，React 每次渲染比较一次框里的值。不做自动合并：别处停用一个词、这里又导入几万条时，合并结果用户看不到；改为写明并让用户选，直接保存就以这里为准。
+  - **监控室收起、唤醒时关房被拒的情况不另处理**（复核意见）：`useRooms` 的 `wakeWallRooms` 在重连期间房间已从监控室关掉时调 `rooms.leave` 并忽略失败，赶上预约读报价的一两秒会被拒，主进程里这个房间留着连接、界面上没有它，直到下次关房或重启。原来 `busyRoom`（付款进行中）就有同样的窗口，这次只长了一两秒，不涉及付款；要补需在付款结束后重试关房，收益小于多出的状态。
+  - **审查第 51 条 reservations.md 的部分已由 038220e 改正**（「不查禁言」），这次只改 revenue.md。
+- **验证**：`tests/revenue.test.ts`：预约付款后同房间的手动报价还在，确认时因余额和本次支出变化要求重新核对、不付款，手动报价仍替换同房间旧报价（旧代码下得到「确认已失效」，测试失败）；预约报价读取期间该房间 `isPaying` 为真、别的房间和 `isAnyPaying` 不受影响，读完或失败后放开，手动报价读取期间不占房间。`tests/risk-dictionary-draft.test.ts`：原文与保存的行、勾选核心词、没改过时换上新词典、改过（含 5 万条导入）时保留并标记、自己保存的副本回来不标记、6 万条再导入同一份 6 万行仍能通过检查（去重前是 12 万行）。`payment` 场景加一例：直接付款时余额变了，出现核对页并写「余额已变化」，不下单。`bun run test:changed` 通过（typecheck、逻辑测试 1081 个、storage、startup、egg、chat、history、fit、hover、rooms、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls）。
+- **未验证**：开播提醒接到预约的那一行没有单元测试，`observe` 本身已有测试。「词典已在别处更新」那一行（按钮左边距 8）的排版没有截图核对。
+- **主要代码**：`src/main/bili/revenue.ts`（`prepare`、`isPaying`）、`src/main/sc-reservations.ts`（`payThroughRevenue`）、`src/main/index.ts`（开播提醒 `publish`）、`src/renderer/src/RevenueDialog.tsx`、`src/renderer/src/RiskDictionaryEditor.tsx`、`src/renderer/src/riskDictionaryDraft.ts`（新）、`tests/support/app.cjs`（`walletGold`）、`tests/integration/payment.cjs`。
