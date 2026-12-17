@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
-import { DanmakuSender } from '../src/main/bili/danmaku'
+import { DanmakuSender, unconfirmedAsResult } from '../src/main/bili/danmaku'
+import { UnconfirmedSendError } from '../src/shared/danmaku'
 import { initHttp } from '../src/main/bili/http'
 import { invalidateWbiKey } from '../src/main/bili/wbi'
 import type { AuthService } from '../src/main/bili/auth'
@@ -23,7 +24,8 @@ function setup() {
   let active = 0, peak = 0
   const posts: { room: number; text: string; at: number }[] = []
   const catalogReads: number[] = []
-  let submit = async (_text: string): Promise<Reply> => ({ code: 0, message: 'OK' })
+  /** A `Response` is returned as it is (an HTTP refusal); a reply becomes B 站's JSON. */
+  let submit = async (_text: string): Promise<Reply | Response> => ({ code: 0, message: 'OK' })
   let loadCatalog = async () => {}
   let loadKey = async () => {}
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -48,7 +50,10 @@ function setup() {
     const form = new URLSearchParams(String(init?.body))
     posts.push({ room: Number(form.get('roomid')), text: form.get('msg')!, at: Date.now() })
     active++; peak = Math.max(peak, active)
-    try { return Response.json({ ...await submit(form.get('msg')!), data: {} }) } finally { active-- }
+    try {
+      const reply = await submit(form.get('msg')!)
+      return reply instanceof Response ? reply : Response.json({ ...reply, data: {} })
+    } finally { active-- }
   }) as typeof fetch
   return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, catalogReads,
     onKey: (handler: typeof loadKey) => { loadKey = handler },
@@ -200,6 +205,38 @@ test('losing the reply to a submitted POST keeps the cooldown but cancelling bef
   await expect(s.sender.send(101, 'once')).rejects.toThrow('可能已送达')
   await expect(s.sender.send(101, 'once')).rejects.toThrow('发送太快')
   expect(s.posts).toHaveLength(1)
+})
+
+test('only a submitted send with no answer is unconfirmed; a page send gets it as a result, a refusal stays an error', async () => {
+  const s = setup()
+  s.onSubmit(async () => { throw Error('lost') })
+  const lost = await s.sender.send(101, 'lost').catch((error: unknown) => error)
+  expect(lost).toBeInstanceOf(UnconfirmedSendError)
+  expect(await unconfirmedAsResult(s.sender.send(102, 'lost too'))).toEqual({ unconfirmed: true })
+  expect(await unconfirmedAsResult(s.sender.sendEmoticon(103, 'sticker'))).toEqual({ unconfirmed: true })
+  // B 站 answered no, or nothing was posted: not "may have gone out".
+  s.onSubmit(async () => ({ code: 10030, message: '发送太快' }))
+  const refused = await s.sender.send(104, 'refused').catch((error: unknown) => error)
+  expect(refused).toBeInstanceOf(Error)
+  expect(refused).not.toBeInstanceOf(UnconfirmedSendError)
+  await expect(unconfirmedAsResult(s.sender.send(105, 'refused'))).rejects.toThrow('10030')
+  await expect(unconfirmedAsResult(s.sender.send(106, 'cancelled', () => { throw Error('cancel') }))).rejects.toThrow('cancel')
+  s.onSubmit(async () => ({ code: 0, message: 'OK' }))
+  expect(await unconfirmedAsResult(s.sender.send(107, 'fine'))).toEqual({})
+})
+
+test('a risk-control refusal after the POST is a definite failure that keeps the interval; a gateway error stays unconfirmed', async () => {
+  const s = setup()
+  for (const status of [412, 429]) {
+    s.onSubmit(async () => new Response('', { status }))
+    const refused = await unconfirmedAsResult(s.sender.send(110 + status, 'refused')).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(Error)
+    expect(refused).not.toBeInstanceOf(UnconfirmedSendError)
+    expect((refused as Error).message).toBe(`请求太频繁 [HTTP ${status}]`)
+    expect(s.sender.availableIn(110 + status)).toBeGreaterThan(0)
+  }
+  s.onSubmit(async () => new Response('', { status: 502 }))
+  expect(await unconfirmedAsResult(s.sender.send(120, 'gateway'))).toEqual({ unconfirmed: true })
 })
 
 test('a 307 or 308 never forwards a form or JSON write to the redirect target', async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describeActiveWork } from '../src/main/exit-guard'
 import { readWindowState, restoredBounds } from '../src/main/window-state'
-import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/src/sendEcho'
+import { isEcho, rememberSent, sentHistory, watchForEcho } from '../src/renderer/src/sendEcho'
 import { configureSentHistory } from '../src/renderer/src/sentHistory'
 import { errorMessage } from '../src/renderer/src/errorText'
 import { anchoredPosition, besidePosition } from '../src/renderer/src/panelPosition'
@@ -74,15 +74,40 @@ afterEach(() => { (globalThis as { window?: unknown }).window = realWindow })
 test('waiting for an echo ends when it arrives or when time runs out, and leaves no listener behind', async () => {
   let listener: ((batches: RoomEventBatch[]) => void) | undefined, subscribed = 0
   ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; subscribed++; return () => { listener = undefined } } } } }
-  const arrived = waitForEcho(1, 5, { text: '你好' }, 1000)
+  const arrived = watchForEcho(1, 5, { text: '你好' })
   listener!([{ roomId: 2, events: [said(5, '你好')] }])
   listener!([{ roomId: 1, events: [said(6, '你好')] }])
   listener!([{ roomId: 1, events: [said(5, '你好')] }])
-  expect(await arrived).toBe(true)
+  arrived.answered(1000)
+  expect(await arrived.seen).toBe(true)
   expect(listener).toBeUndefined()
-  expect(await waitForEcho(1, 5, { text: '没人回' }, 5)).toBe(false)
+  const missing = watchForEcho(1, 5, { text: '没人回' })
+  missing.answered(5)
+  expect(await missing.seen).toBe(false)
   expect(listener).toBeUndefined()
-  expect(subscribed).toBe(2)
+  const failed = watchForEcho(1, 5, { text: '发送失败' })
+  failed.stop()
+  expect(await failed.seen).toBe(false)
+  expect(listener).toBeUndefined()
+  expect(subscribed).toBe(3)
+})
+
+test('the wait for an echo runs from the answer, so a copy that arrives while a slow answer is still on its way counts', async () => {
+  let listener: ((batches: RoomEventBatch[]) => void) | undefined
+  ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; return () => { listener = undefined } } } } }
+  const slow = watchForEcho(1, 5, { text: '慢' })
+  // Longer than the whole wait passes before the answer: still listening.
+  await Bun.sleep(30)
+  expect(listener).toBeDefined()
+  listener!([{ roomId: 1, events: [said(5, '慢')] }])
+  slow.answered(5)
+  expect(await slow.seen).toBe(true)
+  const late = watchForEcho(1, 5, { text: '晚' })
+  late.answered(50)
+  await Bun.sleep(10)
+  listener!([{ roomId: 1, events: [said(5, '晚')] }])
+  expect(await late.seen).toBe(true)
+  expect(listener).toBeUndefined()
 })
 
 test('sent history keeps recent messages per room, without repeats', () => {

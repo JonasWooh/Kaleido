@@ -60,6 +60,26 @@ exports.run = async context => {
   assert.deepEqual(data.sends, ['美国 assistant ***'])
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("autoSendDraft.v1:456")).text'), '美国 assistant 刷单返利')
 
+  // The top bar's list says why a task paused; one paused by an error continues only after a second choice beside it,
+  // as the room's own continue opens the panel first.
+  data.autoSendError = Error('模拟拒绝 [10030]')
+  await scheduler.start({ roomId: 456, mode: 'repeat', text: '顶栏继续', intervalMode: 'fixed', minSeconds: 1.5, maxSeconds: 1.5, repeatCount: 0, customMaxLength: 20 })
+  await until(() => scheduler.state(456)?.phase === 'paused', 'a refused send pauses the task')
+  await ui.click('.auto-send-chip')
+  await ui.wait('document.querySelector(".auto-send-task-note.is-error")?.textContent==="未发送：模拟拒绝 [10030]，任务已暂停"')
+  await ui.click('.auto-send-task [aria-label=继续]')
+  await ui.wait('document.querySelector(".auto-send-task .confirm-actions")')
+  assert.equal(scheduler.state(456).phase, 'paused', 'continuing from the top bar asks first')
+  await ui.button('.auto-send-task .confirm-actions', '取消'); await ui.wait('!document.querySelector(".auto-send-task .confirm-actions")')
+  assert.equal(scheduler.state(456).phase, 'paused')
+  data.autoSendError = undefined
+  await ui.click('.auto-send-task [aria-label=继续]')
+  await ui.button('.auto-send-task .confirm-actions', '重试当前条并继续')
+  await until(() => data.sends.at(-1) === '顶栏继续', 'the confirmed continue sends the current line again')
+  await ui.wait('!document.querySelector(".auto-send-task-note")')
+  await ui.click('.auto-send-task [aria-label=停止]')
+  await ui.wait('!document.querySelector(".auto-send-chip")')
+
   // Deliberately delay send-config. The action helper must wait rather than lose a disabled click.
   let releaseConfig
   data.configGate = new Promise(resolve => { releaseConfig = resolve })
@@ -136,6 +156,36 @@ exports.run = async context => {
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次发送失败')
     await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
     await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
+
+    // Submitted with no answer (it may have gone out): the text stays out of the field while its echo may still come,
+    // and the room's interval runs as it does in the main process. An echo settles it; without one the text goes back.
+    data.sendOutcome = { unconfirmed: true }; await post('未确认的文字')
+    await ui.wait(`document.querySelector('${feedback}.pending')?.textContent==="未收到回执，核对回显中…"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '')
+    assert.equal(await ui.evaluate(`document.querySelector('${column} [aria-label=发送弹幕]').classList.contains('is-cooling')`), true)
+    send('room:events', [{ roomId: 456, events: [event('unconfirmed-echo', '未确认的文字')] }])
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已出现在直播间"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '', 'an echoed text is not offered again')
+    await post('没有回显的文字'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '')
+    await clock.advance(6000)
+    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent==="未收到回执和回显，请核对后再发"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '没有回显的文字', 'with no echo the text goes back to an untouched draft')
+    await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
+    await ui.fill(field, '', 'HTMLTextAreaElement')
+    // A lost reply comes back only after the request's own timeout, longer than the echo wait: an echo that arrived
+    // meanwhile still counts, and the text is not offered again.
+    let releaseLost
+    data.sendOutcome = new Promise(resolve => { releaseLost = resolve })
+    await post('回执很慢的文字')
+    await until(() => data.sentDanmaku.at(-1) === '回执很慢的文字', 'slow send submitted')
+    await clock.advance(7000)
+    send('room:events', [{ roomId: 456, events: [event('slow-unconfirmed-echo', '回执很慢的文字')] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=slow-unconfirmed-echo]')`)
+    releaseLost({ unconfirmed: true })
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已出现在直播间"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '', 'an echo before the late answer is not missed')
+    await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
 
     // Native typing appends to the field; replacing its whole value can hide a stale prefix.
     let releaseTyping
@@ -257,8 +307,15 @@ exports.run = async context => {
     await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
+    // Inside the room's interval a +1 waits for it (the list greys +1 meanwhile) instead of being refused.
+    const repeatsBefore = data.sentDanmaku.length
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    await ui.wait(`document.querySelector('${column} .event-list[data-repeating]')`); await ui.frames()
+    assert.equal(data.sentDanmaku.length, repeatsBefore, 'a +1 inside the interval is not sent yet')
+    assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), false)
+    await clock.advance(1500)
     await ui.wait(`document.querySelector('${feedback}.warn')`)
+    assert.equal(data.sentDanmaku.length, repeatsBefore + 1)
     send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')

@@ -1,8 +1,9 @@
-import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS } from '../../shared/danmaku'
+import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS, UnconfirmedSendError } from '../../shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
-import { biliData, biliRequest } from './http'
+import { BiliApiError, biliData, biliRequest } from './http'
+import { RISK_CODES } from '../reconnect'
 import { signWbi } from './wbi'
 import { parseChargeEmoticonPack, parseEmoticonPacks } from './emoticons'
 
@@ -37,6 +38,18 @@ function echoedType(data: unknown): number | undefined {
     const type = typeof extra === 'string' ? (JSON.parse(extra) as { dm_type?: unknown } | null)?.dm_type : undefined
     return typeof type === 'number' ? type : undefined
   } catch { return undefined }
+}
+
+/**
+ * For a send the page asked for: errors cross IPC as text only, so one that reached B 站 with no answer comes back as a
+ * result the page can branch on. Main-process callers (独轮车, 预约) get the `UnconfirmedSendError` itself.
+ */
+export function unconfirmedAsResult(sending: Promise<SendDanmakuResult>): Promise<SendDanmakuResult> {
+  return sending.catch((err: unknown) => {
+    if (!(err instanceof UnconfirmedSendError)) throw err
+    console.warn('[danmaku] submitted without an answer')
+    return { unconfirmed: true }
+  })
 }
 
 export class DanmakuSender {
@@ -197,7 +210,10 @@ export class DanmakuSender {
       } catch (err) {
         if (!submitted) throw err
         if (this.generation === generation) this.lastSent.set(roomId, Date.now())
-        throw new Error('弹幕可能已送达，请先核对再重试')
+        // A risk-control refusal (HTTP 412/429) is a definite answer: nothing went out. The interval still runs, so the
+        // next try does not add to it. A gateway error or a lost reply leaves it open.
+        if (err instanceof BiliApiError && RISK_CODES.has(err.code)) throw err
+        throw new UnconfirmedSendError()
       }
 
       if (res.code !== 0) {

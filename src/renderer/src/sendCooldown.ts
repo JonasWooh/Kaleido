@@ -11,6 +11,11 @@ export function markSent(roomId: number): void {
   for (const listener of listeners) listener()
 }
 
+/** Milliseconds until the room's interval ends, 0 when sending is allowed; for a send that waits instead of failing. */
+export function cooldownLeft(roomId: number): number {
+  return Math.max(0, (until.get(roomId) ?? 0) - Date.now())
+}
+
 /** The time the room's cooldown ends, or 0 when sending is allowed. Re-renders when it starts and ends. */
 export function useSendCooldown(roomId: number): number {
   const read = (): number => { const end = until.get(roomId) ?? 0; return end > Date.now() ? end : 0 }

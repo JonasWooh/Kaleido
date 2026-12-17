@@ -295,6 +295,11 @@ export interface RoomSendConfig {
 export interface SendDanmakuResult {
   /** Set when the server accepted the danmaku but it is likely hidden from others. */
   warning?: string
+  /**
+   * Manual sends over IPC only: the request reached B 站 but no answer came back, so it may or may not have gone out.
+   * The room's interval still runs; the page checks the echo before offering the text again.
+   */
+  unconfirmed?: true
 }
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }

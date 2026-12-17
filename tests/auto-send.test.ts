@@ -5,6 +5,7 @@ import { autoSendChunks, autoSendDelay, normalizeAutoSendRequest, splitDanmakuTe
 import { bubbleTextColor, normalizeDisplay, readDisplay, saveDisplay } from '../src/renderer/src/displayPreferences'
 import { BASIC_DANMAKU_LENGTH, rememberedDanmakuLength } from '../src/renderer/src/danmakuLength'
 import type { LiveEmoticon, SendDanmakuResult } from '../src/shared/types'
+import { UnconfirmedSendError } from '../src/shared/danmaku'
 
 const request = (patch: Partial<AutoSendRequest> = {}): AutoSendRequest => ({ roomId: 456, mode: 'repeat', text: '你好',
   intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 3, ...patch })
@@ -150,6 +151,39 @@ test('failed or filtered sends pause without retry; a filtered accepted chunk is
   f.sending(async () => ({}))
   await f.service.control(456, 'resume'); await f.advance(10000)
   expect(f.service.state(456)).toMatchObject({ phase: 'completed', sentCount: 3 })
+})
+
+test('a pause says "may have gone out" only for a send with no answer; a refusal says it was not sent, each once', async () => {
+  const refused = fixture()
+  refused.sending(async () => { throw Error('弹幕太长了（30/20）') })
+  await refused.service.start(request()); await refused.advance(0)
+  expect(refused.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, retryCurrent: true, error: '未发送：弹幕太长了（30/20），任务已暂停' })
+
+  const lost = fixture()
+  lost.sending(async () => { throw new UnconfirmedSendError() })
+  await lost.service.start(request()); await lost.advance(0)
+  expect(lost.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, retryCurrent: true, error: '本条可能已送达，任务已暂停（继续会重发）' })
+  expect(lost.service.state(456)?.error?.match(/可能已送达/g)).toHaveLength(1)
+
+  // Cancelled in the last check before the POST: nothing left, nothing claimed.
+  const closed = fixture()
+  await closed.service.start(request())
+  closed.opened(false); await closed.advance(0)
+  expect(closed.service.state(456)?.error).toBe('未发送：直播间已关闭或登录账号已变化，任务已暂停')
+  expect(closed.sends).toEqual([])
+
+  // The sender's own "未发送弹幕" is not said a second time.
+  const switched = fixture()
+  switched.sending(async () => { throw Error('登录账号已变化，未发送弹幕') })
+  await switched.service.start(request()); await switched.advance(0)
+  expect(switched.service.state(456)?.error).toBe('未发送：登录账号已变化，任务已暂停')
+
+  // A triggered reply with no answer is not called a failure.
+  const reply = fixture()
+  await reply.service.start(request({ repeatCount: 0, rules: [{ when: 'title', action: 'pause', reply: '收到' }] })); await reply.advance(0)
+  reply.sending(async () => { throw new UnconfirmedSendError() })
+  reply.service.observeStatus(456, 0, '新标题'); await reply.advance(1500)
+  expect(reply.service.state(456)?.reaction).toBe('回复可能已送达，未重试')
 })
 
 test('with skipBlocked a filtered sentence is passed over; other failures and repeat tasks still pause', async () => {

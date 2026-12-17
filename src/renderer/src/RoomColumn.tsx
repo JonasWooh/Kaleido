@@ -16,14 +16,14 @@ import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RoomMessages } from './RoomMessages'
 import type { RepeatMessage } from './ChatItem'
-import { markSent } from './sendCooldown'
+import { cooldownLeft, markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
 import { useLingering } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
-import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
+import { type EchoWatch, SEND_PROBLEM_MS, UNCONFIRMED, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
@@ -182,32 +182,53 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [repeating, setRepeating] = useState(false)
   const repeatLock = useRef(false)
   const repeatSeq = useRef(0)
-  useEffect(() => () => { repeatSeq.current++ }, [selfUid])
   // Every result fades on its own; only the wait for the echo stays until it ends.
   const [repeatFeedback, setRepeatFeedback] = useTransient<Feedback>(2400)
+  // A +1 of the previous account no longer reports here, so its waiting notice goes with it.
+  useEffect(() => () => { repeatSeq.current++; setRepeatFeedback(undefined) }, [selfUid, setRepeatFeedback])
   const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
     repeatLock.current = true
     const seq = ++repeatSeq.current
+    const roomId = info.roomId
     setRepeating(true)
     setRepeatFeedback(undefined)
+    /** Kept until the echo answers when the send got no reply, so a second +1 cannot repeat what may have gone out. */
+    let held = false
+    let echo: EchoWatch | undefined
     try {
+      // Inside the room's shared interval the +1 waits for it to end (one at a time; the list greys +1 meanwhile)
+      // instead of being refused by the main process.
+      for (let wait = cooldownLeft(roomId); wait > 0; wait = cooldownLeft(roomId)) {
+        await new Promise(resolve => setTimeout(resolve, wait))
+        if (seq !== repeatSeq.current) return
+      }
       // Stickers go through the emoticon sender, which re-checks that this account may use them.
-      // Listen before sending: the copy can arrive while the send request is still returning.
-      const echoed = waitForEcho(info.roomId, selfUid, emoteId ? { emoteId } : { text })
-      const result = emoteId ? await window.api.rooms.sendEmoticon(info.roomId, emoteId) : await window.api.rooms.sendDanmaku(info.roomId, text)
-      markSent(info.roomId)
-      if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
-      else {
+      echo = watchForEcho(roomId, selfUid, emoteId ? { emoteId } : { text })
+      const result = emoteId ? await window.api.rooms.sendEmoticon(roomId, emoteId) : await window.api.rooms.sendDanmaku(roomId, text)
+      markSent(roomId)
+      if (result.warning) { echo.stop(); setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS); return }
+      // With no answer, one seen at any point since the send began counts, and the full wait runs from now.
+      echo.answered()
+      if (result.unconfirmed) {
+        held = true
+        setRepeatFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
+        void echo.seen.then(seen => {
+          repeatLock.current = false; setRepeating(false)
+          if (seq !== repeatSeq.current) return
+          if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          else setRepeatFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
+        })
+      } else {
         setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
-        void echoed.then(seen => {
+        void echo.seen.then(seen => {
           if (seq !== repeatSeq.current) return
           if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
           else setRepeatFeedback({ tone: 'warn', text: '已发送，暂未收到回显（可能延迟或被屏蔽）' }, SEND_PROBLEM_MS)
         })
       }
-    } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
-    finally { repeatLock.current = false; setRepeating(false) }
+    } catch (err) { echo?.stop(); setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
+    finally { if (!held) { repeatLock.current = false; setRepeating(false) } }
   }, [info.roomId, selfUid, setRepeatFeedback])
   const columnRef = useRef<HTMLElement>(null)
   useEffect(() => {

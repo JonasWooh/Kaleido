@@ -4,7 +4,7 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent, useCallback, us
 import { createPortal } from 'react-dom'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
-import { rememberSent, SEND_PROBLEM_MS, sentHistory, waitForEcho } from './sendEcho'
+import { rememberSent, SEND_PROBLEM_MS, sentHistory, UNCONFIRMED, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useTransient } from './useTransient'
 import type { ComposerInputState } from './RoomComposer'
 import { errorMessage } from './errorText'
@@ -245,16 +245,33 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     // The submitted text stays with this request while the field holds the next draft.
     putDraft(selfUid, roomId, '')
     closeHistory()
+    const echo = watchForEcho(roomId, selfUid, { text })
     try {
-      // Listen before sending: the copy can arrive while the send request is still returning.
-      const echoed = waitForEcho(roomId, selfUid, { text })
       const result = await window.api.rooms.sendDanmaku(roomId, text)
       markSent(roomId)
+      if (result.unconfirmed) {
+        // It may have gone out: the echo decides whether the text goes back into the field. One seen at any point since
+        // the send began counts, and the full wait runs from this answer.
+        echo.answered()
+        if (alive.current) setFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
+        void echo.seen.then(seen => {
+          const current = alive.current && seq === sendSeq.current
+          if (seen) { rememberSent(roomId, text.trim()); if (current) setFeedback({ tone: 'ok', text: '已出现在直播间' }); return }
+          if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
+          // Superseded by another send (a sticker) or closed: the reason the text came back still has to be said.
+          if (current) setFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
+          else toast(roomName ? `「${roomName}」${UNCONFIRMED}` : UNCONFIRMED)
+        })
+        return
+      }
       rememberSent(roomId, text.trim())
+      if (result.warning || !alive.current) echo.stop()
+      else echo.answered()
       if (!alive.current) { if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info'); return }
       if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
-      else watchEcho(echoed, '已出现在直播间', seq)
+      else watchEcho(echo.seen, '已出现在直播间', seq)
     } catch (err) {
+      echo.stop()
       // The draft outlives this input (a wall tile's card closes on a press elsewhere), so the text goes back either way.
       if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
       if (alive.current) setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
@@ -285,15 +302,30 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     setFeedback(undefined)
     setPickerOpen(false)
     pickerButton.current?.focus()
+    const echo = watchForEcho(roomId, selfUid, { emoteId: emoticon.id })
     try {
-      const echoed = waitForEcho(roomId, selfUid, { emoteId: emoticon.id })
       const result = await window.api.rooms.sendEmoticon(roomId, emoticon.id)
       markSent(roomId)
-      if (alive.current) {
-        if (result.warning) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
-        else watchEcho(echoed, `表情「${emoticon.name}」已出现在直播间`, seq)
-      } else if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info')
+      if (result.unconfirmed) {
+        echo.answered()
+        if (alive.current) setFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
+        void echo.seen.then(seen => {
+          const current = alive.current && seq === sendSeq.current
+          if (seen) { if (current) setFeedback({ tone: 'ok', text: `表情「${emoticon.name}」已出现在直播间` }); return }
+          if (current) setFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
+          else toast(roomName ? `「${roomName}」${UNCONFIRMED}` : UNCONFIRMED)
+        })
+      } else if (alive.current && !result.warning) {
+        echo.answered()
+        watchEcho(echo.seen, `表情「${emoticon.name}」已出现在直播间`, seq)
+      } else {
+        // A warning says what happened, and a closed input has nothing to show the echo on.
+        echo.stop()
+        if (result.warning && alive.current) setFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
+        else if (result.warning) toast(roomName ? `「${roomName}」${result.warning}` : result.warning, 'info')
+      }
     } catch (err) {
+      echo.stop()
       if (alive.current) setFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS)
       else toast(roomName ? `「${roomName}」表情未发出：${errorMessage(err)}` : `表情未发出：${errorMessage(err)}`)
     } finally { sendLock.current = false; if (alive.current) setSending(false) }

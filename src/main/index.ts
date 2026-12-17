@@ -28,7 +28,7 @@ import { StyleAssetsService } from './bili/assets'
 import { AuthService, loginProblem } from './bili/auth'
 import { accountReset } from './account-scope'
 import { CookieJar } from './bili/cookies'
-import { DanmakuSender } from './bili/danmaku'
+import { DanmakuSender, unconfirmedAsResult } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
 import { BiliApiError, USER_AGENT, initHttp } from './bili/http'
 import { RISK_CODES } from './reconnect'
@@ -728,9 +728,9 @@ app.whenReady().then(() => {
     manualSendRooms.set(roomId, room)
     return () => { if (!rooms.has(roomId) || manualSendRooms.get(roomId) !== room) throw new Error('直播间已关闭，未发送弹幕') }
   }
-  handle(IPC.roomSendDanmaku, (roomId: number, text: string) => sender.send(roomId, text, sendRoomCheck(roomId)))
+  handle(IPC.roomSendDanmaku, (roomId: number, text: string) => unconfirmedAsResult(sender.send(roomId, text, sendRoomCheck(roomId))))
   handle(IPC.roomEmoticons, (roomId: number, refresh?: boolean) => sender.getEmoticons(roomId, refresh === true))
-  handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId)))
+  handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => unconfirmedAsResult(sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId))))
   handle(IPC.assetsGet, () => assets.get())
   handlePayment(IPC.revenueCatalog, (roomId: number, source: RevenueSource, fresh: boolean = false) => revenue.catalog(roomId, source, fresh))
   handlePayment(IPC.revenuePrepare, (request: RevenueRequest) => revenue.prepare(request))

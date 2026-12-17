@@ -41,7 +41,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   const planner = new (load('risk-planner').RiskPlannerService)(join(built, 'main/risk-worker.js'))
   const scheduler = new (load('auto-send').AutoSendService)({ planner, dictionary: () => data.dictionary, uid: () => 123,
     hasRoom: id => data.rooms.has(id), room: () => room, config: async () => ({ canSend: true, maxLength: 20 }), availableIn: () => 0,
-    send: async (_id, text, check) => { check(); data.sends.push(text); return {} }, emoticons: async () => catalog,
+    // `data.autoSendError`: how the next 独轮车 sends fail (thrown after the last check, as B 站's refusal would be).
+    send: async (_id, text, check) => { check(); if (data.autoSendError) throw data.autoSendError; data.sends.push(text); return {} }, emoticons: async () => catalog,
     sendEmoticon: async (_id, id, check) => { check(); data.stickers.push(id); return {} }, publish: value => send('auto-send:changed', value) })
   const ledger = new (load('ledger').LedgerService)({ getUid: () => 123, db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
