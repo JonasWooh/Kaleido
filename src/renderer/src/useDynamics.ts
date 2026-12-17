@@ -1,5 +1,6 @@
 import { noticeTitle, type DynamicsState } from '@shared/dynamics'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { keepRendered } from './dynamicsState'
 import { toast } from './toasts'
 
 /**
@@ -12,7 +13,7 @@ const listeners = new Set<() => void>()
 const publish = (next: number | DynamicsState): void => {
   revision++
   badge = typeof next === 'number' ? next : next.status === 'off' ? 0 : next.unread
-  if (watching && typeof next !== 'number') current = next
+  if (watching && typeof next !== 'number') current = keepRendered(current, next)
   for (const listener of listeners) listener()
 }
 function watch(open: boolean): void {

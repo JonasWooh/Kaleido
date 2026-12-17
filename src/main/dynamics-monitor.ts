@@ -4,7 +4,7 @@ import { RISK_CODES } from './reconnect'
 import { ROOM_BATCH as RESOLVE_BATCH } from './bili/room-base'
 import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
 import {
-  DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId,
+  DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId, samePlain,
   type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsMoreResult, type DynamicsState,
 } from '../shared/dynamics'
 
@@ -70,6 +70,11 @@ export interface DynamicsMonitorDeps {
 const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 const maxId = (items: readonly { id: string }[]): string | undefined => items.reduce<string | undefined>((max, item) => newerId(max, item.id), undefined)
 const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+/** What the tab's status line says after 检查失败: the message without advice to retry (the next round does), kept short. */
+const failureText = (error: unknown): string => {
+  const text = (error instanceof BiliApiError ? error.brief : error instanceof Error ? error.message : String(error)).trim() || '未知错误'
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text
+}
 
 /**
  * Polls the follow feed for favorites' dynamics. One round at a time; a request whose account changed while it was
@@ -111,6 +116,10 @@ export class DynamicsMonitor {
   private statAt = new Map<string, number>()
   private statQueue: string[] = []
   private statRunning = false
+  /** Rounds started in this run; `failure.round` says which one failed. */
+  private rounds = 0
+  /** The last round failed for a reason other than risk control or an expired login. Cleared by the next success. */
+  private failure?: { at: number; message: string; round: number }
 
   constructor(private readonly deps: DynamicsMonitorDeps) {}
 
@@ -142,6 +151,7 @@ export class DynamicsMonitor {
         delete this.data.catchUp; delete this.data.repairRecent
         this.clearAuthorReads()
         this.summaryPending = false
+        this.failure = undefined
         clearTimeout(this.timer); this.timer = undefined
         this.save()
       }
@@ -187,6 +197,7 @@ export class DynamicsMonitor {
     this.statAt.clear(); this.statQueue = []
     this.data = { ...emptyDynamicsData(this.data.uids), ...(account ? { account } : {}) }
     this.summaryPending = false
+    this.failure = undefined
     this.save()
   }
 
@@ -221,15 +232,19 @@ export class DynamicsMonitor {
       const mark = newerId(this.data.readMark, this.data.authorRead[item.uid])
       if (!mark || compareDynamicIds(item.id, mark) > 0) unread.set(item.uid, (unread.get(item.uid) ?? 0) + 1)
     }
+    const now = this.now()
     const authors: DynamicAuthor[] = list.map(a => {
       const face = latest.get(a.uid)?.face, followed = verified ? this.followed(a.uid) : undefined
+      const refreshAt = (this.authorAttempts.get(a.uid) ?? -Infinity) + REFRESH_MS
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
         ...(followed === undefined ? {} : { followed }), checkedAt: verified ? this.authorReads.get(a.uid) : undefined,
-        muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0) }
+        muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0), ...(verified && refreshAt > now ? { refreshAt } : {}) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
+    const refreshAt = this.refreshedAt + REFRESH_MS
     return {
       status, ...(status === 'paused' ? { pausedUntil: this.pausedUntil } : {}), ...(verified && this.data.checkedAt ? { checkedAt: this.data.checkedAt } : {}), ...(this.pending ? { checking: true } : {}),
+      ...(status === 'ok' && this.failure ? { failedAt: this.failure.at, error: this.failure.message } : {}), ...(refreshAt > now ? { refreshAt } : {}),
       authors, resolving: this.favorites.filter(f => !this.data.uids[f.roomId]).length, items,
       ...(verified && this.data.readMark ? { readMark: this.data.readMark } : {}), authorRead: verified ? { ...this.data.authorRead } : {},
       unread: authors.reduce((sum, a) => sum + a.unread, 0), hasMore: verified && this.moreAvailable(), full: verified && this.full(),
@@ -324,7 +339,7 @@ export class DynamicsMonitor {
     if (this.disposed) return Promise.resolve()
     if (this.pending) return this.pending
     clearTimeout(this.timer); this.timer = undefined
-    this.pending = this.round().finally(() => {
+    this.pending = this.round(++this.rounds).finally(() => {
       const soon = this.soon
       this.pending = undefined; this.soon = undefined
       this.publish()
@@ -335,19 +350,31 @@ export class DynamicsMonitor {
     return this.pending
   }
 
-  /** Asked for by the user: at most once per 10 seconds. */
+  /**
+   * Asked for by the user: at most once per 10 seconds (the state's `refreshAt` says until when). Joins a round already
+   * running. Rejects when the round it waited for failed, with what the status line says.
+   */
   async refresh(uid?: unknown): Promise<void> {
     if (uid !== undefined) return this.author(uid, true)
-    if (this.pending) return this.pending
-    if (this.paused() || this.now() - this.refreshedAt < REFRESH_MS) return
-    this.refreshedAt = this.now()
+    if (!this.pending) {
+      if (this.paused() || this.now() - this.refreshedAt < REFRESH_MS) return
+      this.refreshedAt = this.now()
+    }
+    const round = this.pending ? this.rounds : this.rounds + 1
     await this.poll()
+    const failure = this.failure
+    // The round printed it already; the IPC layer need not print it again.
+    if (failure?.round === round) throw Object.assign(new Error(failure.message), { logged: true })
   }
 
-  private async session(): Promise<{ uid: number; check: () => boolean } | undefined> {
+  /** `failed`: the login state could not be checked (no network), for a round to show. */
+  private async session(failed?: (error: unknown) => void): Promise<{ uid: number; check: () => boolean } | undefined> {
     if (!this.configured || !this.settings.enabled || this.disposed) return undefined
     const generation = this.generation
-    try { await this.deps.ensureChecked?.() } catch { return undefined }
+    try { await this.deps.ensureChecked?.() } catch (error) {
+      if (generation === this.generation && this.settings.enabled && !this.disposed) failed?.(error)
+      return undefined
+    }
     this.checked = true
     const uid = this.deps.uid()
     if (generation !== this.generation || !this.settings.enabled || this.disposed) return undefined
@@ -363,6 +390,8 @@ export class DynamicsMonitor {
   private failed(error: unknown, check: () => boolean): void {
     if (!check()) return
     const code = error instanceof BiliApiError ? error.code : undefined
+    // The pause and the login prompt say what happened instead.
+    if (code !== undefined && (RISK_CODES.has(code) || code === -101)) this.failure = undefined
     if (code !== undefined && RISK_CODES.has(code)) {
       const minutes = PAUSE_MINUTES[Math.min(this.pauseLevel, PAUSE_MINUTES.length - 1)]
       this.pauseLevel++
@@ -400,17 +429,24 @@ export class DynamicsMonitor {
 
   /**
    * A newer read of a cached id replaces it (newer counts, and a full copy for one that lacked text). Only a partial
-   * copy, from the space feed's old shape, never replaces a full one.
+   * copy, from the space feed's old shape, never replaces a full one. A read that brought nothing new keeps the cached
+   * object. Returns whether any cached item changed.
    */
-  private replaceKnown(items: DynamicItem[]): void {
-    if (!items.length) return
+  private replaceKnown(items: DynamicItem[]): boolean {
+    if (!items.length) return false
     const now = this.now()
     const fresh = new Map(items.map(item => [item.id, item]))
-    this.data.items = this.data.items.map(item => {
-      const next = fresh.get(item.id)
-      if (next?.stat && !next.partial) this.statAt.set(item.id, now)
-      return next && (!next.partial || item.partial) ? next : item
+    let changed = false
+    const next = this.data.items.map(item => {
+      const read = fresh.get(item.id)
+      if (!read) return item
+      if (read.stat && !read.partial) this.statAt.set(item.id, now)
+      if ((read.partial && !item.partial) || samePlain(item, read)) return item
+      changed = true
+      return read
     })
+    if (changed) this.data.items = next
+    return changed
   }
 
   /** Once per run: authors whose cached 图文 lack text (read before the space feed asked for the full shape). */
@@ -474,8 +510,8 @@ export class DynamicsMonitor {
           const item = await this.deps.detail!(id)
           if (!session.check()) break
           this.succeeded()
-          this.replaceKnown([item])
-          this.save(); this.publish()
+          // Counts that did not move are neither written nor pushed: the window re-renders nothing for them.
+          if (this.replaceKnown([item])) { this.save(); this.publish() }
         } catch (error) {
           // A deleted dynamic or a network error waits out the 10 minutes; risk control pauses everything.
           this.failed(error, session.check)
@@ -487,9 +523,7 @@ export class DynamicsMonitor {
 
   /** A fresh read of one item (opening its comments): newer counts and text replace the cached copy. */
   refreshItem(item: DynamicItem): void {
-    if (!this.data.items.some(cached => cached.id === item.id)) return
-    this.replaceKnown([item])
-    this.save(); this.publish()
+    if (this.replaceKnown([item])) { this.save(); this.publish() }
   }
 
   private sighted(page: DynamicFeedPage, uids: Set<number>, fromFollowFeed: boolean): void {
@@ -565,17 +599,28 @@ export class DynamicsMonitor {
     return { pages, next, gap }
   }
 
-  private async round(): Promise<void> {
-    const session = await this.session()
+  /** Kept for the status line (and a manual check waiting for this round), unless the error pauses or asks for a login. */
+  private roundFailed(round: number, error: unknown): void {
+    const code = error instanceof BiliApiError ? error.code : undefined
+    if (code !== undefined && (RISK_CODES.has(code) || code === -101)) return
+    this.failure = { at: this.now(), message: failureText(error), round }
+  }
+
+  private async round(id: number): Promise<void> {
+    const session = await this.session(error => {
+      this.roundFailed(id, error)
+      this.log(`确认登录状态失败，下一轮重试：${failureText(error)}`)
+    })
     if (!session || !session.check()) return
     const { check } = session
     const watched = new Set(this.authorList().filter(a => !a.muted).map(a => a.token))
     this.resolveMissing()
-    if (!watched.size) return
+    // Nothing to check (every favorite muted): an earlier failure no longer says anything.
+    if (!watched.size) { this.failure = undefined; return }
     try {
       if (!this.data.baseline) {
         // The first baseline waits until every favorite has a uid, so their items on this page are kept.
-        if (this.queue.length || this.resolving) return
+        if (this.queue.length || this.resolving) { this.failure = undefined; return }
         const page = await this.deps.gateway.feed()
         if (!check()) return
         const baseline = page.baseline ?? maxId(page.items)
@@ -621,11 +666,15 @@ export class DynamicsMonitor {
         const detail = !summary || remind.length <= NOTICE_DETAIL_LIMIT
         this.deps.notify({ items: detail ? remind.slice(0, NOTICE_DETAIL_LIMIT) : [], count: remind.length, authors: new Set(remind.map(item => item.uid)).size, summary })
       }
-    } catch (error) { this.failed(error, check) }
+    } catch (error) {
+      if (check()) this.roundFailed(id, error)
+      this.failed(error, check)
+    }
   }
 
   private finish(): void {
     this.succeeded()
+    this.failure = undefined
     this.summaryPending = false
     this.data.checkedAt = this.now()
     this.checkedThisRun = true

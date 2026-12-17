@@ -42,10 +42,12 @@ const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
 async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON,
   batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined,
-  detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined } = {}) {
+  detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined,
+  ensureChecked = undefined as (() => Promise<void>) | undefined } = {}) {
   const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
+    ...(ensureChecked ? { ensureChecked } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
     publish: state => states.push(state), notify: notice => notices.push(notice), loginRejected: () => { account.rejections++ },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
@@ -802,6 +804,101 @@ test('cards on screen get their counts read once each, newest request first, and
   expect(f.monitor.state().status).toBe('paused')
   expect(() => f.monitor.refreshStats('90')).toThrow()
 })
+test('a re-read that brings nothing new is neither saved nor pushed and keeps the cached object', async () => {
+  const stat = { like: 5, liked: false, comment: 1, forward: 0 }
+  let reply = item(100, 1001, 'draw', { text: '正文', stat })
+  const f = await setup({ detail: async () => structuredClone(reply) })
+  await baseline(f, [item(100, 1001, 'draw', { text: '正文', stat }), item(90, 1001, 'draw', { text: 'b', stat })])
+  let saves = 0
+  const save = f.store.save.bind(f.store)
+  f.store.save = data => { saves++; save(data) }
+  const before = f.monitor.state(), published = f.states.length
+  f.advance(10 * 60_000)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect([f.states.length, saves]).toEqual([published, 0])
+  expect(f.monitor.state().items[0]).toBe(before.items[0])
+  f.monitor.refreshItem(structuredClone(reply))
+  expect([f.states.length, saves]).toEqual([published, 0])
+  // New counts replace only that card; the other keeps its object.
+  reply = item(100, 1001, 'draw', { text: '正文', stat: { ...stat, like: 6 } })
+  f.advance(10 * 60_000)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect([f.states.length, saves]).toEqual([published + 1, 1])
+  const after = f.monitor.state()
+  expect(after.items[0].stat?.like).toBe(6)
+  expect(after.items[1]).toBe(before.items[1])
+})
+
+test('a failed round is on the status line until a round succeeds; a manual check that waited for it rejects', async () => {
+  let offline = false
+  const f = await setup({ ensureChecked: async () => { if (offline) throw new Error('获取登录状态失败：网络不通或超时') } })
+  await baseline(f)
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // The tab can grey out 立即检查 until then.
+  expect(f.monitor.state().refreshAt).toBeUndefined()
+  f.advance(60_000)
+  f.gateway.error = new Error('网络连接失败')
+  await expect(f.monitor.refresh()).rejects.toThrow('网络连接失败')
+  expect(f.monitor.state()).toMatchObject({ status: 'ok', failedAt: f.clock.now, error: '网络连接失败', refreshAt: f.clock.now + 10_000, checkedAt: 1_000_000 })
+  expect(f.states.at(-1)).toMatchObject({ failedAt: f.clock.now, error: '网络连接失败' })
+  // Within ten seconds nothing is asked and nothing is said; afterwards it is allowed again.
+  f.gateway.calls = []
+  await f.monitor.refresh()
+  expect(f.gateway.calls).toEqual([])
+  f.advance(10_000)
+  expect(f.monitor.state().refreshAt).toBeUndefined()
+  // A manual check joining a background round shares its outcome.
+  const background = f.monitor.poll()
+  await expect(f.monitor.refresh()).rejects.toThrow('网络连接失败')
+  await background
+  // A Bilibili error is said without its advice to retry.
+  f.advance(10_000)
+  f.gateway.error = new BiliApiError(-500, 'B 站接口出错，请稍后重试', { brief: 'B 站接口出错' })
+  await expect(f.monitor.refresh()).rejects.toThrow('B 站接口出错')
+  expect(f.monitor.state().error).toBe('B 站接口出错')
+  // The login state could not be checked: also a failed round.
+  offline = true; f.advance(10_000)
+  await expect(f.monitor.refresh()).rejects.toThrow('获取登录状态失败')
+  expect(f.monitor.state()).toMatchObject({ failedAt: f.clock.now, error: '获取登录状态失败：网络不通或超时' })
+  offline = false; f.gateway.error = undefined; f.advance(10_000)
+  await f.monitor.refresh()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  expect(f.monitor.state().checkedAt).toBe(f.clock.now)
+  // Risk control and an expired login say so themselves; a failure before them is dropped.
+  f.gateway.error = new Error('网络连接失败'); await f.monitor.poll()
+  f.gateway.error = new BiliApiError(-352, '风控'); await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused' })
+  f.advance(10 * 60_000)
+  expect(f.monitor.state()).toMatchObject({ status: 'ok' })
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // Another account, and turning it off, start without one.
+  f.gateway.error = new Error('网络连接失败'); await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.accountChanged()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.configure({ ...ON, enabled: false }); f.monitor.configure(ON)
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // With every favorite muted nothing is checked, so an earlier failure is not shown.
+  await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.setFavorites(FAVORITES.map(favorite => ({ ...favorite, dynamics: false })))
+  await f.monitor.poll()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+})
+
+test('a selected author\'s 立即检查 says until when it does nothing', async () => {
+  const f = await setup()
+  await baseline(f)
+  await f.monitor.refresh(1001)
+  expect(f.monitor.state().authors.map(a => [a.uid, a.refreshAt])).toEqual([[1001, f.clock.now + 10_000], [1002, undefined]])
+  f.advance(10_000)
+  expect(f.monitor.state().authors[0].refreshAt).toBeUndefined()
+})
+
 test('the first check of a run follows the favorites at once instead of waiting a whole interval', async () => {
   const gateway = new FakeGateway(), store = new MemoryStore()
   store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100', checkedAt: 123 }

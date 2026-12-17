@@ -44,6 +44,19 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"104\\"] .dynamic-missing").textContent'), '原动态已删除')
   // Emotes in the text are pictures (a creator's large one bigger), the rest stays text.
   assert.deepEqual(await ui.evaluate('(()=>{const img=document.querySelector(".dynamic-card[data-dynamic-id=\\"102\\"] .dynamic-text img.dynamic-emote");return img&&[img.alt,img.classList.contains("is-large"),img.parentElement.textContent]})()'), ['[doge]', true, '晚安'])
+  // A push equal to what is shown renders no card again (each push is a fresh copy; the cards keep the objects they
+  // drew), so the emote card does not build its pattern again. A card whose content changed does.
+  await ui.evaluate(`window.__emotePatterns=0;window.__RegExp=RegExp;window.RegExp=new Proxy(RegExp,{construct(target,args){if(String(args[0]).includes('doge'))window.__emotePatterns++;return Reflect.construct(target,args)}});void 0`)
+  send('dynamics:changed', state); send('dynamics:changed', state); send('dynamics:changed', { ...state, checking: true })
+  await ui.wait('document.querySelector(".dynamic-status small")?.textContent==="正在检查…"')
+  await ui.frames()
+  assert.equal(await ui.evaluate('window.__emotePatterns'), 0, 'an unchanged push renders no card again')
+  send('dynamics:changed', { ...state, items: items.map(i => i.id === '102' ? { ...i, text: '晚安[doge][doge]' } : i) })
+  await ui.wait('document.querySelectorAll(".dynamic-card[data-dynamic-id=\\"102\\"] img.dynamic-emote").length===2')
+  assert.ok(await ui.evaluate('window.__emotePatterns') >= 1, 'a changed card renders again')
+  send('dynamics:changed', state)
+  await ui.wait('document.querySelectorAll(".dynamic-card[data-dynamic-id=\\"102\\"] img.dynamic-emote").length===1 && document.querySelector(".dynamic-status small")?.textContent.startsWith("上次检查")')
+  await ui.evaluate('window.RegExp=window.__RegExp;delete window.__RegExp;delete window.__emotePatterns;void 0')
   // The cards in view ask for their current counts.
   await until(() => data.statsCalls.some(ids => ids.includes('105')), 'cards on screen ask for fresh counts')
   // One-line texts get no 展开 (measured after layout, cards off screen skip it).
@@ -102,6 +115,18 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".dynamic-status small")?.textContent==="正在检查…" && document.querySelector("[aria-label=立即检查] svg.spin")')
   data.dynamics = fresh; send('dynamics:changed', fresh)
   await ui.wait('document.querySelector(".dynamic-status small")?.textContent.startsWith("上次检查")')
+  // A failed check is said on the status line until one succeeds; before any success the list says it failed instead
+  // of loading forever. Between two checks 立即检查 is greyed out with the seconds left.
+  send('dynamics:changed', { ...fresh, failedAt: Date.now(), error: '网络连接失败' })
+  await ui.wait('/^检查失败 \\d{2}:\\d{2}：网络连接失败$/.test(document.querySelector(".dynamic-status .dynamic-failed")?.textContent ?? "")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-card").length'), 5)
+  send('dynamics:changed', { ...fresh, items: [], checkedAt: undefined, failedAt: Date.now(), error: '网络连接失败' })
+  await ui.wait('document.querySelector(".dynamics-feed .dynamic-empty h3")?.textContent==="读取动态失败" && !document.querySelector(".dynamic-skeleton")')
+  send('dynamics:changed', { ...fresh, refreshAt: Date.now() + 5000 })
+  await ui.wait('document.querySelector("[aria-label=立即检查]").disabled && /^\\d 秒后可再次检查$/.test(document.querySelector("[aria-label=立即检查]").title)')
+  assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-failed")'), false)
+  send('dynamics:changed', fresh)
+  await ui.wait('!document.querySelector("[aria-label=立即检查]").disabled && document.querySelector("[aria-label=立即检查]").title==="立即检查" && document.querySelectorAll(".dynamic-card").length===5')
 
   // Load earlier: the result is said once.
   data.dynamicsMore = { added: 0, hasMore: false }
@@ -271,6 +296,50 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait('!document.querySelector(".dynamic-detail") && !document.querySelector(".community-backdrop").hidden')
   await ui.wait('document.activeElement?.matches(".dynamic-card[data-dynamic-id=\\"105\\"] .dynamic-action:not(.dynamic-like)")')
   assert.equal(await ui.evaluate('document.querySelector(".dynamics-feed").closest("[inert]")'), null)
+  // What was typed and not sent, with the comment it answers, is there again when the same comments open (Esc from the
+  // composer leaves the page); emptied by hand, nothing comes back.
+  const openComments = async () => {
+    await ui.click('.dynamic-card[data-dynamic-id="105"] .dynamic-action:not(.dynamic-like)')
+    await ui.wait('document.querySelectorAll(".dynamic-detail .reply-list > .reply").length>0 && document.querySelector(".dynamic-detail .reply-input textarea")')
+  }
+  const leaveComments = async () => {
+    await ui.click('.dynamic-detail-back')
+    await ui.wait('!document.querySelector(".dynamic-detail")')
+  }
+  await openComments()
+  await ui.fill('.reply-input textarea', '还没写完', 'HTMLTextAreaElement')
+  await ui.evaluate('document.querySelector(".reply-input textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));void 0')
+  await ui.wait('!document.querySelector(".dynamic-detail")')
+  await openComments()
+  await ui.wait('document.querySelector(".reply-input textarea").value==="还没写完" && !document.querySelector(".reply-answering")')
+  await ui.click('.reply[data-reply-id="3"] .reply-answer')
+  await ui.wait('document.querySelector(".reply-answering")?.textContent.includes("@第三位")')
+  await leaveComments()
+  await openComments()
+  await ui.wait('document.querySelector(".reply-input textarea").value==="还没写完" && document.querySelector(".reply-answering")?.textContent.includes("@第三位")')
+  await ui.fill('.reply-input textarea', '', 'HTMLTextAreaElement')
+  await leaveComments()
+  await openComments()
+  assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
+  assert.equal(await ui.evaluate('!!document.querySelector(".reply-answering")'), false)
+  // Left while its comment is being sent and opened again: shown as sending (发布 stays off, so it cannot go twice),
+  // emptied once it is published.
+  let publish
+  data.replyPosted = () => new Promise(resolve => { publish = resolve })
+  await ui.fill('.reply-input textarea', '路上', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await until(() => publish, 'the comment is being sent')
+  await leaveComments()
+  await openComments()
+  await ui.wait('document.querySelector(".reply-input textarea").value==="路上" && document.querySelector(".reply-composer button[type=submit]").disabled')
+  publish(null)
+  await ui.wait('document.querySelector(".reply-input textarea").value==="" && !document.querySelector(".reply-composer .spin")')
+  assert.equal(data.interactions.filter(call => call[0] === 'post' && call[2] === '路上').length, 1)
+  data.replyPosted = posted
+  await leaveComments()
+  await openComments()
+  assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
+  await leaveComments()
 
   // The author is live: 进入直播间 opens the column and closes the drawer.
   send('live:rooms', [{ roomId: 456, anchorName: '测试主播', title: '直播中', liveStatus: 1, updatedAt: Date.now() }])

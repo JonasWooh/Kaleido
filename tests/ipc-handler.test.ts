@@ -23,13 +23,15 @@ test('a room that has not opened SC is answered as a refusal but not printed; ev
   const printed = spyOn(console, 'error').mockImplementation(() => {})
   try {
     const handle = createIpcHandler(async () => {})
-    const failures = [new Error(SUPER_CHAT_CLOSED), new Error(`${SUPER_CHAT_CLOSED}？`), new Error(PAYMENTS_LOCKED), new Error('系统繁忙 [1300001]'), 'not an Error']
+    const failures = [new Error(SUPER_CHAT_CLOSED), new Error(`${SUPER_CHAT_CLOSED}？`), new Error(PAYMENTS_LOCKED), new Error('系统繁忙 [1300001]'), 'not an Error',
+      Object.assign(new Error('网络连接失败'), { logged: true })]
     failures.forEach((failure, index) => handle(`test:${index}`, () => { throw failure }))
     handle('test:ok', () => 1)
     const results = await Promise.all(failures.map((_, index) => listeners.get(`test:${index}`)!({})))
     expect(results).toEqual(failures.map((failure) => ({ ok: false, error: failure instanceof Error ? failure.message : failure })))
     expect(await listeners.get('test:ok')!({})).toEqual({ ok: true, data: 1 })
-    // Only the plain answer itself is left out: the same words with anything more, the payment lock and real failures print.
+    // Only the plain answer itself and an error already printed where it happened are left out: the same words with
+    // anything more, the payment lock and real failures print.
     expect(printed.mock.calls.map((call) => call[0])).toEqual(['[ipc test:1]', '[ipc test:2]', '[ipc test:3]', '[ipc test:4]'])
   } finally { printed.mockRestore() }
 })

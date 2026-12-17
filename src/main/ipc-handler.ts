@@ -7,7 +7,8 @@ export type IpcHandler = <A extends unknown[], R>(channel: string, fn: (...args:
 /**
  * Refusals that are a plain answer about the room, shown to the user as such: returned like any failure, but not printed
  * as one. Matched by the whole sentence, which nothing else throws, so a real failure is never hidden by it. The payment
- * lock stays printed: the page asks before it calls, so reaching it says something got past that.
+ * lock stays printed: the page asks before it calls, so reaching it says something got past that. An error marked `logged` was
+ * printed where it happened and is not printed twice.
  */
 const PLAIN_ANSWERS = new Set([SUPER_CHAT_CLOSED])
 
@@ -23,7 +24,7 @@ export function createIpcHandler(ready: () => Promise<void>, expected?: () => We
         return { ok: true, data: await fn(...(args as A)) }
       } catch (err) {
         const text = err instanceof Error ? err.message : String(err)
-        if (!PLAIN_ANSWERS.has(text)) console.error(`[ipc ${channel}]`, err)
+        if (!PLAIN_ANSWERS.has(text) && (err as { logged?: unknown } | null)?.logged !== true) console.error(`[ipc ${channel}]`, err)
         return { ok: false, error: text }
       }
     })
