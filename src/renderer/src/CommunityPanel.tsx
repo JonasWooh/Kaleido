@@ -1,4 +1,5 @@
 import type { FanMedal, MedalPage } from '@shared/community'
+import { DEFAULT_DYNAMIC_REMINDERS } from '@shared/dynamics'
 import { Check, Heart, LoaderCircle, Medal, Newspaper, QrCode, RefreshCw } from '@icons'
 import { type CSSProperties, lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import { CommunityOverlay } from './CommunityOverlay'
@@ -22,8 +23,11 @@ function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>
 }
 
-export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, liveRooms, side, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onEnableDynamics }: {
-  tab?: CommunityTab; uid: number; rooms: RoomContext[]; liveRooms: Record<number, LiveRoomSnapshot>; side: 'left'|'right'
+export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPollSeconds = DEFAULT_DYNAMIC_REMINDERS.pollSeconds, rooms, liveRooms, side, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onEnableDynamics }: {
+  tab?: CommunityTab; uid: number
+  /** Settings → 提醒's check interval, for the 动态 tab's introduction (settings may not have arrived yet). */
+  dynamicPollSeconds?: number
+  rooms: RoomContext[]; liveRooms: Record<number, LiveRoomSnapshot>; side: 'left'|'right'
   onTab: (tab: CommunityTab) => void; onClose: () => void; onLogin: () => void; onAddRoom: (roomId: number) => Promise<void>; onCloseRoom: (roomId: number) => void
   /** Opens (or shows) a room's column: 进入直播间 on a dynamic. */
   onOpenRoom: (roomId: number) => Promise<void>
@@ -98,7 +102,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, rooms, li
     <div className="community-body" ref={body}>
       {tab==='following' && <LiveDirectory uid={uid} rooms={rooms} liveRooms={liveRooms} onAddRoom={onAddRoom} onDiscoverOpen={onOpenRoom} onCloseRoom={onCloseRoom} onLogin={onLogin} onClose={onClose}/>}
       {tab === 'dynamics' && <Suspense fallback={<div className="community-loading" role="status"><LoaderCircle className="spin" size={20} />加载中…</div>}>
-        <DynamicsFeed uid={uid} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
+        <DynamicsFeed uid={uid} pollSeconds={dynamicPollSeconds} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
       </Suspense>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>

@@ -33,7 +33,8 @@ export interface DynamicsData {
 }
 export interface DynamicsPersistence {
   get(): DynamicsData
-  save(data: DynamicsData): void
+  /** `lazy`: only counts changed; it may wait longer to be written, and is written at once with anything else. */
+  save(data: DynamicsData, lazy?: boolean): void
 }
 export const emptyDynamicsData = (uids: Record<string, number> = {}): DynamicsData => ({ uids: { ...uids }, authorRead: {}, followed: {}, items: [] })
 
@@ -162,14 +163,21 @@ export function parseDynamicsData(raw: unknown): DynamicsData {
   return data
 }
 
-/** Writes are coalesced for two seconds and run one at a time, like settings.json. */
+/**
+ * Writes are coalesced for two seconds and run one at a time, like settings.json. Fresh counts of the cards on screen
+ * (read one by one while the list scrolls) wait up to 30 seconds instead: each write serializes the whole cache and
+ * syncs it to disk. Quitting and the end of a Windows session flush whatever is waiting.
+ */
 export class DynamicsStore implements DynamicsPersistence {
   private data = emptyDynamicsData()
   private dirty?: DynamicsData
   private timer?: ReturnType<typeof setTimeout>
+  /** When the waiting write is due. */
+  private due = Infinity
   private queue: Promise<void> = Promise.resolve()
 
-  constructor(private readonly file: string, private readonly delayMs = 2000, private readonly onError: (error: unknown) => void = error => console.error('[dynamics] save failed', error)) {}
+  constructor(private readonly file: string, private readonly delayMs = 2000, private readonly onError: (error: unknown) => void = error => console.error('[dynamics] save failed', error),
+    private readonly lazyMs = 30_000) {}
 
   async load(): Promise<void> {
     try { this.data = parseDynamicsData(JSON.parse(await readFile(this.file, 'utf8'))) }
@@ -178,11 +186,15 @@ export class DynamicsStore implements DynamicsPersistence {
 
   get(): DynamicsData { return structuredClone(this.data) }
 
-  save(data: DynamicsData): void {
+  save(data: DynamicsData, lazy = false): void {
     this.data = data
     this.dirty = data
-    if (this.timer) return
-    this.timer = setTimeout(() => { this.timer = undefined; void this.write() }, this.delayMs)
+    const delay = lazy ? this.lazyMs : this.delayMs, due = Date.now() + delay
+    // A write already due sooner takes this change along; a lazy one waiting is brought forward by an ordinary change.
+    if (this.timer && this.due <= due) return
+    clearTimeout(this.timer)
+    this.due = due
+    this.timer = setTimeout(() => { this.timer = undefined; this.due = Infinity; void this.write() }, delay)
   }
 
   private write(): Promise<void> {
@@ -197,7 +209,7 @@ export class DynamicsStore implements DynamicsPersistence {
 
   /** Before quitting: whatever is waiting for the coalescing delay is written now. */
   async flush(): Promise<void> {
-    clearTimeout(this.timer); this.timer = undefined
+    clearTimeout(this.timer); this.timer = undefined; this.due = Infinity
     await this.write()
   }
 }

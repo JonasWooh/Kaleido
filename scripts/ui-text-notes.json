@@ -7620,7 +7620,7 @@
   "kind": "说明文字",
   "what": "介绍页的一句话说明：这个功能会提醒什么"
  },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <li>\u0001使用当前账号每 2 分钟检查一次新动态\u00010": {
+ "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <li>\u0001使用当前账号每 {pollInterval(pollSeconds)}检查一次新动态\u00010": {
   "where": "动态 → 未开启时的介绍页",
   "kind": "说明文字",
   "what": "介绍页要点一：多久自动查一次，自动查询不会替用户互动"

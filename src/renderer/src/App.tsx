@@ -774,7 +774,7 @@ export default function App() {
         </>}
 
         <Suspense fallback={<div role="status" className="lazy-panel-status">正在打开面板…</div>}>
-        {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0}
+        {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0} dynamicPollSeconds={settings?.dynamicReminders?.pollSeconds}
           rooms={wallActive ? wallContexts : contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity}
           onAddRoom={wallActive ? addToWall : addFollowedRoom} onCloseRoom={wallActive ? removeFromWall : closeRoomById}
           onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}

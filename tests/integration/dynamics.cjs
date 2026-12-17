@@ -13,6 +13,8 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.click('.follow-trigger'); await ui.click(tab)
   await ui.wait('document.querySelector(".dynamic-intro h3")?.textContent==="收藏主播的动态"')
   assert.equal(await ui.evaluate('!!document.querySelector(".toast")'), false)
+  // The interval said is the one in the settings (two minutes by default).
+  assert.equal(await ui.evaluate('document.querySelector(".dynamic-intro li").textContent'), '使用当前账号每 2 分钟检查一次新动态')
   await ui.button('.dynamic-intro-actions', '开启')
   await until(() => settingsStore.get().dynamicReminders.enabled === true, 'enable saves the setting')
   assert.deepEqual(settingsStore.get().dynamicReminders.kinds, { video: true, draw: true, word: true, article: true, forward: false })
@@ -103,6 +105,18 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true' && document.querySelectorAll('.dynamic-card').length===5`)
   assert.equal(await ui.evaluate('document.querySelectorAll(".dynamic-card.is-arriving").length'), 0)
   await ui.settled('.dynamic-list')
+  // With the tab open in front, a notice adds no toast: the cards and the unread marks say it. (The test window paints
+  // off screen; it is made to read as in front here.)
+  await ui.evaluate('Object.defineProperty(document,"visibilityState",{value:"visible",configurable:true});document.hasFocus=()=>true;void 0')
+  send('dynamics:notice', { items: [{ ...items[0], title: '标签开着时' }], count: 1, authors: 1, summary: false })
+  // Messages arrive in order: once this push shows, the notice has been handled.
+  send('dynamics:changed', { ...fresh, checking: true })
+  await ui.wait('document.querySelector(".dynamic-status small")?.textContent==="正在检查…"')
+  send('dynamics:changed', fresh)
+  await ui.wait('document.querySelector(".dynamic-status small")?.textContent.startsWith("上次检查")')
+  await ui.frames()
+  assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("标签开着时"))'), false)
+  await ui.evaluate('delete document.visibilityState;delete document.hasFocus;void 0')
   // Opening the tab checks at once when the last check is old; a running check says so and spins the button.
   const stale = { ...fresh, checkedAt: Date.now() - 5 * 60_000 }
   data.dynamics = stale; send('dynamics:changed', stale)
@@ -164,6 +178,15 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('!!document.querySelector(".reply[data-reply-id=\\"1\\"] .reply-pinned")'), true)
   assert.equal(await ui.evaluate('document.querySelector(".reply[data-reply-id=\\"2\\"] .reply-emote")?.getAttribute("alt")'), '[笑]')
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-detail .reply-head h4").textContent'), '评论3')
+  // Tab stays on the comments page: from the empty composer (发布 off, so it is the last stop) to 返回, and Shift+Tab
+  // from 返回 back to the composer, never to the drawer's inert tabs or out of the drawer.
+  const tabKey = shift => `document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab",shiftKey:${shift},bubbles:true,cancelable:true}));void 0`
+  await ui.evaluate('document.querySelector(".reply-input textarea").focus();void 0')
+  await ui.evaluate(tabKey(false))
+  assert.equal(await ui.evaluate('document.activeElement?.matches(".dynamic-detail-back")'), true)
+  await ui.evaluate(tabKey(true))
+  assert.equal(await ui.evaluate('document.activeElement?.matches(".reply-input textarea")'), true)
+  await ui.evaluate('document.querySelector(".dynamic-detail-back").focus();void 0')
   // A comment's pictures open as large as the window allows (here 400×300 grows to fill the width between the page
   // arrows), the wheel zooms only with the pointer on the picture, dragging moves an enlarged one, ← / → page, and a
   // click beside the picture closes only the viewer.

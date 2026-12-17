@@ -64,7 +64,7 @@ const source = [
   [/^renderer\/src\/followScroll\.ts$/, ['follow', 'history']],
   [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
   [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
-  [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
+  [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes|replyThreads|focusTrap)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
   [/^renderer\/src\/(wallMorph|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
   [/^renderer\/src\/roundPlayback\.ts$/, ['round']],
   [/^renderer\/src\/(dismissStack|shortcuts|toastLimits|useTransient|usePresence|crossFade|useFlip|useSwapIn|panelPosition|idleMotion)\.ts$/, ['interaction']],

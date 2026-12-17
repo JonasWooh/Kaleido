@@ -35,8 +35,8 @@ export function useDynamicsState(): DynamicsState | undefined {
 export const useDynamicsUnread = (): number => useSyncExternalStore(subscribe, unread)
 
 /**
- * Used once in App. The main process polls; this follows its state and turns its notices into one toast (and a
- * system notification click into opening the 动态 tab).
+ * Used once in App. The main process polls; this follows its state and turns its notices into one toast, except while
+ * the 动态 tab is open in a visible, focused window (and a system notification click into opening the 动态 tab).
  */
 export function useDynamics(openTab: () => void): void {
   const open = useRef(openTab)
@@ -47,6 +47,9 @@ export function useDynamics(openTab: () => void): void {
       if (alive && !(watching && typeof next === 'number')) publish(next)
     })
     const offNotice = window.api.dynamics.onNotice(notice => {
+      // The tab is open in front: the new cards come in with their entrance and the unread marks, said once is enough.
+      // Windows keeps a covered, unfocused window 'visible', so focus decides too: behind another app the toast still shows.
+      if (watching && document.visibilityState === 'visible' && document.hasFocus()) return
       toast(noticeTitle(notice), 'info', { kind: 'dynamic', duration: 7000, action: { label: '查看', run: () => open.current() } })
     })
     const offOpen = window.api.dynamics.onOpen(() => open.current())

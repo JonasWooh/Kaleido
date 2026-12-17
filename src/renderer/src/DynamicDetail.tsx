@@ -7,6 +7,7 @@ import { EmoteText } from './EmoteText'
 import { showImages } from './ImageViewer'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
 import { endSending, isSending, keepDraft, onSendEnd, readDraft, startSending } from './replyDrafts'
+import { type Thread, threadWithReply } from './replyThreads'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 
@@ -16,7 +17,6 @@ const COMPOSER_LINES = 6
 /** Past this many characters the counter shows. */
 const COUNT_FROM = MAX_REPLY_LENGTH - 200
 
-interface Thread { items: ReplyItem[]; page: number; hasMore: boolean; total: number; open: boolean; loading: boolean; error?: string }
 interface Listing { items: ReplyItem[]; pinned: ReplyItem[]; total: number; page: number; hasMore: boolean }
 interface Answer { root: string; parent: string; name: string }
 
@@ -289,11 +289,7 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
       if (replying) {
         const root = listing?.items.find(reply => reply.id === replying.root) ?? listing?.pinned.find(reply => reply.id === replying.root)
         if (created) {
-          setThreads(current => {
-            const thread = current[replying.root]
-            return { ...current, [replying.root]: { items: [...(thread?.items ?? root?.preview ?? []), created], page: thread?.page ?? 1, hasMore: thread?.hasMore ?? false,
-              total: (thread?.total ?? root?.replies ?? 0) + 1, open: true, loading: false } }
-          })
+          setThreads(current => ({ ...current, [replying.root]: threadWithReply(current[replying.root], root, created) }))
           patchReply(replying.root, reply => ({ ...reply, replies: reply.replies + 1 }))
           markArriving(created.id)
         } else if (root) void openThread(root)

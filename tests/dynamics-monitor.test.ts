@@ -804,6 +804,57 @@ test('cards on screen get their counts read once each, newest request first, and
   expect(f.monitor.state().status).toBe('paused')
   expect(() => f.monitor.refreshStats('90')).toThrow()
 })
+test('a count read that succeeds keeps the escalation of the follow feed\'s pause, and its counts are saved lazily', async () => {
+  const stat = (like: number) => ({ like, liked: false, comment: 1, forward: 0 })
+  const f = await setup({ detail: async id => item(id, 1001, 'draw', { text: '正文', stat: stat(7) }) })
+  await baseline(f, [item(100, 1001, 'draw', { text: '正文', stat: stat(1) })])
+  const lazy: boolean[] = []
+  const save = f.store.save.bind(f.store)
+  f.store.save = (data, later) => { lazy.push(!!later); save(data) }
+  f.gateway.error = new BiliApiError(-352, '风控')
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 10 * 60_000 })
+  f.advance(10 * 60_000 + 1)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect(f.monitor.state().items[0].stat?.like).toBe(7)
+  expect(lazy).toEqual([true])
+  // Still limited: the second pause is the next step up, not the first one again.
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 20 * 60_000 })
+  // A like is saved at the usual pace.
+  f.monitor.patchLike('100', true)
+  expect(lazy).toEqual([true, false])
+})
+
+test('lazy saves wait longer, ride along with an ordinary one and are written by flush', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dynamics-store-')); dirs.push(dir)
+  const file = join(dir, 'dynamics.json'), store = new DynamicsStore(file, 30, () => {}, 1500)
+  const read = async () => JSON.parse(await readFile(file, 'utf8').catch(() => 'null'))
+  // Polls instead of a fixed sleep (atomic writes with fsync can be slow under load), but gives up well before lazyMs.
+  const written = async (readMark: string) => {
+    const until = Date.now() + 800
+    while (Date.now() < until) {
+      if ((await read().catch(() => null))?.readMark === readMark) return readMark
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    return (await read().catch(() => null))?.readMark
+  }
+  const data = (readMark: string): DynamicsData => ({ ...emptyDynamicsData(), account: 1, readMark })
+  store.save(data('100'), true)
+  await new Promise(resolve => setTimeout(resolve, 80))
+  expect(await read()).toBeNull()
+  // An ordinary change brings the waiting write forward and carries both.
+  store.save(data('101'))
+  expect(await written('101')).toBe('101')
+  // A lazy change after an ordinary one already waiting does not push it back.
+  store.save(data('102')); store.save(data('103'), true)
+  expect(await written('103')).toBe('103')
+  store.save(data('104'), true)
+  await store.flush()
+  expect((await read())?.readMark).toBe('104')
+})
+
 test('a re-read that brings nothing new is neither saved nor pushed and keeps the cached object', async () => {
   const stat = { like: 5, liked: false, comment: 1, forward: 0 }
   let reply = item(100, 1001, 'draw', { text: '正文', stat })

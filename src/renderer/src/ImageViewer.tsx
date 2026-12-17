@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, X } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { isTabKey, trapTab } from './focusTrap'
 import { usePlayerPresentation } from './playerPresentation'
 import { usePresence } from './usePresence'
 
@@ -60,6 +61,7 @@ function Viewer({ viewing: { images, index: first, thumbs }, leaving }: { viewin
   const [ready, setReady] = useState(false)
   const [slow, setSlow] = useState(false)
   const [failed, setFailed] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLImageElement>(null)
   const zoomLabel = useRef<HTMLButtonElement>(null)
@@ -244,6 +246,9 @@ function Viewer({ viewing: { images, index: first, thumbs }, leaving }: { viewin
   useEffect(() => {
     if (leaving) return
     const onKey = (event: KeyboardEvent): void => {
+      // Tab stays on the viewer's controls, also when focus was left on the page underneath (a click on the picture).
+      // Not passed on: the drawer underneath would otherwise pull it back into its own loop.
+      if (isTabKey(event)) { trapTab(event, root.current); event.stopPropagation(); return }
       const { w, h } = stageSize(), v = view.current
       let handled = true
       if (event.key === 'Escape') closeImages()
@@ -258,7 +263,7 @@ function Viewer({ viewing: { images, index: first, thumbs }, leaving }: { viewin
     return () => window.removeEventListener('keydown', onKey, true)
   }, [leaving, many, images.length])
 
-  return <div className="image-viewer" data-leaving={leaving || undefined} role="dialog" aria-modal="true" aria-label={many ? `图片 ${index + 1} / ${images.length}` : '图片'}>
+  return <div ref={root} className="image-viewer" data-leaving={leaving || undefined} role="dialog" aria-modal="true" aria-label={many ? `图片 ${index + 1} / ${images.length}` : '图片'}>
     <div className="image-viewer-backdrop"/>
     {/* A click anywhere but the picture closes; the end of a drag is not a click. */}
     <div ref={stage} className="image-viewer-stage" onClick={event => {

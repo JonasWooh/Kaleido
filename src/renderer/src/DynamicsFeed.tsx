@@ -1,4 +1,4 @@
-import { compareDynamicIds, newerId, type DynamicAuthor, type DynamicItem, type DynamicsState } from '@shared/dynamics'
+import { compareDynamicIds, newerId, pollInterval, type DynamicAuthor, type DynamicItem, type DynamicsState } from '@shared/dynamics'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { Bell, Newspaper, QrCode, RefreshCw, Settings } from '@icons'
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -68,9 +68,11 @@ function AuthorButton({ author, face, selected, onSelect }: { author: DynamicAut
  * The 动态 tab of the 直播列表 drawer: favorites' dynamics, with likes and comments. The list itself only reads; a
  * like or a comment is sent only when the user clicks.
  */
-export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOpenSettings, onEnable, onClose }: {
+export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, onLogin, onOpenSettings, onEnable, onClose }: {
   /** The logged-in account; 0 when nobody is. */
   uid: number
+  /** The check interval in the settings, kept while the feature is off: the introduction says it. */
+  pollSeconds: number
   /** Whether a favorite is live right now, from the live monitor. */
   liveRooms: Record<number, LiveRoomSnapshot>
   onOpenRoom: (roomId: number) => Promise<void>
@@ -245,7 +247,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <h3>收藏主播的动态</h3>
     <p>收藏的主播发新视频、图文或专栏时弹出提醒。</p>
     <ul>
-      <li>使用当前账号每 2 分钟检查一次新动态</li>
+      <li>使用当前账号每 {pollInterval(pollSeconds)}检查一次新动态</li>
       <li>支持直接点赞和评论</li>
       <li>仅支持已在 B 站关注的收藏主播</li>
       <li>转发默认不提醒，可在设置里调整</li>

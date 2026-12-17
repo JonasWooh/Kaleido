@@ -85,6 +85,8 @@ export const DEFAULT_DYNAMIC_REMINDERS: DynamicReminderSettings = {
 }
 export const MIN_DYNAMIC_POLL_SECONDS = 60
 export const MAX_DYNAMIC_POLL_SECONDS = 600
+/** The check interval as said on the 动态 tab: whole minutes as minutes, anything else in seconds. */
+export const pollInterval = (seconds: number): string => seconds % 60 === 0 ? `${seconds / 60} 分钟` : `${seconds} 秒`
 
 const validPoll = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) &&
   value >= MIN_DYNAMIC_POLL_SECONDS && value <= MAX_DYNAMIC_POLL_SECONDS

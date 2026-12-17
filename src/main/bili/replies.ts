@@ -67,6 +67,14 @@ function list(raw: unknown): ReplyItem[] {
   })
 }
 
+/**
+ * Whether to ask for the next page: `total` says more remain and this page was not a short one. Counted on what
+ * Bilibili sent, before entries that do not parse are dropped, and half a page is enough: a page short of a few
+ * folded or deleted comments goes on, while logged out (three comments in all) stops at once.
+ */
+const pageContinues = (sent: number, page: number, size: number, total: number): boolean => sent * 2 >= size && page * size < total
+const sentCount = (replies: unknown): number => Array.isArray(replies) ? replies.length : 0
+
 /** Pinned: the legacy list's `upper.top`, or `top_replies` where a response carries them. */
 export function parseReplyPage(raw: unknown, page: number, size = REPLY_PAGE_SIZE): ReplyPage {
   const data = obj(raw)
@@ -78,14 +86,14 @@ export function parseReplyPage(raw: unknown, page: number, size = REPLY_PAGE_SIZ
   const pinnedIds = new Set(pinned.map(item => item.id))
   const items = list(data.replies).filter(item => !pinnedIds.has(item.id))
   const total = nonNegative(obj(data.page).count)
-  return { items, pinned, total, page, hasMore: items.length + pinned.length >= size && page * size < total }
+  return { items, pinned, total, page, hasMore: pageContinues(Math.max(sentCount(data.replies), items.length + pinned.length), page, size, total) }
 }
 
 export function parseChildPage(raw: unknown, page: number, size = REPLY_CHILD_PAGE_SIZE): ReplyChildPage {
   const data = obj(raw)
   if (!Array.isArray(data.replies) && data.replies !== null) throw new Error('回复格式变化')
   const items = list(data.replies), total = nonNegative(obj(data.page).count)
-  return { items, total, page, hasMore: items.length >= size && page * size < total }
+  return { items, total, page, hasMore: pageContinues(sentCount(data.replies), page, size, total) }
 }
 
 /**

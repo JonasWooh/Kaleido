@@ -2379,3 +2379,25 @@
 - **验证**：`tests/revenue.test.ts`：预约付款后同房间的手动报价还在，确认时因余额和本次支出变化要求重新核对、不付款，手动报价仍替换同房间旧报价（旧代码下得到「确认已失效」，测试失败）；预约报价读取期间该房间 `isPaying` 为真、别的房间和 `isAnyPaying` 不受影响，读完或失败后放开，手动报价读取期间不占房间。`tests/risk-dictionary-draft.test.ts`：原文与保存的行、勾选核心词、没改过时换上新词典、改过（含 5 万条导入）时保留并标记、自己保存的副本回来不标记、6 万条再导入同一份 6 万行仍能通过检查（去重前是 12 万行）。`payment` 场景加一例：直接付款时余额变了，出现核对页并写「余额已变化」，不下单。`bun run test:changed` 通过（typecheck、逻辑测试 1081 个、storage、startup、egg、chat、history、fit、hover、rooms、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls）。
 - **未验证**：开播提醒接到预约的那一行没有单元测试，`observe` 本身已有测试。「词典已在别处更新」那一行（按钮左边距 8）的排版没有截图核对。
 - **主要代码**：`src/main/bili/revenue.ts`（`prepare`、`isPaying`）、`src/main/sc-reservations.ts`（`payThroughRevenue`）、`src/main/index.ts`（开播提醒 `publish`）、`src/renderer/src/RevenueDialog.tsx`、`src/renderer/src/RiskDictionaryEditor.tsx`、`src/renderer/src/riskDictionaryDraft.ts`（新）、`tests/support/app.cjs`（`walletGold`）、`tests/integration/payment.cjs`。
+
+## 收藏动态与评论：计数刷新放慢且不清退避、计数合并写盘、评论页 Tab 不跑出、未展开的线程回复后仍能看全、换号后已发出的算成功、标签开着不弹提示、说明卡按实际间隔、评论分页不提前到底 ✅（2026-12-17）
+
+- **目的**：1.3.2 分模块审查（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）收藏动态与评论的八条低危项。一是屏幕上卡片的计数每 0.7 秒读一条，滚完整个列表要连续请求几分钟，而且每读成功一条就把风控暂停的递增清零，关注流本该 10→20→40 分钟的退避退回 10 分钟。二是每读到一条变了的计数就触发一次整份 `dynamics.json` 的序列化和带 fsync 的原子写，滚动时大约每 2 秒一次。三是评论页打开时抽屉其余部分是 `inert`，焦点循环却把它们算作第一个：发布按钮不可用时在输入框按 Tab 卡住不动，在「返回」上 Shift+Tab 跑出抽屉；看图层带 `aria-modal`，Tab 却能进到下面的页面。四是在还没展开的评论下回复后，线程变成「预览加新回复」且没有下一页，只剩「收起」，其余回复没有入口。五是评论或点赞已经发出、请求途中换了账号，界面提示「没有成功」并保留草稿，可能再发一次。六是开着动态标签时新动态仍弹提示条，同一件事说两遍。七是说明卡写死「每 2 分钟」，间隔是可调的。八是评论分页要求本页满 20 条，中间某页少一条（折叠、删除、解析不了）就提前写「没有更多评论了」。
+- **做法**：
+  - 计数：间隔改为 1.5 秒；`runStats` 成功后不再调用 `succeeded()`，退避等级只由关注流一轮或按人补读成功时清零。遇到风控仍和其他查询一起暂停（见取舍）。
+  - 写盘：`DynamicsPersistence.save(data, lazy)`；`DynamicsStore` 记下等待中那次写的到期时间，计数变化用 30 秒合并，普通改动用 2 秒，普通改动会把等待中的计数写提前、一起写，计数变化不会推迟已经排好的普通写。退出（`before-quit`）和 Windows 注销关机（`installSessionEnd` 的 `flushFiles`）原本就调用 `flush()`，等待中的计数写在那里立即落盘。点赞、已读、基线等仍是 2 秒。
+  - 焦点：新增 `focusTrap.ts`（`tabStops` 排除 `[hidden]`、`[inert]`、没有布局和 `tabindex=-1` 的元素；`wrapIndex` 在两端循环，焦点不在任何一站上时从第一站或最后一站进入；自带 `tabindex` 但已禁用的按钮不算一站（复核意见：它落在首尾时 `focus()` 无效，Tab 会卡住）；只管不带 Ctrl/Alt/Meta 的 Tab，`Ctrl+Tab` 仍是切换房间）。`CommunityOverlay` 用它替换原来的首尾判断；看图层在窗口捕获阶段处理 Tab 并停止传播，焦点留在下面页面上时也进入看图层，抽屉的循环不会再把焦点拉回去。焦点在面板里、但不在任何一站上（选项组里未选中的那一项）时交给浏览器，不强行跳到开头。
+  - 线程：回复后的线程由 `replyThreads.ts` 的 `threadWithReply` 生成：没读过的线程用预览加新回复，`page` 为 0，回复数多于预览时 `hasMore` 为真，「更多回复」从第 1 页读起（第 1 页替换掉预览）；没读过但已经有内容（之前在这里回复过）的线程接着它往后加，不再从预览重来（复核意见：在同一条没展开的评论下回复两次，第一条回复会消失）；读过的线程保留页码和是否还有下一页。
+  - 换号：`DynamicInteractions` 的 `session` 多给一个只判断不抛错的 `same()`。写请求发出前仍用 `check()` 拦下；发出且成功后不再 `check()`：点赞返回成功，只在账号没变时更新缓存（缓存已属于新账号）；回复点赞和发评论直接返回结果。界面因此提示「评论已发布」并清空草稿。抽屉按账号重新挂载，评论页本来就会关掉。
+  - 提示条：`useDynamics` 收到提示时，动态标签开着（`watching`）、页面可见且窗口有焦点就不弹（复核意见：Windows 上被别的程序挡住、没有焦点的窗口仍是 `visible`，只看它的话系统通知关着时什么都不弹，所以加上 `document.hasFocus()`）；系统通知仍由主进程只在窗口不在前台时发。
+  - 说明卡：`App` 把设置里的 `dynamicReminders.pollSeconds` 传给 `CommunityPanel` → `DynamicsFeed`，`shared/dynamics.ts` 的 `pollInterval` 整分钟写「N 分钟」，否则写「N 秒」；设置还没到时用默认 120 秒。`scripts/ui-text-notes.json` 跟着换了键。
+  - 分页：`parseReplyPage`／`parseChildPage` 按 B 站发来的条数（解析前，评论页另算置顶）判断，本页不到半页才算到底，仍要求页码乘每页条数小于总数。
+- **取舍**：
+  - **计数遇到风控仍暂停全部**：审查建议只暂停计数刷新。没有采用：B 站的风控按账号和 IP 算，不按接口，计数请求被拒后关注流照常每两分钟请求，多半也被拒，只会更快升级；一起停下是 [community.md](community.md) 写明的设计。改的是成功不清零退避和放慢节奏，计数请求自己触发风控的机会少了一半多。代价是屏幕上 8 张过期卡片补齐计数从约 5.6 秒变成约 12 秒。
+  - **计数写盘最多晚 30 秒**：应用崩溃（不是正常退出或关机）时最多丢掉这半分钟里读到的计数，下次滚到眼前会重新读；关键状态（已读、基线、点赞）仍是 2 秒。
+  - **换号后不写「已用原账号发布」**：要在返回值里多带一个标记，界面和 preload 类型都要改，而此时评论页已经随抽屉重新挂载关掉了，只剩一条提示条；「评论已发布」本身是真的。
+  - **分页用半页作门槛**：未登录时 B 站一共只给 3 条，必须一次到底；中间页少几条应当继续。半页之间的情况（比如一页只回来 8 条）仍会停下，没有实测过登录态下会不会出现，翻页上限由总数兜住，不会无限请求。
+  - **看图层不给 App 根节点设 `inert`**：看图层挂在 App 里、和页面同级，给根节点设 `inert` 会连它自己一起禁用；在窗口捕获阶段处理 Tab 更直接。
+  - **性能**：计数请求频率减半；滚动时整份序列化和 fsync 从约每 2 秒一次降到至多每 30 秒一次；Tab 只在按下时查一次可聚焦元素；其余改动不增加渲染。
+- **验证**：`tests/dynamics-monitor.test.ts`（风控暂停 10 分钟后读计数成功，再遇风控是 20 分钟，旧代码是 10 分钟；计数存盘带 `lazy`、点赞不带；`DynamicsStore` 计数写等 30 秒、被普通写提前、不推迟已排好的普通写、`flush` 立即写）；`tests/replies.test.ts`（点赞、回复点赞、发评论在请求途中换号仍成功，不改缓存；中间页 19 条或 20 条中两条解析不了时还有下一页，空页和总数到头时没有，回复 9 条继续、3 条停）；`tests/dynamics-render.test.ts`（没展开的线程回复后保留「更多回复」从第 1 页读、只有预览那几条时没有、读过的线程保留页码、展开失败的线程保留预览）；`tests/focus-trap.test.ts`（排除 inert、hidden、没有布局和 `tabindex=-1`；两端循环、从外面进入；`Ctrl+Tab` 不拦）；`tests/dynamics.test.ts`（间隔文字）。这些断言在旧代码上都失败（函数原来不存在或行为不同）。`dynamics` 场景补了：说明卡写「每 2 分钟」；标签开着时收到提示不弹提示条；评论页从空输入框 Tab 到「返回」、从「返回」Shift+Tab 回到输入框。复核后补了：同一条没展开的评论下回复两次，两条都在；计数合并写盘的用例改为轮询文件，不靠固定等待。收尾第一次跑 `bun run test:changed` 时 `player` 场景的设置里没有 `dynamicReminders`，`App` 读间隔时报错白屏，改成可选读取（读不到用默认 120 秒）后通过：typecheck、逻辑测试 1090 个、storage、startup、egg、chat、history、fit、hover、rooms、dynamics、payment、preferences、player、hoverplayer、overlay、hls、stall、retry、shift、shiftlive、shifthls。
+- **未验证**：登录态下评论中间页真实会少几条；真实 Windows 窗口被挡住时提示条是否照常出现（场景里用替换 `hasFocus` 模拟）。

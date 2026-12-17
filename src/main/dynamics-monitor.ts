@@ -25,8 +25,8 @@ const FAVORITES_SOON_MS = 500
 const REPAIR_AUTHORS = 8
 /** Counts of a card on screen are read again at most this often (also after a feed read brought them). */
 const STAT_TTL_MS = 10 * 60_000
-/** Between two of those reads. */
-const STAT_STEP_MS = 700
+/** Between two of those reads: slower than a feed scan's pages, since they only refresh numbers. */
+const STAT_STEP_MS = 1500
 /** At most this many cards per request from the renderer. */
 const STAT_BATCH = 30
 const RESOLVE_RETRY_MS = 10 * 60_000
@@ -127,7 +127,7 @@ export class DynamicsMonitor {
   private log(message: string): void { (this.deps.log ?? console.log)(`[dynamics] ${message}`) }
   private pause(ms: number): Promise<void> { return (this.deps.pause ?? wait)(ms) }
   private paused(): boolean { return this.pausedUntil !== undefined && this.pausedUntil > this.now() }
-  private save(): void { this.deps.store.save(this.data) }
+  private save(lazy = false): void { this.deps.store.save(this.data, lazy) }
 
   configure(next: DynamicReminderSettings): void {
     const previous = this.settings
@@ -483,8 +483,10 @@ export class DynamicsMonitor {
 
   /**
    * The cards on screen want current counts (cards cached before counts were kept have none at all). Each is read
-   * once with `detail`, 0.7 s apart, at most every 10 minutes; a feed read that brought counts counts too. A newer call
-   * replaces what is still waiting, so scrolling past cards does not leave a backlog. Stops while paused.
+   * once with `detail`, 1.5 s apart, at most every 10 minutes; a feed read that brought counts counts too. A newer call
+   * replaces what is still waiting, so scrolling past cards does not leave a backlog. Stops while paused; risk control
+   * met here pauses everything like any other request, and a read that succeeds does not reset that pause's escalation
+   * (only a feed round or an author read does). New counts are saved lazily.
    */
   refreshStats(ids: unknown): void {
     if (!Array.isArray(ids) || ids.length > 200) throw new Error('无效的动态列表')
@@ -509,9 +511,9 @@ export class DynamicsMonitor {
         try {
           const item = await this.deps.detail!(id)
           if (!session.check()) break
-          this.succeeded()
-          // Counts that did not move are neither written nor pushed: the window re-renders nothing for them.
-          if (this.replaceKnown([item])) { this.save(); this.publish() }
+          // Counts that did not move are neither written nor pushed: the window re-renders nothing for them. Those
+          // that did wait for the next ordinary save (or up to half a minute) instead of a whole-file write each.
+          if (this.replaceKnown([item])) { this.save(true); this.publish() }
         } catch (error) {
           // A deleted dynamic or a network error waits out the 10 minutes; risk control pauses everything.
           this.failed(error, session.check)

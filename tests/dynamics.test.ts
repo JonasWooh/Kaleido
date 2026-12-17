@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dynamicKind, parseDynamicItem, parseFeed, parseRoomUids, parseUpdateCount } from '../src/main/bili/dynamics'
 import {
-  DEFAULT_DYNAMIC_REMINDERS, compareDynamicIds, noticeBody, noticeTitle, normalizeDynamicReminders, validDynamicReminders,
+  DEFAULT_DYNAMIC_REMINDERS, compareDynamicIds, noticeBody, noticeTitle, normalizeDynamicReminders, pollInterval, validDynamicReminders,
   type DynamicItem,
 } from '../src/shared/dynamics'
 
@@ -220,4 +220,11 @@ test('notices word one item, several items and the restart summary', () => {
   expect(noticeBody({ items: [item({ title: '新视频', text: '简介' })], count: 1, authors: 1, summary: false })).toBe('简介')
   expect(noticeBody({ items: ['甲', '乙', '丙', '丁', '甲'].map(name => item({ name })), count: 5, authors: 4, summary: false })).toBe('甲、乙、丙 等，点击查看动态')
   expect(noticeBody({ items: [], count: 25, authors: 4, summary: true })).toBe('点击查看动态')
+})
+
+test('the check interval reads in minutes when whole, otherwise in seconds', () => {
+  expect(pollInterval(DEFAULT_DYNAMIC_REMINDERS.pollSeconds)).toBe('2 分钟')
+  expect(pollInterval(300)).toBe('5 分钟')
+  expect(pollInterval(90)).toBe('90 秒')
+  expect(pollInterval(600)).toBe('10 分钟')
 })
