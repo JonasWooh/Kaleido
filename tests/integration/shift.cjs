@@ -364,9 +364,11 @@ module.exports = async ({ win, ui, views, port, dir, built, shift, upstreamActiv
       const media=navigator.mediaSession, set=media.setActionHandler
       media.setActionHandler=function(action,handler) {
         if(action==="nexttrack") window.nextMedia=handler
+        if(action==="pause") window.pauseMedia=handler
+        if(action==="play") window.playMedia=handler
         return set.call(this,action,handler)
       }
-      window.restoreMedia=()=>{delete media.setActionHandler; delete window.nextMedia}
+      window.restoreMedia=()=>{delete media.setActionHandler; delete window.nextMedia; delete window.pauseMedia; delete window.playMedia}
     })()`)
     try {
       await ui.evaluate('window.api.player.command(' + JSON.stringify({ roomId: room, action: 'shift', value: 1000, tape: other.id }) + ').then(()=>true)')
@@ -390,6 +392,29 @@ module.exports = async ({ win, ui, views, port, dir, built, shift, upstreamActiv
       assert.ok(looking(), 'the first room has not changed')
       await ui.evaluate('window.nextMedia({action:"nexttrack"})')
       await liveAgain()
+      // The system's 暂停 key goes the bar's way: the stream stops and the bar says so (Chromium alone would only pause
+      // the element, with the bar still playing and the stream still coming in). 播放 brings the picture and its sound back.
+      await ui.wait('typeof window.pauseMedia==="function" && typeof window.playMedia==="function"')
+      assert.equal(views.state(room).listening, true, 'the room is heard before the key')
+      // Played from the bar after the 暂停 key (without its sound, so the keys stay held) and paused from the bar again:
+      // the 播放 key no longer belongs to that pause and leaves the room alone.
+      await ui.evaluate('window.pauseMedia({action:"pause"})')
+      await until(() => state().phase === 'paused' && !views.canStream(room), 'the 暂停 key stops the stream')
+      await command('play'); await liveAgain()
+      await command('pause'); await until(() => state().phase === 'paused' && !views.canStream(room), 'paused from the bar')
+      await ui.evaluate('window.playMedia({action:"play"})')
+      await sleep(400)
+      assert.ok(state().phase === 'paused' && !views.canStream(room), 'the 播放 key brings back only a pause nothing came after')
+      await command('play'); await liveAgain()
+      if (!views.state(room).listening) await command('mute')
+      await until(() => views.state(room).listening, 'heard again')
+      await ui.wait('typeof window.pauseMedia==="function" && typeof window.playMedia==="function"')
+      await ui.evaluate('window.pauseMedia({action:"pause"})')
+      await until(() => state().phase === 'paused' && !views.canStream(room), 'the 暂停 key stops the stream')
+      await ui.wait(`document.querySelector('${column} [aria-label=播放直播画面]')`)
+      await ui.evaluate('window.playMedia({action:"play"})')
+      await liveAgain()
+      await until(() => views.state(room).listening, 'the sound comes back with the picture')
       // 全部静音 must also clear a paused room's remembered sound selection.
       await ui.evaluate('window.api.player.command(' + JSON.stringify({ roomId: room, action: 'shift', value: 2000, tape: other.id }) + ').then(()=>true)')
       await until(looking, 'resumed the new recording')

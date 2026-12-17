@@ -56,8 +56,16 @@ export class PlayerViewService {
     preload: string; load: (view: WebContentsView) => void; room: (id: number) => RoomInfo | undefined
     publish: (state: PlayerViewState) => void; publishPlayback?: (state: PlaybackState) => void; offscreen?: boolean
   }) {}
+  /**
+   * Rooms a surface asked to start that the policy refused (the playback limit), and why, for as long as a surface of
+   * theirs remains and they have no session. Usually empty.
+   */
+  private refused = new Map<number, string>()
   state(roomId = this.recentRoom): PlayerViewState {
-    return { ...(roomId === undefined ? undefined : this.sessions.get(roomId)?.value) ?? { roomId, variant: 'column', revision: this.revision, listening: false } }
+    const session = roomId === undefined ? undefined : this.sessions.get(roomId)
+    if (session) return { ...session.value }
+    const error = roomId === undefined ? undefined : this.refused.get(roomId)
+    return { roomId, variant: 'column', revision: this.revision, listening: false, ...(error ? { error } : {}) }
   }
   uiState(roomId = this.recentRoom): PlayerUiState | undefined { return roomId === undefined ? undefined : this.sessions.get(roomId)?.ui }
   /** Main UI gets the full recorder snapshot. A standalone decoder needs just its room's timeline. */
@@ -107,11 +115,23 @@ export class PlayerViewService {
     for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.playerUiChanged, state)
   }
   command(sender: WebContents, command: PlayerCommand): void {
-    const session = this.sessions.get(command?.roomId)
+    if (this.disposed || !command || typeof command !== 'object') return
+    const session = this.sessions.get(command.roomId)
     const player = this.dom ?? session?.view?.webContents
-    if (this.disposed || !session || !player || player.isDestroyed()) return
-    // Trusted UI windows share sound controls, including rooms currently playing in another window.
-    if (!uiWindows().some(win => win.webContents === sender)) return
+    if (!player || player.isDestroyed()) return
+    // Trusted UI windows share sound controls, including rooms currently playing in another window. The room's own
+    // player may pass on the system's 播放 and 暂停 keys (mediaKeys.ts), and nothing else.
+    const trusted = uiWindows().some(win => win.webContents === sender)
+    if (!trusted && !((command.action === 'play' || command.action === 'pause') && this.hosts(sender, command.roomId))) return
+    if (!session) {
+      // Refused at the limit and shown by a window that does not place it (the overlay's controls in option B): its 播放
+      // asks the page that places it to try again, as that page's own 播放 does.
+      if (this.dom && trusted && command.action === 'play' && this.refused.has(command.roomId)) this.dom.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
+      return
+    }
+    // The 播放 key brings back only a room it stopped; one already playing is not started again.
+    const resume = command.action === 'play' && command.resume === true
+    if (resume && session.requested) return
     if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
     if (command.action === 'shift') {
       if (typeof command.tape !== 'string' || !command.tape) return
@@ -130,7 +150,7 @@ export class PlayerViewService {
       // First check admission. Clear a held seek before publishing "requested" so it cannot briefly reopen that file.
       this.policy.open(command.roomId)
       const { listening } = this.policy.snapshot()
-      if (session.ui?.shift && session.resumeSound !== undefined) {
+      if ((session.ui?.shift || resume) && session.resumeSound !== undefined) {
         const selected = listening.includes(command.roomId)
         if (selected !== session.resumeSound && (selected || !listening.length || this.policy.mode === 'multi-mix'))
           this.policy.listen(command.roomId)
@@ -159,7 +179,7 @@ export class PlayerViewService {
       window.on('minimize', reconcile); window.on('restore', reconcile); window.on('hide', reconcile); window.on('show', reconcile)
       window.webContents.on('did-start-loading', () => this.removeWindow(window))
     }
-    const affected = new Set<number>(), errors = new Map<string, string>()
+    const affected = new Set<number>(), errors = new Map<string, string>(), refusals = new Map<number, { variant: PlayerSurfaceSpec['variant']; error: string }>()
     let created = false
     for (const spec of specs) {
       try {
@@ -169,30 +189,51 @@ export class PlayerViewService {
         if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
         this.surfaces.set(`${window.webContents.id}:${spec.id}`, { ...spec, window })
         if (!this.sessions.has(spec.roomId) && spec.activate) {
-          this.policy.open(spec.roomId)
+          try { this.policy.open(spec.roomId) } catch (error) {
+            refusals.set(spec.roomId, { variant: spec.variant, error: error instanceof Error ? error.message : String(error) })
+            throw error
+          }
           this.sessions.set(spec.roomId, { roomId: spec.roomId, value: { roomId: spec.roomId, variant: spec.variant, revision: this.revision }, requested: false })
+          // The session's own state, published below, says it is there now.
+          this.refused.delete(spec.roomId); refusals.delete(spec.roomId)
           created = true
         }
         if (spec.activate) this.recentRoom = spec.roomId
         affected.add(spec.roomId)
       } catch (error) { errors.set(spec?.id, error instanceof Error ? error.message : String(error)) }
     }
+    // Every window that shows a refused room hears why, not only the one that asked (the overlay's controls in option B).
+    for (const [roomId, { variant, error }] of refusals) {
+      this.refused.set(roomId, error)
+      this.deps.publish({ roomId, variant, revision: ++this.revision, listening: false, error })
+    }
     if (created) this.applyPolicy()
     for (const id of affected) { const session = this.sessions.get(id); if (session) this.place(session) }
     return specs.map(spec => errors.has(spec?.id) ? { id: spec?.id, error: errors.get(spec?.id) } : { id: spec.id, state: this.state(spec.roomId) })
   }
-  detach(window: UiWindow, id: string): void { this.surfaces.delete(`${window.webContents.id}:${id}`); this.reconcile() }
+  detach(window: UiWindow, id: string): void { this.surfaces.delete(`${window.webContents.id}:${id}`); this.dropRefusals(); this.reconcile() }
   private removeWindow(window: UiWindow): void {
     for (const [key, surface] of this.surfaces) if (surface.window === window) this.surfaces.delete(key)
     for (const session of this.sessions.values()) if (session.parent === window && session.view) {
       if (!window.isDestroyed()) window.contentView.removeChildView(session.view)
       session.parent = undefined
     }
+    this.dropRefusals()
     this.reconcile()
+  }
+  /** A refused room no surface shows any more: nothing is waiting to start, so nothing is said. */
+  private dropRefusals(): void {
+    if (!this.refused.size) return
+    for (const roomId of [...this.refused.keys()]) {
+      if (this.sessions.has(roomId) || [...this.surfaces.values()].some(surface => surface.roomId === roomId)) continue
+      this.refused.delete(roomId)
+      this.deps.publish({ roomId, variant: 'column', revision: ++this.revision, listening: false })
+    }
   }
   observe(roomId: number): void { if (this.sessions.has(roomId)) { this.reconcile(); this.publishPlayback() } }
   closeRoom(roomId: number): void {
     for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
+    this.dropRefusals()
     this.destroySession(roomId)
   }
   /**
@@ -323,6 +364,6 @@ export class PlayerViewService {
     s.view = undefined; s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
     this.publish(s); this.publishPlayback()
   }
-  reset(): void { for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
+  reset(): void { this.refused.clear(); for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
   dispose(): void { this.disposed = true; this.surfaces.clear(); this.reset() }
 }

@@ -64,6 +64,8 @@ async function run(name, context) {
     research: require('./integration/shifthls.cjs') })
   // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
   if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
+  // The overlay's picture drawn by the main page, its controls by the overlay's own page.
+  if (name === 'overlay') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/overlay.cjs') })
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
   const scenario = require(`./integration/${name}.cjs`)

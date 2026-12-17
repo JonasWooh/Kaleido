@@ -49,6 +49,10 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/renderer/src/PlayerVolume.tsx'])).toEqual(['interaction', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/mediaKeys.ts'])).toEqual(['shift'])
   expect(forChanges(['src/renderer/src/shiftPlayback.ts'])).toEqual(['shift', 'shifthls'])
+  // The overlay's controls over a picture the main page places.
+  expect(forChanges(['src/main/player-view.ts'])).toEqual(['overlay', 'shift', 'shifthls'])
+  expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'overlay'])
+  expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['overlay'])
 })
 
 test('ordinary components keep layout, hover and relevant feature coverage', () => {

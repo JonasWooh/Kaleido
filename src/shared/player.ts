@@ -77,6 +77,11 @@ export interface PlayerViewState {
   requested?: boolean
   visible?: boolean
   fullscreen?: boolean
+  /**
+   * Why the room's picture did not start (the playback limit), while it has a place to be shown but no session: for a
+   * window that shows the room without placing it itself (the overlay's controls in option B).
+   */
+  error?: string
 }
 
 export interface PlayerUiState {
@@ -113,7 +118,9 @@ export interface PlayerUiState {
   shiftNotice?: string
 }
 export type PlayerCommand = { roomId: number } & (
-  { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
+  /** `resume`: the system's 播放 key after its 暂停 key; the room's sound comes back with it, as it does in 回看. */
+  { action: 'play'; resume?: boolean } |
+  { action: 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }

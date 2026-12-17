@@ -4,7 +4,8 @@ import { OVERLAY_PICTURE_WINDOW_NAME } from '../src/shared/overlay'
 import { POPOUT_WINDOW_NAME } from '../src/shared/player'
 
 // player-dom.ts marks the picture window through layered-window.ts, which imports Electron at run time.
-mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {} }))
+// The window list is shared with the other test files that mock Electron (player-view-commands.test.ts), whichever loads first.
+mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => (globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ?? [] }, BrowserWindow: class {}, WebContentsView: class {} }))
 let createDomPlayerHost: typeof import('../src/main/player-dom').createDomPlayerHost
 beforeAll(async () => { ({ createDomPlayerHost } = await import('../src/main/player-dom')) })
 

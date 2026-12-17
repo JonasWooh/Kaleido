@@ -3,12 +3,19 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { PLAYBACK_MODES, validPlaybackLimit, type PlaybackMode } from '@shared/player'
 import { playerCommand, usePlayback } from './usePlayback'
 import { errorMessage, toast } from './toasts'
+import { ConfirmActions } from './ConfirmActions'
 
-export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
+export function PlaybackMenu({ compact = false, wall = false }: {
+  compact?: boolean
+  /** In the monitor wall: every tile is a picture of its own, so 单画面 cannot be chosen there. */
+  wall?: boolean
+}) {
   const state = usePlayback(), id = useId()
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [position, setPosition] = useState<CSSProperties>()
+  /** 单画面 asked for while other pictures play: they would stop, so it waits for 切换. */
+  const [confirmSingle, setConfirmSingle] = useState(false)
   const [editingLimit, setEditingLimit] = useState(false), [customLimit, setCustomLimit] = useState('6')
   const presets = [3, 4, 6, 8], playing = state.rooms.filter(r => r.playing).length
   const custom = editingLimit || (state.limit !== null && !presets.includes(state.limit))
@@ -28,10 +35,35 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
   }, [open])
   const audible = state.rooms.filter(r => r.listening)
   const label = audible.length > 1 ? `${audible.length} 路声音` : audible[0]?.title ?? '静音'
-  const choose = async (mode: PlaybackMode) => {
-    if (mode === state.mode) return
+  /** 单画面 keeps one picture (the one heard last) and stops the rest, which do not come back with 多画面. */
+  const stopping = Math.max(0, playing - 1)
+  const unavailable = (mode: PlaybackMode): boolean => wall && mode === 'single'
+  const asking = confirmSingle && stopping > 0 && state.mode !== 'single'
+  /**
+   * The keyboard stays in the menu: a choice disables the modes for a moment, and the question's row goes once answered,
+   * either of which leaves the focus on the page. Set before the render that does so; `chosen` once a mode is set.
+   */
+  const refocus = useRef<{ chosen?: PlaybackMode }>(undefined)
+  useEffect(() => {
+    const menu = panel.current, want = refocus.current
+    if (!want || busy || asking || !menu) return
+    refocus.current = undefined
+    // Not taken back from anywhere else it went.
+    const doc = menu.ownerDocument
+    if (!menu.matches(':popover-open') || (doc.activeElement && doc.activeElement !== doc.body)) return
+    const radio = want.chosen && menu.querySelectorAll<HTMLButtonElement>('[role=radio]')[PLAYBACK_MODES.findIndex(m => m.value === want.chosen)]
+    ;(radio && !radio.disabled ? radio : menu.querySelector<HTMLButtonElement>('[role=radio][tabindex="0"]:not(:disabled)'))?.focus()
+  })
+  // Nothing would stop any more, or 单画面 came from elsewhere: the question no longer stands.
+  useEffect(() => {
+    if (confirmSingle && !asking) { refocus.current = {}; setConfirmSingle(false) }
+  }, [confirmSingle, asking])
+  const choose = async (mode: PlaybackMode, confirmed = false) => {
+    if (mode === state.mode || unavailable(mode)) return
+    if (mode === 'single' && !confirmed && stopping > 0) { setConfirmSingle(true); return }
+    setConfirmSingle(false)
     setBusy(true)
-    try { await window.api.player.setMode(mode) } catch (err) { toast(errorMessage(err)) }
+    try { await window.api.player.setMode(mode); refocus.current = { chosen: mode } } catch (err) { refocus.current = {}; toast(errorMessage(err)) }
     finally { setBusy(false) }
   }
   const setLimit = async (limit: number | null) => {
@@ -44,19 +76,24 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
       <PanelsTopLeft size={16}/>{!compact && <><span className="playback-summary">{label}</span><ChevronDown size={12}/></>}
       {audible.length > 0 && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
     </button>
-    <div id={id} ref={panel} className="playback-panel" popover="auto" style={position} onBeforeToggle={e => setOpen(e.newState === 'open')}>
+    <div id={id} ref={panel} className="playback-panel" popover="auto" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false) }}>
       <header><strong>播放模式</strong><small>{playing}{state.limit === null ? '' : ` / ${state.limit}`} 路</small></header>
       <div className="playback-modes" role="radiogroup" aria-label="选择播放模式" onKeyDown={e => {
-        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) || busy) return
+        // The arrow keys only move between the modes; Enter or Space chooses one. Choosing on every arrow key went round
+        // from the last mode to 单画面 and stopped every other picture at one key press.
+        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
         e.preventDefault()
-        const current = PLAYBACK_MODES.findIndex(m => m.value === state.mode)
-        const index = e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (current + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? 2 : 1)) % 3
-        const group = e.currentTarget
-        void choose(PLAYBACK_MODES[index].value).then(() => requestAnimationFrame(() => group.querySelectorAll<HTMLButtonElement>('[role=radio]')[index]?.focus()))
+        const radios = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]:not(:disabled)')]
+        if (!radios.length) return
+        const at = Math.max(0, radios.indexOf(e.target as HTMLButtonElement)), back = e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+        radios[e.key === 'Home' ? 0 : e.key === 'End' ? radios.length - 1 : (at + (back ? radios.length - 1 : 1)) % radios.length].focus()
       }}>{PLAYBACK_MODES.map(mode => {
         const Icon = mode.value === 'single' ? Monitor : mode.value === 'multi-mix' ? AudioLines : PanelsTopLeft
-        return <button type="button" role="radio" aria-checked={state.mode === mode.value} tabIndex={state.mode === mode.value ? 0 : -1} key={mode.value} disabled={busy} onClick={() => void choose(mode.value)}><Icon size={16}/><span>{mode.label}<small>{mode.detail}</small></span>{state.mode === mode.value && <Check size={16}/>}</button>
+        const off = unavailable(mode.value), first = unavailable(state.mode) ? mode.value === 'multi-single' : state.mode === mode.value
+        return <button type="button" role="radio" aria-checked={state.mode === mode.value} tabIndex={first ? 0 : -1} key={mode.value} disabled={busy || off} onClick={() => void choose(mode.value)}><Icon size={16}/><span>{mode.label}<small>{off ? '监控室需要多画面' : mode.detail}</small></span>{state.mode === mode.value && <Check size={16}/>}</button>
       })}</div>
+      {asking && <div className="playback-confirm"><span>将暂停其他 {stopping} 路画面</span>
+        <ConfirmActions label="切换到单画面" action="切换" onCancel={() => { refocus.current = {}; setConfirmSingle(false) }} onConfirm={() => void choose('single', true)}/></div>}
       <label className="playback-limit"><span>同时播放</span><select aria-label="同时播放上限" disabled={busy} value={custom ? 'custom' : state.limit === null ? 'unlimited' : String(state.limit)} onChange={e => {
         if (e.target.value === 'custom') { setCustomLimit(String(state.limit ?? 6)); setEditingLimit(true) }
         else void setLimit(e.target.value === 'unlimited' ? null : Number(e.target.value))

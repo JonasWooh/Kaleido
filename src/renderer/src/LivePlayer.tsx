@@ -9,7 +9,7 @@ import {
   bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
   recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
-import { errorMessage } from './toasts'
+import { errorMessage, toast } from './toasts'
 import { shiftTimeline, useShiftTape } from './recorder'
 import { claimMediaKeys } from './mediaKeys'
 import { watchShift, type ShiftPosition } from './shiftPlayback'
@@ -689,14 +689,32 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     }
   }, [phase, round, hls, audioOnly, shift !== undefined])
 
-  // The system media controls (media keys) get 回到最新 as "next track"; there is nothing to seek.
+  // The system media controls (media keys) get 回到最新 as "next track"; there is nothing to seek. 暂停 and 播放 go the way
+  // of the bar's buttons, through the main process: the stream stops, and the sound comes back with the picture.
   // Resuming after a pause (the stream kept arriving) jumps back to the live edge instead of playing stale video.
   const mediaKeys = useRef<ReturnType<typeof claimMediaKeys>>(undefined)
+  const phaseNow = useRef(phase); phaseNow.current = phase
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  /** How many times the room has started playing, by any way: the 播放 key brings back only a pause nothing came after. */
+  const plays = useRef(0)
+  useEffect(() => { if (phase === 'playing') plays.current++ }, [phase])
   const audible = listening && level > 0
   useEffect(() => {
     const el = soundElement()
     if (phase !== 'playing' || !audible || !el || !('mediaSession' in navigator)) return
-    const keys = claimMediaKeys(navigator.mediaSession, () => catchUpRef.current())
+    const keys = claimMediaKeys(navigator.mediaSession, {
+      next: () => catchUpRef.current(),
+      pause: () => {
+        const since = plays.current
+        void window.api.player.command({ roomId, action: 'pause' }).catch(err => toast(errorMessage(err)))
+        // Played again (even paused once more since) or closed some other way in between: the key brings nothing back.
+        return () => {
+          if (mounted.current && phaseNow.current === 'paused' && plays.current === since)
+            void window.api.player.command({ roomId, action: 'play', resume: true }).catch(err => toast(errorMessage(err)))
+        }
+      },
+    })
     mediaKeys.current = keys
     let pausedAt = 0
     const onPause = (): void => { if (!holding.current) pausedAt = Date.now() }

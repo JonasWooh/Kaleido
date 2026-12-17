@@ -957,7 +957,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         arrange(() => updateWallPreferences({ liveOnly }))
       }}/>只看开播中</label>
       <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">全部静音</span></button>
-      <PlaybackMenu compact/>
+      <PlaybackMenu compact wall/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={toggleWindowFullscreen}>
         {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>
       </button>

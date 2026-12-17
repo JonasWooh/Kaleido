@@ -823,7 +823,22 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.contentsFor(202).id, secondId)
     assert.equal(await host2.evaluate('document.querySelector("video")===window.originalVideo'), true)
     assert.equal(await host2.evaluate('document.querySelector("video").volume'), secondVolume)
-    await mode(0); await until(() => views.uiState(202)?.phase === 'paused', 'single-picture pauses other rooms')
+    // The arrow keys only move between the modes: from the last one they once went round to 单画面 and chose it.
+    await ui.evaluate(`document.querySelector('.playback-panel:popover-open [role=radio][aria-checked=true]').focus()`)
+    for (const key of ['ArrowDown', 'ArrowDown']) await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
+    assert.ok((await ui.evaluate('document.activeElement.textContent')).startsWith('单画面'), 'the arrow keys move to 单画面')
+    await new Promise(resolve => setTimeout(resolve, 150))
+    assert.equal(views.playbackState().mode, 'multi-single', 'the arrow keys choose nothing')
+    // 单画面 with another picture playing asks first, in the menu.
+    await ui.evaluate(`document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0].click()`)
+    await ui.wait(`document.querySelector('.playback-panel:popover-open .playback-confirm')?.textContent.includes('将暂停其他 1 路画面')`)
+    assert.equal(views.playbackState().mode, 'multi-single', '单画面 waits for 切换')
+    assert.equal(views.uiState(202)?.phase, 'playing')
+    await ui.evaluate(`document.querySelector('.playback-panel:popover-open .playback-confirm .danger').click()`)
+    await ui.wait(`document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0].getAttribute('aria-checked')==='true' && !document.querySelector('.playback-confirm')`)
+    // The question's row is gone and the modes were disabled for a moment: the keyboard is back on the chosen mode.
+    await ui.wait(`document.activeElement===document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0]`)
+    await until(() => views.uiState(202)?.phase === 'paused', 'single-picture pauses other rooms')
     await mode(1); await escapePopover()
     await ui.click(second + ' [aria-label=播放直播画面]')
     await until(() => views.uiState(202)?.phase === 'playing', 'resume second picture')

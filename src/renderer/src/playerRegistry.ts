@@ -60,6 +60,12 @@ function start(): void {
   if (started) return
   started = true
   window.api.player.onViewChanged(acceptView)
+  // 播放 from a window that shows a refused room without placing it (the overlay's controls), passed on by the main
+  // process: tried again as this page's own 播放 does. A room with a session has a player that hears its own commands.
+  window.api.player.onCommand(command => {
+    const room = command?.action === 'play' ? rooms.get(command.roomId) : undefined
+    if (room && !room.view?.surfaceId && room.surfaces.size) { room.activate = true; room.error = undefined; publish(room); report(room) }
+  })
   window.api.player.onUiChanged(state => {
     const room = state && rooms.get(state.roomId)
     if (!room || !room.view?.surfaceId) return
@@ -128,6 +134,7 @@ function acceptView(state: PlayerViewState): void {
   room.view = state
   if (state.surfaceId) room.error = undefined
   else {
+    if (state.error) room.error = state.error
     room.ui = undefined; room.told = undefined
     if (!room.surfaces.size) { remove(room); return }
   }

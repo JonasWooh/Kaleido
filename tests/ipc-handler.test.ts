@@ -12,7 +12,7 @@ type Listener = (event: unknown, ...args: unknown[]) => Promise<unknown>
 const listeners = new Map<string, Listener>()
 const showSaveDialog = mock(async () => ({ canceled: true, filePath: '' }))
 // The same stand-ins as player-dom.test.ts, plus an in-memory IPC registry and save dialog.
-mock.module('electron', () => ({ safeStorage: {}, app: { getPath: tmpdir }, dialog: { showSaveDialog }, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {},
+mock.module('electron', () => ({ safeStorage: {}, app: { getPath: tmpdir }, dialog: { showSaveDialog }, Menu: {}, BaseWindow: { getAllWindows: () => (globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ?? [] }, BrowserWindow: class {}, WebContentsView: class {},
   ipcMain: { handle: (channel: string, fn: Listener) => { listeners.set(channel, fn) } } }))
 let createIpcHandler: typeof import('../src/main/ipc-handler').createIpcHandler
 beforeAll(async () => { ({ createIpcHandler } = await import('../src/main/ipc-handler')) })

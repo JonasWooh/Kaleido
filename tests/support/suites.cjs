@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
 // Run the design review and the standalone decoder's alternate replay path explicitly.
 exports.onRequest = ['tour', 'shiftnative']
 
@@ -40,6 +40,8 @@ const source = [
   [/^main\/recorder\/shift\.ts$|^shared\/shift-scale\.ts$/, ['seek']],
   [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts)$/, ['seek']],
   [/^main\/player-runtime\.ts$/, ['startup']],
+  // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
+  [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/playerRegistry\.ts$/, ['overlay']],
 ]
 function suitesFor(file) {
   if (file.startsWith('tests/') && file.endsWith('.cjs')) {

@@ -110,6 +110,8 @@ module.exports = async ({ win, ui }) => {
     assert.equal(await near(), true, 'returning cancels dismissal')
     await ui.click('.wall-bar .playback-menu-trigger')
     await ui.wait('document.querySelector(".wall-bar .playback-panel:popover-open")')
+    // Every tile is a picture of its own: 单画面 would stop all but one of them.
+    assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".wall-bar .playback-panel:popover-open [role=radio]")].map(el=>el.disabled)'), [true, false, false], '单画面 cannot be chosen in the wall')
     await move(600, 210, '.wall-bar .playback-panel'); await pause(540)
     assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".wall-bar")).opacity'), '1', 'the menu keeps its toolbar visible')
     await ui.click('.wall-bar .playback-menu-trigger')
