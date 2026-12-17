@@ -46,7 +46,8 @@ interface HistoryOptions {
   mainWindow: MainWindow
   archive: BufferedArchive
   archiveClient: ArchiveClient
-  temporary: boolean
+  /** Whether this run saves beside the records (their folder is not reachable). Asked each time: known once they are in place. */
+  temporary: () => boolean
   flushRooms: () => void
   /** The rooms with a keep-for limit of their own (settings.json), which the limit for every room leaves alone. */
   ownLimits?: () => Record<string, number> | undefined
@@ -57,7 +58,7 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
   handle(IPC.historyRooms, async () => {
     flushRooms()
     const rooms = await archive.rooms()
-    return temporary ? rooms.map(room => ({ ...room, temporary: true })) : rooms
+    return temporary() ? rooms.map(room => ({ ...room, temporary: true })) : rooms
   })
   handle(IPC.historyClear, async (roomId: number) => {
     flushRooms()

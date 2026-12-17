@@ -12,6 +12,17 @@ app.disableHardwareAcceleration()
 process.env.ELECTRON_RENDERER_URL = process.env.KALEIDO_SMOKE_URL
 process.env.NODE_ENV = 'development'
 writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
+// A move to another folder asked for in the last run: the start copies the records there off the main thread while the
+// window comes up (storage.ts `stageRecords`), and nothing opens the database before they are in place.
+const recordsDir = join(process.env.KALEIDO_TEST_DIR, 'main-entry-records')
+{
+  const { ArchiveStore } = require(join(__dirname, '../test-results/integration/main/archive.js'))
+  const seeded = new ArchiveStore(join(dir, 'history.sqlite'))
+  seeded.append([{ roomId: 999, events: [{ kind: 'system', roomId: 999, id: 'moved', ts: Date.now() - 60_000, text: '迁移前的记录' }] }])
+  seeded.remember(999, '迁移前的房间')
+  seeded.close()
+  writeFileSync(join(dir, 'records-location.json'), JSON.stringify({ directory: recordsDir }))
+}
 writeFileSync(join(dir, 'dynamics.json'), JSON.stringify({ version: 2, account: 99, uids: { 456: 789 }, baseline: '123', readMark: '100',
   followed: { 789: { value: true, at: Date.now() } }, items: [{ id: '123', uid: 789, kind: 'word', name: '测试', publishedAt: Date.now(),
     text: 'previous-account-item', images: [], url: 'https://t.bilibili.com/123' }] }))
@@ -23,6 +34,8 @@ for (const Window of [BaseWindow, BrowserWindow]) {
     Window.prototype[name] = () => { throw Error(`Unexpected desktop operation: ${name}`) }
   }
 }
+const progress = [], setProgressBar = BaseWindow.prototype.setProgressBar
+BaseWindow.prototype.setProgressBar = function (value, ...rest) { progress.push(value); return setProgressBar.call(this, value, ...rest) }
 dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
@@ -128,7 +141,13 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.settings.get()')).playbackLimit, 4)
   await ui.evaluate('window.api.settings.update({saveDanmaku:false,saveIntervalSeconds:19})')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, false)
-  assert.deepEqual(await ui.evaluate('window.api.history.rooms()'), [])
+  // The records moved at this start: read from the chosen folder, none left behind, no stand-in database.
+  assert.deepEqual((await ui.evaluate('window.api.history.rooms()')).map(room => [room.roomId, room.name]), [[999, '迁移前的房间']])
+  assert.deepEqual(await ui.evaluate('window.api.history.page(999,{before:Number.MAX_SAFE_INTEGER}).then(page=>page.events.map(event=>event.text))'), ['迁移前的记录'])
+  assert(existsSync(join(recordsDir, 'history.sqlite')) && !existsSync(join(dir, 'history.sqlite')) && !existsSync(join(dir, 'history-offline.sqlite')))
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'records-location.json'), 'utf8')), { directory: recordsDir, applied: recordsDir })
+  // The taskbar bar shown while copying (only if the window came up before the copy ended) is cleared once it is done.
+  assert(!progress.includes(2) || progress.at(-1) === -1, JSON.stringify(progress))
   // 录像 through the real handlers and preload: recordings go under the system's videos folder unless another is
   // chosen, and the automatic list is kept in a file of its own.
   const recorder = await ui.evaluate('window.api.recorder.get()')
@@ -237,7 +256,7 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)
   // The real main process: what is on disk by kind, the HTTP cache limit, and clearing what can be fetched again.
   const storage = await ui.evaluate('window.api.appWindow.storage()')
-  assert(storage.recordsCustom === false && !storage.recordsPending && !storage.recordsProblem && storage.otherBytes > 0 && storage.cacheBytes >= 0 && storage.recordsBytes >= 0, JSON.stringify(storage))
+  assert(storage.recordsCustom === true && storage.recordsFolder === recordsDir && !storage.recordsPending && !storage.recordsProblem && storage.otherBytes > 0 && storage.cacheBytes >= 0 && storage.recordsBytes >= 0, JSON.stringify(storage))
   assert.equal(await ui.evaluate('window.api.appWindow.storageProblem()'), undefined)
   assert.equal(require('electron').app.commandLine.getSwitchValue('disk-cache-size'), String(128 * 1024 * 1024))
   const cleared = await ui.evaluate('window.api.appWindow.clearCache()')
@@ -277,7 +296,7 @@ app.on('will-quit', () => {
   const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
   assert.equal(settings.saveIntervalSeconds, 19)
   assert.equal(settings.blockLotteryDanmaku, false)
-  assert(existsSync(join(dir, 'history.sqlite')))
+  assert(existsSync(join(recordsDir, 'history.sqlite')) && !existsSync(join(dir, 'history.sqlite')))
   assert(existsSync(join(dir, 'ledger.sqlite')))
   assert(existsSync(join(dir, 'window-state.json')))
   console.log('PASS: actual main entry')

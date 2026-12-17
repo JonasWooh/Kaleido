@@ -301,7 +301,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       const memory = historyBefore.current === undefined ? bufferedPage(snapshot, eventsRef.current) : []
       const fromMemory = memory.length > 0
       const page = fromMemory ? { events: memory, before: 0, hasMore: true } : await window.api.history.page(info.roomId, {
-        before: historyBefore.current ?? info.historyBefore ?? 1,
+        // Without a known end (the records did not answer in time when the room opened) an empty window reads from the
+        // newest record: nothing of this room was received yet, so all of them are older.
+        before: historyBefore.current ?? info.historyBefore ?? Number.MAX_SAFE_INTEGER,
         // A stretch of records that has been read on downwards may have dropped its oldest rows: continue from the
         // row that is first now, not from where the last page up ended.
         ...(recordWindow.current && snapshot.events.length ? { beforeId: snapshot.events[0].id } : {}),

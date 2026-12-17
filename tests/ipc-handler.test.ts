@@ -237,7 +237,7 @@ test('only rooms on the fallback disk are marked temporary', async () => {
   const { registerHistoryIpc } = await import('../src/main/data-ipc')
   for (const temporary of [true, false]) {
     const room = { roomId: 42, name: '直播', lastTs: 1, count: 1, contentBytes: 1 }
-    registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary,
+    registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary: () => temporary,
       archive: { rooms: async () => [room] } as any, archiveClient: {} as any, flushRooms: () => {} })
     expect(await listeners.get(IPC.historyRooms)!(fromMain)).toEqual({ ok: true, data: [temporary ? { ...room, temporary } : room] })
   }

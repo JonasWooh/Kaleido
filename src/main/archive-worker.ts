@@ -1,25 +1,21 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { ArchiveStore } from './archive'
+import { backgroundSteps } from './background-steps'
 
 const store = new ArchiveStore(workerData.file, workerData.absorb)
 const BACKFILL_DELAY_MS = 5000
 const BACKFILL_PAUSE_MS = 50
-let backfillTimer: ReturnType<typeof setTimeout> | undefined
 let exportsDone: Promise<void> = Promise.resolve()
 let statsDone: Promise<void> = Promise.resolve()
 
 /**
  * Older records are counted (the saved rooms' totals) and indexed (search) in small steps, so saving and paging never
  * wait long behind either. The totals first: they are quick, and the list of saved rooms is slow until they are done.
+ * A step that fails is tried again later (background-steps.ts); saving and paging do not depend on it.
  */
-function scheduleBackfill(delay: number): void {
-  backfillTimer = setTimeout(() => {
-    try { if (store.backfillTotals() || store.backfill()) scheduleBackfill(BACKFILL_PAUSE_MS) }
-    catch (error) { console.error('[archive] search index failed', error) } // Saving and paging do not depend on it.
-  }, delay)
-  backfillTimer.unref?.()
-}
-scheduleBackfill(BACKFILL_DELAY_MS)
+const backfill = backgroundSteps(() => store.backfillTotals() || store.backfill(), BACKFILL_PAUSE_MS,
+  error => console.error('[archive] search index failed', error))
+backfill.schedule(BACKFILL_DELAY_MS)
 
 const PRUNE_DELAY_MS = 30_000
 const PRUNE_INTERVAL_MS = 60 * 60_000
@@ -48,19 +44,12 @@ function schedulePrune(delay: number): void {
   pruneTimer.unref?.()
 }
 
-let tidyTimer: ReturnType<typeof setTimeout> | undefined
 /**
  * What removing records leaves in the search index is cleared in small steps too: after old records were removed,
- * after a room was cleared, and soon after start for a pass the last run did not finish.
+ * after a room was cleared, and soon after start for a pass the last run did not finish. Retried later after a failure.
  */
-function scheduleTidy(delay: number): void {
-  clearTimeout(tidyTimer)
-  tidyTimer = setTimeout(() => {
-    try { if (store.tidyIndex()) scheduleTidy(BACKFILL_PAUSE_MS) }
-    catch (error) { console.error('[archive] tidying the search index failed', error) }
-  }, delay)
-  tidyTimer.unref?.()
-}
+const tidy = backgroundSteps(() => store.tidyIndex(), BACKFILL_PAUSE_MS, error => console.error('[archive] tidying the search index failed', error))
+const scheduleTidy = (delay: number): void => tidy.schedule(delay)
 scheduleTidy(PRUNE_DELAY_MS)
 
 /** A caller waiting blocked (session end, ArchiveClient.appendNow) is told here: 1 saved, 2 failed. */
@@ -107,7 +96,8 @@ parentPort!.on('message', async ({ id, method, args, signal }) => {
       }
       // Exports and summaries read through connections of their own; the rewrite needs the file to itself.
       case 'compact': await Promise.all([exportsDone, statsDone]); data = store.compact(); break
-      case 'close': clearTimeout(backfillTimer); clearTimeout(pruneTimer); clearTimeout(tidyTimer); await Promise.all([exportsDone, statsDone]); data = store.close(); break
+      // An export or a summary under way stops at its next step instead of holding up the quit (its file is removed).
+      case 'close': backfill.stop(); clearTimeout(pruneTimer); tidy.stop(); store.stopReads(); await Promise.all([exportsDone, statsDone]); data = store.close(); break
       default: throw new Error('无效的历史操作')
     }
     settle(signal, true)

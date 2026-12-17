@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, findMoments, MAX_MOMENTS, MAX_SESSION_POINTS, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
+import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, findMoments, MAX_MOMENTS, MAX_SESSION_MS, MAX_SESSION_POINTS, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
 import type { ChatEvent } from '../src/shared/types'
 
 const danmaku = (ts: number, text = '你好', uid = 1): ChatEvent => ({ kind: 'danmaku', id: `d${ts}`, roomId: 1, ts, uid, uname: `u${uid}`, text, guardLevel: 0, isAdmin: false })
@@ -80,6 +80,24 @@ test('sessions stay bounded and a very long one keeps a short curve', () => {
   expect(session.curve.length).toBeLessThanOrEqual(MAX_SESSION_POINTS)
   expect(session.curve.reduce((sum, value) => sum + value, 0)).toBe(100)
   expect(new SessionBuilder().finish()).toEqual([])
+})
+
+test('a room that never goes quiet (24/7) is cut into sessions of a day, so what a session keeps stays bounded', () => {
+  const builder = new SessionBuilder()
+  // One message every 10 minutes for three days: never a 30-minute gap.
+  for (let minute = 0; minute < 3 * 24 * 60; minute += 10) builder.add(danmaku(minute * 60_000, '你好', minute))
+  const sessions = builder.finish()
+  expect(sessions).toHaveLength(3)
+  for (const session of sessions) {
+    expect(session.endedAt - session.startedAt).toBeLessThan(MAX_SESSION_MS)
+    expect(session.danmaku).toBe(144)
+  }
+  // The day counts from the first record that arrived, so one with a clock far behind does not cut the session short.
+  const skewed = new SessionBuilder()
+  skewed.add(danmaku(MAX_SESSION_MS * 10))
+  skewed.add(danmaku(1000))
+  skewed.add(danmaku(MAX_SESSION_MS * 10 + 60_000))
+  expect(skewed.finish()).toMatchObject([{ danmaku: 3 }])
 })
 
 test('a late message with an earlier timestamp stays in the curve and moves the start time', () => {

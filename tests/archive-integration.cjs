@@ -1,6 +1,6 @@
 // Tests the actual Electron/Node SQLite runtime, using a throwaway directory.
 const assert = require('node:assert/strict')
-const { writeFileSync, existsSync, readFileSync } = require('node:fs')
+const { writeFileSync, existsSync, readFileSync, readdirSync } = require('node:fs')
 const { join } = require('node:path')
 const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'top-left' }
 const dynamicReminders = { enabled: false, system: false, pollSeconds: 120, kinds: { video: true, draw: true, word: true, article: true, forward: false } }
@@ -415,6 +415,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
       assert.equal(lines.length, original.length)
       assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')
     } finally { await client.close() }
+    // Quitting during a long export: the close does not wait for the export to finish, and no part file is left behind.
+    const quitting = new ArchiveClient(toolsFile, join(built, 'main/archive-worker.js'))
+    try {
+      await quitting.append([{ roomId: 14, events: Array.from({ length: 20_000 }, (_, i) => said(`quit${i}`, 14, `退出 ${i}`)) }])
+      const path = join(dir, 'quitting.jsonl')
+      const exporting = quitting.exportFile({ roomId: 14, format: 'jsonl', kinds: ['danmaku'], includeUid: true }, path)
+      const closed = quitting.close()
+      await assert.rejects(exporting, /退出/)
+      await closed
+      assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('quitting.jsonl')), [], 'neither the export nor its part file is left')
+    } finally { await quitting.terminate() }
     const prepare = DatabaseSync.prototype.prepare
     let scans = 0
     DatabaseSync.prototype.prepare = function (sql) {

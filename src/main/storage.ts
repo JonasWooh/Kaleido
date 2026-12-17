@@ -66,8 +66,18 @@ function restoreSource(source: string, fs: Fs): void {
   fs.renameSync(source + '.moving', source)
 }
 
+/**
+ * What `stageRecords` did ahead of `prepareRecords` in this run: `true`, every part is copied beside the destination;
+ * an Error, copying failed and the move is put off as if it had failed in `prepareRecords` itself.
+ */
+export type Staged = true | Error
+
+const copiedWhole = (source: string, copy: string, fs: Fs): void => {
+  if (fs.statSync(source).size !== fs.statSync(copy).size) throw new Error('复制不完整')
+}
+
 /** Copy first. Publishing the main file after its WAL commits the move. */
-function moveRecords(from: string, to: string, fs: Fs): void {
+function moveRecords(from: string, to: string, fs: Fs, staged?: Staged): void {
   const source = join(from, RECORDS_FILE), target = join(to, RECORDS_FILE)
   const retired = source + '.moving', stage = join(to, STAGED_RECORDS)
   if (fs.existsSync(target + '.moving')) throw new Error('目标目录有尚未迁移完成的记录，未覆盖')
@@ -78,10 +88,12 @@ function moveRecords(from: string, to: string, fs: Fs): void {
   }
   const copy = (part: string): void => {
     fs.copyFileSync(source + part, stage + part)
-    if (fs.statSync(source + part).size !== fs.statSync(stage + part).size) throw new Error('复制不完整')
+    copiedWhole(source + part, stage + part, fs)
   }
   if (fs.existsSync(source)) {
-    for (const part of RECORDS_PARTS) {
+    if (staged instanceof Error) throw staged
+    // Copied this run by `stageRecords`, and nothing has opened the database since.
+    if (!staged) for (const part of RECORDS_PARTS) {
       if (fs.existsSync(source + part)) copy(part)
       else fs.rmSync(stage + part, { force: true })
     }
@@ -113,7 +125,7 @@ function moveRecords(from: string, to: string, fs: Fs): void {
  * Whatever goes wrong, the app starts with a usable database and says what happened; it never overwrites a database
  * that is already in the chosen folder, and never opens an empty one where the user expects their records without saying so.
  */
-export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace {
+export function prepareRecords(userData: string, fs: Fs = nodeFs, staged?: Staged): RecordsPlace {
   const location = readLocation(userData, fs)
   const from = location.applied ?? userData, to = location.directory ?? userData
   const at = (folder: string): string => join(folder, RECORDS_FILE)
@@ -147,7 +159,7 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
     if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
       return { ...reached(at(from)), pending: to, problem: `「${to}」中已有记录文件（${RECORDS_FILE}），未覆盖；请移走该文件或更换目录。` }
     }
-    moveRecords(from, to, fs)
+    moveRecords(from, to, fs, staged)
   } catch (error) {
     return fallback(`移动记录到「${to}」失败：${error instanceof Error ? error.message : String(error)}`)
   }
@@ -160,6 +172,42 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs): RecordsPlace 
     return { ...reached(at(to)), problem: `记录已移至「${to}」，但路径配置保存失败（${error instanceof Error ? error.message : String(error)}），下次启动再试。` }
   }
   return reached(at(to))
+}
+
+/**
+ * The folders of a move `prepareRecords` would start by copying the whole database: asked last time, both folders
+ * reachable, the records where they were and nothing in the way. A move an earlier run left half done is not one of
+ * them; `prepareRecords` finishes it as before. Reads a small file and looks for a few others.
+ */
+export function recordsToStage(userData: string, fs: Fs = nodeFs): { from: string; to: string } | undefined {
+  const location = readLocation(userData, fs)
+  const from = location.applied ?? userData, to = location.directory ?? userData
+  if (same(from, to)) return undefined
+  const source = join(from, RECORDS_FILE), target = join(to, RECORDS_FILE)
+  if (!(same(from, userData) || usable(from, fs)) || !usable(to, fs)) return undefined
+  if (!fs.existsSync(source) || fs.existsSync(target) || fs.existsSync(source + '.moving') || fs.existsSync(target + '.moving')) return undefined
+  return { from, to }
+}
+
+/**
+ * The copying part of such a move, off the main thread (a large database on a slow drive takes a while, and the window
+ * is up meanwhile). Nothing is renamed or removed here: `prepareRecords(…, staged)` publishes the copies as before, so a
+ * run that ends in the middle leaves the records where they were. Never rejects.
+ */
+export async function stageRecords(userData: string, fs: Fs = nodeFs, copyFile: (from: string, to: string) => Promise<void> = nodeFs.promises.copyFile): Promise<Staged | undefined> {
+  const move = recordsToStage(userData, fs)
+  if (!move) return undefined
+  const source = join(move.from, RECORDS_FILE), stage = join(move.to, STAGED_RECORDS)
+  try {
+    for (const part of RECORDS_PARTS) {
+      if (!fs.existsSync(source + part)) { fs.rmSync(stage + part, { force: true }); continue }
+      await copyFile(source + part, stage + part)
+      copiedWhole(source + part, stage + part, fs)
+    }
+    return true
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
 }
 
 /** Remembers where the records should go; `prepareRecords` moves them at the next start. `undefined` means the data folder. */

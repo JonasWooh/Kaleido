@@ -48,7 +48,13 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.settings-disk', '清理缓存'); await ui.wait(`(${facts})[0]==="0.0 MB"`)
   assert.equal(data.cacheClears, 1)
   // Compacting reports what it gave back; the keep-for choice sits with the other record settings and is saved with them.
-  await ui.button('.settings-disk', '压缩记录文件'); await ui.wait(`(${facts})[1]==="114 MB"`)
+  // While it runs the button says so.
+  let compacted; data.compactHold = new Promise(resolve => { compacted = resolve })
+  await ui.button('.settings-disk', '压缩记录文件')
+  await ui.wait(`[...${disk}.querySelectorAll("button")].some(b=>b.disabled&&b.textContent==="压缩中…"&&b.querySelector(".spin"))`)
+  compacted(); data.compactHold = undefined
+  await ui.wait(`(${facts})[1]==="114 MB"`)
+  assert.equal(await ui.evaluate(`[...${disk}.querySelectorAll("button")].some(b=>b.textContent==="压缩记录文件")`), true)
   await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("已压缩，腾出 60 MB"))')
   const keep = 'document.querySelector("select[aria-label=弹幕记录保留时间]")'
   assert.deepEqual(await ui.evaluate(`[${keep}.value,[...${keep}.options].map(o=>o.textContent).join()]`), ['0', '全部保留,最近 30 天,最近 90 天,最近 180 天,最近 365 天'])

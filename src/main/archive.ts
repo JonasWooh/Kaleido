@@ -54,6 +54,10 @@ export class ArchiveStore {
   private deletionGeneration = 0
   private readonly leftovers: string[]
   private unmerged = false
+  /** Set when the worker is closing: long reads (exports, summaries) give up at their next step. */
+  private stopping = false
+  stopReads(): void { this.stopping = true }
+  private checkStopping(): void { if (this.stopping) throw new Error('应用正在退出，已取消') }
 
   /** Only called at startup when a previous database was actually found. */
   mergeWarning(): string | undefined {
@@ -282,6 +286,7 @@ export class ArchiveStore {
   /** Reuse unchanged summaries, or scan one WAL snapshot and yield so paging and recording can continue. */
   async sessions(roomId: number): Promise<HistorySession[]> {
     this.checkRoom(roomId)
+    this.checkStopping()
     const db = this.database()
     const generation = this.deletionGeneration
     const cached = this.sessionCache.get(roomId)
@@ -304,6 +309,7 @@ export class ArchiveStore {
         if (++scanned === 1024) {
           scanned = 0
           await yieldToWorker()
+          this.checkStopping()
         }
       }
       sessions = builder.snapshot()
@@ -321,6 +327,7 @@ export class ArchiveStore {
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
   async exportFile(options: HistoryExportOptions, path: string): Promise<number> {
     this.checkRoom(options.roomId)
+    this.checkStopping()
     const temporary = `${path}.${randomUUID()}.part`, kinds = new Set<string>(options.kinds)
     const fd = openSync(temporary, 'wx')
     let count = 0, closed = false
@@ -335,6 +342,7 @@ export class ArchiveStore {
           if (chunk) writeExportChunk(fd, chunk)
           chunk = ''; scanned = 0
           await yieldToWorker()
+          this.checkStopping()
         }
         let event: ChatEvent
         try { event = JSON.parse(String(row.payload)) as ChatEvent } catch { continue }

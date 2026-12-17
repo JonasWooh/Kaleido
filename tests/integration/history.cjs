@@ -265,4 +265,19 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await ui.button('.settings-modal .confirm-actions', '确认保存')
   await until(() => settingsStore.get().historyKeepDays === 90, 'saved once confirmed')
   await ui.wait('!document.querySelector(".settings-modal")')
+
+  // A room opened before its saved records answered (room:join waits at most 2 s, then leaves historyBefore out): its
+  // empty column reads earlier messages from the newest record, not from before the first one.
+  room.historyBefore = undefined
+  const unknownEnd = []
+  data.historyRead = (roomId, query) => {
+    unknownEnd.push([roomId, query.before])
+    return { events: [{ ...saved(7), id: 'newest-record', roomId, text: '最新一条记录' }], before: 1, hasMore: false }
+  }
+  await join(458)
+  const olderButton = '.room-slot[data-room-id="458"] .history-more button'
+  await ui.wait(`document.querySelector('${olderButton}')?.textContent === "加载更早记录"`)
+  await ui.evaluate(`document.querySelector('${olderButton}').click();void 0`)
+  await ui.wait('document.querySelector(\'.room-slot[data-room-id="458"] .event-list [data-event-id="newest-record"]\')')
+  assert.deepEqual(unknownEnd, [[458, Number.MAX_SAFE_INTEGER]])
 }

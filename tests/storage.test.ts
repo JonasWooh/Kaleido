@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { prepareRecords, requestRecordsFolder, storageUsage } from '../src/main/storage'
+import { prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, storageUsage } from '../src/main/storage'
 
 const made: string[] = []
 afterEach(() => { for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
@@ -63,6 +63,51 @@ test('a move that fails half way leaves the records whole where they were and sa
   expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
   // The same request is tried again at the next start.
   expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+})
+
+test('the copying of a move runs ahead, off the main thread, and the move then only publishes it', async () => {
+  const data = folder(), chosen = folder()
+  db(data, 'x'.repeat(5000))
+  expect(recordsToStage(data)).toBeUndefined()
+  expect(await stageRecords(data)).toBeUndefined()
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  expect(recordsToStage(data)).toEqual({ from: data, to: chosen })
+  let copies = 0
+  const staged = await stageRecords(data, fs, async (from, to) => { copies++; await fs.promises.copyFile(from, to) })
+  expect(staged).toBe(true)
+  expect(copies).toBe(3)
+  // Nothing has moved yet: a run that ends here still has the records where they were.
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+  const noCopy = { ...fs, copyFileSync: (() => { throw new Error('copied twice') }) as typeof fs.copyFileSync } as typeof fs
+  expect(prepareRecords(data, otherVolume(noCopy), staged)).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(parts(chosen)).toEqual(ALL); expect(parts(data)).toEqual([])
+  expect(fs.statSync(join(chosen, 'history.sqlite')).size).toBe(5000)
+  expect(fs.readFileSync(join(chosen, 'history.sqlite-wal'), 'utf8')).toBe('wal')
+  // Settled: nothing left to copy at the next start.
+  expect(recordsToStage(data)).toBeUndefined()
+})
+
+test('a copy that fails ahead of the move leaves the records whole where they were and says so', async () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  let copies = 0
+  const staged = await stageRecords(data, fs, async (from, to) => { if (++copies === 2) throw new Error('磁盘已满'); await fs.promises.copyFile(from, to) })
+  expect(staged).toBeInstanceOf(Error)
+  const place = prepareRecords(data, fs, staged)
+  expect(place.file).toBe(join(data, 'history.sqlite'))
+  expect(place.pending).toBe(chosen)
+  expect(place.problem).toContain('磁盘已满')
+  expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+  // Tried again at the next start.
+  expect(await stageRecords(data)).toBe(true)
+  expect(prepareRecords(data, fs, true)).toEqual({ file: join(chosen, 'history.sqlite') })
+  expect(parts(chosen)).toEqual(ALL)
+})
+
+test('a move an earlier run left half done is not copied ahead: the start finishes it as before', () => {
+  const { data } = interruptedMove()
+  expect(recordsToStage(data)).toBeUndefined()
 })
 
 test('a database already in the chosen folder is never overwritten', () => {

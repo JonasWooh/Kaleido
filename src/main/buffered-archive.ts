@@ -13,6 +13,12 @@ export interface AsyncArchive {
 }
 
 type PendingBatch = RoomEventBatch & { generation: number }
+/**
+ * Which rooms are saved, as the settings say at the moment it is called (index.ts: each room's choice, otherwise the
+ * all-rooms switch). Asked when a batch is taken in; for a room whose choice is being switched, once the switch is done.
+ */
+export type RecordChoice = () => (roomId: number) => boolean
+type HeldBatch = PendingBatch & { choice?: RecordChoice }
 const PRESSURE_LIMIT = 20000
 const WRITE_CHUNK = 500
 /** Hard cap while writes keep failing; the oldest unsaved messages are dropped first. */
@@ -32,6 +38,8 @@ export class BufferedArchive {
   private active?: Promise<void>
   /** Chunks of the flush under way not yet handed to the store, oldest first (emptied as it goes). */
   private unsent: PendingBatch[][] = []
+  /** The chunk of that flush with the store now: until it is written, its rooms' end on disk is not known. */
+  private sending?: PendingBatch[]
   private clearing?: Promise<void>
   private retryAfter = 0
   private pausedRooms = new Map<number | undefined, number>()
@@ -51,18 +59,64 @@ export class BufferedArchive {
     this.cancelTimer?.()
     this.cancelTimer = this.every(() => { void this.flush().catch(this.onError) }, seconds * 1000)
   }
-  enqueue(batches: RoomEventBatch[]): void {
-    if (this.pausedRooms.has(undefined)) return
-    const retained = batches.filter(({ roomId }) => !this.pausedRooms.has(roomId))
-      .map((b) => ({ generation: this.generation, roomId: b.roomId, events: b.events.filter((e) => e.kind !== 'superchat-delete') })).filter((b) => b.events.length)
+  /**
+   * `choice`: which rooms are saved (without it, every room). Batches of a room whose choice is being switched wait
+   * until the switch is done and are then kept or dropped by the new choice (`withRecordingPaused`).
+   */
+  enqueue(batches: RoomEventBatch[], choice?: RecordChoice): void {
+    let keep: ((roomId: number) => boolean) | undefined
+    const retained: PendingBatch[] = []
+    for (const b of batches) {
+      // Rooms that are not saved (the default) are passed over before any copying.
+      const switching = this.pausedRooms.has(undefined) || this.pausedRooms.has(b.roomId)
+      if (!switching && choice && !(keep ??= choice())(b.roomId)) continue
+      const events = b.events.filter((e) => e.kind !== 'superchat-delete')
+      if (!events.length) continue
+      const batch = { generation: this.generation, roomId: b.roomId, events }
+      if (switching) this.hold({ ...batch, choice })
+      else retained.push(batch)
+    }
+    this.take(retained)
+  }
+  private take(retained: PendingBatch[]): void {
+    if (!retained.length) return
     for (const batch of retained) this.pending.push(batch)
     this.count += retained.reduce((sum, b) => sum + b.events.length, 0)
     this.limit()
     if (this.count >= PRESSURE_LIMIT && !this.active && !this.clearing && Date.now() >= this.retryAfter) void this.flush().catch(this.onError)
   }
+  /** Batches that arrived while their room's choice was being switched, oldest first. */
+  private held: HeldBatch[] = []
+  private heldCount = 0
+  private hold(batch: HeldBatch): void {
+    this.held.push(batch)
+    this.heldCount += batch.events.length
+    // A switch that never finishes (a disk that does not answer) must not hold messages without end either.
+    let dropped = 0
+    while (this.heldCount > MAX_PENDING) { const first = this.held.shift()!; this.heldCount -= first.events.length; dropped += first.events.length }
+    if (dropped) { this.dropped += dropped; this.onError(new ArchiveOverflowError(this.dropped, this.lastFailure)) }
+  }
+  /** Hands on held batches whose rooms are no longer being switched (all of them: `all`), by the choice as it is now. */
+  private release(all = false): void {
+    if (!this.held.length || (!all && this.pausedRooms.has(undefined))) return
+    const ready: HeldBatch[] = [], still: HeldBatch[] = []
+    for (const batch of this.held) (!all && this.pausedRooms.has(batch.roomId) ? still : ready).push(batch)
+    if (!ready.length) return
+    this.held = still
+    this.heldCount = still.reduce((sum, b) => sum + b.events.length, 0)
+    const choices = new Map<RecordChoice, (roomId: number) => boolean>()
+    this.take(ready.filter(({ choice, roomId }) => {
+      if (!choice) return true
+      let keep = choices.get(choice)
+      if (!keep) choices.set(choice, keep = choice())
+      return keep(roomId)
+    }).map(({ generation, roomId, events }) => ({ generation, roomId, events })))
+  }
   /**
-   * Flush records accepted before the switch. Keep accepting other rooms during a single-room switch. When saving
-   * fails the switch still happens: what is queued was taken in under the old choice and is saved later, as it is.
+   * Flush records accepted before the switch. Keep accepting other rooms during a single-room switch; the room being
+   * switched (every room, for the all-rooms switch) keeps receiving too, and what it receives meanwhile is decided by
+   * the choice once the switch is done, so nothing is saved under the old choice or lost. When saving fails the switch
+   * still happens: what is queued was taken in under the old choice and is saved later, as it is.
    */
   async withRecordingPaused<T>(roomId: number | undefined, update: () => Promise<T>): Promise<T> {
     this.pausedRooms.set(roomId, (this.pausedRooms.get(roomId) ?? 0) + 1)
@@ -73,6 +127,7 @@ export class BufferedArchive {
       const remaining = this.pausedRooms.get(roomId)! - 1
       if (remaining) this.pausedRooms.set(roomId, remaining)
       else this.pausedRooms.delete(roomId)
+      this.release()
     }
   }
   private limit(): void {
@@ -116,6 +171,7 @@ export class BufferedArchive {
     this.active = (async () => {
       // Taken off before it is handed over: saveNow may take what is still here, never a chunk already with the store.
       for (let next = chunks.shift(); next; next = chunks.shift()) {
+        this.sending = next
         try { await this.store.append(next) }
         catch (error) {
           const retry = [next, ...chunks.splice(0)].flat()
@@ -129,7 +185,7 @@ export class BufferedArchive {
         }
       }
       this.saved()
-    })().finally(() => { this.active = undefined })
+    })().finally(() => { this.active = undefined; this.sending = undefined })
     return this.active
   }
   async sync(): Promise<void> { if (this.active) await this.active; await this.flush() }
@@ -148,6 +204,7 @@ export class BufferedArchive {
   /** Whether messages of the room are waiting to be saved, here or in the save under way. */
   private holds(roomId: number): boolean {
     for (let i = this.head; i < this.pending.length; i++) if (this.pending[i].roomId === roomId) return true
+    if (this.sending?.some(batch => batch.roomId === roomId)) return true
     return this.unsent.some(chunk => chunk.some(batch => batch.roomId === roomId))
   }
   /**
@@ -158,6 +215,7 @@ export class BufferedArchive {
    * A refused write stays queued for the ordinary save that may still follow.
    */
   saveNow(ms: number): 'saved' | 'failed' | 'timeout' | 'none' {
+    if (!this.clearing) this.release(true)
     if ((!this.count && !this.unsent.length) || this.clearing || !this.store.appendNow) return 'none'
     const batches = this.unsent.splice(0).flat().concat(this.pending.slice(this.head))
     this.pending = []; this.head = 0; this.count = 0
@@ -170,10 +228,23 @@ export class BufferedArchive {
     } else if (result === 'saved') this.saved()
     return result
   }
-  /** Where the room's saved records end. Unknown (rejected) while some of its messages could not be saved. */
+  /**
+   * Where the room's saved records end. Unknown (rejected) while some of its messages could not be saved. Other rooms'
+   * waiting messages are not saved first: a chunk already handed to the store is ahead of this question in its queue.
+   */
   async boundary(roomId: number): Promise<number> {
-    if (!await this.trySave() && this.holds(roomId)) throw new Error('本地记录尚未保存完')
+    if (this.holds(roomId) && !await this.trySave() && this.holds(roomId)) throw new Error('本地记录尚未保存完')
     return this.store.boundary(roomId)
+  }
+  /**
+   * `boundary`, if it is known within `ms`: the store may be busy for a while (compacting, a large first merge).
+   * Otherwise undefined, and the room opens without it (its column then finds its place from its own messages).
+   */
+  boundaryWithin(roomId: number, ms: number): Promise<number | undefined> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(undefined), ms)
+      this.boundary(roomId).then(value => { clearTimeout(timer); resolve(value) }, error => { clearTimeout(timer); reject(error) })
+    })
   }
   async page(roomId: number, query: HistoryQuery): Promise<HistoryPage> { await this.trySave(); return this.store.page(roomId, query) }
   async rooms(): Promise<ArchivedRoom[]> { await this.trySave(); return this.store.rooms() }
@@ -186,10 +257,13 @@ export class BufferedArchive {
       this.pending = this.pending.slice(this.head).filter(b => b.roomId !== roomId || b.generation >= boundary)
       this.head = 0
       this.count = this.pending.reduce((sum, b) => sum + b.events.length, 0)
+      this.held = this.held.filter(b => b.roomId !== roomId || b.generation >= boundary)
+      this.heldCount = this.held.reduce((sum, b) => sum + b.events.length, 0)
     })
       .finally(() => { if (this.clearing === clear) this.clearing = undefined })
     this.clearing = clear
     return clear
   }
-  async close(): Promise<void> { this.cancelTimer?.(); try { await this.sync() } finally { await this.store.close() } }
+  /** A switch still under way when the app closes: what its rooms received is decided by the choice as it is now. */
+  async close(): Promise<void> { this.cancelTimer?.(); this.release(true); try { await this.sync() } finally { await this.store.close() } }
 }

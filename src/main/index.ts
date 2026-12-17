@@ -62,7 +62,7 @@ import { OverlayService } from './overlay'
 import { createOverlayWindow, createPopoutWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
-import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, requestRecordsFolder, storageUsage } from './storage'
+import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, storageUsage, type RecordsPlace } from './storage'
 import { createFullSpeed } from './full-speed'
 import { childGone, installDiagnostics, pageDiagnostics } from './diagnostics'
 import { UpdateChecker, type Origin } from './update-check'
@@ -116,6 +116,8 @@ app.on('second-instance', () => {
 protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
 
+/** How long opening a room waits for where its saved records end (`roomJoin`). */
+const ROOM_JOIN_RECORDS_MS = 2000
 let mainWindow: UiWindow | null = null
 let sessionReady: Promise<void> = Promise.resolve()
 
@@ -138,16 +140,39 @@ app.whenReady().then(() => {
   // anything opens the database.
   // Synchronous on purpose (everything below opens the database it picks). A folder on a drive that is slow to answer
   // (a sleeping disk, a network share that is gone) holds the start here; the log says for how long.
+  // Except copying a whole database to the chosen folder (storage.ts `stageRecords`): that runs off the main thread
+  // while the window comes up (正在启动…, then the app with its settings button waiting; the taskbar button shows
+  // progress). Nothing opens the database before `sessionReady`, which waits for it: every IPC handler waits for that,
+  // rooms are only opened through one, and saving starts once it is there.
+  const userData = app.getPath('userData')
   const recordsStarted = performance.now()
-  let records = prepareRecords(app.getPath('userData'))
-  const recordsMs = Math.round(performance.now() - recordsStarted)
-  if (recordsMs >= 1000) console.warn(`[storage] the records folder took ${recordsMs} ms to check`)
-  if (records.problem) console.warn('[storage]', records.problem)
+  const recordsMoving = recordsToStage(userData) !== undefined
+  // Until the copy is done this names no database anything has opened; it is replaced before anything can.
+  let records: RecordsPlace = recordsMoving ? { file: join(userData, OFFLINE_FILE) } : prepareRecords(userData)
+  let recordsSettled = !recordsMoving
+  const reportRecords = (): void => {
+    const recordsMs = Math.round(performance.now() - recordsStarted)
+    if (recordsMs >= 1000) console.warn(`[storage] the records folder took ${recordsMs} ms to ${recordsMoving ? 'move' : 'check'}`)
+    if (records.problem) console.warn('[storage]', records.problem)
+  }
+  // Created before the move below so its `place` never depends on when the copy settles; the worker starts at the
+  // first request, and every request waits for `sessionReady`.
   const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
+  const recordsReady = !recordsMoving ? Promise.resolve() : stageRecords(userData).then(staged => {
+    records = prepareRecords(userData, undefined, staged)
+    archiveClient.place(records.file, records.absorb)
+  }).catch((error: unknown) => {
+    records = { file: join(userData, OFFLINE_FILE), problem: `移动记录失败：${error instanceof Error ? error.message : String(error)}。本次记录暂存在默认位置。` }
+  }).finally(() => {
+    recordsSettled = true
+    reportRecords()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1)
+  })
+  if (!recordsMoving) reportRecords()
   // At most one notice every 10 s, with the reason and the count of dropped messages (archive-errors.ts).
   const reportArchiveError = archiveErrorReporter(message => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.archiveError, message) })
   const archive = new BufferedArchive(archiveClient, reportArchiveError, undefined, reportArchiveError.recovered)
-  sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load()]).then(() => {
+  sessionReady = Promise.all([jar.load(), settings.load(), paymentConsent.load(), dictionary.load(), dynamicsStore.load(), recordsReady]).then(() => {
     archive.configure(settings.get().saveIntervalSeconds)
     void archiveClient.setRetention(settings.get().historyKeepDays ?? 0, false, settings.get().historyKeepRooms).catch(error => console.error('[archive] retention', error))
     liveMonitor.configure(settings.get().liveReminders)
@@ -242,6 +267,11 @@ app.whenReady().then(() => {
   }
   /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
   const wallOnlyRooms = new Set<number>()
+  /** Which rooms are saved, as the settings are now (settings.get copies them: once per batch of rooms, not per room). */
+  const recordChoice = (): ((roomId: number) => boolean) => {
+    const current = settings.get()
+    return roomId => archivesRoom(current, roomId, wallOnlyRooms)
+  }
   // 录像: saves a room's stream to files. Its reads carry every codec: nothing is decoded, so H.265 is as good as H.264.
   const recorder = createRecorderService({ handle, file: join(app.getPath('userData'), 'recorder.json'), videos: app.getPath('videos'), ready: sessionReady,
     send: (channel, payload) => {
@@ -265,9 +295,8 @@ app.whenReady().then(() => {
     auth,
     jar,
     (batches) => {
-      // Each room's own record choice, otherwise the all-rooms switch.
-      const current = settings.get(), saved = batches.filter(batch => archivesRoom(current, batch.roomId, wallOnlyRooms))
-      if (saved.length) archive.enqueue(saved)
+      // Each room's own record choice, otherwise the all-rooms switch (asked once the switch is done for a room being switched).
+      archive.enqueue(batches, recordChoice)
       send(IPC.roomEvents, batches)
       overlay.forward(batches)
     },
@@ -647,7 +676,7 @@ app.whenReady().then(() => {
     return next
   })
   registerHistoryIpc({ handle, mainWindow: () => mainWindow, archive, archiveClient,
-    temporary: records.file === join(app.getPath('userData'), OFFLINE_FILE), flushRooms: () => rooms.flushForArchive(),
+    temporary: () => records.file === join(app.getPath('userData'), OFFLINE_FILE), flushRooms: () => rooms.flushForArchive(),
     ownLimits: () => settings.get().historyKeepRooms })
   handle(IPC.clipboardCopy, (text: string) => {
     if (typeof text !== 'string' || text.length > 10000) throw new Error('无效的复制内容')
@@ -690,7 +719,16 @@ app.whenReady().then(() => {
       // One of the risk-control inputs, not a condition: the room was read already and connects without it. The
       // connection asks for it again (`RoomConnection.connect`).
       auth.ensureBuvid().catch((error: unknown) => console.warn('[auth] buvid unavailable, connecting without it', error)),
-      (async () => { try { await archive.remember(info.roomId, info.anchorName); info.historyBefore = await archive.boundary(info.roomId) } catch (error) { console.error('[archive] unavailable', error) } })(),
+      // Where the saved records end, if the records answer within 2 s (they may be compacting); otherwise the room opens
+      // without it, as when they cannot be read.
+      (async () => {
+        void archive.remember(info.roomId, info.anchorName).catch(error => console.error('[archive] unavailable', error))
+        try {
+          const before = await archive.boundaryWithin(info.roomId, ROOM_JOIN_RECORDS_MS)
+          if (before === undefined) console.warn(`[archive] room ${info.roomId} opened before its saved records answered`)
+          else info.historyBefore = before
+        } catch (error) { console.error('[archive] unavailable', error) }
+      })(),
     ])
     liveMonitor.open(info)
     sessionRank.open(info.roomId, info.liveStatus)
@@ -803,6 +841,8 @@ app.whenReady().then(() => {
   registerLedgerIpc(handlePayment, () => mainWindow, ledger, () => auth.uid)
 
   mainWindow = createWindow(domPlayers)
+  // Above 1: an indeterminate bar on the taskbar button (Windows), cleared when the records are in place.
+  if (recordsMoving && !recordsSettled) mainWindow.setProgressBar(2)
   mainWindow.on('minimize', () => countdowns.report([]))
   mainWindow.on('hide', () => countdowns.report([]))
   // The window's full screen, whoever changed it (the focus stage, the wall, a picture's own full screen): the page's

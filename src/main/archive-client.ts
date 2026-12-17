@@ -11,7 +11,15 @@ export class ArchiveClient implements AsyncArchive {
   private sequence = 0
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
   /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
-  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private readonly absorb: readonly string[] = []) {}
+  constructor(private file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private absorb: readonly string[] = []) {}
+  /**
+   * Where the records are, once a move at start-up has finished (index.ts). Only before anything was asked of the
+   * worker: the database it opened stays the one it uses.
+   */
+  place(file: string, absorb: readonly string[] = []): void {
+    if (this.worker) throw new Error('本地记录已打开')
+    this.file = file; this.absorb = absorb
+  }
   private rpc<T>(method: string, args: unknown[], signal?: SharedArrayBuffer): Promise<T> {
     if (!this.worker) {
       const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })

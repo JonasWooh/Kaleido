@@ -182,7 +182,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'app:download-update': async (repository, tag) => { data.updateDownloads = [...(data.updateDownloads ?? []), [repository, tag]]; await data.downloadGate; if (data.downloadFailure) throw new Error(data.downloadFailure); return { staged: String(tag).replace(/^v/, '') } },
     'app:cancel-update': () => { data.updateCancels = (data.updateCancels ?? 0) + 1 },
     'app:relaunch': () => { data.relaunches = (data.relaunches ?? 0) + 1 },
-    'storage:compact': () => (data.storage = { ...data.storage, recordsBytes: data.storage.recordsBytes - 60 * 1048576 }),
+    'storage:compact': async () => { await data.compactHold; return (data.storage = { ...data.storage, recordsBytes: data.storage.recordsBytes - 60 * 1048576 }) },
     'storage:clear-cache': () => { data.cacheClears++; return (data.storage = { ...data.storage, cacheBytes: 0 }) },
     'storage:choose-records': () => data.pickedRecords ? (data.storage = { ...data.storage, recordsPending: data.pickedRecords }) : null,
     'storage:reset-records': () => { const { recordsPending, ...rest } = data.storage; return (data.storage = rest) },

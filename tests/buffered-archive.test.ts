@@ -46,7 +46,8 @@ test('a failed write retains all uncommitted messages in order and can be retrie
   await buffer.close()
 })
 
-test('a recording switch flushes the affected room and other rooms keep recording during disk waits', async () => {
+/** A room's switch: the setting changes when `finish` is called, as settings.update does once its file is written. */
+async function switchRoom(from: boolean, to: boolean) {
   const { calls, store } = fakeStore()
   let release!: () => void, started!: () => void
   const disk = new Promise<void>(resolve => { release = resolve })
@@ -54,21 +55,84 @@ test('a recording switch flushes the affected room and other rooms keep recordin
   const originalAppend = store.append
   store.append = async batches => { await disk; await originalAppend(batches) }
   const buffer = new BufferedArchive(store)
-  buffer.enqueue([batch(1, 1), batch(11, 1, 2)])
+  let saving = from
+  const choice = () => { const now = saving; return (roomId: number) => roomId !== 1 || now }
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)], choice)
   let finish!: () => void
-  const update = buffer.withRecordingPaused(1, async () => { started(); await new Promise<void>(resolve => { finish = resolve }) })
-  buffer.enqueue([batch(2, 1), batch(12, 1, 2)])
+  const update = buffer.withRecordingPaused(1, async () => { started(); await new Promise<void>(resolve => { finish = resolve }); saving = to })
+  buffer.enqueue([batch(2, 1), batch(12, 1, 2)], choice)
   release()
   await enteredUpdate
-  buffer.enqueue([batch(3, 1), batch(13, 1, 2)])
+  buffer.enqueue([batch(3, 1), batch(13, 1, 2)], choice)
   finish()
   await update
-  buffer.enqueue([batch(4, 1), batch(14, 1, 2)])
+  buffer.enqueue([batch(4, 1), batch(14, 1, 2)], choice)
   await buffer.close()
   const written = calls.flat()
-  for (const [room, expected] of [[1, ['e1', 'e4']], [2, ['e11', 'e12', 'e13', 'e14']]] as const) {
-    expect(written.filter(b => b.roomId === room).flatMap(b => b.events.map(e => e.id))).toEqual([...expected])
-  }
+  return (room: number) => written.filter(b => b.roomId === room).flatMap(b => b.events.map(e => e.id))
+}
+
+test('a recording switch flushes the affected room and other rooms keep recording during disk waits', async () => {
+  const off = await switchRoom(true, false)
+  expect(off(1)).toEqual(['e1'])
+  expect(off(2)).toEqual(['e11', 'e12', 'e13', 'e14'])
+})
+
+test('what a room receives while its recording is switched on is saved, not lost', async () => {
+  const on = await switchRoom(false, true)
+  expect(on(1)).toEqual(['e2', 'e3', 'e4'])
+  expect(on(2)).toEqual(['e11', 'e12', 'e13', 'e14'])
+})
+
+test('the all-rooms switch decides every room received meanwhile by the new choice; a failed switch keeps the old one', async () => {
+  const { calls, store } = fakeStore()
+  const buffer = new BufferedArchive(store)
+  let saving = false
+  const choice = () => { const now = saving; return () => now }
+  let finish!: () => void
+  const update = buffer.withRecordingPaused(undefined, async () => { await new Promise<void>(resolve => { finish = resolve }); saving = true })
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)], choice)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  finish(); await update
+  const failed = buffer.withRecordingPaused(undefined, async () => { throw new Error('磁盘已满') })
+  buffer.enqueue([batch(2, 1)], choice)
+  await expect(failed).rejects.toThrow('磁盘已满')
+  await buffer.close()
+  expect(calls.flat().flatMap(b => b.events.map(e => e.id))).toEqual(['e1', 'e11', 'e2'])
+})
+
+test('clearing a room while its switch is under way discards what it received before the clear; closing hands on the rest', async () => {
+  const { calls, store } = fakeStore()
+  const buffer = new BufferedArchive(store)
+  let finish!: () => void
+  void buffer.withRecordingPaused(1, () => new Promise<void>(resolve => { finish = resolve }))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)])
+  await buffer.clear(1)
+  buffer.enqueue([batch(2, 1)])
+  // The switch never finished (closing while its settings are written): what the room received is still saved.
+  await buffer.close()
+  expect(calls.flat().flatMap(b => b.events.map(e => e.id))).toEqual(['e11', 'e2'])
+  finish()
+})
+
+test('opening a room does not wait for other rooms\' waiting messages, and gives up on a busy store after a while', async () => {
+  const { store } = fakeStore()
+  let appends = 0
+  store.append = () => { appends++; return new Promise<void>(() => {}) }
+  store.boundary = async roomId => roomId * 100
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(1, 5, 2)])
+  expect(await buffer.boundary(1)).toBe(100)
+  expect(appends).toBe(0)
+  // A room with messages of its own still waiting has them saved first: here the store never answers.
+  expect(await buffer.boundaryWithin(2, 20)).toBeUndefined()
+  expect(appends).toBe(1)
+  // Nothing waiting, but the store is busy (compacting): undefined after the wait.
+  store.boundary = () => new Promise<number>(() => {})
+  expect(await buffer.boundaryWithin(3, 20)).toBeUndefined()
+  store.boundary = async () => { throw new Error('无法读取') }
+  await expect(buffer.boundaryWithin(3, 1000)).rejects.toThrow('无法读取')
 })
 
 test('shutdown waits for in-flight writes and saves new arrivals; room clear removes queued messages too', async () => {
