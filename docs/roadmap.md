@@ -2665,3 +2665,49 @@
 - **验证**：`tests/signing-key.test.ts`（密钥都在测试里现场生成，放临时目录，测完删除；涉及密钥内容的断言只比较布尔值，失败时也不打印密钥）：Windows 上真实 DPAPI 往返一致（原始字节管道）、加密文件里没有私钥内容、加密文件优先于旁边的明文且提示明文还在、改掉加密文件一个字符后打不开且报错不含内容、别的数据加密出来的文件不会被当成私钥；protect 在配对失败、读回失败、读回成另一把私钥、加密文件已存在时都保留明文且不留新文件；默认两份都在、读加密文件并提示明文；再加 `--remove-plain` 时，已有加密文件打不开或打开是另一把都不删明文、不动加密文件，核对通过才删，之后再执行报没有明文；`update-key.mjs` 按 `--remove-plain` 传参、两种结果都提醒 Mac 线；明文仍可读并提示一行；`KALEIDO_UPDATE_KEY` 指向任意文件名时按内容判断；损坏、头部不对、PEM 被改、非 Ed25519、找不到时各自报错；非 Windows 上明文可用、加密文件和 protect 报错清楚、生成写明文；生成在已有任一格式时拒绝，读回失败时不留文件；`release-code.mjs` 和 `update-key.mjs` 只经新入口。`tests/runtime-id.test.ts` 把 `signing-key.mts` 加进「仓库里没有私钥」的检查。命令行用临时路径实测：参数透传、未知命令和选项（含已去掉的 `--keep-plain`）、没有私钥、私钥不是那一对、已有私钥时都按预期退出，`update-key.ts` 没被改；造一个最小 `app.asar` 让 `release-code.mjs` 分别读临时明文和临时加密私钥，都在配对核对处停下。`bun run typecheck` 通过。
 - **未验证**：没有转换真实私钥（要用户同意后单独执行 `bun run update:key protect`，删明文再加 `--remove-plain`，先决定 Mac 线怎么处理）；没有用加密私钥实际跑 `bun run package`；命令行成功转换的路径只在单元测试里走过（要真实私钥才能在命令行跑通）；PowerShell 超时时清零 stdout 的分支没有专门测试。
 - **主要代码**：`scripts/signing-key.mts`（新）、`scripts/update-key.mjs`、`scripts/release-code.mjs`、`tests/signing-key.test.ts`（新）、`tests/runtime-id.test.ts`、`docs/development.md`。
+
+## 视频字节经主进程转发：量过，合并流和换 `net.fetch` 都不改 ✅（2026-12-18）
+
+- **目的**：分模块审查 #32（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)），即[性能清单](performance-review-2026-11-24.md) C1。播放器的视频字节在主进程里由全局 `fetch`（undici）取来，再经 `withFlvPrefix`（`stream-readiness.ts`）和 `passThrough`（`stream-proxy.ts`）两层 JS 流交给协议层。担心多路原画加录像时，这条路占住主进程，让低延迟模式只有 0.4 秒缓冲的画面卡顿。C1 提过两步：先合成一层流，再换 Electron 的 `net.fetch`。这次先量，只合入有实测收益、行为不变的改动。
+- **现状核对**：
+  - 播放器的每个数据块在主进程 JS 里依次经过 undici 的读取循环、`withFlvPrefix` 的 pull（读、Promise、入队）、`passThrough` 的 pull（同样一轮），再由 Electron 的 `protocol.handle` 用 `Readable.fromWeb` 转成 Node 流交给 Chromium。
+  - 从录像连接起播（回到最新）时，前段来自录像连接的 tap，`live-stitch.ts` 自己包一层流；换到自己的连接后，那条连接同样先经 `withFlvPrefix`。
+  - 录像（`recorder/capture.ts`）用自己的全局 `fetch`，经 `withFlvPrefix` 一层后直接读，不经 `passThrough`，和播放器不共用连接。
+- **做法（先量）**：新脚本 `tests/research/stream-path-ab.cjs`。
+  - **本地 CDN**：跑在 Bun 进程里，开销不算进被测进程。用自签证书的 HTTPS，只认 127.0.0.1。WebCodecs 编出 1920×1080 的 H.264 和 AAC，每帧补 H.264 填充数据到 8 Mb/s。发法像 CDN：从最近的关键帧开始，每个标签到点就写。
+  - **被测**：每轮一个新的 Electron 进程，用真实的 `StreamProxy`，先 `info` 再取流，和应用一样 `requirePrepared`。页面里 8 路 mpegts.js，配置接近 `LivePlayer.tsx`（没设回看缓冲上限，只影响页面内存，不影响主进程）。另一个房间用真实的 `captureFlv` 加 `LiveTap` 录到临时目录。窗口放在所有显示器右边之外，不出现在桌面上、不抢焦点，子进程都带 `windowsHide`。每轮的临时配置目录（含录像，约 80 MB）由 `tests/support/temp-dir.cjs` 在该轮进程结束后删除。
+  - **采样**：预热 20 秒后量 60 秒。
+    - 主进程主线程（跑 JS 的那个）的 CPU 时间：由 Bun FFI 在被测进程外调用 `GetThreadTimes` 读取。
+    - 主进程整体 CPU、`monitorEventLoopDelay`（1 ms 分辨率）、50 ms 定时器迟到超过 25／50 ms 的次数、各进程 CPU。
+    - 各路字节数（CDN 计数），以及画面的呈现帧、丢帧、超过 100 ms 的帧间隔、等待次数。
+    - 每 2 秒记一次距上次键鼠输入的秒数。
+  - **顺序**：A B A B 交替，每个候选各 4 轮。所有轮次距上次键鼠输入都在两小时以上，没有要剔除的。
+  - **两个口径上的坑**：Windows 上主进程的定时器约 15.6 ms 才醒一次，事件循环延迟的 p95、p99 都落在这个刻度上（15–16 ms），只能用来看超过它的停顿。Electron 主进程的循环不是 libuv 的，`eventLoopUtilization` 恒为 0，不用。
+- **基线**：8 路 8 Mb/s 加一路录像。
+  - 每路每秒约 115 个数据块，平均 8.7 KB（`--count-chunks`，在 2 路时量的；每路的块数主要由本地 CDN 每 20 ms 写一次和 TLS 记录大小决定）。
+  - 主线程约占一个核的 10–14%，主进程整体 17–26%。
+  - 23 轮里事件循环最长延迟有 22 轮不超过 30 ms。只有一轮（候选 1 的第 4 轮）出现 148 ms，同一时刻页面也丢了 18 帧，疑似整机停顿；没有记录别的进程或系统信号，不能排除是主进程自己停住。
+  - 其余轮次每路 60 秒约 1500 帧，正在播的各路都没有丢帧，也没有等待。
+  - CPU 剖析（`--profile`，20 秒）：V8 采样里非空闲合计约 1 秒，其中 undici 的读取循环 0.23 秒、Node 流 0.10 秒、Web 流 0.09 秒、Electron 协议层 0.01 秒。应用自己的代码（流代理的两层包装和录像）合计 0.03 秒，约占一个核的 0.15%；两层包装的读、入队和 Promise 大多记在 Web 流里，连同这部分也不到一个核的 0.6%。主线程 CPU 时间有一半多在 V8 采样之外。
+- **候选 1：合成一层流**：`withFlvPrefix` 记下预读的块和原始 reader，`passThrough` 在包装层没被读过时直接接手，先给预读的块，再读原始 reader。取消和中途停止按原来的方式结束。
+  - 主线程（一个核的 %，HEAD／一层）：10.12／10.61、9.91／10.59、11.54／9.88、12.25／12.33，中位数 10.8／10.6。
+  - 主进程整体中位数 19.6／19.3。p95 15.0／15.1 ms，p99 15.9／15.9 ms。
+  - 差别在同一版本的轮间波动（9.9–12.3）以内。剖析里应用自己的代码约 0.15%，连同经过的 Web 流内部也不到 0.6%，4+4 轮分辨不出这么小的差别。改动在时单元测试通过，**没有合入**。
+- **候选 2：换 `net.fetch`**：
+  - **行为核对**：自定义的 User-Agent、Referer、Origin 原样到达 CDN，不带 Cookie，没有预检请求；取消后上游连接关闭（一次性手动核对，探针没有留在脚本里）。但有三处变化：
+    - 请求带 Origin 时，Chromium 按 CORS 检查回应：CDN 不回 `Access-Control-Allow-Origin` 就失败（`net::ERR_FAILED`）。undici 不查。本地 CDN 加上这个头才能继续比。
+    - Chromium 对一个主机最多开 6 条 HTTP/1.1 连接。8 路都连同一个主机时，第 7、8 路的请求一直排队拿不到回应，10 秒连接超时后返回 502，3 轮都这样。undici 没有这个上限。
+    - 会走系统代理（undici 不走），开着系统代理的用户取流路径会变。另外 https 的 Referer 发往 http 地址会被拦（`ERR_BLOCKED_BY_CLIENT`）；直播地址都是 https，碰不到。
+  - **数据**：6 路（在 6 条上限之内）加一路录像，录像仍用 undici。
+    - 主线程（undici／`net.fetch`）：8.77／7.54、9.26／8.37、7.99／7.12、6.92／10.30，中位数 8.4／8.0。
+    - 主进程整体中位数 14.7／14.9。网络服务进程从 0 升到约 7.9%。p95、p99 相同。
+    - 主线程的差别在波动以内，整机多花约 8% 个核。**没有合入**。
+- **其他每块开销**：剖析里能改的只有应用自己的那 0.15%，连同 Web 流内部也不到 0.6%。最大的几项是 undici 的读取循环和 TLS，不换取流方式就动不了。把代理搬出主进程（C1 第 3 步）在这组数据下没有理由做：6 路时主进程整体约 15%，远低于[监控室计划](plan-dynamics-and-monitor-wall-2026-11-25.md)定的「超过单核一半」门槛。
+- **取舍**：
+  - **两步都不改**：都没有可测收益。`net.fetch` 还会让同一主机的第 7 路起播失败、多花整机 CPU，并改变代理和 CORS 的行为。合成一层流改动小、行为一致，但量不出差别；上一次合并出过 Early-EOF，不值得承担这个风险。
+  - **结论只对这组条件成立**：本地 HTTPS、合成画面、每路 8 Mb/s。真实 CDN 的分块、TLS 记录大小和网络抖动都不同。主进程停顿时视频会停在半路，这个风险还在；只是这次没有看到视频转发本身引起停顿。
+  - **测量脚本留下**：改动取流路径时可以重跑。`--variants=base:node,work:node` 比较工作区和 HEAD，`work:net` 换 `net.fetch`。
+- **性能**：产品代码没有改动，运行时没有变化。
+- **验证**：候选 1 在时，`bun run typecheck` 的主进程部分和 `bun test` 的 `stream`、`stream-readiness`、`live-stitch`、`live-tap`、`player-gates`、`recorder`、`stream-prefix-research` 共 200 项通过；量完后两个文件恢复原样。三组 A/B 的每轮结果在 `test-results/stream-path-ab/`（`2026-12-18T13-24-14-950Z` 候选 1，`T13-38-43-757Z` 8 路 `net.fetch`，`T14-05-05-059Z` 6 路 `net.fetch`）。测量中途 Bun 1.3.13 两次崩溃，都在 `net.fetch` 的轮次里：CDN 进程没有接住 Chromium 重置连接时的 socket 错误。补上错误处理后，6 路那组从头重跑，8 路那组只有 7 轮。
+- **未验证**：真实直播间（只读佐证没有做）、HTTP/2 的 CDN、9 路以上、高于 8 Mb/s 的 4K 原画、慢电脑。这台是大小核 CPU，同一版本的主线程 CPU 在轮与轮之间差到三成以上，只有比这更大的差别才看得出。集成场景没有跑：最后没有改产品代码。从录像的 tap 起播（`live-stitch`）和单独取消一路只读了代码，没有量。
+- **主要代码**：`tests/research/stream-path-ab.cjs`（新）。
