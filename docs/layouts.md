@@ -38,7 +38,7 @@
 
 ## 代码位置
 
-- `src/renderer/src/layouts.ts`：数据结构、清理、切换计划（`layoutPlan`）和 `useLayouts`。
+- `src/shared/layouts.ts`：数据结构、清理、切换计划（`layoutPlan`）和当前方案判断（`isCurrentLayout`）；`src/renderer/src/layouts.ts`：`useLayouts`。
 - `src/renderer/src/LayoutMenu.tsx`：顶栏菜单和切换前检查。
 - `src/renderer/src/playerOpen.ts`：按方案打开或收起各房间的画面。
 - `useRooms.replace()`：执行切换；`useColumnWidths.assign()`：应用栏宽。
